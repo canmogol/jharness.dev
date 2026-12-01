@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 8d35c020a58556210918e065de3dfd57436931a9 -->
+<!-- last-commit: d6b4d4aad00af7c0a81f2960cb72a0f292eff608 -->
+
+## 2026-12-01 · 074 Model helper spike
+
+- Spike, no change to `jharness`: a separate native binary (`spike/model-helper/`) runs Laya, a small decision model, with ModelJars' Rust kernel and answers System One requests over stdio.
+- It builds on linux-amd64 (44 MB) and macos-aarch64 (61 MB); one review takes about 2.0 s on Linux and 1.2 s on a Mac, with about 450 MB resident.
+- The short question "The action fits the user's request." ranks actions far better than the reviewer's current long one (AUC 0.90 against 0.73). Qwen3.5-0.8B scores at chance.
+- Results: `docs/model-helper-spike.md`. Roadmap: a local reviewer that ships the helper with Laya.
+- Decision: go for the model helper (D-107, Q116).
 
 ## 2026-12-01 · 073 Colored event lines
 
