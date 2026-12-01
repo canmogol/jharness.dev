@@ -33,6 +33,8 @@ final class ModelEvents {
         }
         put(b, "text", r.text());
         if (!r.thinking().isEmpty()) {
+            // Spec 068: the count, so an event line can say how much the model thought without the text.
+            b.put("thinkingChars", r.thinking().length());
             put(b, "thinking", r.thinking());
         }
         return b;

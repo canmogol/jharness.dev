@@ -184,4 +184,39 @@ class StatusLineTest {
             assertEquals("claude-opus-5-5 | 41% | PLAN | 1 running, 1 waiting for you | $0.42 | turn 3", o.line());
         }
     }
+
+    /** Spec 068 AC-02: the row of waiting questions: how many, who and what, oldest first, cut to the width. */
+    @Test
+    void theWaitingRow() {
+        StatusState s = new StatusState();
+        assertNull(s.waitingRow(80));
+        s.agent = "sub-9";
+        s.apply(event("sub-2", 1, "subagent.started", Json.object().put("task", "t").put("background", true).put("customAgent", "default").put("maxSteps", 10)));
+        s.apply(event("sub-2", 1, "subagent.waiting", Json.object().put("api", "writeFile").put("summary", "write a.txt (5 bytes)")));
+        s.apply(event("main", 1, "question.waiting", Json.object().put("api", "git").put("summary", "git commit")));
+        assertEquals("? 2 waiting: sub-2 (write a.txt (5 bytes)) · main (git commit)  /answer NAME", s.waitingRow(120));
+        s.agent = "sub-2";
+        assertEquals("? 1 waiting: main (git commit)  /answer main", s.waitingRow(120), "not the agent the prompt talks to");
+        s.agent = "main";
+        assertEquals("? 1 waiting: sub-2 (write a.txt (5 bytes))  /answer sub-2", s.waitingRow(120), "main's own are asked at once");
+        s.agent = "sub-9";
+        String cut = s.waitingRow(40);
+        assertTrue(cut.length() <= 39, cut);
+        assertTrue(cut.startsWith("? 2 waiting: "), cut);
+        s.apply(event("sub-2", 1, "subagent.wait_ended", Json.object().put("outcome", "asked")));
+        assertEquals("? 1 waiting: main (git commit)  /answer main", s.waitingRow(120));
+        s.apply(event("main", 1, "question.wait_ended", Json.object().put("api", "git").put("outcome", "asked")));
+        assertNull(s.waitingRow(120), "none waits");
+        s.apply(event("sub-3", 1, "subagent.waiting", Json.object().put("api", "git").put("summary", "push")));
+        s.apply(event("sub-3", 1, "subagent.completed", Json.object().put("stopReason", "stopped").put("steps", 1).put("durationMs", 5)));
+        assertNull(s.waitingRow(120), "a finished subagent asks nothing");
+        StringBuilder many = new StringBuilder();
+        for (int i = 1; i <= 6; i++) {
+            s.apply(event("sub-" + i, 1, "subagent.waiting", Json.object().put("api", "writeFile").put("summary", "write file" + i + ".txt")));
+        }
+        String r = s.waitingRow(80);
+        assertTrue(r.startsWith("? 6 waiting: sub-1 (write file1.txt) · "), r);
+        assertTrue(r.matches(".* · \\+\\d more  /answer NAME"), r);
+        assertTrue(r.length() <= 79, r);
+    }
 }

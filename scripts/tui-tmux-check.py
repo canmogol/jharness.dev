@@ -11,10 +11,14 @@ recorded reply that has Markdown, then:
 
   1. answers the trust question with "n", and checks that the prompt starts on the row above the status line (spec 058);
   2. sends a prompt and waits for the reply;
-  3. checks the reply's styles in `capture-pane -e`: bold, a coloured code line and list bullets;
+  3. checks the reply's styles in `capture-pane -e`: bold, a coloured code line and list bullets; the code block's
+     fences are a numbered line and a closing line, with nothing before the code (spec 068), and `/copy 1` copies it;
   4. checks that the status line is on the last row and nothing else is;
   5. resizes the window and checks that the status line moved to the new last row;
   6. sends Ctrl-D and checks that jharness exited 0.
+
+At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
+above the status line until `/answer` answers it.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
 Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
@@ -130,6 +134,16 @@ def check_size(args, w, h, tmp):
             fails.append("the code line isn't coloured")
         if "**" in SGR.sub("", styled).replace("```", ""):
             fails.append("raw ** left in the reply")
+        plain = capture(False).split("\n")
+        if not any(l.startswith("── code 1 · java ─") for l in plain):
+            fails.append("no numbered line for the code block")
+        if not any(l.startswith("int answer = 42;") for l in plain):
+            fails.append("something is printed before the code")
+        if any(l.startswith("```") for l in plain):
+            fails.append("a raw fence is shown")
+        tmux("send-keys", "-t", "t", "/copy 1", "Enter")
+        if not wait_for("copied code 1 (1 line)", 5):
+            fails.append("/copy 1 didn't copy")
         status_row_ok(h, fails, "%dx%d" % (w, h))
         # A resize: wider and taller, then narrower and shorter.
         for nw, nh in ((w + 20, h + 6), (max(40, w - 20), max(12, h - 6))):
@@ -147,6 +161,66 @@ def check_size(args, w, h, tmp):
         elif dead[1:] != ["0"]:
             fails.append("jharness exited %s" % " ".join(dead[1:]))
         save(args.out, "exit", w, h)
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
+WAITING = [
+    # The main agent starts a background subagent and waits in its step until the subagent's question waits.
+    "```js\napi.spawnAgent({task: 'save c', background: true});\n"
+    "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+    "JSON.parse(api.agents())[0].status\n```",
+    "```js\napi.writeFile('c.txt', 'saved')\n```",
+    "Started it.",
+    "Saved c.txt.",
+    "Noted.",
+]
+
+
+def check_waiting(args, w, h, tmp):
+    """Spec 068: a background subagent's question shows in a row above the status line until it is answered."""
+    fails = []
+    home = os.path.join(tmp, "home-waiting")
+    ws = os.path.join(tmp, "ws-waiting")
+    os.makedirs(home)
+    os.makedirs(ws)
+    replay = os.path.join(tmp, "waiting.jsonl")
+    with open(replay, "w", encoding="utf-8") as f:
+        for r in WAITING:
+            f.write(json.dumps({"reply": r}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "t", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "t", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "t", "go", "Enter")
+        if not wait_for("? 1 waiting: sub-1 (write c.txt"):
+            save(args.out, "waiting-none", w, h)
+            return ["no row of waiting questions"]
+        time.sleep(0.5)
+        save(args.out, "waiting", w, h)
+        plain = rows(capture(False), h)
+        if not plain[h - 2].startswith("? 1 waiting: sub-1 (write c.txt"):
+            fails.append("the row isn't above the status line: %r" % plain[h - 2])
+        if not plain[h - 1].startswith("replay"):
+            fails.append("the status line isn't the last row: %r" % plain[h - 1])
+        tmux("send-keys", "-t", "t", "/answer sub-1", "Enter")
+        if not wait_for("Allow writeFile"):
+            save(args.out, "waiting-noask", w, h)
+            return fails + ["/answer didn't ask"]
+        tmux("send-keys", "-t", "t", "y", "Enter")
+        end = time.time() + 10
+        while time.time() < end and "waiting:" in capture(False):
+            time.sleep(0.2)
+        save(args.out, "waiting-answered", w, h)
+        if "waiting:" in capture(False):
+            fails.append("the row stayed after the answer")
+        tmux("send-keys", "-t", "t", "C-d")
     finally:
         tmux("kill-server", check=False)
     return fails
@@ -183,6 +257,13 @@ def main():
                 fails = [str(e)]
             failed = failed or bool(fails)
             print("tui %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        w, h = sizes[0]
+        try:
+            fails = check_waiting(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("waiting row %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

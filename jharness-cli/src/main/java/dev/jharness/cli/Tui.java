@@ -2,6 +2,7 @@ package dev.jharness.cli;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -47,6 +48,7 @@ final class Tui {
               /commands       list your slash commands from ~/.jharness/commands/ and the project's .jharness/commands/
               /compact        summarize the conversation now to free context
               /context        show how full the model's context is
+              /copy [N|code]  copy the last reply, code block N or the last code block to the clipboard
               /diff           show the last turn's file changes
               /events         show the event level and the session log file
               /events LEVEL   show none, steps or all events
@@ -169,6 +171,12 @@ final class Tui {
         this.raw = new PrintWriter(above, false);
         this.out = new PrintWriter(new TerminalSafe.SafeWriter(raw), false);
         this.styler = Styler.forTerminal(terminal, env);
+        this.styler.width(() -> terminal.getWidth() > 1 ? terminal.getWidth() : 80);
+        copyChoices = () -> {
+            List<String> c = new java.util.ArrayList<>(List.of("code"));
+            styler.blocks().reversed().forEach(b -> c.add(String.valueOf(b.number())));
+            return c;
+        };
         if (live) {
             multiLine();
             escKey();
@@ -238,6 +246,9 @@ final class Tui {
             case "/stop" -> {
                 return n == 0 ? plus(subagentNames(s), "all") : List.of();
             }
+            case "/copy" -> {
+                return n == 0 ? copyChoices.get() : List.of();
+            }
             case "/switch" -> {
                 return n == 0 ? java.util.stream.Stream.concat(java.util.stream.Stream.of("main"), subagentNames(s).stream()).toList() : List.of();
             }
@@ -288,6 +299,8 @@ final class Tui {
 
     /** Whether the running TUI holds a main-agent question (spec 055), for Tab completion. */
     private static volatile java.util.function.BooleanSupplier mainHeld = () -> false;
+    /** {@code /copy}'s choices (spec 068): {@code code}, then the kept code blocks' numbers, newest first. */
+    private static volatile java.util.function.Supplier<List<String>> copyChoices = List::of;
 
     /** The hosts, suffixes and ranges named in both rules files, for {@code /network remove}. */
     private static List<String> ruleTargets(Session s) {
@@ -566,12 +579,13 @@ final class Tui {
 
     private void startStatus(Session session) {
         List<String> items = session.settings().ui().statusLine();
-        if (terminal.getType().startsWith("dumb") || items.isEmpty()) {
+        // Spec 068: with ui.statusLine off the status area still starts, for the row of waiting questions; its line is empty.
+        if (terminal.getType().startsWith("dumb")) {
             return;
         }
         StatusScript script = null;
         try {
-            script = StatusScript.load(session.home(), session.settings().sandbox());
+            script = items.isEmpty() ? null : StatusScript.load(session.home(), session.settings().sandbox());
         } catch (IOException | RuntimeException e) {
             String why = "~/.jharness/statusline.js " + e.getMessage();
             session.bus().publish(dev.jharness.events.Origin.main(0), "statusline.failed",
@@ -707,8 +721,19 @@ final class Tui {
 
     /** Draws the status line: through a widget while the prompt reads (JLine's lock), else under this TUI's lock. */
     private void paintStatus(String text) {
-        AttributedString line = styler.color() ? new AttributedString(text, AttributedStyle.DEFAULT.faint()) : new AttributedString(text);
-        statusLines = List.of(line);
+        List<AttributedString> lines = new java.util.ArrayList<>(2);
+        StatusLine sl = statusLine;
+        String row = sl == null ? null : sl.state.waitingRow(terminal.getWidth());
+        if (row != null) {
+            // Spec 068: the waiting questions, in the warning color, above the status line.
+            String r = TerminalSafe.escape(row);
+            lines.add(styler.color() ? new AttributedString(r, AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
+                    : new AttributedString(r));
+        }
+        if (!text.isEmpty()) {
+            lines.add(styler.color() ? new AttributedString(text, AttributedStyle.DEFAULT.faint()) : new AttributedString(text));
+        }
+        statusLines = List.copyOf(lines);
         if (reader.isReading()) {
             try {
                 reader.callWidget("jharness-status");
@@ -981,6 +1006,9 @@ final class Tui {
     }
 
     private void ended(TurnResult r) {
+        if (r.reply() != null && !r.reply().isBlank()) {
+            lastReply = r.reply();
+        }
         out.println();
         if (!r.stopReason().equals("done")) {
             raw.println(styler.error("[" + r.stopReason() + (r.error() == null ? "" : ": " + r.error()) + "]"));
@@ -1430,6 +1458,7 @@ final class Tui {
                 }
                 h.forEach(out::println);
             }
+            case "/copy" -> copy(parts.length > 1 ? parts[1].strip() : "");
             case "/thinking" -> {
                 showThinking = !showThinking;
                 out.println("Thinking: " + (showThinking ? "shown" : "hidden"));
@@ -1824,6 +1853,63 @@ final class Tui {
         }
     }
 
+    /** The last reply's Markdown, for {@code /copy} (spec 068). */
+    private volatile String lastReply;
+
+    /** The most {@code /copy} sends; terminals cap OSC 52 too. */
+    static final int COPY_MAX_BYTES = 1_000_000;
+
+    /**
+     * {@code /copy}, {@code /copy N}, {@code /copy code} (spec 068): puts the text on the clipboard with OSC 52, which the
+     * terminal handles, so it reaches the user's own clipboard over SSH too.
+     */
+    private void copy(String arg) {
+        String text;
+        String what;
+        List<Styler.Block> kept = styler.blocks();
+        if (arg.isEmpty()) {
+            text = lastReply;
+            what = "the last reply";
+            if (text == null) {
+                out.println("No reply to copy yet.");
+                return;
+            }
+        } else if (arg.equals("code")) {
+            if (kept.isEmpty()) {
+                out.println("No code block to copy yet.");
+                return;
+            }
+            Styler.Block b = kept.getLast();
+            text = b.text();
+            what = "code " + b.number();
+        } else if (arg.matches("\\d{1,9}")) {
+            int n = Integer.parseInt(arg);
+            Styler.Block b = kept.stream().filter(x -> x.number() == n).findFirst().orElse(null);
+            if (b == null) {
+                out.println(kept.isEmpty() || n > kept.getLast().number() ? "There is no code block " + n + "."
+                        : "Code block " + n + " is gone: /copy keeps the last " + Styler.KEPT_BLOCKS + " blocks.");
+                return;
+            }
+            text = b.text();
+            what = "code " + n;
+        } else {
+            out.println("Usage: /copy [N|code]");
+            return;
+        }
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > COPY_MAX_BYTES) {
+            out.println(String.format("Too long to copy: %,d bytes; the most is %,d.", bytes.length, COPY_MAX_BYTES));
+            return;
+        }
+        out.flush();
+        PrintWriter w = terminal.writer();
+        w.print("\u001b]52;c;" + java.util.Base64.getEncoder().encodeToString(bytes) + "\u0007");
+        w.flush();
+        long lines = text.isEmpty() ? 0 : text.chars().filter(c -> c == '\n').count() + (text.endsWith("\n") ? 0 : 1);
+        raw.println(styler.dim("▸ copied " + what + " (" + lines + (lines == 1 ? " line)" : " lines)")));
+        out.flush();
+    }
+
     /** {@code /stop NAME} and {@code /stop all} (spec 027 AC-08). */
     private void stop(Session session, String name) {
         if (name.isEmpty()) {
@@ -1903,7 +1989,7 @@ final class Tui {
             }
             case "question.waiting" -> {
                 // Spec 067: on the main chat the question shows at once; the notice is for when the prompt talks to a subagent.
-                if (talking != null) {
+                if (talking != null && status == null) {
                     raw.println(styler.error(TerminalSafe.escape("▸ the main agent is waiting for you: "
                             + e.body().get("summary").asText() + " (/answer main to answer; Esc stops the turn)")));
                 }
@@ -2014,9 +2100,29 @@ final class Tui {
             }
         }
         if (events.equals("all")) {
-            raw.println(styler.dim("· " + e.type() + " " + e.body()));
+            raw.println(styler.dim(eventLine(e)));
         }
         out.flush();
+    }
+
+    /**
+     * One event as a line for {@code /events all}: its agent, type and body (spec 068). A response's thinking shows as its
+     * length; streamed chunks never get here.
+     */
+    static String eventLine(Event e) {
+        com.fasterxml.jackson.databind.JsonNode body = e.body();
+        if (e.type().equals("model.completed") && body.has("thinking")) {
+            var b = ((com.fasterxml.jackson.databind.node.ObjectNode) body).deepCopy();
+            b.remove("thinking");
+            b.remove("thinkingCut");
+            body = b;
+        }
+        return "· [" + e.agent() + "] " + e.type() + " " + body;
+    }
+
+    /** Streamed chunks of a reply or of thinking (spec 068): never an event line. */
+    static boolean streamed(Event e) {
+        return e.type().equals("model.delta") || e.type().equals("model.thinking_delta");
     }
 
     /** A todo list as lines: done, in progress and pending marks (spec 036). */
@@ -2038,6 +2144,10 @@ final class Tui {
     /** A held question (spec 033): the notice that it waits, and the line when no one answered in time. */
     private String waitingLine(Event e, String who) {
         if (e.type().equals("subagent.waiting")) {
+            if (status != null) {
+                // Spec 068: the row of waiting questions says it, as long as the question waits.
+                return null;
+            }
             return styler.error("▸ " + who + "is waiting for you: " + e.body().get("summary").asText() + " (/answer " + e.agent() + " to answer)");
         }
         String outcome = e.body().get("outcome").asText();
@@ -2061,7 +2171,7 @@ final class Tui {
                 yield stop.equals("done") ? styler.step(t) : styler.error(t);
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
-            default -> events.equals("all") ? styler.dim("· " + who + e.type() + " " + e.body()) : null;
+            default -> events.equals("all") && !streamed(e) ? styler.dim(eventLine(e)) : null;
         };
         if (text == null || events.equals("none") && !e.type().equals("subagent.completed") && !e.type().startsWith("subagent.wait")) {
             return;
