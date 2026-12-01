@@ -20,7 +20,7 @@ Rules that hold for all of them:
 
 ## Custom agents
 
-A custom agent is a folder with up to three files. Start one with `jharness --agent NAME`; `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
+A custom agent is a folder with up to three files. Start one with `jharness --agent NAME`, or in the background on a task with `/a-NAME TASK` (its reply goes to you, not the main agent); `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
 
 | File | Holds |
 | --- | --- |

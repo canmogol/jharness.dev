@@ -331,6 +331,27 @@ final class SubagentRunner implements Subagents {
 
     @Override
     public String spawn(ObjectNode req) throws Exception {
+        return spawn(req, false);
+    }
+
+    /**
+     * {@code /a-NAME TASK} (spec 072): the user starts a custom agent as a background subagent. Its reply goes to the user,
+     * not the main agent; the per-turn limit is the model's and doesn't apply, the running limit does.
+     *
+     * @return the subagent's name
+     */
+    String startForUser(String agent, String task) throws Exception {
+        ObjectNode req = Json.object().put("task", task).put("agent", agent).put("background", true);
+        return Json.parse(spawn(req, true)).path("agent").asText();
+    }
+
+    /** Spec 072: the reply of a finished subagent, or null while it runs. */
+    String reply(String name) {
+        Run r = find(name);
+        return r.running() ? null : r.reply;
+    }
+
+    private String spawn(ObjectNode req, boolean byUser) throws Exception {
         for (var it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
             if (!FIELDS.contains(f)) {
@@ -385,11 +406,11 @@ final class SubagentRunner implements Subagents {
         int running = settings.agent().subagentsRunning();
         if (background && runs.stream().filter(x -> x.background && x.running()).count() >= running) {
             throw new IllegalArgumentException(running + " background subagents are running, the most at once (agent.subagentsRunning); "
-                    + "end your turn, and start this one when one of them has finished");
+                    + (byUser ? "start this one when one of them has finished" : "end your turn, and start this one when one of them has finished"));
         }
         int turn = parentTurns.current();
         int most = settings.agent().subagentsPerTurn();
-        if (perTurn.computeIfAbsent(turn, t -> new AtomicInteger()).incrementAndGet() > most) {
+        if (!byUser && perTurn.computeIfAbsent(turn, t -> new AtomicInteger()).incrementAndGet() > most) {
             throw new IllegalArgumentException("this turn already started " + most + " subagents, the most one turn may (agent.subagentsPerTurn)");
         }
         String name = "sub-" + started.incrementAndGet();
@@ -433,10 +454,12 @@ final class SubagentRunner implements Subagents {
             }
         };
         run.mode = modeLimit;
+        // Spec 072: a run the user started is never delivered to the main agent; its reply is the user's.
+        run.collected = byUser;
         runs.add(run);
         bus.publish(turns.get(), "subagent.started", Json.object().put("task", task.length() > 2000 ? task.substring(0, 2000) + "…" : task)
                 .put("customAgent", run.customAgent).put("model", run.model).put("maxSteps", steps).put("background", background)
-                .put("mode", modeOf(run)));
+                .put("mode", modeOf(run)).put("by", byUser ? "user" : "agent"));
         AgentDefinition d = def;
         if (!background) {
             run.collected = true;
@@ -509,13 +532,15 @@ final class SubagentRunner implements Subagents {
         if (r.error() != null) {
             done.put("error", r.error());
         }
-        bus.publish(turns.get(), "subagent.completed", done);
         String reply = r.reply() == null ? "" : r.reply();
         int max = parentLoop.resultChars();
         if (reply.length() > max) {
             reply = "[" + (reply.length() - max) + " characters cut]\n" + reply.substring(reply.length() - max);
         }
         run.reply = reply;
+        // Spec 072: the reply and status are set before the event, so a listener (the TUI) can read them.
+        run.status = stop;
+        bus.publish(turns.get(), "subagent.completed", done);
         ObjectNode out = Json.object().put("agent", run.name).put("status", stop).put("reply", reply).put("stopReason", stop).put("steps", r.steps());
         if (r.error() != null) {
             out.put("error", r.error());

@@ -49,9 +49,17 @@ final class Styler {
     private String blockLang;
     private StringBuilder block;
     private java.util.function.IntSupplier width = () -> 80;
+    /** Spec 072: false for text other than the session's own replies, whose blocks {@code /copy} doesn't number. */
+    private boolean numbered = true;
 
     Styler(boolean color) {
         this.color = color;
+    }
+
+    /** Spec 072: code blocks without numbers, as {@code ── java ───}. */
+    Styler unnumbered() {
+        numbered = false;
+        return this;
     }
 
     /** The terminal's width, for the lines that replace a code block's fences (spec 068). */
@@ -105,7 +113,7 @@ final class Styler {
 
     /** The line that replaces an opening fence: {@code ── code 3 · java ───…}, one column short of the width. */
     private String openLine(int n, String lang) {
-        String head = "── code " + n + (lang.isEmpty() ? "" : " · " + lang) + " ";
+        String head = numbered ? "── code " + n + (lang.isEmpty() ? "" : " · " + lang) + " " : "── " + (lang.isEmpty() ? "" : lang + " ");
         return head + "─".repeat(Math.max(3, width.getAsInt() - 1 - head.length()));
     }
 

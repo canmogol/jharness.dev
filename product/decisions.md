@@ -115,6 +115,7 @@ Last updated: 2026-12-01
 | D-102 | Modes and commands: `/mode` and Shift+Tab; `bypass` renamed `auto`; the model told of mode changes and `api.mode()`; stricter-only subagent modes; `api.commands`, `saveCommand` and `deleteCommand` (always asked); `/c-NAME` commands; `/extensions` (changes D-041, D-074) | Accepted |
 | D-103 | Alt+Backspace stops at `/`: JLine's word characters without `/`; the command list stays on Tab | Accepted |
 | D-104 | `/plan` removed (`/mode plan` and Shift+Tab do it); no `[plan]` in the prompt, the status line shows the mode (changes D-075) | Accepted |
+| D-105 | `/a-NAME TASK` starts a custom agent as a background subagent whose reply goes to the user only; a custom agent's name stands for its subagent in `/follow`, `/switch`, `/stop`, `/answer` and `/agents` | Accepted |
 
 ---
 
@@ -1819,6 +1820,23 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-105 — Starting custom agents: /a-NAME TASK
+
+**Decision.** Spec 072.
+
+- **Start.** `/a-NAME TASK` starts the custom agent NAME on TASK as a background subagent, always in the background so the prompt stays free. Its prompt, tools, model and mode apply; the running limit (`agent.subagentsRunning`) applies, the model's per-turn limit doesn't. `subagent.started` records `by: user`.
+- **Reply.** When it finishes, its reply shows to the user, as `/follow` would show it. It is never given to the main agent, and no main turn starts for it.
+- **Names.** `/follow`, `/switch`, `/stop`, `/answer` and `/agents` take a custom agent's name: the subagent running as it, else the latest one that ran as it. With two or more running, the command lists their `sub-N` names and asks for one.
+- **Discovery.** `/a-` and Tab list the custom agents with their descriptions; `/help` lists them under "Your agents".
+
+**Why.** The user's request (2026-12-01): start the agents they write as easily as their commands, with the same kind of prefix.
+
+**Rejected.** `/a-NAME` with no task, switching the prompt to it (that's `/a-NAME TASK` then `/switch NAME`). Switching the main agent to a custom agent mid-session (its prompt and tools would replace the main agent's in the middle of a conversation). Giving the reply to the main agent (the user started it). A foreground run (it would take the prompt, D-088).
+
+**Source.** User request and choices, 2026-12-01. Specifying 072-start-custom-agents.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -1938,6 +1956,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q111 | How should modes switch, can a subagent have its own mode, and can the model write slash commands? | `/mode` and Shift+Tab (without `auto`); `bypass` becomes `auto`; a subagent only stricter; the model saves commands after the user's yes, as `/c-NAME`; `/extensions` replaces four list commands | Modes changed only at start; the `/` menu grew with every command; writing commands by hand was slow | D-102 |
 | Q112 | Should Alt+Backspace stop at `/`, and should a lone `/` show the commands? | Yes, it stops at `/`; the list stays on Tab | "delete the word up to the `/` character" (user, 2026-12-01) | D-103 |
 | Q113 | Keep `/plan`, and should the input line show the mode? | Remove `/plan`; remove `[plan]` from the input line, and leave the mode to the status line | One command per action, and one place for the mode | D-104 |
+| Q114 | Should the user start custom agents with a prefix, as `/c-` for commands, and where does the reply go? | `/a-NAME TASK`, always in the background; the reply goes to the user only; `/follow jack` and the like take the agent's name | Custom agents couldn't be started from the TUI | D-105 |
 
 ---
 
