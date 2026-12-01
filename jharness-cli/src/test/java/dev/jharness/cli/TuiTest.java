@@ -641,14 +641,18 @@ class TuiTest {
     void shiftTabCyclesTheMode() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws69b"));
         Tui tui = new Tui(xterm("hel\u001b[Z\u001b[Zlo\r/exit\r"), null, java.util.Map.of());
+        Path log;
         try (Session session = replaySession(tmp.resolve("home69b"), ws, "{}", tui, "hi there")) {
+            log = session.logPath();
             tui.run(session);
             assertEquals("plan", session.permissionMode(), "ask → accept-edits → plan");
         }
         String sc = screen();
         assertTrue(sc.contains("▸ mode accept-edits"), sc);
         assertTrue(sc.contains("▸ plan mode on"), sc);
-        assertTrue(sc.contains("hi there"), "the typed hello was sent: " + sc);
+        // The turn may still run when /exit stops it, so the sent prompt is read from the log, not the screen.
+        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
+                && e.get("prompt").asText().equals("hello")), "what was typed stayed and was sent");
     }
 
     /** Spec 068 AC-04: /copy sends OSC 52 with the block or the reply as the model wrote it. */
