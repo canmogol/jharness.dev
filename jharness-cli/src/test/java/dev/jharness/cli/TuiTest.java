@@ -477,7 +477,7 @@ class TuiTest {
     @Test
     void clearEmptiesTheConversation() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws64"));
-        Tui tui = new Tui(terminal("write it\n/plan\n/clear\n/clear\n/undo\n/exit\n"), null);
+        Tui tui = new Tui(terminal("write it\n/mode plan\n/clear\n/clear\n/undo\n/exit\n"), null);
         try (Session session = replaySession(tmp.resolve("home64"), ws, "{\"permissions\": {\"mode\": \"auto\"}}", tui,
                 "```js\napi.writeFile('a.txt', 'kept')\n```", "Wrote it.")) {
             tui.run(session);
@@ -558,11 +558,11 @@ class TuiTest {
         assertTrue(sc.contains("Unknown command /c-nope"), sc);
     }
 
-    /** Spec 036: /plan, the [plan] prompt, a proposed plan approved by the user, and the todo list. */
+    /** Spec 036: plan mode (spec 071: /mode plan, no [plan] prompt), a proposed plan approved by the user, and the todo list. */
     @Test
     void planModeAndTodos() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws36"));
-        Tui tui = new Tui(terminal("/todos\n/plan\nplan the change\ny\n/todos\n/exit\n"), null);
+        Tui tui = new Tui(terminal("/todos\n/mode plan\nplan the change\ny\n/todos\n/plan\n/exit\n"), null);
         try (Session session = replaySession(tmp.resolve("home36"), ws, "{}", tui,
                 "```js\napi.todos([{text: 'read the code', status: 'done'}, {text: 'write the plan', status: 'in_progress'}, 'carry it out']);\n"
                         + "JSON.parse(api.proposePlan('1. **Edit** a.txt\\n2. Run the tests')).approved\n```",
@@ -572,8 +572,10 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("No todo list yet."), sc);
-        assertTrue(sc.contains("Plan mode is on: the agent can read but not change anything"), sc);
-        assertTrue(sc.contains("[plan] > plan the change"), "the prompt says plan mode is on: " + sc);
+        assertTrue(sc.contains("▸ plan mode on"), sc);
+        assertTrue(sc.contains("\n> plan the change"), "spec 071: no [plan] in the prompt: " + sc);
+        assertFalse(sc.contains("[plan]"), sc);
+        assertTrue(sc.contains("Unknown command /plan"), "spec 071: /plan is gone: " + sc);
         assertTrue(sc.contains("▸ todos (1/3 done)") && sc.contains("✓ read the code") && sc.contains("▸ write the plan") && sc.contains("☐ carry it out"), sc);
         assertTrue(sc.contains("▸ Plan:") && sc.contains("1. **Edit** a.txt") && sc.contains("2. Run the tests"), sc);
         assertTrue(sc.contains("Leave plan mode and carry out this plan? [y] yes  [n] no, keep planning: y"), sc);
@@ -641,13 +643,13 @@ class TuiTest {
     void altBackspaceStopsAtSlash() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws70"));
         String del = "\u001b\u007f";
-        // "/mode ask" less "ask" and "mode" is "/", and "plan" makes "/plan"; the path loses "App.java" and "main/".
-        Tui tui = new Tui(xterm("/mode ask" + del + del + "plan\r@src/main/App.java" + del + del + "x\r/mode ask" + del + del + del + "hello\r/exit\r"), null, java.util.Map.of());
+        // "/mode ask" less "ask" and "mode" is "/", and "mode plan" makes "/mode plan"; the path loses "App.java" and "main/".
+        Tui tui = new Tui(xterm("/mode ask" + del + del + "mode plan\r@src/main/App.java" + del + del + "x\r/mode ask" + del + del + del + "hello\r/exit\r"), null, java.util.Map.of());
         Path log;
         try (Session session = replaySession(tmp.resolve("home70"), ws, "{}", tui, "ok", "ok")) {
             log = session.logPath();
             tui.run(session);
-            assertTrue(session.planMode(), "/plan ran: " + screen());
+            assertTrue(session.planMode(), "/mode plan ran: " + screen());
         }
         assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
                 && e.get("prompt").asText().equals("@src/x")), "the path went back one folder at a time");
@@ -778,7 +780,7 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/network", "/plan", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
+                "/mode", "/model", "/network", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
         assertTrue(Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view") && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"), Tui.HELP);

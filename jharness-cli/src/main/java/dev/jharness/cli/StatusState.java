@@ -220,7 +220,7 @@ final class StatusState {
                 case "context" -> contextWindow <= 0 ? null
                         : (contextEstimated ? "~" : "") + Math.round(100.0 * contextTokens / contextWindow) + "% of " + kilo(contextWindow);
                 case "agent" -> agent;
-                case "mode" -> plan ? "[plan]" : mode;
+                case "mode" -> plan ? "plan" : mode;
                 case "agents" -> {
                     long subHeld = agents.values().stream().filter(x -> x).count();
                     long running = agents.size() - subHeld;
