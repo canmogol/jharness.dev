@@ -143,6 +143,9 @@ interface SpawnRequest {
   /** A model profile name from api.models(); default: the custom agent's model, else the session's. */
   model?: string;
   maxSteps?: number;
+  /** "plan" (read-only), "ask", "accept-edits" or "auto". The subagent runs in the stricter of this and the
+   *  user's mode, so it can only be stricter; plan makes a read-only helper that never asks the user. */
+  mode?: "plan" | "ask" | "accept-edits" | "auto";
   /** true: return {"agent", "status": "running"} at once and run on its own; end your turn, and its
    *  result starts a new turn of yours when it finishes. */
   background?: boolean;
@@ -154,7 +157,7 @@ interface SpawnRequest {
  *   {"agent": string, "status": "running"}. */
 type SpawnResultJson = string;
 
-/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean,
+/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": "plan" | "ask" | "accept-edits" | "auto",
  *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number}] */
 type AgentsJson = string;
 
@@ -185,6 +188,31 @@ type TodosJson = string;
 /** {"approved": boolean} */
 type PlanResultJson = string;
 
+/** {"mode": "ask" | "accept-edits" | "plan" | "auto"}: ask asks the user before every change; accept-edits runs
+ *  file edits and file deletes without asking; plan refuses every change; auto runs changes without asking. */
+type ModeJson = string;
+
+/** [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}]
+ *   — command is what the user types, /c-NAME; a file that didn't load is listed as {"file": string, "error": string} */
+type CommandsJson = string;
+
+/**
+ * name: lower-case letters, digits and "-", starting with a letter; the user types /c-NAME.
+ * text: the file's content. kind "md" (default): a prompt, where $ARGUMENTS becomes what the user types after the
+ * command, with optional front matter (---, description: …, args: a, b, ---). kind "js": defines run(args), which may
+ * call the api and returns a prompt string, {prompt}, {print: text} or nothing; const description = "…" describes it.
+ * scope "project" (default): .jharness/commands/ in this project, only when the user trusts it; "user": ~/.jharness/commands/.
+ */
+interface CommandRequest {
+  name: string;
+  text: string;
+  kind?: "md" | "js";
+  scope?: "project" | "user";
+}
+
+/** {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+type CommandResultJson = string;
+
 /** type must start with "agent." or "custom."; at most 64 KB */
 interface AgentEvent {
   type: string;
@@ -211,7 +239,7 @@ declare const api: {
   /** Deletes one file in the workspace. Needs approval like writeFile; /undo brings it back. Not for folders. */
   deleteFile(path: string): DeleteFileResultJson;
   /**
-   * Deletes a folder and everything in it. Always asks the user unless a saved rule or bypass mode allows it.
+   * Deletes a folder and everything in it. Always asks the user unless a saved rule or auto mode allows it.
    * Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files, files over
    * 10 MB or more than 1,000 files. /undo brings the files back.
    */
@@ -270,6 +298,17 @@ declare const api: {
    * keep planning and ask what to change.
    */
   proposePlan(plan: string): PlanResultJson;
+  /** The permission mode your calls are decided in; the user can change it at any time. */
+  mode(): ModeJson;
+  /** The user's slash commands. */
+  commands(): CommandsJson;
+  /**
+   * Creates or replaces a slash command. Always asks the user, showing the whole file; the user may say no.
+   * The command works at once as /c-NAME. At most 64 KB; a JS command must load.
+   */
+  saveCommand(request: CommandRequest): CommandResultJson;
+  /** Deletes a slash command, by name or {name, scope}. Always asks the user. */
+  deleteCommand(request: { name: string; scope?: "project" | "user" } | string): CommandResultJson;
   /** Records an event in the session log; returns its id. */
   emit(event: AgentEvent | string): string;
 };

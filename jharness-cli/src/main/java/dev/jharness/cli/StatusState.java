@@ -107,6 +107,10 @@ final class StatusState {
                 provider = b.path("provider").asText(provider);
                 model = b.path("model").asText(model);
             }
+            case "permission.mode" -> {
+                mode = b.path("mode").asText(mode);
+                plan = mode.equals("plan");
+            }
             case "plan.mode" -> {
                 // The mode itself is read from the session at each refresh.
                 plan = b.path("plan").asBoolean();

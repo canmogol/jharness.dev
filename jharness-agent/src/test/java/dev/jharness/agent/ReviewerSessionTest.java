@@ -94,7 +94,7 @@ class ReviewerSessionTest {
 
     @Test
     void aConfidentReviewerKeepsBypassMode() throws Exception {
-        run(settings("bypass", ""), Prompter.Answer.DENY, "Write hello to a.txt", js("api.writeFile('a.txt', 'hello'); 'ok'"), "done");
+        run(settings("auto", ""), Prompter.Answer.DENY, "Write hello to a.txt", js("api.writeFile('a.txt', 'hello'); 'ok'"), "done");
         assertEquals("hello", Files.readString(ws.resolve("a.txt")));
         assertTrue(asked.isEmpty());
         assertEquals(1, reviewed.size(), "reached through the proxy without a network rule");
@@ -108,7 +108,7 @@ class ReviewerSessionTest {
     @Test
     void anUnsureReviewerAsksEvenInBypassMode() throws Exception {
         noul = 0.5;
-        run(settings("bypass", ""), Prompter.Answer.DENY, "Read a.txt", js("try { api.writeFile('a.txt', 'x'); 'written' } catch (e) { e.message }"), "done");
+        run(settings("auto", ""), Prompter.Answer.DENY, "Read a.txt", js("try { api.writeFile('a.txt', 'x'); 'written' } catch (e) { e.message }"), "done");
         assertFalse(Files.exists(ws.resolve("a.txt")));
         assertEquals(List.of("write a.txt (1 byte) [review]"), asked.stream().map(a -> a.replace("bytes", "byte")).toList());
     }
@@ -131,7 +131,7 @@ class ReviewerSessionTest {
 
     @Test
     void aSubagentsActionCarriesItsTask() throws Exception {
-        run(settings("bypass", ""), Prompter.Answer.DENY, "Make b.txt",
+        run(settings("auto", ""), Prompter.Answer.DENY, "Make b.txt",
                 js("JSON.parse(api.spawnAgent({task: 'Write b.txt with the word hi'})).reply"),
                 js("api.writeFile('b.txt', 'hi'); 'ok'"), "sub done", "done");
         assertEquals("hi", Files.readString(ws.resolve("b.txt")));

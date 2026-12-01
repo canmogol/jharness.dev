@@ -34,7 +34,7 @@ Spec: `../specs/001-p0-spike/`
 - [x] `api`: readContext, readFile, writeFile, editFile, listFiles, grep, git, emit
 - [x] `ProcessRunner` with git and `rg` (search), Java search fallback when `rg` is missing
 - [x] `api.d.ts` and examples in the system prompt
-- [x] Permissions: ask, accept-edits, read-only (plan), bypass; permanent approvals per project
+- [x] Permissions: ask, accept-edits, read-only (plan), bypass (now auto, D-102); permanent approvals per project
 - [x] Approvals inside a running JS block (watchdog pauses while waiting)
 - [x] Project trust prompt
 - [x] Checkpoints, `/undo`, `/rewind`; diff review; Esc to interrupt
@@ -125,6 +125,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Compaction for thinking models; the context window from the server (D-099, spec 066)
 - [x] TUI polish: a line above the input, the agent in the status line, questions at once (D-100, spec 067)
 - [x] TUI polish 2: no streamed chunks as event lines, a row of waiting questions, numbered code blocks and `/copy` (D-101, spec 068)
+- [ ] Modes and commands: `/mode`, Shift+Tab, `auto`, stricter subagent modes, commands the model writes, `/c-NAME`, `/extensions` (D-102, spec 069)
 
 **Gate:** v0.1 tagged; signed binaries for Linux and macOS; the manual browser and terminal checks pass on both (D-086, `docs/manual-checks.md`).
 

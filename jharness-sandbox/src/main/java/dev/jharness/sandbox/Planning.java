@@ -1,6 +1,11 @@
 package dev.jharness.sandbox;
 
-/** {@code api.todos} and {@code api.proposePlan} (spec 036, D-075); the agent module implements it. */
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * {@code api.todos} and {@code api.proposePlan} (spec 036, D-075); {@code api.mode}, {@code api.commands},
+ * {@code api.saveCommand} and {@code api.deleteCommand} (spec 069). The agent module implements it.
+ */
 public interface Planning {
 
     /** Sets the agent's todo list when {@code json} is a list, and returns the list as JSON. */
@@ -8,4 +13,28 @@ public interface Planning {
 
     /** In plan mode: shows the plan and asks the user whether to leave plan mode and carry it out. */
     String proposePlan(String agent, String plan);
+
+    /** The permission mode the agent's calls are decided in, as {@code {"mode": M}}. */
+    default String mode(String agent) {
+        throw new IllegalArgumentException("mode is not available in this session");
+    }
+
+    /** The slash commands, as a JSON array. */
+    default String commands() {
+        throw new IllegalArgumentException("commands is not available in this session");
+    }
+
+    /**
+     * Checks a save ({@code delete} false) or delete request, before the user is asked; throws for a bad one.
+     *
+     * @return the question's {@code summary}, and {@code path}, {@code name}, {@code scope} and {@code text} for its detail
+     */
+    default ObjectNode commandChange(String json, boolean delete) {
+        throw new IllegalArgumentException("commands can't be changed in this session");
+    }
+
+    /** Makes a change {@link #commandChange} checked, after the user's yes; returns the result as JSON. */
+    default String applyCommandChange(String json, boolean delete) throws Exception {
+        throw new IllegalArgumentException("commands can't be changed in this session");
+    }
 }

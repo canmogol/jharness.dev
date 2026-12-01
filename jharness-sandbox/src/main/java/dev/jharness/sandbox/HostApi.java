@@ -841,6 +841,52 @@ public final class HostApi {
                 () -> s.planning().todos(agent, json));
     }
 
+    /** {@code api.mode()} (spec 069): the permission mode this agent's calls are decided in. */
+    @HostAccess.Export
+    public String mode() {
+        if (s.planning() == null) {
+            return reject("mode", new IllegalArgumentException("mode is not available in this session"));
+        }
+        String agent = s.origin().get().agent();
+        return call("mode", Operation.Kind.READ, "read the permission mode", Json.object(), () -> s.planning().mode(agent));
+    }
+
+    /** {@code api.commands()} (spec 069): the slash commands. */
+    @HostAccess.Export
+    public String commands() {
+        if (s.planning() == null) {
+            return reject("commands", new IllegalArgumentException("commands is not available in this session"));
+        }
+        return call("commands", Operation.Kind.READ, "list slash commands", Json.object(), () -> s.planning().commands());
+    }
+
+    /** {@code api.saveCommand(request)} (spec 069): always asks, showing the whole file. */
+    @HostAccess.Export
+    public String saveCommand(String json) {
+        return changeCommand("saveCommand", json, false);
+    }
+
+    /** {@code api.deleteCommand(request)} (spec 069): always asks. */
+    @HostAccess.Export
+    public String deleteCommand(String json) {
+        return changeCommand("deleteCommand", json, true);
+    }
+
+    private String changeCommand(String api, String json, boolean delete) {
+        if (s.planning() == null) {
+            return reject(api, new IllegalArgumentException(api + " is not available in this session"));
+        }
+        ObjectNode change;
+        try {
+            // A JS command is loaded once to check it, which may take a moment; outside this run's clock.
+            change = outsideRunClock(() -> s.planning().commandChange(json, delete));
+        } catch (RuntimeException e) {
+            return reject(api, e);
+        }
+        String summary = change.remove("summary").asText();
+        return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete));
+    }
+
     /** {@code api.proposePlan(text)} (spec 036): in plan mode, asks the user to approve the plan. */
     @HostAccess.Export
     public String proposePlan(String text) {

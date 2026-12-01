@@ -35,7 +35,7 @@ class LayeredSettingsTest {
                 {"model":"claude",
                  "models":{"claude":{"provider":"anthropic","model":"c-2"}},
                  "sandbox":{"main":{"sandbox.MaxCPUTime":"60s"}},
-                 "permissions":{"mode":"bypass"},
+                 "permissions":{"mode":"auto"},
                  "files":{"deny":["build/**"]}}
                 """);
     }
@@ -48,7 +48,7 @@ class LayeredSettingsTest {
         assertEquals("c-2", s.models().resolve("claude").model());
         assertEquals("qwen", s.models().resolve("local").model(), "user profiles still there");
         assertEquals("60s", s.sandbox().profile("main").values().get("sandbox.MaxCPUTime"));
-        assertEquals("bypass", s.permissions().mode());
+        assertEquals("auto", s.permissions().mode());
         assertEquals(List.of("user-secret/**", "build/**"), s.files().deny());
         assertEquals(3, s.agent().maxSteps(), "session layer wins");
         assertTrue(l.ignored().isEmpty());
@@ -61,7 +61,7 @@ class LayeredSettingsTest {
         assertEquals("local", s.models().defaultName());
         assertEquals("c-1", s.models().resolve("claude").model());
         assertEquals("20s", s.sandbox().profile("main").values().get("sandbox.MaxCPUTime"));
-        assertEquals("ask", s.permissions().mode(), "bypass from an untrusted project is ignored");
+        assertEquals("ask", s.permissions().mode(), "auto from an untrusted project is ignored");
         assertEquals(List.of("user-secret/**", "build/**"), s.files().deny(), "denies still added");
         assertEquals(List.of("model", "models.claude", "sandbox.main", "permissions.mode"), l.ignored());
     }

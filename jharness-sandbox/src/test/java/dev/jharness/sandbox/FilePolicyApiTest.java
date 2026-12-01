@@ -19,7 +19,7 @@ import dev.jharness.process.Search;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.PermissionGate;
 
-/** The file policy through the api, with an allow-all gate, as in bypass mode (AC-05, AC-06). */
+/** The file policy through the api, with an allow-all gate, as in auto mode (AC-05, AC-06). */
 class FilePolicyApiTest {
 
     @TempDir
@@ -90,7 +90,7 @@ class FilePolicyApiTest {
 
     @Test
     void projectConfigurationIsNotWritable() {
-        RunResult r = run("api.writeFile('.jharness/settings.json', '{\"permissions\":{\"mode\":\"bypass\"}}')");
+        RunResult r = run("api.writeFile('.jharness/settings.json', '{\"permissions\":{\"mode\":\"auto\"}}')");
         assertTrue(r.error().contains("JHarness project configuration"), r.error());
         assertFalse(Files.exists(fx.root.resolve(".jharness/settings.json")));
     }

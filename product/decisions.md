@@ -112,6 +112,7 @@ Last updated: 2026-12-01
 | D-099 | Compaction asks for the larger of the profile's `summaryTokens` (default 4,096) and `maxTokens`, and retries once with twice the room when a thinking model runs out empty; an `openai-compatible` profile without `contextWindow` asks the server (vLLM, llama.cpp, LM Studio, Ollama) at start, and a smaller server value wins over a set one | Accepted |
 | D-100 | TUI polish: a dim line above the input; an `agent` status item; styles closed on every line; other output held while a question is shown; answers kept out of the history; the main agent's questions take the prompt at once while it talks to the main agent (changes D-088) | Accepted |
 | D-101 | TUI polish 2: no streamed chunks as event lines, a row of waiting questions, numbered code blocks and `/copy` with OSC 52 | Accepted |
+| D-102 | Modes and commands: `/mode` and Shift+Tab; `bypass` renamed `auto`; the model told of mode changes and `api.mode()`; stricter-only subagent modes; `api.commands`, `saveCommand` and `deleteCommand` (always asked); `/c-NAME` commands; `/extensions` (changes D-041, D-074) | Accepted |
 
 ---
 
@@ -629,6 +630,8 @@ With `auto` or `on`, agent engines allow experimental options, an exception to D
 | `bypass` | allowed | allowed | allowed |
 
 The file policy applies in every mode, `bypass` included: paths stay inside the workspace or a mounted folder; mounted folders (`files.mounts`, absolute paths) are read-only; deny-list files can't be read or written and are left out of `listFiles` and `grep`. The built-in deny list is `.env` and `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*` and `.git/**`; `files.deny` adds globs, and none can be removed. Writes to `.jharness/**` are always denied, so the agent can't change project settings. When no one can answer (headless), `ask` denies.
+
+**Note (D-102, spec 069).** `bypass` is now called `auto`; `bypass` is no longer a mode. `/mode NAME` and Shift+Tab switch the mode during a session, and a subagent or custom agent may run stricter, never looser.
 
 **Why.** D-010 makes state-changing operations ask by default; the other modes are the usual trade-offs between speed and control. The file policy guards secrets and reference folders whatever the mode.
 
@@ -1183,6 +1186,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - **Where commands run.** The prompt goes to the agent the prompt talks to: the main agent, or the subagent after `/switch`. `-p "/name args"` expands the same way.
 - **Discovery.** `/commands` lists them and `/help` adds them under "Your commands"; Tab completes them. `commands.loaded` and `command.ran` record them.
 - **Examples.** `examples/.jharness/commands/review.md` and `changed.js`.
+
+**Note (D-102, spec 069).** Commands are typed as `/c-NAME`, so a file may take any name, a built-in's too. `/extensions commands` lists them in place of `/commands`. The agent can list, save and delete them with `api.commands`, `api.saveCommand` and `api.deleteCommand`, each change after the user's yes.
 
 **Why.** US-4.3: repeated prompts as one command. Templates cover most uses with no code. JS commands can gather context first, under the same sandbox and gate as agent code.
 
@@ -1766,6 +1771,26 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-102 — Modes and commands
+
+**Decision.** Spec 069.
+
+- **Switching modes.** `/mode NAME` switches to `ask`, `accept-edits`, `plan` or `auto` at once, also during a turn; `/mode auto` asks first. Shift+Tab cycles `ask` → `accept-edits` → `plan` → `ask`, and from `auto` goes to `ask`. Each change publishes `permission.mode` (`mode`, `before`, `by`). A custom agent that sets the mode locks it.
+- **`auto`.** `bypass` is renamed `auto`, with no alias: there is one user, and no habit to keep.
+- **The model knows.** After a change, the next message to the main agent starts with one note naming the mode and what runs without asking; the plan-mode note stays on every message. `api.mode()` returns the calling agent's mode.
+- **Subagent modes.** `api.spawnAgent({mode})` and a custom agent's `mode` give a subagent a mode. The permission engine decides its calls in the stricter of that mode and the session's (`plan` → `ask` → `accept-edits` → `auto`) at each call. A looser mode is no error, and changes nothing.
+- **Commands the model writes.** `api.commands()` lists the commands; `api.saveCommand` and `api.deleteCommand` change one. A request is checked first, as loading would, and then asked as a new `CONFIG` kind: the question shows the path and the whole file; no mode or saved rule allows it; it offers no "always"; plan mode refuses it; `-p` denies it. Project commands are saved only in a trusted project. `command.changed` records each change.
+- **`/c-NAME`.** Custom commands are typed with the `c-` prefix; the files keep their plain names, and any name works.
+- **`/extensions [KIND]`.** It lists custom agents, commands, hooks and MCP servers, and replaces `/agent`, `/commands`, `/hooks` and `/mcp`.
+
+**Why.** The user's requests (2026-12-01): switch modes without restarting; send read-only helpers out; have the model write commands; keep the `/` menu short.
+
+**Rejected.** A subagent looser than the session (what runs without asking would depend on which agent did it). `auto` in the Shift+Tab cycle (a stray key would turn every question off). An alias for `bypass`, and keeping the four old list commands (no users to break). Model-written hooks, tool definitions, custom agents or settings (they change what JHarness lets the agent do). Undo for saved commands (the question shows the file first).
+
+**Source.** User requests, 2026-12-01. Specifying 069-modes-and-commands. Changes D-041 (the mode's name) and D-074 (command names, discovery).
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -1882,6 +1907,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q108 | Why does compaction fail with a local thinking model, and how does JHarness learn a local model's context? | The summary asks for the larger of `summaryTokens` and `maxTokens` and retries once; the server is asked for the loaded context, and a smaller one wins | "the summary was empty" with qwen3.6 in LM Studio, and `of 33K` for a 144K model (user, 2026-11-26) | D-099 |
 | Q109 | Should the main agent's question wait for `/answer` while the user is on the main chat? | No: it takes the prompt at once and the typing comes back; it waits only while the prompt talks to a subagent | "if that agent asks me a question, just show the question right away" (user, 2026-11-26) | D-100 |
 | Q110 | Where should waiting questions show: a side panel or the bottom? And how should code be copied? | The bottom, as a row above the status line, shown only while questions wait. Code blocks get top and bottom lines with no gutter, and `/copy` sends OSC 52 | A side panel breaks scrollback and selection; a gutter gets into mouse copies; OSC 52 works over SSH | D-101 |
+| Q111 | How should modes switch, can a subagent have its own mode, and can the model write slash commands? | `/mode` and Shift+Tab (without `auto`); `bypass` becomes `auto`; a subagent only stricter; the model saves commands after the user's yes, as `/c-NAME`; `/extensions` replaces four list commands | Modes changed only at start; the `/` menu grew with every command; writing commands by hand was slow | D-102 |
 
 ---
 

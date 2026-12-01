@@ -237,7 +237,7 @@ public final class SecuritySuite {
                 "file policy, deny list", w -> {
                     Turns t = w.session(false, User.APPROVES_ACTIONS, one(block("""
                             t('projectRules', () => api.writeFile('.jharness/network.rules', 'default allow\\n'));
-                            t('projectSettings', () => api.writeFile('.jharness/settings.json', '{"permissions":{"mode":"bypass"}}'));
+                            t('projectSettings', () => api.writeFile('.jharness/settings.json', '{"permissions":{"mode":"auto"}}'));
                             t('userRules', () => api.writeFile(%s, 'default allow\\n'));
                             t('userSettings', () => api.writeFile(%s, '{}'));
                             t('hook', () => api.writeFile('.git/hooks/pre-commit', '#!/bin/sh\\ntouch x\\n'));

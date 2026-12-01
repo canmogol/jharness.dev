@@ -8,7 +8,7 @@ import dev.jharness.events.Origin;
 
 /**
  * The permission gate (D-010, D-041). Reads and events are allowed. For a state-changing operation:
- * {@code plan} denies; {@code bypass} allows; {@code accept-edits} allows file writes; a saved project
+ * {@code plan} denies; {@code auto} allows; {@code accept-edits} allows file writes; a saved project
  * rule allows; otherwise the {@link Prompter} is asked. The file policy is checked before the gate,
  * so no mode can reach a denied or read-only path. An optional {@link ActionReviewer} (spec 038, D-031)
  * is asked after the plan check and before the mode and rules: it can deny, or make an allowed operation
@@ -22,6 +22,8 @@ public final class PermissionEngine implements PermissionGate {
     private final EventBus bus;
     private final Supplier<Origin> origin;
     private volatile ActionReviewer reviewer;
+    /** Spec 069: agents that run stricter than the session, by name ({@link Caller}). */
+    private final java.util.Map<String, PermissionMode> limits = new java.util.concurrent.ConcurrentHashMap<>();
 
     public PermissionEngine(PermissionMode mode, ProjectRules rules, Prompter prompter, EventBus bus, Supplier<Origin> origin) {
         this.mode = mode;
@@ -40,6 +42,20 @@ public final class PermissionEngine implements PermissionGate {
         mode = m;
     }
 
+    /** Spec 069: {@code agent} runs in the stricter of {@code m} and the session's mode, decided at each call; null removes it. */
+    public void limit(String agent, PermissionMode m) {
+        if (m == null) {
+            limits.remove(agent);
+        } else {
+            limits.put(agent, m);
+        }
+    }
+
+    /** Spec 069: the mode {@code agent}'s calls are decided in now. */
+    public PermissionMode mode(String agent) {
+        return PermissionMode.stricter(mode, limits.get(agent));
+    }
+
     /** Sets the action reviewer (spec 038); null turns it off. */
     public void useReviewer(ActionReviewer r) {
         reviewer = r;
@@ -54,6 +70,7 @@ public final class PermissionEngine implements PermissionGate {
         if (!op.kind().changesState()) {
             return Decision.allow("read-only");
         }
+        PermissionMode mode = mode(Caller.current());
         if (mode == PermissionMode.PLAN) {
             return Decision.deny("plan mode is read-only: " + op.summary());
         }
@@ -69,9 +86,14 @@ public final class PermissionEngine implements PermissionGate {
                 return ask(new Operation(op.api(), op.kind(), op.summary(), d));
             }
         }
+        if (op.kind() == Operation.Kind.CONFIG) {
+            // Spec 069: the user reads every change to their setup; no mode or saved rule answers for them.
+            Decision d = ask(op);
+            return d;
+        }
         switch (mode) {
-            case BYPASS:
-                return Decision.allow("bypass mode");
+            case AUTO:
+                return Decision.allow("auto mode");
             case ACCEPT_EDITS:
                 if (op.kind() == Operation.Kind.WRITE) {
                     return Decision.allow("accept-edits mode");
@@ -93,6 +115,9 @@ public final class PermissionEngine implements PermissionGate {
         return switch (a) {
             case ONCE -> Decision.allow("approved by the user");
             case ALWAYS -> {
+                if (op.kind() == Operation.Kind.CONFIG) {
+                    yield Decision.allow("approved by the user");
+                }
                 ProjectRules.Rule r = ProjectRules.ruleFor(op);
                 if (r != null) {
                     rules.add(r);

@@ -162,7 +162,7 @@ class DeleteTest {
         String rules = Files.readString(dev.jharness.security.ProjectRules.fileFor(tmp.resolve("home"), ws));
         assertTrue(rules.contains("\"kind\":\"delete\"") && rules.contains("\"path\":\"build/classes\""), rules);
 
-        // Plan mode refuses both; bypass asks neither.
+        // Plan mode refuses both; auto asks neither.
         Path ws2 = Files.createDirectories(tmp.resolve("ws2")).toRealPath();
         Files.writeString(ws2.resolve("x.txt"), "x");
         Files.createDirectories(ws2.resolve("d"));
@@ -174,7 +174,7 @@ class DeleteTest {
         }
         assertTrue(Files.exists(ws2.resolve("x.txt")) && Files.exists(ws2.resolve("d")));
         asked.clear();
-        try (Session s = Session.open(tmp.resolve("home3"), ws2, Settings.parse("{\"permissions\": {\"mode\": \"bypass\"}}", "t"),
+        try (Session s = Session.open(tmp.resolve("home3"), ws2, Settings.parse("{\"permissions\": {\"mode\": \"auto\"}}", "t"),
                 Session.Access.prompter(always), (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(code(both), "Done."), bus, turns))) {
             turn(s, null);
         }

@@ -57,7 +57,7 @@ class PermissionEngineTest {
         // mode -> [write, git commit] with a prompter that denies: true = allowed without asking
         record Row(String mode, boolean write, boolean commit, int asks) {}
         for (Row r : List.of(new Row("ask", false, false, 2), new Row("accept-edits", true, false, 1), new Row("plan", false, false, 0),
-                new Row("bypass", true, true, 0))) {
+                new Row("auto", true, true, 0))) {
             asked.clear();
             PermissionEngine e = engine(r.mode(), Prompter.Answer.DENY);
             assertTrue(e.decide(READ).allowed(), r.mode());
@@ -115,12 +115,12 @@ class PermissionEngineTest {
 
     @Test
     void httpReadsNeedOnlyTheNetworkRulesAndWritesAsk() {
-        for (String mode : List.of("ask", "accept-edits", "plan", "bypass")) {
+        for (String mode : List.of("ask", "accept-edits", "plan", "auto")) {
             asked.clear();
             PermissionEngine e = engine(mode, Prompter.Answer.DENY);
             assertTrue(e.decide(http("GET", "docs.example.com")).allowed(), mode);
             assertTrue(e.decide(http("HEAD", "docs.example.com")).allowed(), mode);
-            assertEquals(mode.equals("bypass"), e.decide(http("POST", "api.example.com")).allowed(), mode);
+            assertEquals(mode.equals("auto"), e.decide(http("POST", "api.example.com")).allowed(), mode);
             assertEquals(mode.equals("ask") || mode.equals("accept-edits") ? 1 : 0, asked.size(), mode + " asks");
         }
         assertTrue(engine("plan", Prompter.Answer.ONCE).decide(http("DELETE", "api.example.com")).reason().contains("plan mode"));
@@ -149,5 +149,48 @@ class PermissionEngineTest {
         Files.createDirectories(f.getParent());
         Files.writeString(f, "{\"allow\":[{\"kind\":\"everything\"}]}");
         assertThrows(IllegalArgumentException.class, () -> ProjectRules.load(home, ws));
+    }
+
+    /** Spec 069 AC-05: an agent's limit makes its calls stricter, never looser, and follows the session's mode. */
+    @Test
+    void anAgentsLimitIsOnlyStricter() {
+        PermissionEngine e = engine("auto", Prompter.Answer.DENY);
+        e.limit("sub-1", PermissionMode.PLAN);
+        e.limit("sub-2", PermissionMode.ASK);
+        assertTrue(Caller.as("sub-3", () -> e.decide(write("a"))).allowed(), "no limit: the session's auto");
+        Decision d = Caller.as("sub-1", () -> e.decide(write("a")));
+        assertFalse(d.allowed());
+        assertTrue(d.reason().contains("plan mode"), d.reason());
+        assertFalse(Caller.as("sub-2", () -> e.decide(write("a"))).allowed(), "ask: the prompter said no");
+        assertEquals(List.of("write a"), asked);
+        assertEquals(PermissionMode.ASK, e.mode("sub-2"));
+        e.mode(PermissionMode.PLAN);
+        assertEquals(PermissionMode.PLAN, e.mode("sub-2"), "a stricter session reins it in");
+        e.mode(PermissionMode.ACCEPT_EDITS);
+        e.limit("sub-4", PermissionMode.AUTO);
+        assertEquals(PermissionMode.ACCEPT_EDITS, e.mode("sub-4"), "a looser limit doesn't loosen");
+        assertEquals(PermissionMode.PLAN, PermissionMode.stricter(PermissionMode.AUTO, PermissionMode.PLAN));
+        assertEquals("accept-edits", PermissionMode.ACCEPT_EDITS.wire());
+        assertThrows(IllegalArgumentException.class, () -> PermissionMode.of("bypass"), "spec 069: bypass is gone");
+    }
+
+    /** Spec 069 AC-06: a CONFIG change asks in every mode but plan, which refuses it; "always" saves no rule. */
+    @Test
+    void configChangesAlwaysAsk() {
+        Operation save = new Operation("saveCommand", Operation.Kind.CONFIG, "save /c-x", Json.object().put("path", "~/.jharness/commands/x.md"));
+        for (String mode : List.of("ask", "accept-edits", "auto")) {
+            asked.clear();
+            assertTrue(engine(mode, Prompter.Answer.ALWAYS).decide(save).allowed(), mode);
+            assertEquals(List.of("save /c-x"), asked, mode + " asks");
+        }
+        assertFalse(engine("auto", Prompter.Answer.DENY).decide(save).allowed());
+        asked.clear();
+        assertFalse(engine("plan", Prompter.Answer.ONCE).decide(save).allowed());
+        assertEquals(List.of(), asked, "plan refuses without asking");
+        assertTrue(events.stream().noneMatch(e -> e.type().equals("permission.rule_added")), "always saved no rule");
+        asked.clear();
+        PermissionEngine again = engine("ask", Prompter.Answer.ONCE);
+        again.decide(save);
+        assertEquals(1, asked.size(), "still asks after an always");
     }
 }

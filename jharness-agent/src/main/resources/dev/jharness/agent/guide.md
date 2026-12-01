@@ -1,6 +1,6 @@
 JHarness is a terminal coding agent in one native executable. The model acts only by writing JavaScript that runs in a sandbox and reaches the project through the `api`.
 
-- **Safe changes.** Edits, deletes, commits, builds and network writes ask first: `ask`, `accept-edits`, `plan` or `bypass` mode, with saved "always" rules. A deny list keeps secrets out, and `/undo` and `/rewind` restore files.
+- **Safe changes.** Edits, deletes, commits, builds and network writes ask first: `ask`, `accept-edits`, `plan` or `auto` mode, with saved "always" rules. A deny list keeps secrets out, and `/undo` and `/rewind` restore files.
 - **Build tools.** Maven, Gradle, npm, Go and gofmt run in an OS sandbox from JSON definitions in `~/.jharness/tools/`, online only through JHarness's egress proxy and `~/.jharness/network.rules`.
 - **Subagents.** The agent can start helpers, in the foreground or in the background; the user follows, talks to and answers them.
 - **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), MCP servers and an optional action reviewer.
@@ -11,21 +11,19 @@ Commands in the terminal UI (the user types them; the agent can't):
 
 | Command | What it does |
 | --- | --- |
-| `/agent` | List custom agents (start one with `jharness --agent NAME`) |
 | `/agents [NAME]` | List this session's subagents, or show one's last 20 events |
 | `/answer [NAME]` | Answer a held question (the main agent's or a background subagent's) and stay in the main chat |
 | `/clear` | Empty the conversation so the model starts fresh; files stay as they are |
-| `/commands` | List the user's and the project's slash commands |
 | `/compact` | Summarize the conversation now to free context |
 | `/context` | Show how full the model's context is |
 | `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
 | `/events [LEVEL]` | Show or set the event level (none, steps, all) and the session log file |
+| `/extensions [KIND]` | List custom agents, slash commands, hooks and MCP servers, or one kind |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
 | `/follow [NAME]` | Watch a background subagent live |
 | `/help` | Show the commands |
-| `/hooks` | List the JS hooks |
-| `/mcp` | List the MCP servers and their tools |
+| `/mode [NAME]` | Show or switch the permission mode: ask, accept-edits, plan or auto |
 | `/model [NAME]` | List model profiles, or switch to one |
 | `/network [allow\|deny\|remove X \| reload]` | List or change the network rules |
 | `/plan` | Turn plan mode on or off (read-only; the agent proposes a plan) |
@@ -38,7 +36,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/usage` | Show this session's tokens and cost, for each agent |
 | `/view` | Show this session in the browser, read-only |
 
-Keys: `@PATH` attaches a file or folder; Shift+Enter, Alt+Enter or Ctrl-J adds a line; Esc stops the running turn. Messages sent during a turn wait for it to end.
+Keys: `@PATH` attaches a file or folder; Shift+Enter, Alt+Enter or Ctrl-J adds a line; Esc stops the running turn; Shift+Tab cycles the mode (ask, accept-edits, plan). The user's slash commands are `/c-NAME`; `api.saveCommand` writes one, after the user says yes. Messages sent during a turn wait for it to end.
 
 Command line:
 

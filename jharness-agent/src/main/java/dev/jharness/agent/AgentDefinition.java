@@ -27,18 +27,24 @@ import dev.jharness.events.Json;
  *
  * @param tools the {@code api} methods it may call, or null for all
  * @param maxSteps its step limit, or null for the session's
+ * @param mode its permission mode (spec 069), or null for the session's; it only makes the session stricter
  */
 public record AgentDefinition(String name, String source, Path dir, String description, String model, Set<String> tools,
-        Integer maxSteps, boolean plan, String prompt, String helpers) {
+        Integer maxSteps, String mode, String prompt, String helpers) {
+
+    /** Whether it runs in plan mode ({@code "plan": true} or {@code "mode": "plan"}). */
+    public boolean plan() {
+        return "plan".equals(mode);
+    }
 
     /** Agent folder names. */
     public static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9-]{0,39}");
 
     /** The {@code api} methods an agent may list in {@code tools}; {@code readContext} is always allowed. */
     public static final Set<String> API = Set.of("readContext", "readFile", "readBytes", "writeFile", "editFile", "deleteFile", "deleteFolder", "listFiles", "grep", "git",
-            "tool", "tools", "mcp", "todos", "proposePlan", "http", "fetch", "emit", "spawnAgent", "models", "agents", "stopAgent");
+            "tool", "tools", "mcp", "todos", "proposePlan", "http", "fetch", "emit", "spawnAgent", "models", "agents", "stopAgent", "mode", "commands", "saveCommand", "deleteCommand");
 
-    static final Set<String> KEYS = Set.of("description", "model", "tools", "maxSteps", "plan");
+    static final Set<String> KEYS = Set.of("description", "model", "tools", "maxSteps", "plan", "mode");
 
     /** Largest {@code prompt.md} or {@code helpers.js}. */
     public static final int MAX_FILE_BYTES = 32 * 1024;
@@ -152,7 +158,17 @@ public record AgentDefinition(String name, String source, Path dir, String descr
         if (p != null && !p.isBoolean()) {
             throw new ConfigException(where + ": \"plan\" must be true or false");
         }
-        return new AgentDefinition(f.name(), f.source(), f.dir(), description.strip(), model, tools, maxSteps, p != null && p.asBoolean(),
+        String mode = text(root, "mode", where);
+        if (mode != null && !dev.jharness.config.PermissionSettings.MODES.contains(mode)) {
+            throw new ConfigException(where + ": \"mode\" must be ask, accept-edits, plan or auto");
+        }
+        if (p != null && p.asBoolean()) {
+            if (mode != null && !mode.equals("plan")) {
+                throw new ConfigException(where + ": \"plan\": true and \"mode\": \"" + mode + "\" disagree");
+            }
+            mode = "plan";
+        }
+        return new AgentDefinition(f.name(), f.source(), f.dir(), description.strip(), model, tools, maxSteps, mode,
                 optional(f.dir().resolve("prompt.md"), where), optional(f.dir().resolve("helpers.js"), where));
     }
 

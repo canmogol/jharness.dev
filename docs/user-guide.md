@@ -86,6 +86,7 @@ Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does]
 - **The prompt stays live.** The agent's reply prints above the line you're typing, a whole line at a time. A message sent during a turn is queued (`▸ queued: …`) and goes when the turn ends. Esc stops the turn.
 - **Questions.** When the agent you're talking to needs your approval, the question takes the prompt at once; what you were typing comes back after you answer. Nothing else prints between a question and its answer, and answers such as `y` stay out of the prompt's history. A question from an agent you aren't talking to waits, and `/answer` asks it. While any wait, a row above the status line says how many and who asks: `? 2 waiting: sub-2 (write a.txt (5 bytes)) · main (git commit)  /answer NAME`. A dumb terminal prints a line `▸ [sub-2] is waiting for you: …` instead.
 - **Commands that wait.** `/clear`, `/compact`, `/diff`, `/undo`, `/rewind`, `/model NAME`, `/plan`, `/switch NAME` and `/follow` wait for the turn to end and say so. `/agents`, `/usage`, `/stop` and the others work at once.
+- **Your commands and extensions.** Your slash commands are `/c-NAME` ([docs/extensions.md](extensions.md#slash-commands)), and the agent can write them for you. `/extensions` lists custom agents, commands, hooks and MCP servers; `/extensions commands` lists one kind.
 - **Steps.** A turn runs up to 100 code steps (`"agent": {"maxSteps": N}`, 1 to 500).
 - **Events and thinking.** `/events all` (or `"ui": {"events": "all"}`) shows every event inline, each with its agent: `· [sub-2] model.completed {…}`. Streamed chunks of a reply or of thinking aren't events there; a response's `thinkingChars` says how much the model thought. `/thinking` (or `"ui": {"thinking": "show"}`) shows the model's thinking, dim.
 - **Layout.** On a real terminal the input starts at the bottom and stays there, with a thin line above it and a status line under it: `claude (claude-opus-5-5) · 41% of 200K · main · ask · 1 running, 1 held · cache 77K read · $0.42 · turn 3 · shop`. The status line names the agent the prompt talks to: `main`, or `sub-2` after `/switch sub-2`. `"ui": {"statusLine": false}` hides it, and a list such as `["model", "context", "turn"]` picks the items. A `~/.jharness/statusline.js` script can write your own line ([docs/extensions.md](extensions.md#status-line-script)).
@@ -103,16 +104,18 @@ Shift+Enter works in terminals that report it (xterm's `modifyOtherKeys`, or CSI
 
 ## Permissions and trust
 
-Reads never ask. Changes ask according to the permission mode, set with `"permissions": {"mode": ...}`, `--mode` or `/plan`:
+Reads never ask. Changes ask according to the permission mode, set with `"permissions": {"mode": ...}`, `--mode`, `/mode NAME`, `/plan` or Shift+Tab:
 
 | Mode | Edits and file deletes | Folder deletes, git writes, builds, HTTP writes, MCP calls |
 | --- | --- | --- |
 | `ask` (default) | Ask | Ask |
 | `accept-edits` | Allowed | Ask |
 | `plan` | Refused | Refused |
-| `bypass` | Allowed | Allowed |
+| `auto` | Allowed | Allowed |
 
 - **Answers.** Each question offers yes, no and always. "Always" saves a rule for this project in `~/.jharness/projects/`, such as a folder, a git operation, a tool operation or `POST api.example.com`.
+- **Switching.** `/mode` shows the mode and `/mode NAME` switches at once, even during a turn; `/mode auto` asks you first. Shift+Tab on the prompt cycles `ask`, `accept-edits` and `plan`, keeping what you typed; `auto` is left out, so a stray key can't turn every question off. The status line shows the mode, and the agent is told about the change with your next message; `api.mode()` tells it too.
+- **Subagents.** `api.spawnAgent({task, mode: "plan"})` starts a subagent in a stricter mode, for example a read-only helper that never asks you anything. It runs in the stricter of its mode and yours, checked at each call, so it is never looser than your mode and a switch to `plan` stops its changes too. `/agents` shows each one's mode.
 - **Plan mode.** `/plan` turns it on: the agent reads but every change is refused, and the prompt shows `[plan]`. When it has a plan it calls `api.proposePlan`, which shows the plan and asks whether to carry it out; yes turns plan mode off. The agent's todo list shows as it changes and with `/todos`.
 - **Trust.** The first time you open a folder in the UI, JHarness asks whether you trust it, and lists the tools and hooks the project defines. The answer is kept in `~/.jharness/trusted.json`; `-p` never asks and treats a folder not marked trusted as untrusted. A trusted project's `.jharness/settings.json` may loosen settings (permission mode, sandbox limits, mounts, models) and its tools, hooks, commands and agents load. An untrusted project can only make JHarness stricter: its deny globs, `plan` mode and `offline: true` count, nothing else.
 - **Only yours.** A project can never set `git` credentials, `mcp` servers or the `reviewer`, even when trusted.
@@ -123,7 +126,7 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
 ## Files, undo and clear
 
 - **Reads.** `api.readFile` reads whole UTF-8 files up to 1 MB, or a part: `{fromLine, lines}` or `{offset, length}`. `api.readBytes` reads any file, binary too, as base64, hex or text in a charset, at most 1 MB per call.
-- **Writes and deletes.** `api.writeFile`, `api.editFile` and `api.deleteFile` are edits. `api.deleteFolder` always asks, even in `accept-edits`, unless you answered "always" for that folder or the mode is `bypass`; the question says how many files go and lists the first 20. JHarness refuses, even if you approve:
+- **Writes and deletes.** `api.writeFile`, `api.editFile` and `api.deleteFile` are edits. `api.deleteFolder` always asks, even in `accept-edits`, unless you answered "always" for that folder or the mode is `auto`; the question says how many files go and lists the first 20. JHarness refuses, even if you approve:
   - the workspace itself, `.git`, `.jharness` and mounted folders;
   - paths outside the workspace and files on the deny list;
   - folders holding a denied file, a link, a file over 10 MB or more than 1,000 files.
@@ -191,14 +194,14 @@ allow localhost:8080
 
 ## MCP servers and the reviewer
 
-- **MCP.** Servers go in your own `settings.json` under `mcp.servers` ([docs/extensions.md](extensions.md#mcp-servers)). A stdio server runs in the OS sandbox with the network only through the proxy; an HTTP server's endpoint is allowed automatically. Each call asks unless you answer "always". `/mcp` lists the servers and their tools.
+- **MCP.** Servers go in your own `settings.json` under `mcp.servers` ([docs/extensions.md](extensions.md#mcp-servers)). A stdio server runs in the OS sandbox with the network only through the proxy; an HTTP server's endpoint is allowed automatically. Each call asks unless you answer "always". `/extensions mcp` lists the servers and their tools.
 - **The action reviewer.** Optional. A decision model behind the System One API reviews each change against your request, and can only tighten. Turn it on in your own settings:
 
   ```json
   "reviewer": {"enabled": true, "url": "https://api.typesafe.ai/v1/systemone", "model": "jev-latest", "apiKeyEnv": "SYSTEMONE_API_KEY"}
   ```
 
-  - **Scores.** Below `askBelow` (0.90) an allowed change asks you, even in bypass mode. Below `denyBelow` (0.20) it is refused.
+  - **Scores.** Below `askBelow` (0.90) an allowed change asks you, even in auto mode. Below `denyBelow` (0.20) it is refused.
   - **Failures.** If the reviewer is down, slow (`timeoutMs`, 3 s) or answers badly, you are asked (`"onError": "deny"` refuses instead).
   - **Other servers.** DigitalOcean serves the same API at `https://inference.do-ai.run/v1/systemone` (model `typesafe-jev-1.13.0`), and a server on your own machine needs no key.
   - **What leaves.** Reads are never sent. With a hosted reviewer, each change, its diff and your request leave your machine; the start-up line says so.
@@ -294,7 +297,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | --- | --- | --- |
 | `model` | The default profile's name | — |
 | `models` | Named profiles: `provider`, `model`, `baseUrl`, `apiKeyEnv`, `maxTokens`, `contextWindow`, `summaryTokens`, `retries`, `retryMaxWait`, `responseTimeout`, `promptCache`, `price`, `notes` | `maxTokens` 8192, `summaryTokens` 4096 (512–32,768); `contextWindow` from the server, else 32,768; see [Models and keys](#models-and-keys) |
-| `permissions` | `mode`: `ask`, `accept-edits`, `plan` or `bypass` | `ask` |
+| `permissions` | `mode`: `ask`, `accept-edits`, `plan` or `auto` | `ask` |
 | `agent` | `maxSteps`; `subagentsPerTurn`, `subagentMaxSteps`, `subagentsRunning`; `backgroundQuestions` (`wait`, `deny`) and `backgroundQuestionWait`; `autoCompact`, `compactAt`; `autoTurns` | 100 (1–500); 10, 100, 4 (1–16); `wait`, `10m`; true, 0.8; 10 (0–100) |
 | `files` | `mounts` (absolute read-only folders), `deny` (globs), `checkpointDays` | none, none, 30 (0–3650) |
 | `ui` | `events` (`none`, `steps`, `all`), `thinking` (`hide`, `show`), `statusLine` (true, false, or a list of `model`, `context`, `agent`, `mode`, `agents`, `cache`, `cost`, `turn`, `workspace`) | `steps`, `hide`, true |
