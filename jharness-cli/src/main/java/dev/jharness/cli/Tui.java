@@ -1794,11 +1794,12 @@ final class Tui {
             raw.println(styler.error("cannot read " + logPath + ": " + ex.getMessage()));
             return;
         }
-        LogFormat f = new LogFormat(java.time.ZoneId.systemDefault(), false);
+        // Spec 072: colored; each part is escaped by LogFormat, so the line goes out raw.
+        LogFormat f = new LogFormat(java.time.ZoneId.systemDefault(), false).colored(styler.color());
         int from = Math.max(0, mine.size() - 20);
         out.println("Last " + (mine.size() - from) + " of " + mine.size() + " events of " + name + " (jharness log --agent " + name + " shows all):");
         for (var ev : mine.subList(from, mine.size())) {
-            out.println(f.line(ev));
+            raw.println(f.line(ev));
         }
     }
 

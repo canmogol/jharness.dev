@@ -83,13 +83,28 @@ final class LogFormat {
             Map.entry("sandbox.limit_exceeded", List.of("limit", "message")),
             Map.entry("sandbox.os", List.of("mechanism", "available", "reason")));
 
+    private static final String DIM = "\u001b[2m";
+    private static final String CYAN = "\u001b[36m";
+
     private final ZoneId zone;
     private final boolean full;
     private LocalDate day;
+    /** Spec 072: dim time and turn, a cyan agent, the rest in the terminal's own color. */
+    private boolean color;
 
     LogFormat(ZoneId zone, boolean full) {
         this.zone = zone;
         this.full = full;
+    }
+
+    /** Spec 072: colors on or off (the TUI's {@code /agents NAME}); off by default, so piped output stays plain. */
+    LogFormat colored(boolean on) {
+        color = on;
+        return this;
+    }
+
+    private String paint(String code, String text) {
+        return color ? code + text + "\u001b[0m" : text;
     }
 
     /** A date line when the day changes, then {@code HH:mm:ss  t1  type  fields}. */
@@ -105,17 +120,14 @@ final class LogFormat {
             LocalDate d = ts.atZone(zone).toLocalDate();
             if (!d.equals(day)) {
                 day = d;
-                b.append("── ").append(d).append(" ──\n");
+                b.append(paint(DIM, "── " + d + " ──")).append("\n");
             }
-            b.append(TIME.format(ts.atZone(zone)));
-        } else {
-            b.append("--:--:--");
         }
         String type = e.path("type").asText("?");
-        b.append("  t").append(e.path("turn").asInt());
+        b.append(paint(DIM, (ts != null ? TIME.format(ts.atZone(zone)) : "--:--:--") + "  t" + e.path("turn").asInt()));
         String agent = e.path("agent").asText("main");
         if (!agent.equals("main")) {
-            b.append(" [").append(TerminalSafe.escape(agent)).append(']');
+            b.append(" ").append(paint(CYAN, "[" + TerminalSafe.escape(agent) + "]"));
         }
         b.append("  ").append(TerminalSafe.escape(type));
         String body = fields(type, e);

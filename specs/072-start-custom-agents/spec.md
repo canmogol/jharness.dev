@@ -28,6 +28,7 @@ Decision D-105.
 | AC-03 | `/follow`, `/switch`, `/stop`, `/answer` and `/agents` take a custom agent's name: the subagent running as it, else the latest one that ran as it. With two or more running, the command lists them and does nothing. Tab offers the names. |
 | AC-04 | `/a-` and Tab list the custom agents with their descriptions; `/help` lists them under "Your agents". |
 | AC-05 | User guide, extension guide, capabilities guide, D-105, Q114, roadmap. |
+| AC-06 | `/agents NAME` colors its event lines: time and turn dim, the agent cyan, the rest in the terminal's own color; the date line dim. Without color, and in `jharness log`, they stay plain. |
 
 ## Out of scope
 

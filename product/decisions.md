@@ -1828,6 +1828,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - **Reply.** When it finishes, its reply shows to the user, as `/follow` would show it. It is never given to the main agent, and no main turn starts for it.
 - **Names.** `/follow`, `/switch`, `/stop`, `/answer` and `/agents` take a custom agent's name: the subagent running as it, else the latest one that ran as it. With two or more running, the command lists their `sub-N` names and asks for one.
 - **Discovery.** `/a-` and Tab list the custom agents with their descriptions; `/help` lists them under "Your agents".
+- **Colors.** `/agents NAME` shows its event lines with the time and turn dim and the agent cyan; `jharness log` stays plain.
 
 **Why.** The user's request (2026-12-01): start the agents they write as easily as their commands, with the same kind of prefix.
 

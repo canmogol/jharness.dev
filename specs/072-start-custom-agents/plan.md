@@ -14,7 +14,9 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-01
   - The TUI marks runs with `by: user` and prints their reply under the finish line, with a `Styler` of its own and unnumbered code blocks.
 - **Names.** `Tui.subagentFor` maps a custom agent's name to its subagent for the five commands; Tab offers the names.
 - **Discovery.** Completion candidates `/a-NAME` with descriptions, and a "Your agents" part in `/help`.
+- **Colors.** `LogFormat.colored(true)` paints the time and turn dim and the agent cyan; `/agents NAME` prints the lines raw, each part escaped.
 - **Tests.**
+  - `LogFormatTest`: colored and plain lines.
   - `StartAgentTest`: reply kept, never delivered, `by: user`, unknown agent.
   - `TuiTest`: the live `/a-jack` run, usage, `/agents jack`, `/help`, name resolution.
 
