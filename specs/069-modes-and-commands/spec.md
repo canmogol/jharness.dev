@@ -1,6 +1,6 @@
 # Spec 069 — Modes and commands: /mode, Shift+Tab, auto, subagent modes, commands the model can write, /extensions
 
-Status: In progress · Phase: P4 · Created: 2026-12-01
+Status: Done · Phase: P4 · Created: 2026-12-01
 
 ## Summary
 

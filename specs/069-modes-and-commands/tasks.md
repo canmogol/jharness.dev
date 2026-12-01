@@ -10,7 +10,7 @@ Spec: `spec.md` · Plan: `plan.md`
 - [x] T006 `api.commands`, `saveCommand`, `deleteCommand` with `CONFIG` questions; `ModesAndCommandsTest`, `TuiTest` (AC-06)
 - [x] T007 `/c-NAME` in the TUI, Tab and `-p`; `CommandTest`, `TuiTest`, `MainTest` (AC-07)
 - [x] T008 `/extensions`; `TuiTest` (AC-08)
-- [ ] T009 Native build and tmux check on Linux and macOS (AC-03)
+- [x] T009 Native build and tmux check on Linux and macOS (AC-03)
 - [x] T010 Docs, api reference, capabilities guide, D-102, notes on D-041 and D-074, Q111, roadmap (AC-09)
 
 ## Traceability
