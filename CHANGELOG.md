@@ -1,6 +1,26 @@
 # Changelog
 
-<!-- last-commit: 38150ce0c8d95cd6bb8198b8eeb13dcbf135b6ea -->
+<!-- last-commit: 0791c98d52dbed0bd30097f80ea4885374f298c0 -->
+
+## 2026-12-01 · 072 /a-NAME TASK starts a custom agent
+
+- `/a-jack check the build` starts your custom agent `jack` in the background with its own prompt, tools, model and mode. When it finishes, its reply shows to you; the main agent never gets it.
+- `/follow jack`, `/switch jack`, `/stop jack`, `/answer jack` and `/agents jack` take the agent's name. With two `jack`s running, name one by `sub-N`.
+- `/a-` and Tab list your agents; `/help` shows them under "Your agents".
+- `/agents NAME` colors its event lines: time and turn dim, the agent cyan.
+- Fix: `subagent.completed` is published after the run records its reply.
+- Decision: starting custom agents (D-105, Q114).
+
+## 2026-12-01 · 071 No /plan, no [plan] in the prompt
+
+- `/plan` is gone: `/mode plan` and Shift+Tab switch plan mode. An approved plan still turns it off.
+- The input line is `> ` in every mode; the status line shows the mode by name, `plan` included.
+- Decision: D-104, Q113 (note on D-075).
+
+## 2026-12-01 · 070 Option+Backspace stops at /
+
+- Alt+Backspace (Option+Backspace on a Mac) on `/mode ask` deletes `ask`, then `mode`, then `/`. Paths go one folder at a time.
+- Decision: D-103, Q112.
 
 ## 2026-12-01 · 069 Modes and commands
 
