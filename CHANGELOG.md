@@ -1,6 +1,27 @@
 # Changelog
 
-<!-- last-commit: 154e13fe5f1f8bcf9ca8fadcc5424c145a0dee57 -->
+<!-- last-commit: 38150ce0c8d95cd6bb8198b8eeb13dcbf135b6ea -->
+
+## 2026-12-01 · 069 Modes and commands
+
+- `/mode` shows the permission mode and `/mode NAME` switches it at once, even during a turn; `/mode auto` asks first. Shift+Tab cycles `ask`, `accept-edits` and `plan`, keeping what you typed.
+- `bypass` is now called `auto`.
+- The agent is told when you change the mode, and `api.mode()` returns it.
+- `api.spawnAgent({mode: "plan"})` and a custom agent's `"mode"` run a subagent in a stricter mode, never a looser one. `/agents` shows each one's mode.
+- The agent can write slash commands for you: `api.saveCommand`, `api.deleteCommand` and `api.commands`. Each change shows you the whole file and asks yes or no; no mode skips the question.
+- Your commands are typed as `/c-NAME`, so they never clash with built-in ones; `-p "/c-NAME"` too.
+- `/extensions` lists custom agents, commands, hooks and MCP servers, and replaces `/agent`, `/commands`, `/hooks` and `/mcp`.
+- New events: `permission.mode`, `command.changed`.
+- Decision: modes and commands (D-102, Q111; notes on D-041 and D-074).
+
+## 2026-12-01 · 068 TUI polish 2
+
+- With `/events all`, streamed chunks no longer show as one event line per token; a response's `thinkingChars` says how much the model thought. Every event line names its agent, `[main]` included.
+- While questions wait for an answer, a row above the status line says how many and who asks: `? 2 waiting: sub-2 (write a.txt) · main (git commit)  /answer NAME`.
+- Code blocks show between a numbered line (`── code 3 · java ───`) and a closing line, with nothing to the left of the code, so a mouse selection copies only code.
+- `/copy` puts the last reply on the clipboard, `/copy N` code block N, and `/copy code` the last one. It uses OSC 52, which works over SSH too.
+- Dependencies: Jackson 2.23, JUnit 5.14.5, java-diff-utils 4.18 and newer Maven plugins.
+- Decision: TUI polish 2 (D-101, Q110).
 
 ## 2026-11-26 · 067 TUI polish
 
