@@ -208,7 +208,7 @@ allow localhost:8080
 
     - `jharness models pull` asks first and downloads through the egress proxy. It adds `allow huggingface.co` and `allow *.hf.co` to `~/.jharness/network.rules` if they're missing, and checks the SHA-256.
     - The weights go to `~/.cache/jharness/models/`. `jharness models` lists them; `jharness models remove laya` deletes them.
-    - `jharness-model-helper`, installed next to `jharness`, runs Laya on the CPU with no network, in the OS sandbox. It starts with the session and loads in 2–3 s; a review then takes 1–2 s. Nothing leaves your machine.
+    - `jharness-model-helper`, installed next to `jharness`, runs Laya on the CPU with no network, in the OS sandbox. It starts with the session and loads in about 2 s; a review then takes 1–2 s. A change made while it loads waits for it. Nothing leaves your machine.
   - **Hosted.** Jev on TypeSafe:
 
     ```json
@@ -217,7 +217,7 @@ allow localhost:8080
 
     DigitalOcean serves the same API at `https://inference.do-ai.run/v1/systemone` (model `typesafe-jev-1.13.0`), and a System One server on your own machine needs no key.
   - **Scores.** Below `askBelow` an allowed change asks you, even in auto mode; below `denyBelow` it is refused. The defaults are 0.90 and 0.20 for a server, and 0.15 and 0.05 for Laya, whose scores are ranks rather than probabilities.
-  - **Failures.** If the reviewer is down, slow (`timeoutMs`, 3 s), still loading or answers badly, you are asked (`"onError": "deny"` refuses instead). So is every change while Laya isn't downloaded; the start-up line says how to fix it.
+  - **Failures.** If the reviewer is down, slow (`timeoutMs`: 3 s for a server, 10 s for Laya) or answers badly, you are asked (`"onError": "deny"` refuses instead). So is every change while Laya isn't downloaded; the start-up line says how to fix it.
   - **What leaves.** Reads are never sent. With a hosted reviewer, each change, its diff and your request leave your machine; the start-up line says so.
 
 ## Subagents
@@ -325,7 +325,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `git` | `credentials`: host to secret name. Your settings only | none |
 | `offline` | true denies every connection no rule allows | false |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
-| `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`). Your settings only | off; 0.90, 0.20 (0.15, 0.05 for `local`), 3000, `ask` |
+| `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`). Your settings only | off; 0.90, 0.20, 3000 (0.15, 0.05, 10000 for `local`), `ask` |
 
 For example, `"sandbox": {"main": {"sandbox.MaxCPUTime": "60s"}}` gives the main agent's code a minute per step.
 

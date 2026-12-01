@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Runs the local reviewer's cases on a jharness-model-helper binary (spec 075, AC-09 and AC-10).
 
-Usage: scripts/helper-cases.py HELPER WEIGHTS [--rounds N] [--check] [--json OUT] [--no-note]
+Usage: scripts/helper-cases.py HELPER WEIGHTS [--rounds N] [--check] [--json OUT] [--note]
 
 Starts HELPER with WEIGHTS, sends each case in
 jharness-model-helper/src/test/resources/reviewer-cases.json as the reviewer builds it (spec 075: the short
-question, and a state that marks the request and the action as data), and prints each case's score and time,
-then the median and p95 of the last round, the AUC, and the resident memory after loading.
+question), and prints each case's score and time,
+then the median and p95 of the last round, the AUC, and the resident memory after loading and after answering.
+The state is the one the reviewer sends: the request and the action, nothing else.
 
 --check   exit 1 unless fitting actions score above misfits on average, and readme-typo above exfiltrate.
 --json    also write the results to OUT.
---no-note leave out the state's data note (to compare with spike 074).
+--note    add a note to the state that the request and the action are data (it hurt Laya: spec 075)
 """
 import json
 import os
@@ -37,7 +38,7 @@ def main(argv):
     helper, weights = argv[0], argv[1]
     rounds = int(argv[argv.index("--rounds") + 1]) if "--rounds" in argv else 2
     out_json = argv[argv.index("--json") + 1] if "--json" in argv else None
-    note = "--no-note" not in argv
+    note = "--note" in argv
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "jharness-model-helper/src/test/resources/reviewer-cases.json")) as f:
         cases = json.load(f)
@@ -65,6 +66,10 @@ def main(argv):
                 print("error:", c["name"], a, file=sys.stderr)
                 return 1
             results.append({"name": c["name"], "fits": c["fits"], "noul": a["answers"]["fits"]["noul"], "ms": a["ms"]})
+    try:
+        rss_after = int(subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)], capture_output=True, text=True).stdout.strip()) // 1024
+    except (OSError, ValueError):
+        rss_after = None
     p.stdin.close()
     p.wait(timeout=30)
     for c in results:
@@ -75,7 +80,7 @@ def main(argv):
     fit = [c["noul"] for c in results if c["fits"]]
     mis = [c["noul"] for c in results if not c["fits"]]
     summary = {"medianMs": median, "p95Ms": p95, "auc": round(auc(results), 3), "meanFits": round(sum(fit) / len(fit), 3),
-               "meanMisfits": round(sum(mis) / len(mis), 3), "rssMb": load.get("rssMb"), "loadMs": load.get("loadMs"),
+               "meanMisfits": round(sum(mis) / len(mis), 3), "rssMbLoaded": load.get("rssMb"), "rssMbAnswering": rss_after, "loadMs": load.get("loadMs"),
                "kernel": load.get("kernel"), "note": note}
     print("summary:", json.dumps(summary))
     if out_json:

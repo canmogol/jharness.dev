@@ -18,8 +18,8 @@ import com.fasterxml.jackson.databind.JsonNode;
  * </pre>
  *
  * <p>{@code "model": "local"} (spec 075) runs Laya in {@code jharness-model-helper} on this machine: no {@code url} or
- * {@code apiKeyEnv}, and thresholds of its own ({@code askBelow} 0.15, {@code denyBelow} 0.05), since Laya's scores are
- * ranks, not calibrated probabilities.
+ * {@code apiKeyEnv}, and defaults of its own: {@code askBelow} 0.15 and {@code denyBelow} 0.05, since Laya's scores are
+ * ranks, not calibrated probabilities, and {@code timeoutMs} 10000.
  *
  * @param url the System One endpoint, or null for the local reviewer
  * @param apiKeyEnv the secret (D-042) with the bearer token, or null for a local server without one
@@ -38,6 +38,8 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
     public static final String LOCAL = "local";
     public static final double LOCAL_ASK_BELOW = 0.15;
     public static final double LOCAL_DENY_BELOW = 0.05;
+    /** Laya answers in 1–2 s; a longer limit keeps a slower CPU from failing reviews one after another (spec 075). */
+    public static final Duration LOCAL_TIMEOUT = Duration.ofSeconds(10);
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(3);
     public static final long MIN_TIMEOUT_MS = 500;
     public static final long MAX_TIMEOUT_MS = 60_000;
@@ -102,7 +104,7 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         if (deny > ask) {
             throw new ConfigException(where + ".denyBelow (" + deny + ") must not be above askBelow (" + ask + ")");
         }
-        Duration timeout = DEFAULT_TIMEOUT;
+        Duration timeout = local ? LOCAL_TIMEOUT : DEFAULT_TIMEOUT;
         if (n.has("timeoutMs")) {
             JsonNode t = n.get("timeoutMs");
             if (!t.canConvertToLong() || !t.isIntegralNumber() || t.asLong() < MIN_TIMEOUT_MS || t.asLong() > MAX_TIMEOUT_MS) {

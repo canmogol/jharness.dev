@@ -191,13 +191,14 @@ class ModelHelperTest {
         assertEquals(1, launches.get());
     }
 
+    /** The load doesn't count against a review's timeout: the first review waits for it, then gets its own time. */
     @Test
-    void aReviewWhileLoadingWaitsWithinItsTimeout() throws Exception {
-        try (ModelHelper h = helper(new Script(Script.ok().load(), 1500, 0, -1))) {
+    void aReviewWhileLoadingWaitsForTheLoad() throws Exception {
+        try (ModelHelper h = helper(new Script(Script.ok().load(), 800, 300, -1))) {
             h.start();
-            IOException e = assertThrows(IOException.class, () -> h.ask(REQUEST, Duration.ofMillis(200)));
-            assertEquals("the model helper is still loading", e.getMessage());
-            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)), "a longer wait gets the answer once loaded");
+            long t0 = System.nanoTime();
+            assertNotNull(h.ask(REQUEST, Duration.ofMillis(500)));
+            assertTrue((System.nanoTime() - t0) / 1_000_000 >= 1000, "waited for the load, then the answer");
         }
     }
 
@@ -300,7 +301,8 @@ class ModelHelperTest {
         ModelHelper h = ModelHelper.of(new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(tmp)), null, weights, kernels, tmp, bus,
                 () -> Origin.main(1));
         assertEquals(List.of("serve", "--weights", weights.toString(), "--kernel-cache", kernels.toString()), h.args());
-        assertEquals(new ChildSandbox.Grants(List.of(kernels), false), ModelHelper.grants(kernels), "no network; the kernel cache only");
+        assertEquals(new ChildSandbox.Grants(List.of(kernels), false, false, true), ModelHelper.grants(kernels),
+                "no network; the kernel cache only; semaphores for the native image's signal dispatcher on macOS");
     }
 
     static void waitFor(java.util.function.BooleanSupplier c) throws InterruptedException {

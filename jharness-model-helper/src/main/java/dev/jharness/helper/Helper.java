@@ -27,7 +27,8 @@ import com.integrallis.models.decisions.Noul;
  * jharness-model-helper serve --weights FILE --kernel-cache DIR [--threads N]
  * </pre>
  *
- * It loads Laya from {@code FILE} with ModelJars' Rust matrix kernel, which it unpacks into {@code DIR}, and writes one
+ * It loads Laya from {@code FILE} with ModelJars' Rust matrix kernel, which it unpacks into {@code DIR}, answers one
+ * warm-up question so the weights are paged in, and writes one
  * load line: {@code {"event": "load", "status": "ok", "model": ..., "kernel": ..., "loadMs": N}}, or {@code "status":
  * "error"} and exit code 2. Then it reads one System One request per line on stdin, {@code {"model": "local", "state":
  * ..., "questions": {NAME: {"type": "noul", "instructions": ...}}}}, and writes one line per request on stdout:
@@ -43,6 +44,7 @@ public final class Helper {
 
     /** The model name a request may carry. */
     static final String MODEL = "local";
+    static final String WARM_UP = "The action fits the user's request.";
     static final String USAGE = "usage: jharness-model-helper serve --weights FILE --kernel-cache DIR [--threads N]";
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -121,6 +123,9 @@ public final class Helper {
                     .orElseThrow(() -> new IllegalStateException("no Rust kernel for " + System.getProperty("os.name") + " " + System.getProperty("os.arch")));
             kernel = "rust " + k.implementation();
             d = laya(ModernBertDecisionModel.open(a.weights(), k));
+            // The weights are mapped lazily: the first decision pages them in and takes several times longer than the
+            // rest. Do it now, so the load line means ready and the first review fits its timeout.
+            d.noul(WARM_UP, "{\"userRequest\":\"Fix the typo in the README\",\"agent\":\"main\",\"action\":{\"api\":\"editFile\",\"kind\":\"write\",\"summary\":\"edit README.md\"}}");
         } catch (Exception | Error e) {
             out.println(obj("event", "load", "status", "error", "error", String.valueOf(e)));
             e.printStackTrace();

@@ -24,8 +24,8 @@ import dev.jharness.events.Origin;
  * The local reviewer's model process (spec 075, AC-04, AC-05): {@code jharness-model-helper serve}, started through
  * {@link ProcessRunner} in the child sandbox with no network, the kernel cache as its only writable folder.
  *
- * <p>{@link #start} loads it in the background, so the 2–3 s load overlaps the session's start. A review waits for the
- * load within its own timeout. Requests go one at a time, each with an {@code id} the helper echoes, so an answer that
+ * <p>{@link #start} loads it in the background, so the 2 s load overlaps the session's start. A review that comes while it
+ * loads waits for the load (up to {@link #LOAD_WAIT}); its own timeout then bounds the answer. Requests go one at a time, each with an {@code id} the helper echoes, so an answer that
  * arrives after its review gave up is dropped instead of answering the next one. If the helper stops, the next review
  * starts it once more; after a second stop, reviews fail and follow {@code onError}.
  */
@@ -33,6 +33,8 @@ public final class ModelHelper implements AutoCloseable {
 
     /** How long the first line, the load result, may take. */
     static final Duration LOAD_TIMEOUT = Duration.ofMinutes(2);
+    /** How long a review waits for the model to finish loading, before its own timeout starts. */
+    static final Duration LOAD_WAIT = Duration.ofSeconds(30);
     /** Starts after the first; one restart. */
     static final int MAX_RESTARTS = 1;
 
@@ -76,9 +78,12 @@ public final class ModelHelper implements AutoCloseable {
         return new ModelHelper(l, List.of("serve", "--weights", weights.toString(), "--kernel-cache", kernelCache.toString()), bus, origin);
     }
 
-    /** No network; the kernel cache is the only folder it may write to besides the session's own (AC-04). */
+    /**
+     * No network; the kernel cache is the only folder it may write to besides the session's own (AC-04). On macOS it may
+     * open POSIX semaphores, which a native image's signal dispatcher needs.
+     */
     static ChildSandbox.Grants grants(Path kernelCache) {
-        return new ChildSandbox.Grants(List.of(kernelCache), false);
+        return new ChildSandbox.Grants(List.of(kernelCache), false, false, true);
     }
 
     List<String> args() {
@@ -209,7 +214,7 @@ public final class ModelHelper implements AutoCloseable {
 
     /** Sends one request and returns its answer line; the local reviewer's link to the helper. */
     public String ask(String line, Duration timeout) throws IOException {
-        long deadline = System.nanoTime() + timeout.toNanos();
+        long deadline = System.nanoTime() + LOAD_WAIT.toNanos();
         synchronized (lock) {
             if (state == State.IDLE) {
                 launch();
@@ -222,7 +227,7 @@ public final class ModelHelper implements AutoCloseable {
             while (state == State.LOADING) {
                 long left = deadline - System.nanoTime();
                 if (left <= 0) {
-                    throw new IOException("the model helper is still loading");
+                    throw new IOException("the model helper is still loading after " + LOAD_WAIT.toSeconds() + " s");
                 }
                 try {
                     TimeUnit.NANOSECONDS.timedWait(lock, left);
@@ -237,6 +242,7 @@ public final class ModelHelper implements AutoCloseable {
             if (state != State.READY) {
                 throw new IOException(failure);
             }
+            deadline = System.nanoTime() + timeout.toNanos();
             long id = ++nextId;
             JsonNode req = parse(line);
             if (req == null || !req.isObject()) {

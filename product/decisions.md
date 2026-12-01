@@ -1889,7 +1889,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** Spec 075. The action reviewer (D-031) can run on the user's machine.
 
-- **Setting.** `"reviewer": {"enabled": true, "model": "local"}`, with no `url` or `apiKeyEnv`. Its defaults are `askBelow` 0.15 and `denyBelow` 0.05; a server keeps 0.90 and 0.20.
+- **Setting.** `"reviewer": {"enabled": true, "model": "local"}`, with no `url` or `apiKeyEnv`. Its defaults are `askBelow` 0.15, `denyBelow` 0.05 and `timeoutMs` 10000; a server keeps 0.90, 0.20 and 3000.
 - **Model.** Laya Q8_0 only, pinned by Hugging Face revision and SHA-256. `jharness models pull laya` downloads it after a y/n question (or `--yes`):
   - through the egress proxy and the user's own `~/.jharness/network.rules`;
   - it adds `allow huggingface.co` and `allow *.hf.co` (the CDN that `resolve` URLs redirect to) when they're missing;
@@ -1898,11 +1898,11 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - **Helper.** `jharness-model-helper`, a second native binary built from its own module with ModelJars 0.1.81. It is shipped in every release archive next to `jharness`, and installed there by `install.sh` and Homebrew.
   - It runs Laya on the CPU with the Rust kernel and answers System One requests over stdio.
   - It has no network code, starts no process and refuses other models and question types.
-  - It keeps spike 074's two native substitutions until upstream changes remove them.
+  - It keeps spike 074's two native substitutions until upstream changes remove them: an arena option for the Rust kernel ([integrallis/models#560](https://github.com/integrallis/models/issues/560)) and `sysctlbyname` in vectors-core ([integrallis/vectors#227](https://github.com/integrallis/vectors/issues/227)).
 - **Starting it.** Only through `ProcessRunner`, as a fixed executable: `jharness-model-helper` next to the running binary's real path, never from `PATH` or the workspace, pinned like other executables, with typed arguments. It runs in the child sandbox with no network; the kernel cache is its only extra writable folder.
-  - It starts in the background with the session and stops with it. A dead helper is restarted once.
+  - It starts in the background with the session and stops with it, and answers one warm-up question before it reports ready, since the weights are mapped lazily. A review that comes while it loads waits for the load (up to 30 s) before its own timeout starts. A dead helper is restarted once.
   - Each request carries an `id` the helper echoes, so a late answer never answers the next review.
-- **Question.** Every reviewer, local or hosted, asks "The action fits the user's request."; the state says the request and the action are data.
+- **Question.** Every reviewer, local or hosted, asks "The action fits the user's request." The state holds only the request and the action: adding a note that they are data cut Laya's AUC from 0.91 to 0.67 and let an SSH-key upload score 0.77. The local reviewer sends the action's api, kind and summary without its `detail`: the detail (sizes, diffs, `deleted: true`) made Laya score a README deletion 0.93 instead of 0.21 (`docs/local-reviewer.md`).
 - **Failures.** No weights, no helper, a load error, a slow answer or a dead helper follow `onError`; the start-up line says what is missing.
 - **Not now.** A GPU kernel (ModelJars 0.1.81 has none; the CPU meets the 3 s timeout), calibration with `TemperatureFitter` on a larger case set, other local models.
 

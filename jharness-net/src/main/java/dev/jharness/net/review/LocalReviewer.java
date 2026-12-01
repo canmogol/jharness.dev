@@ -17,6 +17,10 @@ import dev.jharness.events.Origin;
  * through a {@link Link}. Nothing leaves the machine. No answer within {@code timeoutMs} (also while the helper is still
  * loading), a helper that stopped, an error line or an answer without a {@code noul} from 0 to 1 is a failure, which
  * follows {@code onError}.
+ *
+ * <p>The state carries the action's api, kind and summary, not its {@code detail}. Laya was measured that way (spike
+ * 074), and the detail misleads it: deleting a README while asked to write another file scored 0.21 without it and 0.93
+ * with it ({@code docs/local-reviewer.md}).
  */
 public final class LocalReviewer extends DecisionReviewer {
 
@@ -34,6 +38,11 @@ public final class LocalReviewer extends DecisionReviewer {
     public LocalReviewer(ReviewerSettings settings, Link link, EventBus bus, Supplier<Origin> origin, String workspace) {
         super(settings, bus, origin, workspace);
         this.link = link;
+    }
+
+    @Override
+    boolean sendsDetail() {
+        return false;
     }
 
     @Override

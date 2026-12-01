@@ -80,6 +80,7 @@ class ReviewerSettingsTest {
         assertNull(r.url());
         assertEquals(0.15, r.askBelow());
         assertEquals(0.05, r.denyBelow());
+        assertEquals(Duration.ofSeconds(10), r.timeout());
         ReviewerSettings set = Settings.parse("{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"askBelow\": 0.3, \"denyBelow\": 0.1}}", "t")
                 .reviewer();
         assertEquals(0.3, set.askBelow());

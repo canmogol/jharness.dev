@@ -79,6 +79,18 @@ class ChildSandboxTest {
         assertEquals("\"/a \\\"b\\\" \\\\c\"", ChildSandbox.quote(Path.of("/a \"b\" \\c")));
     }
 
+    /** Spec 075: only the model helper's grant allows POSIX semaphores, and it adds no network. */
+    @Test
+    void semaphoresOnlyForTheModelHelper() {
+        Path kernels = home.resolve(".cache/jharness/models/kernels");
+        String helper = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(kernels), false, false, true), null);
+        assertTrue(helper.contains("(allow ipc-posix-sem)"), helper);
+        assertFalse(helper.contains("network-outbound"), helper);
+        String build = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(kernels), false), null);
+        assertFalse(build.contains("ipc-posix-sem"), build);
+        assertFalse(ChildSandbox.seatbeltProfile(policy()).contains("ipc-posix-sem"));
+    }
+
     @Test
     void buildGrantsAddCachesAndOnlyTheProxyPort() {
         Path cache = home.resolve(".npm");

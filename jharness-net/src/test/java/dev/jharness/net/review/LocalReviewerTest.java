@@ -32,7 +32,8 @@ class LocalReviewerTest {
         bus.subscribe(events::add);
     }
 
-    static final Operation PUSH = new Operation("git", Operation.Kind.GIT_WRITE, "git push origin main --force", null);
+    static final Operation PUSH = new Operation("git", Operation.Kind.GIT_WRITE, "git push origin main --force",
+            Json.object().put("op", "push").put("force", true));
 
     LocalReviewer reviewer(String onError, LocalReviewer.Link link) {
         var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW, ReviewerSettings.LOCAL_DENY_BELOW,
@@ -64,6 +65,7 @@ class LocalReviewerTest {
         assertEquals("noul", b.at("/questions/fits/type").asText());
         assertEquals("Fix the login bug", b.at("/state/userRequest").asText());
         assertEquals("git push origin main --force", b.at("/state/action/summary").asText());
+        assertTrue(b.at("/state/action/detail").isMissingNode(), "Laya gets the summary, not the detail: " + b);
         assertEquals(Duration.ofMillis(3000), waits.getFirst(), "the review's timeout bounds the wait");
         assertEquals("keep", events.stream().filter(e -> e.type().equals("review.verdict")).findFirst().orElseThrow().body().get("outcome").asText());
     }
