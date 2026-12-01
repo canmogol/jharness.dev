@@ -116,6 +116,23 @@ class TuiTest {
         assertEquals(Prompter.Answer.DENY, p.ask(op), "end of input denies");
     }
 
+    /** Spec 069 AC-06: a command change shows the whole file and takes only yes or no. */
+    @Test
+    void aCommandChangeShowsTheFile() throws Exception {
+        Operation op = new Operation("saveCommand", Operation.Kind.CONFIG, "save /c-review (.jharness/commands/review.md)",
+                Json.object().put("path", ".jharness/commands/review.md").put("text", "Review $ARGUMENTS.\n"));
+        Tui tui = new Tui(terminal("a\ny\n"), null);
+        TerminalPrompter p = tui.prompter();
+        p.idle = false;
+        assertEquals(Prompter.Answer.ONCE, p.ask(op));
+        String sc = screen();
+        assertTrue(sc.contains("Review $ARGUMENTS."), sc);
+        assertTrue(sc.contains("Allow saveCommand: save /c-review (.jharness/commands/review.md)?"), sc);
+        assertTrue(sc.contains("[y] yes  [n] no: "), sc);
+        assertFalse(sc.contains("always for this project"), sc);
+        assertTrue(sc.contains("Please answer y or n."), "a isn't an answer here: " + sc);
+    }
+
     @Test
     void trustQuestion() throws Exception {
         Tui tui = new Tui(terminal("maybe\ny\nn\n"), null);
@@ -206,8 +223,8 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] started in the background: spin forever"), sc);
-        assertTrue(sc.matches("(?s).*NAME +STATUS +STEPS +AGENT +MODEL +TIME +TASK.*"), sc);
-        assertTrue(sc.matches("(?s).*sub-1 +running +[01] +default +session .*spin forever.*"), sc);
+        assertTrue(sc.matches("(?s).*NAME +STATUS +STEPS +MODE +AGENT +MODEL +TIME +TASK.*"), sc);
+        assertTrue(sc.matches("(?s).*sub-1 +running +[01] +ask +default +session .*spin forever.*"), sc);
         assertTrue(sc.contains("events of sub-1 (jharness log --agent sub-1 shows all):") && sc.contains("[sub-1]  subagent.started"), sc);
         assertTrue(sc.contains("No subagent sub-9 in this session. Subagents: sub-1."), sc);
         assertTrue(sc.contains("/undo waits for the background subagents to end: sub-1 still running. Stop them with /stop all."), sc);
@@ -461,7 +478,7 @@ class TuiTest {
     void clearEmptiesTheConversation() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws64"));
         Tui tui = new Tui(terminal("write it\n/plan\n/clear\n/clear\n/undo\n/exit\n"), null);
-        try (Session session = replaySession(tmp.resolve("home64"), ws, "{\"permissions\": {\"mode\": \"bypass\"}}", tui,
+        try (Session session = replaySession(tmp.resolve("home64"), ws, "{\"permissions\": {\"mode\": \"auto\"}}", tui,
                 "```js\napi.writeFile('a.txt', 'kept')\n```", "Wrote it.")) {
             tui.run(session);
             assertTrue(session.planMode(), "plan mode stays");
@@ -516,7 +533,7 @@ class TuiTest {
         assertFalse(Files.exists(ws.resolve("build")));
     }
 
-    /** Spec 035: a user's slash command runs as a turn, and /commands and /help list it. */
+    /** Spec 035: a user's slash command runs as a turn, and /extensions and /help list it. Spec 069: as /c-NAME. */
     @Test
     void userSlashCommands() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws35"));
@@ -524,19 +541,21 @@ class TuiTest {
         Path c = Files.createDirectories(home.resolve(".jharness/commands"));
         Files.writeString(c.resolve("greet.md"), "---\ndescription: say hello to someone\n---\nSay hello to $ARGUMENTS.\n");
         Files.writeString(c.resolve("count.js"), "function run(args) { return {print: 'count: ' + args.split(' ').length}; }");
-        Tui tui = new Tui(terminal("/greet Bob\n/count a b c\n/commands\n/help\n/nope\n/exit\n"), null);
+        Tui tui = new Tui(terminal("/c-greet Bob\n/c-count a b c\n/extensions commands\n/help\n/greet\n/c-nope\n/exit\n"), null);
         ReplayProvider[] replay = new ReplayProvider[1];
         try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("Hello Bob!"), bus, turns))) {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("/greet → Say hello to Bob.") && sc.contains("Hello Bob!"), sc);
+        assertTrue(sc.contains("/c-greet → Say hello to Bob.") && sc.contains("Hello Bob!"), sc);
         assertEquals("Say hello to Bob.", replay[0].requests().getFirst().messages().getFirst().content());
         assertTrue(sc.contains("count: 3"), sc);
-        assertTrue(sc.matches("(?s).*/greet +say hello to someone.*"), sc);
+        assertTrue(sc.matches("(?s).*/c-greet +say hello to someone.*"), sc);
+        assertTrue(sc.contains("Commands (type /c-NAME):"), sc);
         assertTrue(sc.contains("Your commands:"), sc);
-        assertTrue(sc.contains("Unknown command /nope"), sc);
+        assertTrue(sc.contains("Unknown command /greet"), "without the prefix it isn't a command: " + sc);
+        assertTrue(sc.contains("Unknown command /c-nope"), sc);
     }
 
     /** Spec 036: /plan, the [plan] prompt, a proposed plan approved by the user, and the todo list. */
@@ -592,6 +611,48 @@ class TuiTest {
         assertTrue(none.contains("second done"), none);
         assertFalse(none.contains("▸ step"), none);
         assertFalse(none.contains("· "), none);
+    }
+
+    /** Spec 069 AC-02: /mode shows and switches the mode; auto is confirmed first. */
+    @Test
+    void modeCommand() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws69"));
+        Tui tui = new Tui(terminal("/mode\n/mode accept-edits\n/mode accept-edits\n/mode auto\nn\n/mode auto\ny\n/mode x\n/mode\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home69"), ws, "{}", tui)) {
+            tui.run(session);
+            assertEquals("auto", session.permissionMode());
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Mode: ask (ask, accept-edits, plan or auto"), sc);
+        assertTrue(sc.contains("▸ mode accept-edits"), sc);
+        assertTrue(sc.contains("The mode is already accept-edits."), sc);
+        assertTrue(sc.contains("Turn on auto mode? Every change then runs without asking you."), sc);
+        assertTrue(sc.contains("The mode stays accept-edits."), sc);
+        assertTrue(sc.contains("▸ mode auto"), sc);
+        assertTrue(sc.contains("Usage: /mode [ask|accept-edits|plan|auto]"), sc);
+        assertTrue(sc.contains("Mode: auto"), sc);
+        assertEquals("plan", Tui.nextMode("accept-edits"));
+        assertEquals("ask", Tui.nextMode("plan"));
+        assertEquals("ask", Tui.nextMode("auto"), "auto isn't in the cycle");
+    }
+
+    /** Spec 069 AC-03: Shift+Tab cycles the mode and keeps what is typed. */
+    @Test
+    void shiftTabCyclesTheMode() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws69b"));
+        Tui tui = new Tui(xterm("hel\u001b[Z\u001b[Zlo\r/exit\r"), null, java.util.Map.of());
+        Path log;
+        try (Session session = replaySession(tmp.resolve("home69b"), ws, "{}", tui, "hi there")) {
+            log = session.logPath();
+            tui.run(session);
+            assertEquals("plan", session.permissionMode(), "ask → accept-edits → plan");
+        }
+        String sc = screen();
+        assertTrue(sc.contains("▸ mode accept-edits"), sc);
+        assertTrue(sc.contains("▸ plan mode on"), sc);
+        // The turn may still run when /exit stops it, so the sent prompt is read from the log, not the screen.
+        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
+                && e.get("prompt").asText().equals("hello")), "what was typed stayed and was sent");
     }
 
     /** Spec 068 AC-04: /copy sends OSC 52 with the block or the reply as the model wrote it. */
@@ -696,8 +757,8 @@ class TuiTest {
     /** Spec 024 AC-03: every command in the help is completed, each with its description. */
     @Test
     void commandsComeFromTheHelp() {
-        assertEquals(List.of("/agent", "/agents", "/answer", "/clear", "/commands", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/follow", "/help", "/hooks", "/mcp",
-                "/model", "/network", "/plan", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
+        assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
+                "/mode", "/model", "/network", "/plan", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
         assertTrue(Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view") && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"), Tui.HELP);
@@ -759,23 +820,23 @@ class TuiTest {
             assertFalse(screen().contains("never sent") || screen().contains("Unknown command"), q + ": " + screen());
         }
         assertFalse(Tui.COMMANDS.containsKey("/quit") || Tui.COMMANDS.containsKey("/q"));
-        assertTrue(Tui.BUILT_IN.containsAll(List.of("/exit", "/quit", "/q", "/help")));
     }
 
-    /** Spec 041 AC-02: a command file named like an alias is not used, and the TUI says so at the start. */
+    /** Spec 069 AC-07: a command file may take a built-in's name: it is /c-q, and /q still quits. */
     @Test
-    void aCommandFileCantTakeAnAlias() throws Exception {
+    void aCommandFileMayTakeAnAliasName() throws Exception {
         Path home = tmp.resolve("home-clash");
         Files.createDirectories(home.resolve(".jharness/commands"));
         Files.writeString(home.resolve(".jharness/commands/q.md"), "Quick task");
         Path ws = Files.createDirectories(tmp.resolve("ws-clash"));
-        Tui tui = new Tui(terminal("/q\n"), null);
+        Tui tui = new Tui(terminal("/c-q\n/q\nnever typed\n"), null);
         try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
-                (bus, turns) -> ReplayProvider.ofReplies(List.of("never sent"), bus, turns))) {
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("quick done", "never sent"), bus, turns))) {
             tui.run(session);
         }
-        assertTrue(screen().contains("Command ~/.jharness/commands/q.md is not used: /q is a built-in command"), screen());
-        assertFalse(screen().contains("never sent"), screen());
+        assertTrue(screen().contains("/c-q → Quick task") && screen().contains("quick done"), screen());
+        assertFalse(screen().contains("is not used"), screen());
+        assertFalse(screen().contains("never sent"), "/q quits: " + screen());
     }
 
     /** Spec 041 AC-03 to AC-05: each command's argument choices. */
@@ -807,8 +868,11 @@ class TuiTest {
             assertEquals(List.of("--project"), Tui.argChoices("/network", List.of("allow", "x.org"), s));
             assertEquals(List.of(), Tui.argChoices("/network", List.of("reload"), s));
             assertEquals(List.of(), Tui.argChoices("/thinking", List.of(), s), "it takes no arguments");
-            assertEquals(List.of("patch", "minor"), Tui.argChoices("/ship", List.of(), s));
-            assertEquals(List.of(), Tui.argChoices("/ship", List.of("patch"), s));
+            assertEquals(List.of("patch", "minor"), Tui.argChoices("/c-ship", List.of(), s));
+            assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
+            assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
+            assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
+            assertEquals(List.of("agents", "commands", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }
@@ -960,13 +1024,13 @@ class TuiTest {
         assertTrue(sc.contains("/network reload re-read both rules files"), sc);
 
         screen.reset();
-        Tui tui2 = new Tui(xterm("/mo\t\r/thi\t\r/exit\r"), null, java.util.Map.of());
+        Tui tui2 = new Tui(xterm("/mode\tl\t\r/thi\t\r/exit\r"), null, java.util.Map.of());
         try (Session session = Session.open(tmp.resolve("home11"), ws, Settings.defaults(), Session.Access.prompter(tui2.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui2.run(session);
         }
         sc = screen();
-        assertTrue(sc.contains("No model profiles in settings.json."), "/mo + Tab ran /model: " + sc);
+        assertTrue(sc.contains("No model profiles in settings.json."), "/model by Tab ran /model: " + sc);
         assertTrue(sc.contains("Thinking: shown"), "/thi + Tab ran /thinking: " + sc);
         assertFalse(sc.contains("Unknown command"), sc);
 
@@ -988,7 +1052,7 @@ class TuiTest {
         Path home = tmp.resolve("home13");
         Path d = Files.createDirectories(home.resolve(".jharness/agents/reviewer"));
         Files.writeString(d.resolve("agent.json"), "{\"description\":\"reviews\"}");
-        Tui tui = new Tui(terminal("/agent\n/exit\n"), null);
+        Tui tui = new Tui(terminal("/extensions agents\n/exit\n"), null);
         var reviewer = dev.jharness.agent.AgentDefinition.resolve(home, ws, false, "reviewer");
         try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).agent(reviewer),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {

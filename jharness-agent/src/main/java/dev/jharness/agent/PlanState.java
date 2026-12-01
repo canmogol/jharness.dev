@@ -36,10 +36,12 @@ final class PlanState implements Planning {
     private final boolean locked;
     private final Map<String, ArrayNode> lists = new ConcurrentHashMap<>();
     private volatile PermissionMode before = PermissionMode.ASK;
+    /** Spec 069: the note for the next message after a mode change, once. */
+    private volatile String changed = "";
 
     /**
      * @param engine the session's permission engine, or null when the session has a fixed gate (tests)
-     * @param locked the custom agent runs in plan mode ({@code plan: true}), so plan mode can't be left
+     * @param locked the custom agent sets the mode ({@code plan: true} or {@code mode}), so the mode can't change
      */
     PlanState(EventBus bus, PermissionEngine engine, Prompter prompter, boolean locked) {
         this.bus = bus;
@@ -62,7 +64,7 @@ final class PlanState implements Planning {
             throw new IllegalStateException("plan mode needs the permission engine");
         }
         if (locked) {
-            throw new IllegalStateException("this agent always runs in plan mode");
+            throw new IllegalStateException("this agent's mode is " + engine.mode().wire() + " and can't change");
         }
         if (planMode()) {
             set(before, "user");
@@ -73,14 +75,98 @@ final class PlanState implements Planning {
         return planMode();
     }
 
-    private void set(PermissionMode m, String by) {
-        engine.mode(m);
-        bus.publish(Origin.main(0), "plan.mode", Json.object().put("plan", m == PermissionMode.PLAN).put("mode", m.name().toLowerCase().replace('_', '-'))
-                .put("by", by));
+    /**
+     * {@code /mode NAME} and Shift+Tab (spec 069): switches the session's mode.
+     *
+     * @return false when it already was that mode
+     */
+    boolean mode(PermissionMode m, String by) {
+        if (engine == null) {
+            throw new IllegalStateException("the mode needs the permission engine");
+        }
+        if (locked) {
+            throw new IllegalStateException("this agent's mode is " + engine.mode().wire() + " and can't change");
+        }
+        if (engine.mode() == m) {
+            return false;
+        }
+        if (m == PermissionMode.PLAN) {
+            before = engine.mode();
+        }
+        set(m, by);
+        return true;
     }
 
+    private void set(PermissionMode m, String by) {
+        PermissionMode was = engine.mode();
+        engine.mode(m);
+        if (was == PermissionMode.PLAN || m == PermissionMode.PLAN) {
+            bus.publish(Origin.main(0), "plan.mode", Json.object().put("plan", m == PermissionMode.PLAN).put("mode", m.wire()).put("by", by));
+        }
+        bus.publish(Origin.main(0), "permission.mode", Json.object().put("mode", m.wire()).put("before", was.wire()).put("by", by));
+        changed = m == PermissionMode.PLAN ? "" : changeNote(m);
+    }
+
+    /** Spec 069: what the model is told after a change to {@code m}. */
+    static String changeNote(PermissionMode m) {
+        return switch (m) {
+            case ASK -> "[The user switched the permission mode to ask: every change (edits, deletes, git writes, builds, HTTP writes, "
+                    + "MCP calls) asks the user first.]";
+            case ACCEPT_EDITS -> "[The user switched the permission mode to accept-edits: file edits and file deletes run without asking; "
+                    + "folder deletes, git writes, builds, HTTP writes and MCP calls still ask.]";
+            case AUTO -> "[The user switched the permission mode to auto: changes run without asking, unless the action reviewer has doubts.]";
+            case PLAN -> NOTE;
+        };
+    }
+
+    /** Before the next message: the plan-mode note while plan mode is on, else the note of a mode change, once. */
     String note() {
-        return planMode() ? NOTE : "";
+        if (planMode()) {
+            changed = "";
+            return NOTE;
+        }
+        String c = changed;
+        changed = "";
+        return c;
+    }
+
+    /** Spec 069: the session's slash commands, for {@code api.commands} and its siblings; null until the session sets it. */
+    private volatile CommandStore commandStore;
+
+    void useCommands(CommandStore c) {
+        commandStore = c;
+    }
+
+    private CommandStore store() {
+        CommandStore c = commandStore;
+        if (c == null) {
+            throw new IllegalArgumentException("commands are not available in this session");
+        }
+        return c;
+    }
+
+    @Override
+    public String commands() {
+        return store().list();
+    }
+
+    @Override
+    public com.fasterxml.jackson.databind.node.ObjectNode commandChange(String json, boolean delete) {
+        CommandStore.Change c = store().check(json, delete);
+        return c.detail().put("summary", c.summary());
+    }
+
+    @Override
+    public String applyCommandChange(String json, boolean delete) throws Exception {
+        // Checked again: the files may have changed while the user read the question.
+        return store().apply(store().check(json, delete));
+    }
+
+    /** {@code api.mode()} (spec 069): the mode the agent's calls are decided in, as JSON. */
+    @Override
+    public String mode(String agent) {
+        String m = engine == null ? PermissionMode.ASK.wire() : engine.mode(agent).wire();
+        return Json.write(Json.object().put("mode", m));
     }
 
     ArrayNode list(String agent) {

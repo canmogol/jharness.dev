@@ -29,11 +29,13 @@ public record Operation(String api, Kind kind, String summary, ObjectNode detail
         /** An {@code api.mcp} tool call (spec 037): the server may do anything, so it asks by default. */
         MCP,
         /** An {@code api.deleteFolder} (spec 056): asked even in accept-edits mode, unless a saved rule allows it. */
-        DELETE;
+        DELETE,
+        /** A change to the user's JHarness setup (spec 069): saving or deleting a slash command. Always asked; no mode or rule allows it. */
+        CONFIG;
 
         /** True for kinds that change state and need approval by default (D-010). */
         public boolean changesState() {
-            return this == WRITE || this == GIT_WRITE || this == BUILD || this == HTTP_WRITE || this == MCP || this == DELETE;
+            return this == WRITE || this == GIT_WRITE || this == BUILD || this == HTTP_WRITE || this == MCP || this == DELETE || this == CONFIG;
         }
 
         public String wire() {

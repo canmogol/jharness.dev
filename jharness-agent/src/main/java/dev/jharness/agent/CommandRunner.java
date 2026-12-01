@@ -9,7 +9,6 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -49,9 +48,6 @@ public final class CommandRunner {
         }
     }
 
-    /** A command file named like a built-in command or alias, which wins (spec 041). */
-    public record Clash(String file, String name, String source) {}
-
     static final int MAX_ARGS = 50;
     static final Pattern ARG = Pattern.compile("[^\\s]{1,60}");
 
@@ -60,7 +56,6 @@ public final class CommandRunner {
 
     private final Map<String, Command> commands = new TreeMap<>();
     private final Map<String, String> errors = new TreeMap<>();
-    private final List<Clash> clashes = new ArrayList<>();
     private final Settings settings;
     private final EventBus bus;
     private final TurnCounter turns;
@@ -80,16 +75,14 @@ public final class CommandRunner {
         return workspace.resolve(".jharness").resolve("commands");
     }
 
-    /**
-     * @param builtIn the TUI's own command names, which a file can't take
-     */
-    static CommandRunner load(Path home, Path workspace, boolean trusted, Set<String> builtIn, Settings settings, EventBus bus,
+    /** Spec 069: commands are {@code /c-NAME}, so a file may take any name, a built-in's too. */
+    static CommandRunner load(Path home, Path workspace, boolean trusted, Settings settings, EventBus bus,
             TurnCounter turns, ApiServices services) {
         CommandRunner r = new CommandRunner(settings, bus, turns);
         r.services = services;
-        r.read(userFolder(home), "user", builtIn);
+        r.read(userFolder(home), "user");
         if (trusted) {
-            r.read(projectFolder(workspace), "project", builtIn);
+            r.read(projectFolder(workspace), "project");
         }
         var e = Json.object();
         var names = e.putArray("commands");
@@ -98,15 +91,11 @@ public final class CommandRunner {
             var errs = e.putObject("errors");
             r.errors.forEach(errs::put);
         }
-        if (!r.clashes.isEmpty()) {
-            var cl = e.putArray("shadowed");
-            r.clashes.forEach(c -> cl.add(c.file()));
-        }
         bus.publish(turns.get(), "commands.loaded", e);
         return r;
     }
 
-    private void read(Path dir, String source, Set<String> builtIn) {
+    private void read(Path dir, String source) {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
@@ -124,11 +113,6 @@ public final class CommandRunner {
             try {
                 if (!NAME.matcher(name).matches()) {
                     throw new IOException("command names use lower-case letters, digits and '-', starting with a letter");
-                }
-                if (builtIn.contains("/" + name)) {
-                    clashes.add(new Clash(shown, name, source));
-                    bus.publish(turns.get(), "command.shadowed", Json.object().put("name", name).put("file", shown).put("from", source));
-                    continue;
                 }
                 if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
                     throw new IOException("must be a regular file, not a link");
@@ -216,9 +200,23 @@ public final class CommandRunner {
         return Map.copyOf(commands);
     }
 
-    /** Command files hidden by a built-in of the same name. */
-    public List<Clash> clashes() {
-        return List.copyOf(clashes);
+    /**
+     * Spec 069: checks a command's text before it is saved, as loading it would; throws with the reason. A JS command runs
+     * once in an isolate, as at load.
+     */
+    void check(String name, String kind, Path file, String text) throws IOException {
+        if (kind.equals("md")) {
+            template(name, "check", file, text);
+            return;
+        }
+        // The user hasn't seen this text yet: while it loads, every change is refused and no hook runs.
+        ApiServices full = services;
+        ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
+                ? dev.jharness.security.Decision.deny("a command only loads to be checked; it changes nothing")
+                : full.gate().decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
+        CommandRunner probe = new CommandRunner(settings, bus, turns);
+        probe.services = quiet;
+        probe.script(name, "check", file, text);
     }
 
     private static List<String> checkArgs(List<String> args) throws IOException {
@@ -289,7 +287,7 @@ public final class CommandRunner {
     public List<String> describe() {
         List<String> out = new ArrayList<>();
         for (Command c : commands.values()) {
-            out.add(String.format("  %-15s %s%s", "/" + c.name(), c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
+            out.add(String.format("  %-15s %s%s", "/c-" + c.name(), c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
                     c.source().equals("project") ? " [project]" : ""));
         }
         return out;

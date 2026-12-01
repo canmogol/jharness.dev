@@ -105,7 +105,7 @@ class PlanTest {
         AgentDefinition planner = AgentDefinition.resolve(tmp.resolve("home"), Files.createDirectories(tmp.resolve("ws")), false, "planner");
         try (Session s = open(planner, js("try { api.proposePlan('x') } catch (e) { e.message }"), "ok")) {
             assertTrue(s.planMode());
-            assertTrue(assertThrows(IllegalStateException.class, s::togglePlanMode).getMessage().contains("always runs in plan mode"));
+            assertTrue(assertThrows(IllegalStateException.class, s::togglePlanMode).getMessage().contains("mode is plan and can't change"));
             s.loop().turn("go", d -> {});
             assertTrue(resultOf(1).contains("always runs in plan mode"), resultOf(1));
         }

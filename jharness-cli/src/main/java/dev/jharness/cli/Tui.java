@@ -40,12 +40,10 @@ final class Tui {
     /** Commands in alphabetical order, each with its forms; then the keys (spec 046). */
     static final String HELP = """
             Commands:
-              /agent          list custom agents (start one with jharness --agent NAME)
               /agents         list this session's subagents
               /agents NAME    show a subagent's last 20 events
               /answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main chat
               /clear          empty the conversation so the model starts fresh (files stay as they are)
-              /commands       list your slash commands from ~/.jharness/commands/ and the project's .jharness/commands/
               /compact        summarize the conversation now to free context
               /context        show how full the model's context is
               /copy [N|code]  copy the last reply, code block N or the last code block to the clipboard
@@ -53,10 +51,10 @@ final class Tui {
               /events         show the event level and the session log file
               /events LEVEL   show none, steps or all events
               /exit           quit (also /quit, /q, or Ctrl-D)
+              /extensions [KIND]  list custom agents, commands (/c-NAME), hooks and MCP servers, or one kind
               /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
               /help           show this help (or type / and press Tab)
-              /hooks          list the JS hooks in ~/.jharness/hooks/ and the project's .jharness/hooks/
-              /mcp            list the MCP servers from your settings and their tools
+              /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
               /model          list model profiles
               /model NAME     switch to another profile
               /network        list the network rules, built-in denies and this session's allows
@@ -76,6 +74,7 @@ final class Tui {
               @PATH           attach a file or folder to the prompt (Tab completes the path)
               Shift+Enter, Alt+Enter, Ctrl-J  new line; Enter sends
               Esc             stop the running turn (messages sent while it runs wait for it to end)
+              Shift+Tab       cycle the permission mode: ask, accept-edits, plan
             """;
 
     /** Each command in {@link #HELP} and its first description line, for Tab completion (spec 024). */
@@ -83,15 +82,6 @@ final class Tui {
 
     /** Other names of built-in commands (spec 041); not listed in the help or completed. */
     static final Map<String, String> ALIASES = Map.of("/quit", "/exit", "/q", "/exit");
-
-    /** Every name a built-in answers to, which a command file can't take (spec 041). */
-    static final java.util.Set<String> BUILT_IN = builtIn();
-
-    private static java.util.Set<String> builtIn() {
-        var s = new java.util.TreeSet<String>(COMMANDS.keySet());
-        s.addAll(ALIASES.keySet());
-        return java.util.Collections.unmodifiableSet(s);
-    }
 
     private static java.util.SequencedMap<String, String> commands() {
         var m = new java.util.LinkedHashMap<String, String>();
@@ -180,6 +170,7 @@ final class Tui {
         if (live) {
             multiLine();
             escKey();
+        modeKey();
         }
         slashTab();
     }
@@ -211,8 +202,8 @@ final class Tui {
         COMMANDS.forEach((name, desc) -> out.add(new org.jline.reader.Candidate(name, name, null, desc, null, null, true)));
         Session s = current;
         if (s != null) {
-            s.commands(BUILT_IN).commands().values().forEach(c -> out.add(
-                    new org.jline.reader.Candidate("/" + c.name(), "/" + c.name(), null, c.description(), null, null, true)));
+            s.commands().commands().values().forEach(c -> out.add(
+                    new org.jline.reader.Candidate("/c-" + c.name(), "/c-" + c.name(), null, c.description(), null, null, true)));
         }
     }
 
@@ -249,6 +240,12 @@ final class Tui {
             case "/copy" -> {
                 return n == 0 ? copyChoices.get() : List.of();
             }
+            case "/mode" -> {
+                return n == 0 ? MODES : List.of();
+            }
+            case "/extensions" -> {
+                return n == 0 ? List.of("agents", "commands", "hooks", "mcp") : List.of();
+            }
             case "/switch" -> {
                 return n == 0 ? java.util.stream.Stream.concat(java.util.stream.Stream.of("main"), subagentNames(s).stream()).toList() : List.of();
             }
@@ -272,10 +269,10 @@ final class Tui {
                 return List.of();
             }
             default -> {
-                if (COMMANDS.containsKey(cmd) || s == null || n > 0) {
+                if (COMMANDS.containsKey(cmd) || s == null || n > 0 || !cmd.startsWith("/c-")) {
                     return List.of();
                 }
-                var c = s.commands(BUILT_IN).get(cmd.substring(1));
+                var c = s.commands().get(cmd.substring(3));
                 return c == null ? List.of() : c.args();
             }
         }
@@ -377,6 +374,44 @@ final class Tui {
         reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-esc"), "\u001b");
         reader.setVariable(LineReader.AMBIGUOUS_BINDING, 150L);
     }
+
+    /**
+     * Shift+Tab (spec 069) cycles the permission mode: ask, accept-edits, plan, ask; from auto it goes to ask. What is typed
+     * stays, and the prompt and status line show the new mode at once.
+     */
+    private void modeKey() {
+        reader.getWidgets().put("jharness-mode", () -> {
+            Session s = current;
+            if (s == null) {
+                return true;
+            }
+            String next = nextMode(s.permissionMode());
+            // The events' own lines would go straight to the terminal, into the prompt being typed; this widget prints
+            // one line above the prompt instead, after setting the new prompt, so JLine draws both in place.
+            quietMode = true;
+            try {
+                s.mode(next, "user");
+            } catch (IllegalStateException e) {
+                reader.printAbove(styler.error(TerminalSafe.escape("▸ " + e.getMessage())));
+                return true;
+            } finally {
+                quietMode = false;
+            }
+            if (reader instanceof org.jline.reader.impl.LineReaderImpl r) {
+                r.setPrompt(promptText());
+            }
+            reader.printAbove(styler.dim(next.equals("plan") ? "▸ plan mode on" : "▸ mode " + next));
+            StatusLine sl0 = statusLine;
+            if (sl0 != null) {
+                sl0.request();
+            }
+            return true;
+        });
+        reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-mode"), "\u001b[Z");
+    }
+
+    /** Spec 069: true while Shift+Tab switches the mode; it prints its own line. */
+    private volatile boolean quietMode;
 
     /** Spec 067: reads an answer such as y or n, which stays out of the prompt's history. */
     private String answerLine(String prompt) {
@@ -512,9 +547,6 @@ final class Tui {
         session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
         contextLine(session);
         session.describeHooks().stream().filter(l -> l.contains("  broken: ")).forEach(l -> raw.println(styler.error("Hook " + l)));
-        // A command file named like a built-in is loaded now, so the clash shows at the start (spec 041 AC-02).
-        session.commands(BUILT_IN).clashes().forEach(c -> raw.println(styler.error(TerminalSafe.escape("Command " + c.file()
-                + " is not used: /" + c.name() + " is a built-in command"))));
         startStatus(session);
         out.flush();
         startAtBottom();
@@ -1343,7 +1375,7 @@ final class Tui {
             }
             case "/help" -> {
                 out.print(HELP);
-                List<String> c = session.commands(BUILT_IN).describe();
+                List<String> c = session.commands().describe();
                 if (!c.isEmpty()) {
                     out.println("Your commands:");
                     c.forEach(out::println);
@@ -1417,23 +1449,14 @@ final class Tui {
                     }
                 }
             }
-            case "/agent" -> {
-                session.describeAgents().forEach(out::println);
-                out.println("Agents live in .jharness/agents/NAME/ or ~/.jharness/agents/NAME/; start one with jharness --agent NAME.");
-            }
+            case "/extensions" -> extensions(session, parts.length > 1 ? parts[1].strip() : "");
+            case "/mode" -> mode(session, parts.length > 1 ? parts[1].strip() : "");
             case "/agents" -> agents(session, parts.length > 1 ? parts[1].strip() : "");
             case "/stop" -> stop(session, parts.length > 1 ? parts[1].strip() : "");
             case "/follow" -> follow(session, parts.length > 1 ? parts[1].strip() : "");
             case "/switch" -> switchTo(session, parts.length > 1 ? parts[1].strip() : "");
             case "/answer" -> answer(session, parts.length > 1 ? parts[1].strip() : "");
             case "/network" -> network(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/mcp" -> {
-                List<String> m = session.describeMcp();
-                if (m.isEmpty()) {
-                    out.println("No MCP servers. Add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json.");
-                }
-                m.forEach(out::println);
-            }
             case "/plan" -> {
                 try {
                     boolean on = session.togglePlanMode();
@@ -1450,13 +1473,6 @@ final class Tui {
                     out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
                 }
                 todoLines(items).forEach(l -> raw.println(l));
-            }
-            case "/hooks" -> {
-                List<String> h = session.describeHooks();
-                if (h.isEmpty()) {
-                    out.println("No hooks. Put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/.");
-                }
-                h.forEach(out::println);
             }
             case "/copy" -> copy(parts.length > 1 ? parts[1].strip() : "");
             case "/thinking" -> {
@@ -1475,16 +1491,8 @@ final class Tui {
             }
             case "/view" -> view(session);
             case "/usage" -> usage(session);
-            case "/commands" -> {
-                List<String> c = session.commands(BUILT_IN).describe();
-                if (c.isEmpty()) {
-                    out.println("No slash commands. Add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/.");
-                }
-                c.forEach(out::println);
-                session.commands(BUILT_IN).errors().forEach((f, err) -> raw.println(styler.error(f + ": " + err)));
-            }
             default -> {
-                if (!custom(session, parts[0].substring(1), parts.length > 1 ? parts[1].strip() : "")) {
+                if (!parts[0].startsWith("/c-") || !custom(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "")) {
                     out.println("Unknown command " + parts[0] + ". Type /help for the commands.");
                 }
             }
@@ -1500,7 +1508,7 @@ final class Tui {
      * @return false if there is no such command
      */
     private boolean custom(Session session, String name, String args) {
-        var runner = session.commands(BUILT_IN);
+        var runner = session.commands();
         if (runner.get(name) == null) {
             return false;
         }
@@ -1514,7 +1522,7 @@ final class Tui {
         if (x.print() != null) {
             out.println(x.print());
         } else if (x.prompt() != null && !x.prompt().isBlank()) {
-            raw.println(styler.dim("/" + name + " → " + (x.prompt().length() > 100 ? x.prompt().substring(0, 100).replace('\n', ' ') + "…"
+            raw.println(styler.dim("/c-" + name + " → " + (x.prompt().length() > 100 ? x.prompt().substring(0, 100).replace('\n', ' ') + "…"
                     : x.prompt().replace('\n', ' '))));
             out.flush();
             send(session, x.prompt());
@@ -1568,6 +1576,109 @@ final class Tui {
     }
 
     /** {@code /agents} and {@code /agents NAME} (spec 027 AC-08). */
+    /** The permission modes, for {@code /mode} (spec 069). */
+    static final List<String> MODES = List.of("ask", "accept-edits", "plan", "auto");
+
+    /** {@code /mode [NAME]} (spec 069): shows or switches the permission mode; {@code auto} is confirmed first. */
+    private void mode(Session session, String name) {
+        if (name.isEmpty()) {
+            out.println("Mode: " + session.permissionMode() + " (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)");
+            return;
+        }
+        if (!MODES.contains(name)) {
+            out.println("Usage: /mode [ask|accept-edits|plan|auto]");
+            return;
+        }
+        if (name.equals("auto") && !session.permissionMode().equals("auto")) {
+            out.flush();
+            String a;
+            try {
+                reader.setVariable(LineReader.DISABLE_HISTORY, true);
+                a = reader.readLine("Turn on auto mode? Every change then runs without asking you. [y] yes  [n] no: ");
+            } catch (org.jline.reader.UserInterruptException | org.jline.reader.EndOfFileException e) {
+                a = "n";
+            } finally {
+                reader.setVariable(LineReader.DISABLE_HISTORY, false);
+            }
+            if (!a.strip().equalsIgnoreCase("y") && !a.strip().equalsIgnoreCase("yes")) {
+                out.println("The mode stays " + session.permissionMode() + ".");
+                return;
+            }
+        }
+        setMode(session, name);
+    }
+
+    /** Switches the mode and says so; a custom agent that sets the mode refuses (spec 069). */
+    private boolean setMode(Session session, String name) {
+        try {
+            if (!session.mode(name, "user")) {
+                out.println("The mode is already " + name + ".");
+                return false;
+            }
+        } catch (IllegalStateException e) {
+            out.println(e.getMessage());
+            return false;
+        }
+        StatusLine sl = statusLine;
+        if (sl != null) {
+            sl.refreshNow();
+        }
+        return true;
+    }
+
+    /** Shift+Tab (spec 069): the next mode after {@code m}; {@code auto} goes back to {@code ask}. */
+    static String nextMode(String m) {
+        return switch (m) {
+            case "ask" -> "accept-edits";
+            case "accept-edits" -> "plan";
+            default -> "ask";
+        };
+    }
+
+    /** {@code /extensions [KIND]} (spec 069): custom agents, commands, hooks and MCP servers. */
+    private void extensions(Session session, String kind) {
+        if (!kind.isEmpty() && !List.of("agents", "commands", "hooks", "mcp").contains(kind)) {
+            out.println("Usage: /extensions [agents|commands|hooks|mcp]");
+            return;
+        }
+        if (kind.isEmpty() || kind.equals("agents")) {
+            out.println("Custom agents (start one with jharness --agent NAME):");
+            List<String> a = session.describeAgents();
+            if (a.isEmpty() || a.stream().allMatch(String::isBlank)) {
+                out.println("  none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json");
+            } else {
+                a.forEach(out::println);
+            }
+        }
+        if (kind.isEmpty() || kind.equals("commands")) {
+            out.println("Commands (type /c-NAME):");
+            var runner = session.commands();
+            List<String> c = runner.describe();
+            if (c.isEmpty()) {
+                out.println("  none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
+                        + " or ask the agent to write one");
+            }
+            c.forEach(out::println);
+            runner.errors().forEach((f, err) -> raw.println(styler.error(TerminalSafe.escape("  " + f + ": " + err))));
+        }
+        if (kind.isEmpty() || kind.equals("hooks")) {
+            out.println("Hooks:");
+            List<String> h = session.describeHooks();
+            if (h.isEmpty()) {
+                out.println("  none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/");
+            }
+            h.forEach(l -> out.println(l.startsWith("  ") ? l : "  " + l));
+        }
+        if (kind.isEmpty() || kind.equals("mcp")) {
+            out.println("MCP servers:");
+            List<String> m = session.describeMcp();
+            if (m.isEmpty()) {
+                out.println("  none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json");
+            }
+            m.forEach(l -> out.println(l.startsWith("  ") ? l : "  " + l));
+        }
+    }
+
     private void agents(Session session, String name) {
         List<Session.Subagent> all = session.subagents();
         if (name.isEmpty()) {
@@ -1575,11 +1686,11 @@ final class Tui {
                 out.println("No subagents in this session.");
                 return;
             }
-            String fmt = "%-8s  %-11s  %5s  %-12s  %-12s  %6s  %s%n";
-            out.printf(fmt, "NAME", "STATUS", "STEPS", "AGENT", "MODEL", "TIME", "TASK");
+            String fmt = "%-8s  %-11s  %5s  %-12s  %-12s  %-12s  %6s  %s%n";
+            out.printf(fmt, "NAME", "STATUS", "STEPS", "MODE", "AGENT", "MODEL", "TIME", "TASK");
             for (Session.Subagent a : all) {
                 String task = a.task().strip().replaceAll("\\s+", " ");
-                out.printf(fmt, a.name(), a.status() + (a.background() ? "" : "*"), a.steps(), LogFormat.cut(a.customAgent(), 12),
+                out.printf(fmt, a.name(), a.status() + (a.background() ? "" : "*"), a.steps(), a.mode(), LogFormat.cut(a.customAgent(), 12),
                         LogFormat.cut(a.model(), 12), (a.durationMs() / 1000) + "s", LogFormat.cut(task, 60));
             }
             out.println("* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one.");
@@ -2046,8 +2157,19 @@ final class Tui {
                     raw.println(styler.line(l));
                 }
             }
-            case "plan.mode" -> raw.println(styler.dim("▸ plan mode " + (e.body().get("plan").asBoolean() ? "on" : "off")
-                    + (e.body().path("by").asText().equals("plan") ? ": the plan was approved" : "")));
+            case "permission.mode" -> {
+                // Spec 069: plan mode on and off has its own line (plan.mode).
+                String m = e.body().get("mode").asText();
+                if (!quietMode && !m.equals("plan") && !e.body().get("before").asText().equals("plan")) {
+                    raw.println(styler.dim("▸ mode " + m));
+                }
+            }
+            case "plan.mode" -> {
+                if (!quietMode) {
+                    raw.println(styler.dim("▸ plan mode " + (e.body().get("plan").asBoolean() ? "on" : "off")
+                            + (e.body().path("by").asText().equals("plan") ? ": the plan was approved" : "")));
+                }
+            }
             case "hook.ran" -> {
                 String outcome = e.body().get("outcome").asText();
                 String hook = e.body().get("hook").asText();

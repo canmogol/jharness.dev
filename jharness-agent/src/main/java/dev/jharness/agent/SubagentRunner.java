@@ -53,7 +53,7 @@ final class SubagentRunner implements Subagents {
             You can't start subagents yourself.
             """;
 
-    private static final Set<String> FIELDS = Set.of("task", "agent", "model", "maxSteps", "background");
+    private static final Set<String> FIELDS = Set.of("task", "agent", "model", "maxSteps", "background", "mode");
 
     private final Path home;
     private final Path workspace;
@@ -107,6 +107,8 @@ final class SubagentRunner implements Subagents {
         final String model;
         final boolean background;
         final int maxSteps;
+        /** Spec 069: the mode it asked for or its custom agent sets, or null for the session's. */
+        volatile dev.jharness.security.PermissionMode mode;
         final long t0 = System.nanoTime();
         final CompletableFuture<String> done = new CompletableFuture<>();
         volatile AgentLoop loop;
@@ -168,7 +170,23 @@ final class SubagentRunner implements Subagents {
 
     /** For {@code /agents} and {@code api.agents}: one row per subagent, oldest first. */
     record Info(String name, String task, String customAgent, String model, boolean background, String status, int steps, long durationMs,
-            boolean open) {}
+            boolean open, String mode) {}
+
+    /** Spec 069: the session's permission engine, for subagents that run stricter; null with a fixed gate (tests). */
+    private volatile dev.jharness.security.PermissionEngine engine;
+
+    void useEngine(dev.jharness.security.PermissionEngine e) {
+        engine = e;
+    }
+
+    /** Spec 069: the mode a subagent's calls are decided in now. */
+    private String modeOf(Run r) {
+        dev.jharness.security.PermissionEngine e = engine;
+        if (e != null) {
+            return e.mode(r.name).wire();
+        }
+        return r.mode != null ? r.mode.wire() : "ask";
+    }
 
     /** Subagents kept open for talking when idle; the oldest idle one beyond this is closed. */
     static final int MAX_OPEN = 16;
@@ -316,7 +334,7 @@ final class SubagentRunner implements Subagents {
         for (var it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
             if (!FIELDS.contains(f)) {
-                throw new IllegalArgumentException("spawnAgent does not take \"" + f + "\" (takes: agent, background, maxSteps, model, task)");
+                throw new IllegalArgumentException("spawnAgent does not take \"" + f + "\" (takes: agent, background, maxSteps, mode, model, task)");
             }
         }
         String task = req.path("task").asText("").strip();
@@ -381,8 +399,20 @@ final class SubagentRunner implements Subagents {
         if (def != null && def.tools() != null) {
             gate = new ToolsGate(gate, def.name(), def.tools());
         }
-        if (def != null && def.plan()) {
-            gate = planGate(gate, def.name());
+        // Spec 069: a mode from the request or the custom agent; the stricter of the two, and never looser than the session.
+        dev.jharness.security.PermissionMode modeLimit = def != null && def.mode() != null ? dev.jharness.security.PermissionMode.of(def.mode()) : null;
+        JsonNode modeNode = req.get("mode");
+        if (modeNode != null && !modeNode.isNull()) {
+            if (!modeNode.isTextual() || !dev.jharness.config.PermissionSettings.MODES.contains(modeNode.asText())) {
+                throw new IllegalArgumentException("\"mode\" is plan, ask, accept-edits or auto");
+            }
+            modeLimit = dev.jharness.security.PermissionMode.stricter(modeLimit, dev.jharness.security.PermissionMode.of(modeNode.asText()));
+        }
+        if (modeLimit == dev.jharness.security.PermissionMode.PLAN) {
+            gate = planGate(gate, def != null && def.plan() ? def.name() : name);
+        }
+        if (modeLimit != null && engine != null) {
+            engine.limit(name, modeLimit);
         }
         if (background) {
             // Decisions run on the isolate's thread; marking it there makes any question UNATTENDED (AC-04).
@@ -402,9 +432,11 @@ final class SubagentRunner implements Subagents {
                 attention.notifyAll();
             }
         };
+        run.mode = modeLimit;
         runs.add(run);
         bus.publish(turns.get(), "subagent.started", Json.object().put("task", task.length() > 2000 ? task.substring(0, 2000) + "…" : task)
-                .put("customAgent", run.customAgent).put("model", run.model).put("maxSteps", steps).put("background", background));
+                .put("customAgent", run.customAgent).put("model", run.model).put("maxSteps", steps).put("background", background)
+                .put("mode", modeOf(run)));
         AgentDefinition d = def;
         if (!background) {
             run.collected = true;
@@ -519,7 +551,8 @@ final class SubagentRunner implements Subagents {
         var list = Json.array();
         for (Info i : list()) {
             list.addObject().put("agent", i.name()).put("task", i.task()).put("customAgent", i.customAgent()).put("model", i.model())
-                    .put("background", i.background()).put("status", i.status()).put("steps", i.steps()).put("durationMs", i.durationMs());
+                    .put("background", i.background()).put("mode", i.mode()).put("status", i.status()).put("steps", i.steps())
+                    .put("durationMs", i.durationMs());
         }
         return Json.write(list);
     }
@@ -538,7 +571,7 @@ final class SubagentRunner implements Subagents {
         List<Info> out = new ArrayList<>();
         for (Run r : runs) {
             out.add(new Info(r.name, r.task, r.customAgent, r.model, r.background, r.waiting != null && r.running() ? "waiting" : r.status,
-                    r.stepsSoFar(), r.elapsedMs(), r.open));
+                    r.stepsSoFar(), r.elapsedMs(), r.open, modeOf(r)));
         }
         return out;
     }

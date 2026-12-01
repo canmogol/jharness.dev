@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 /** The {@code permissions} section: {@code mode} is {@code ask} (default), {@code accept-edits}, {@code plan} or {@code bypass} (D-041). */
 public record PermissionSettings(String mode) {
 
-    public static final Set<String> MODES = Set.of("ask", "accept-edits", "plan", "bypass");
+    public static final Set<String> MODES = Set.of("ask", "accept-edits", "plan", "auto");
 
     public static PermissionSettings defaults() {
         return new PermissionSettings("ask");

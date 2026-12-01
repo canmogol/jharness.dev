@@ -114,10 +114,10 @@ class MainTest {
     @Test
     void untrustedProjectSettingsCantLoosenRules() throws Exception {
         Files.createDirectories(ws.resolve(".jharness"));
-        Files.writeString(ws.resolve(".jharness/settings.json"), "{\"permissions\":{\"mode\":\"bypass\"}}");
+        Files.writeString(ws.resolve(".jharness/settings.json"), "{\"permissions\":{\"mode\":\"auto\"}}");
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "done");
         assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
-        assertEquals("hello file", Files.readString(ws.resolve("a.txt")), "bypass from an untrusted project is ignored");
+        assertEquals("hello file", Files.readString(ws.resolve("a.txt")), "auto from an untrusted project is ignored");
         String log = sessionLog();
         assertTrue(log.contains("\"type\":\"settings.ignored\"") && log.contains("permissions.mode"), log);
         assertTrue(log.contains("\"trusted\":false"));
@@ -126,7 +126,7 @@ class MainTest {
     @Test
     void trustedProjectSettingsApply() throws Exception {
         Files.createDirectories(ws.resolve(".jharness"));
-        Files.writeString(ws.resolve(".jharness/settings.json"), "{\"permissions\":{\"mode\":\"bypass\"}}");
+        Files.writeString(ws.resolve(".jharness/settings.json"), "{\"permissions\":{\"mode\":\"auto\"}}");
         dev.jharness.security.TrustStore.load(home).record(ws, true);
         Path r = replay("```js\napi.writeFile('a.txt', 'changed')\n```", "done");
         assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "change it"));
@@ -274,7 +274,7 @@ class MainTest {
         assertFalse(err.toString().contains("ships a tool"), err.toString());
     }
 
-    /** Spec 056: in -p, accept-edits lets a file delete through and denies a folder delete; bypass allows it; filesChanged lists both. */
+    /** Spec 056: in -p, accept-edits lets a file delete through and denies a folder delete; auto allows it; filesChanged lists both. */
     @Test
     void headlessDeletes() throws Exception {
         Files.createDirectories(ws.resolve("build/x"));
@@ -292,7 +292,7 @@ class MainTest {
         out.reset();
         Path r2 = replay("```js\napi.deleteFolder('build')\n```", "Gone.");
         assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r2.toString(), "--output", "json",
-                "--mode", "bypass", "-p", "clean up"));
+                "--mode", "auto", "-p", "clean up"));
         res = dev.jharness.events.Json.parse(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip());
         assertEquals("[\"build/\"]", res.get("filesChanged").toString());
         assertFalse(Files.exists(ws.resolve("build")));
@@ -373,6 +373,13 @@ class MainTest {
         assertTrue(err.toString().contains("\"model\" names \"missing\""), err.toString());
     }
 
+    /** Spec 069 AC-01: bypass is no mode any more. */
+    @Test
+    void bypassIsNoMode() throws Exception {
+        assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--mode", "bypass", "-p", "hi"));
+        assertTrue(err.toString().contains("--mode must be ask, accept-edits, plan or auto, not bypass"), err.toString());
+    }
+
     /** Spec 035: a slash command works in -p. */
     @Test
     void headlessSlashCommand() throws Exception {
@@ -380,9 +387,9 @@ class MainTest {
         Files.writeString(c.resolve("greet.md"), "Say hello to $ARGUMENTS.");
         Files.writeString(c.resolve("bad.js"), "function run() { throw new Error('broken'); }");
         Path r = replay("Hello!");
-        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/greet Bob"));
+        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/c-greet Bob"));
         assertTrue(sessionLog().contains("\"prompt\":\"Say hello to Bob.\""), sessionLog());
-        assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/bad"));
+        assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/c-bad"));
         assertTrue(err.toString().contains("broken"), err.toString());
     }
 }

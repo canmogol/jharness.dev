@@ -108,6 +108,26 @@
           ]
         },
         {
+          "name": "mode",
+          "parameterTypes": []
+        },
+        {
+          "name": "commands",
+          "parameterTypes": []
+        },
+        {
+          "name": "saveCommand",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "deleteCommand",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
           "name": "fetch",
           "parameterTypes": [
             "java.lang.String"

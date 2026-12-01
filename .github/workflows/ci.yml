@@ -175,14 +175,14 @@ jobs:
           "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/rd.jsonl" -p "reads" | tee "$tmp/rd.txt"
           "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type loop.result > "$tmp/rd-log.jsonl"
           grep -q '"status":"ok"' "$tmp/rd-log.jsonl"
-          # The Go tool (spec 059): go test and gofmt run in the native binary, in a trusted folder, with bypass approvals.
+          # The Go tool (spec 059): go test and gofmt run in the native binary, in a trusted folder, with auto approvals.
           mkdir -p "$tmp/gows"
           printf 'module example.com/calc\n\ngo 1.22\n' > "$tmp/gows/go.mod"
           printf 'package calc\n\nfunc Add(a, b int) int { return a + b }\n' > "$tmp/gows/calc.go"
           printf 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) { if Add(2, 2) != 4 { t.Fatal("2+2") } }\n' > "$tmp/gows/calc_test.go"
           printf '{"projects": {"%s": {"trusted": true}}}\n' "$(cd "$tmp/gows" && pwd -P)" > "$tmp/home/.jharness/trusted.json"
           printf '%s\n' '{"reply":"```js\nconst t = JSON.parse(api.tool(\"go\", {op: \"test\", run: \"^TestAdd$\", timeoutMs: 300000})); const f = JSON.parse(api.tool(\"gofmt\", {op: \"check\"})); \"go test exit \" + t.exitCode + \": \" + t.output.trim() + \" | gofmt exit \" + f.exitCode\n```"}' '{"reply":"Go checked."}' > "$tmp/go.jsonl"
-          "$bin" --home "$tmp/home" --cwd "$tmp/gows" --replay "$tmp/go.jsonl" --mode bypass -p "go" | tee "$tmp/go.txt"
+          "$bin" --home "$tmp/home" --cwd "$tmp/gows" --replay "$tmp/go.jsonl" --mode auto -p "go" | tee "$tmp/go.txt"
           "$bin" log --home "$tmp/home" --cwd "$tmp/gows" last --json --type process.completed > "$tmp/go-log.jsonl"
           cat "$tmp/go-log.jsonl"
           grep '"executable":"go"' "$tmp/go-log.jsonl" | grep '"exitCode":0' | grep -q 'ok'
@@ -257,12 +257,12 @@ jobs:
           test "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$url")" = 403
           test "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -X POST "$url")" = 405
           kill $vw
-          # Action reviewer (spec 038): a fake System One server doubts a write, so bypass mode still refuses it.
+          # Action reviewer (spec 038): a fake System One server doubts a write, so auto mode still refuses it.
           python3 -I jharness-agent/src/test/resources/fake_systemone_server.py "$tmp/so.port" 0.05 &
           so=$!
           for i in $(seq 50); do [ -s "$tmp/so.port" ] && break; sleep 0.1; done
           mkdir -p "$tmp/home-rev/.jharness"
-          printf '{"permissions": {"mode": "bypass"}, "reviewer": {"enabled": true, "url": "http://127.0.0.1:%s/v1/systemone"}}' "$(cat "$tmp/so.port")" > "$tmp/home-rev/.jharness/settings.json"
+          printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "url": "http://127.0.0.1:%s/v1/systemone"}}' "$(cat "$tmp/so.port")" > "$tmp/home-rev/.jharness/settings.json"
           printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"reviewed.txt\", \"x\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$tmp/rev.jsonl"
           "$bin" --home "$tmp/home-rev" --cwd "$tmp/ws" --replay "$tmp/rev.jsonl" -p "review" | tee "$tmp/rev.txt"
           kill "$so"

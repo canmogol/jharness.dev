@@ -31,6 +31,10 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`stopAgent(name)`](#stopagent) | Stops a running background subagent. |
 | [`todos(list?)`](#todos) | Your todo list for this task: pass the whole list to set it, or nothing to read it. |
 | [`proposePlan(plan)`](#proposeplan) | In plan mode (changes are refused): show the user your plan, as Markdown, and ask whether to leave plan mode and carry it out. |
+| [`mode()`](#mode) | The permission mode your calls are decided in; the user can change it at any time. |
+| [`commands()`](#commands) | The user's slash commands. |
+| [`saveCommand(request)`](#savecommand) | Creates or replaces a slash command. |
+| [`deleteCommand(request)`](#deletecommand) | Deletes a slash command, by name or {name, scope}. |
 | [`emit(event)`](#emit) | Records an event in the session log; returns its id. |
 
 ### readContext
@@ -99,7 +103,7 @@ Types: [`DeleteFileResultJson`](#deletefileresultjson)
 api.deleteFolder(path: string): DeleteFolderResultJson
 ```
 
-Deletes a folder and everything in it. Always asks the user unless a saved rule or bypass mode allows it. Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files, files over 10 MB or more than 1,000 files. /undo brings the files back.
+Deletes a folder and everything in it. Always asks the user unless a saved rule or auto mode allows it. Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files, files over 10 MB or more than 1,000 files. /undo brings the files back.
 
 Types: [`DeleteFolderResultJson`](#deletefolderresultjson)
 
@@ -240,6 +244,46 @@ api.proposePlan(plan: string): PlanResultJson
 In plan mode (changes are refused): show the user your plan, as Markdown, and ask whether to leave plan mode and carry it out. Returns {"approved": true} once plan mode is off, else {"approved": false}: keep planning and ask what to change.
 
 Types: [`PlanResultJson`](#planresultjson)
+
+### mode
+
+```ts
+api.mode(): ModeJson
+```
+
+The permission mode your calls are decided in; the user can change it at any time.
+
+Types: [`ModeJson`](#modejson)
+
+### commands
+
+```ts
+api.commands(): CommandsJson
+```
+
+The user's slash commands.
+
+Types: [`CommandsJson`](#commandsjson)
+
+### saveCommand
+
+```ts
+api.saveCommand(request: CommandRequest): CommandResultJson
+```
+
+Creates or replaces a slash command. Always asks the user, showing the whole file; the user may say no. The command works at once as /c-NAME. At most 64 KB; a JS command must load.
+
+Types: [`CommandRequest`](#commandrequest), [`CommandResultJson`](#commandresultjson)
+
+### deleteCommand
+
+```ts
+api.deleteCommand(request: { name: string; scope?: "project" | "user" } | string): CommandResultJson
+```
+
+Deletes a slash command, by name or {name, scope}. Always asks the user.
+
+Types: [`CommandResultJson`](#commandresultjson)
 
 ### emit
 
@@ -478,6 +522,9 @@ interface SpawnRequest {
   /** A model profile name from api.models(); default: the custom agent's model, else the session's. */
   model?: string;
   maxSteps?: number;
+  /** "plan" (read-only), "ask", "accept-edits" or "auto". The subagent runs in the stricter of this and the
+   *  user's mode, so it can only be stricter; plan makes a read-only helper that never asks the user. */
+  mode?: "plan" | "ask" | "accept-edits" | "auto";
   /** true: return {"agent", "status": "running"} at once and run on its own; end your turn, and its
    *  result starts a new turn of yours when it finishes. */
   background?: boolean;
@@ -497,7 +544,7 @@ type SpawnResultJson = string;
 ### AgentsJson
 
 ```ts
-/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean,
+/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": "plan" | "ask" | "accept-edits" | "auto",
  *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number}] */
 type AgentsJson = string;
 ```
@@ -551,6 +598,47 @@ type TodosJson = string;
 ```ts
 /** {"approved": boolean} */
 type PlanResultJson = string;
+```
+
+### ModeJson
+
+```ts
+/** {"mode": "ask" | "accept-edits" | "plan" | "auto"}: ask asks the user before every change; accept-edits runs
+ *  file edits and file deletes without asking; plan refuses every change; auto runs changes without asking. */
+type ModeJson = string;
+```
+
+### CommandsJson
+
+```ts
+/** [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}]
+ *   — command is what the user types, /c-NAME; a file that didn't load is listed as {"file": string, "error": string} */
+type CommandsJson = string;
+```
+
+### CommandRequest
+
+```ts
+/**
+ * name: lower-case letters, digits and "-", starting with a letter; the user types /c-NAME.
+ * text: the file's content. kind "md" (default): a prompt, where $ARGUMENTS becomes what the user types after the
+ * command, with optional front matter (---, description: …, args: a, b, ---). kind "js": defines run(args), which may
+ * call the api and returns a prompt string, {prompt}, {print: text} or nothing; const description = "…" describes it.
+ * scope "project" (default): .jharness/commands/ in this project, only when the user trusts it; "user": ~/.jharness/commands/.
+ */
+interface CommandRequest {
+  name: string;
+  text: string;
+  kind?: "md" | "js";
+  scope?: "project" | "user";
+}
+```
+
+### CommandResultJson
+
+```ts
+/** {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+type CommandResultJson = string;
 ```
 
 ### AgentEvent

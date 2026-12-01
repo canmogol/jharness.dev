@@ -77,7 +77,7 @@ public final class Main implements Callable<Integer> {
     String output;
 
     @Option(names = "--mode", paramLabel = "MODE",
-            description = "Permission mode for this session: ask, accept-edits, plan or bypass (default: from settings). With -p, anything left to ask is denied.")
+            description = "Permission mode for this session: ask, accept-edits, plan or auto (default: from settings). With -p, anything left to ask is denied.")
     String mode;
 
     static final List<String> OUTPUTS = List.of("text", "json", "stream-json");
@@ -238,8 +238,8 @@ public final class Main implements Callable<Integer> {
             err.println("jharness: --output works with -p");
             return 2;
         }
-        if (mode != null && !List.of("ask", "accept-edits", "plan", "bypass").contains(mode)) {
-            err.println("jharness: --mode must be ask, accept-edits, plan or bypass, not " + TerminalSafe.escape(mode));
+        if (mode != null && !List.of("ask", "accept-edits", "plan", "auto").contains(mode)) {
+            err.println("jharness: --mode must be ask, accept-edits, plan or auto, not " + TerminalSafe.escape(mode));
             return 2;
         }
         try {
@@ -400,14 +400,14 @@ public final class Main implements Callable<Integer> {
                     afterOpen.accept(s);
                 }
                 String t = prompt;
-                // A slash command from ~/.jharness/commands/ works in -p too (spec 035).
-                if (t.startsWith("/") && !t.startsWith("//")) {
+                // A slash command from ~/.jharness/commands/ works in -p too (spec 035), as /c-NAME (spec 069).
+                if (t.startsWith("/c-")) {
                     String[] p = t.strip().split("\\s+", 2);
-                    var runner = s.commands(Tui.BUILT_IN);
-                    if (runner.get(p[0].substring(1)) != null) {
+                    var runner = s.commands();
+                    if (runner.get(p[0].substring(3)) != null) {
                         dev.jharness.agent.CommandRunner.Expansion x;
                         try {
-                            x = runner.run(p[0].substring(1), p.length > 1 ? p[1] : "");
+                            x = runner.run(p[0].substring(3), p.length > 1 ? p[1] : "");
                         } catch (RuntimeException e) {
                             return new TurnResult("", "error", 0, String.valueOf(e.getMessage()));
                         }

@@ -228,12 +228,22 @@ final class TerminalPrompter implements Prompter {
             // Spec 038: the reviewer turned an allow into this question; say why.
             out.println(styler.dim("Reviewer: " + review));
         }
+        boolean config = op.kind() == Operation.Kind.CONFIG;
+        if (config) {
+            // Spec 069: the whole command file, as it will be written; there is no "always".
+            String text = op.detail().path("text").asText("");
+            if (!text.isEmpty()) {
+                raw.println(styler.dim("┄".repeat(20)));
+                out.println(text.endsWith("\n") ? text.substring(0, text.length() - 1) : text);
+                raw.println(styler.dim("┄".repeat(20)));
+            }
+        }
         out.println("Allow " + op.api() + ": " + op.summary() + "?");
         out.flush();
         while (true) {
             String line;
             try {
-                line = reader.readLine("[y] once  [a] always for this project  [n] no: ");
+                line = reader.readLine(config ? "[y] yes  [n] no: " : "[y] once  [a] always for this project  [n] no: ");
             } catch (UserInterruptException | EndOfFileException e) {
                 return Answer.DENY;
             }
@@ -242,13 +252,18 @@ final class TerminalPrompter implements Prompter {
                     return Answer.ONCE;
                 }
                 case "a", "always" -> {
+                    if (config) {
+                        out.println("Please answer y or n.");
+                        out.flush();
+                        continue;
+                    }
                     return Answer.ALWAYS;
                 }
                 case "n", "no" -> {
                     return Answer.DENY;
                 }
                 default -> {
-                    out.println("Please answer y, a or n.");
+                    out.println(config ? "Please answer y or n." : "Please answer y, a or n.");
                     out.flush();
                 }
             }

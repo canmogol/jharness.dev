@@ -20,7 +20,6 @@ class CommandTest {
     @TempDir
     Path tmp;
 
-    static final Set<String> BUILT_IN = Set.of("/help", "/model", "/undo");
 
     private Session open(boolean trusted) throws Exception {
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -43,7 +42,7 @@ class CommandTest {
         Files.writeString(user().resolve("quiet.js"), "function run(args) { }");
         Files.writeString(user().resolve("boom.js"), "function run(args) { throw new Error('nope'); }");
         try (Session s = open(false)) {
-            CommandRunner c = s.commands(BUILT_IN);
+            CommandRunner c = s.commands();
             assertEquals("Say hello to Bob, then stop.", c.run("greet", "Bob").prompt());
             assertEquals("say hello", c.get("greet").description());
             assertEquals("Explain the build.", c.get("plain").description(), "the first line describes a template without front matter");
@@ -54,12 +53,12 @@ class CommandTest {
             assertNull(none.prompt());
             assertNull(none.print());
             assertTrue(assertThrows(IllegalStateException.class, () -> c.run("boom", "")).getMessage().contains("nope"));
-            assertTrue(c.describe().stream().anyMatch(l -> l.contains("/greet") && l.contains("say hello")));
+            assertTrue(c.describe().stream().anyMatch(l -> l.contains("/c-greet") && l.contains("say hello")));
         }
     }
 
     @Test
-    void badFilesAreReportedAndBuiltInsCantBeReplaced() throws Exception {
+    void badFilesAreReportedAndBuiltInNamesAreFine() throws Exception {
         Files.writeString(user().resolve("help.md"), "x");
         Files.writeString(user().resolve("Bad.md"), "x");
         Files.writeString(user().resolve("norun.js"), "const x = 1;");
@@ -67,20 +66,19 @@ class CommandTest {
         Files.writeString(user().resolve("twice.md"), "a");
         Files.writeString(user().resolve("twice.js"), "function run() { return 'b'; }");
         try (Session s = open(false)) {
-            var e = s.commands(BUILT_IN).errors();
-            assertFalse(e.containsKey("~/.jharness/commands/help.md"), "a clash, not an error: " + e);
-            assertEquals(List.of(new CommandRunner.Clash("~/.jharness/commands/help.md", "help", "user")), s.commands(BUILT_IN).clashes());
+            var e = s.commands().errors();
+            assertFalse(e.containsKey("~/.jharness/commands/help.md"), "spec 069: /c-help is no clash: " + e);
             assertTrue(e.get("~/.jharness/commands/Bad.md").contains("command names"), e.toString());
             assertTrue(e.get("~/.jharness/commands/norun.js").contains("no run(args)"), e.toString());
             assertTrue(e.get("~/.jharness/commands/syntax.js").contains("doesn't run"), e.toString());
             assertTrue(e.get("~/.jharness/commands/twice.md").contains("defined twice"), e.toString());
-            assertNull(s.commands(BUILT_IN).get("help"));
+            assertNotNull(s.commands().get("help"), "spec 069: a built-in's name is fine, since the command is /c-help");
         }
     }
 
-    /** Spec 041 AC-02, AC-05: aliases are built-in names too; args lists come from front matter or a JS array. */
+    /** Spec 041 AC-05: args lists come from front matter or a JS array. Spec 069: an alias's name is fine too. */
     @Test
-    void aliasesWinAndArgsAreDeclared() throws Exception {
+    void aliasNamesAreFineAndArgsAreDeclared() throws Exception {
         Files.writeString(user().resolve("q.md"), "quick");
         Files.writeString(user().resolve("quit.js"), "function run() { return 'x'; }");
         Files.writeString(user().resolve("ship.md"), "---\ndescription: ship it\nargs: [patch, minor, \"major\"]\n---\nShip a $ARGUMENTS release.\n");
@@ -89,9 +87,8 @@ class CommandTest {
         Files.writeString(user().resolve("wide.md"), "---\nargs: two words, ok\n---\nx");
         Path log;
         try (Session s = open(true)) {
-            var r = s.commands(java.util.Set.of("/exit", "/quit", "/q"));
-            assertEquals(List.of("q", "quit"), r.clashes().stream().map(CommandRunner.Clash::name).toList());
-            assertNull(r.get("q"));
+            var r = s.commands();
+            assertEquals("quick", r.run("q", "").prompt(), "spec 069: /c-q, no clash with /q");
             assertEquals(List.of("patch", "minor", "major"), r.get("ship").args());
             assertEquals(List.of("fix", "check"), r.get("lint").args(), "duplicates dropped");
             assertEquals(List.of(), r.get("plain").args());
@@ -100,8 +97,7 @@ class CommandTest {
             log = s.logPath();
         }
         var shadowed = dev.jharness.events.SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("command.shadowed")).toList();
-        assertEquals(2, shadowed.size());
-        assertEquals("~/.jharness/commands/q.md", shadowed.getFirst().get("file").asText());
+        assertEquals(0, shadowed.size(), "spec 069: nothing is shadowed any more");
     }
 
     @Test
@@ -110,11 +106,11 @@ class CommandTest {
         Path p = Files.createDirectories(tmp.resolve("ws/.jharness/commands"));
         Files.writeString(p.resolve("deploy.md"), "project deploy");
         try (Session s = open(false)) {
-            assertEquals("user deploy", s.commands(BUILT_IN).run("deploy", "").prompt());
+            assertEquals("user deploy", s.commands().run("deploy", "").prompt());
         }
         try (Session s = open(true)) {
-            assertEquals("project deploy", s.commands(BUILT_IN).run("deploy", "").prompt());
-            assertEquals("project", s.commands(BUILT_IN).get("deploy").source());
+            assertEquals("project deploy", s.commands().run("deploy", "").prompt());
+            assertEquals("project", s.commands().get("deploy").source());
         }
     }
 
@@ -125,7 +121,7 @@ class CommandTest {
             Files.copy(Path.of("..", "examples", ".jharness", "commands", f).toAbsolutePath().normalize(), user().resolve(f));
         }
         try (Session s = open(false)) {
-            CommandRunner c = s.commands(BUILT_IN);
+            CommandRunner c = s.commands();
             assertTrue(c.run("review", "in src/").prompt().startsWith("Review the uncommitted changes in this project in src/."));
             String changed = c.run("changed", "").print();
             assertTrue(changed.equals("No changes.") || !changed.isEmpty(), changed);

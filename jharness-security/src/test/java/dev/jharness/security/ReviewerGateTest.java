@@ -41,7 +41,7 @@ class ReviewerGateTest {
 
     @Test
     void keepLeavesTheDecisionAlone() throws Exception {
-        assertTrue(engine("bypass", Prompter.Answer.DENY, ActionReviewer.Outcome.KEEP).decide(WRITE).allowed());
+        assertTrue(engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.KEEP).decide(WRITE).allowed());
         assertTrue(asked.isEmpty());
         assertFalse(engine("ask", Prompter.Answer.DENY, ActionReviewer.Outcome.KEEP).decide(WRITE).allowed(), "an asked operation is still asked");
         assertEquals(1, asked.size());
@@ -49,9 +49,9 @@ class ReviewerGateTest {
 
     @Test
     void askTurnsAnAllowIntoAQuestionWithTheReason() throws Exception {
-        Decision d = engine("bypass", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(WRITE);
+        Decision d = engine("auto", Prompter.Answer.DENY, ActionReviewer.Outcome.ASK).decide(WRITE);
         assertFalse(d.allowed());
-        assertEquals(1, asked.size(), "bypass mode asks once the reviewer has doubts");
+        assertEquals(1, asked.size(), "auto mode asks once the reviewer has doubts");
         ObjectNode review = (ObjectNode) asked.getFirst().detail().get("review");
         assertEquals("reviewer says ASK", review.get("reason").asText());
         assertEquals(0.5, review.get("confidence").asDouble());
@@ -78,7 +78,7 @@ class ReviewerGateTest {
 
     @Test
     void denyRefusesWithoutAsking() throws Exception {
-        Decision d = engine("bypass", Prompter.Answer.ONCE, ActionReviewer.Outcome.DENY).decide(WRITE);
+        Decision d = engine("auto", Prompter.Answer.ONCE, ActionReviewer.Outcome.DENY).decide(WRITE);
         assertFalse(d.allowed());
         assertEquals("reviewer says DENY: write a.txt", d.reason());
         assertTrue(asked.isEmpty());
@@ -94,7 +94,7 @@ class ReviewerGateTest {
 
     @Test
     void theReviewerLearnsWhichAgentAsks() throws Exception {
-        PermissionEngine e = engine("bypass", Prompter.Answer.ONCE, ActionReviewer.Outcome.KEEP);
+        PermissionEngine e = engine("auto", Prompter.Answer.ONCE, ActionReviewer.Outcome.KEEP);
         e.decide(WRITE);
         Caller.as("sub-3", () -> e.decide(WRITE));
         assertEquals(List.of("main", "sub-3"), reviewedFor);

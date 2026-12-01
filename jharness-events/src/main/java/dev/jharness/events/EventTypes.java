@@ -67,6 +67,8 @@ public final class EventTypes {
         HOST.put("reviewer.ready", List.of("url", "model"));
         HOST.put("todo.updated", List.of("items"));
         HOST.put("plan.mode", List.of("plan", "mode"));
+        HOST.put("permission.mode", List.of("mode", "before", "by"));
+        HOST.put("command.changed", List.of("name", "scope", "kind", "change"));
         HOST.put("plan.proposed", List.of("plan"));
         HOST.put("plan.decided", List.of("approved"));
         HOST.put("commands.loaded", List.of("commands"));

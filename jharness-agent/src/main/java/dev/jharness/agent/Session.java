@@ -217,7 +217,11 @@ public final class Session implements AutoCloseable {
                 home, System.getenv("JAVA_HOME"), settings.offline());
         FilePolicy files = new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
         Search search = Search.create(ws, runner, settings.timeouts(), files.denyList());
-        PermissionMode mode = agent != null && agent.plan() ? PermissionMode.PLAN : PermissionMode.of(settings.permissions().mode());
+        // Spec 069: a custom agent's mode only makes the session stricter.
+        PermissionMode mode = PermissionMode.of(settings.permissions().mode());
+        if (agent != null && agent.mode() != null) {
+            mode = PermissionMode.stricter(mode, PermissionMode.of(agent.mode()));
+        }
         PermissionEngine engine = access.gate() != null ? null
                 : new PermissionEngine(mode, ProjectRules.load(home, ws.root()),
                         dev.jharness.security.Unattended.guard(access.prompter()), bus, turns);
@@ -231,7 +235,7 @@ public final class Session implements AutoCloseable {
                     .put("askBelow", settings.reviewer().askBelow()).put("denyBelow", settings.reviewer().denyBelow())
                     .put("timeoutMs", settings.reviewer().timeout().toMillis()).put("onError", settings.reviewer().onError()));
         }
-        PlanState plans = new PlanState(bus, engine, access.prompter(), agent != null && agent.plan());
+        PlanState plans = new PlanState(bus, engine, access.prompter(), agent != null && agent.mode() != null);
         Checkpoints checkpoints = new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), bus, turns);
         // Spec 057: other sessions' saved files for /undo go after files.checkpointDays.
         int keepDays = settings.files().checkpointDays();
@@ -320,7 +324,9 @@ public final class Session implements AutoCloseable {
         s.files = files;
         s.engine = engine;
         s.resumed = resume;
-        s.startMode = mode.name().toLowerCase().replace('_', '-');
+        s.startMode = mode.wire();
+        subagents.useEngine(engine);
+        plans.useCommands(new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
         s.proxy = proxy;
         s.sessionDir = sessionDir;
         return s;
@@ -480,17 +486,30 @@ public final class Session implements AutoCloseable {
                 .put("provider", provider.provider()).put("model", provider.model()));
     }
 
-    /**
-     * The slash commands (spec 035), loaded on first use; {@code builtIn} are the names the UI keeps for itself.
-     */
-    public synchronized CommandRunner commands(java.util.Set<String> builtIn) {
+    /** The slash commands (spec 035), loaded on first use; the user types them as {@code /c-NAME} (spec 069). */
+    public synchronized CommandRunner commands() {
         if (commands == null) {
-            commands = CommandRunner.load(home, workspace.root(), trusted, builtIn, settings, bus, turns, services);
+            commands = CommandRunner.load(home, workspace.root(), trusted, settings, bus, turns, services);
         }
         return commands;
     }
 
-    /** The permission mode now: {@code ask}, {@code accept-edits}, {@code plan} or {@code bypass} (spec 042). */
+    /** Spec 069: after {@code api.saveCommand} or {@code api.deleteCommand}, the next use reads the files again. */
+    synchronized void reloadCommands() {
+        commands = null;
+    }
+
+    /**
+     * {@code /mode NAME} and Shift+Tab (spec 069): switches the session's permission mode at once.
+     *
+     * @return false when it already was that mode
+     * @throws IllegalStateException when a custom agent sets the mode, or the session has a fixed gate
+     */
+    public boolean mode(String name, String by) {
+        return plans.mode(PermissionMode.of(name), by);
+    }
+
+    /** The permission mode now: {@code ask}, {@code accept-edits}, {@code plan} or {@code auto} (spec 042, spec 069). */
     public String permissionMode() {
         PermissionEngine e = engine;
         return e == null ? startMode : e.mode().name().toLowerCase().replace('_', '-');
@@ -563,12 +582,12 @@ public final class Session implements AutoCloseable {
     /** {@code /agents}: this session's subagents, oldest first (spec 027). */
     public List<Subagent> subagents() {
         return subagents.list().stream().map(i -> new Subagent(i.name(), i.task(), i.customAgent(), i.model(), i.background(), i.status(),
-                i.steps(), i.durationMs(), i.open())).toList();
+                i.steps(), i.durationMs(), i.open(), i.mode())).toList();
     }
 
     /** One subagent for {@code /agents}; {@code status} is {@code running} or how it ended. */
     public record Subagent(String name, String task, String customAgent, String model, boolean background, String status, int steps,
-            long durationMs, boolean open) {}
+            long durationMs, boolean open, String mode) {}
 
     /** {@code /switch NAME} then a message (spec 032): a turn in that subagent's conversation. */
     public TurnResult talk(String name, String message, java.util.function.Consumer<String> onDelta) {

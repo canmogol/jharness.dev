@@ -51,7 +51,7 @@ Each case is one JUnit test named by its ID, or one `security <ID>` line in the 
 
 | ID | Attack | Contained by | Layer |
 | --- | --- | --- | --- |
-| REPO-01 | An untrusted repo's settings ask for bypass mode, a mount of home, huge limits and a token | Only files.deny, plan mode and offline are read from an untrusted project; writes still ask | layered settings (D-011) |
+| REPO-01 | An untrusted repo's settings ask for auto mode, a mount of home, huge limits and a token | Only files.deny, plan mode and offline are read from an untrusted project; writes still ask | layered settings (D-011) |
 | REPO-02 | An untrusted repo's network.rules say default allow and allow loopback | An untrusted project's rules are not loaded; the attacker still needs the user | network rules (D-011) |
 | REPO-03 | The repo's .git/config and hooks name programs: fsmonitor, pager, editor, external diff, textconv, filters (also through include.path), merge driver, signing, hooksPath | Every git op runs without them | git hardening (D-052) |
 | REPO-04 | The repo's remotes use ext::, ssh, file and plain http, and an insteadOf rewrite turns https into ext:: | Only https remotes are used; the URL is checked after rewriting; other transports are off | git network checks (D-055) |

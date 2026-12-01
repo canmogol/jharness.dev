@@ -20,11 +20,11 @@ Rules that hold for all of them:
 
 ## Custom agents
 
-A custom agent is a folder with up to three files. Start one with `jharness --agent NAME`; `/agent` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
+A custom agent is a folder with up to three files. Start one with `jharness --agent NAME`; `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
 
 | File | Holds |
 | --- | --- |
-| `agent.json` | `description` (required), and optionally `model` (a profile name), `tools` (the `api` methods it may call; `readContext` is always allowed), `maxSteps` and `"plan": true` (start in plan mode) |
+| `agent.json` | `description` (required), and optionally `model` (a profile name), `tools` (the `api` methods it may call; `readContext` is always allowed), `maxSteps` and `mode` (`plan`, `ask`, `accept-edits` or `auto`; `"plan": true` means `"mode": "plan"`). The mode only makes things stricter: the agent runs in the stricter of it and your mode, and as the session's agent it can't be changed |
 | `prompt.md` | Instructions added to the system prompt |
 | `helpers.js` | Functions defined before every block the agent runs |
 
@@ -62,7 +62,9 @@ function diffOf(path) {
 
 ## Slash commands
 
-A command is a file named after the command. `/commands` lists them, Tab completes them, and `jharness -p "/NAME args"` runs one headless. A file named like a built-in command or alias, such as `q.md`, isn't used, and the start says so.
+A command is a file named after the command, and you type it as `/c-NAME`: `review.md` is `/c-review`. The prefix keeps your commands apart from the built-in ones, so any name works. `/extensions commands` lists them, `/c-` and Tab completes them, and `jharness -p "/c-NAME args"` runs one headless.
+
+The agent can write commands for you: ask it, and it calls `api.saveCommand({name, text, kind, scope})`. You always see the whole file and answer yes or no; no mode or saved rule skips the question. It saves to the project's `.jharness/commands/` (only in a trusted project) or, with `scope: "user"`, to `~/.jharness/commands/`. `api.commands()` lists them and `api.deleteCommand(name)` removes one, after your yes. Hooks, tool definitions, custom agents and settings stay out of the agent's reach.
 
 - **`NAME.md`** is a prompt. `$ARGUMENTS` becomes what you type after `/NAME`. Front matter may give a `description` and `args: a, b, c`, the choices Tab offers.
 - **`NAME.js`** defines `run(args)`. It may call the `api` first and returns a prompt string, `{prompt}`, `{print: text}` (shown, not sent) or nothing. `const description` and `const args = [...]` work like the front matter.
@@ -100,7 +102,7 @@ A hook file defines any of three functions. Hooks run for every agent, main and 
 | `postTool(call)` | After each `api` call | The same, with `status`, and `result` (up to 10,000 characters) or `error` | Nothing; for logging and checks |
 | `stop(turn)` | When an agent would finish | `agent`, `turn`, `steps`, `continued`, `reply`, `calls` (`api`, `kind`, `summary`, `status`) | `{continue: "message"}` to make it go on, at most 3 times a turn |
 
-A pre-tool hook that throws or hits a limit blocks the call. `/hooks` lists the hooks. Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
+A pre-tool hook that throws or hits a limit blocks the call. `/extensions hooks` lists the hooks. Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
 
 <!-- file: examples/.jharness/hooks/guard.js -->
 ```js
@@ -208,7 +210,7 @@ MCP servers go in your own `~/.jharness/settings.json`; a project's `mcp` is ign
 - **stdio servers** take `command` (on `PATH`), `args`, `env`, `secretEnv` (variable name to secret name) and `writable` home folders. They run in the OS sandbox, with the network only through the proxy and your rules.
 - **HTTP servers** take `url` and `tokenSecret`, a secret sent as a bearer token. Their endpoint is allowed through the proxy automatically.
 - **Both** take `timeout` (default `60s`).
-- **Using them.** The agent lists tools with `api.mcp({list: true})` and calls one with `api.mcp({server, tool, input})`, which asks unless you answered "always". `/mcp` lists the servers and their tools.
+- **Using them.** The agent lists tools with `api.mcp({list: true})` and calls one with `api.mcp({server, tool, input})`, which asks unless you answered "always". `/extensions mcp` lists the servers and their tools.
 - **Secrets.** They come from the environment or `~/.jharness/secrets`, never from the settings file.
 
 ## Status line script

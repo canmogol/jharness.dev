@@ -36,6 +36,8 @@ final class LogFormat {
             Map.entry("statusline.ready", List.of("from", "items")),
             Map.entry("statusline.failed", List.of("reason", "error")),
             Map.entry("command.ran", List.of("name", "kind", "outcome", "error")),
+            Map.entry("command.changed", List.of("name", "scope", "kind", "change")),
+            Map.entry("permission.mode", List.of("mode", "before", "by")),
             Map.entry("hook.ran", List.of("hook", "event", "outcome", "reason")),
             Map.entry("subagent.waiting", List.of("summary")),
             Map.entry("subagent.wait_ended", List.of("outcome")),
