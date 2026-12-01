@@ -85,6 +85,7 @@ final class LogFormat {
 
     private static final String DIM = "\u001b[2m";
     private static final String CYAN = "\u001b[36m";
+    private static final String RED = "\u001b[31m";
 
     private final ZoneId zone;
     private final boolean full;
@@ -129,12 +130,29 @@ final class LogFormat {
         if (!agent.equals("main")) {
             b.append(" ").append(paint(CYAN, "[" + TerminalSafe.escape(agent) + "]"));
         }
-        b.append("  ").append(TerminalSafe.escape(type));
+        b.append("  ").append(failed(type, e) ? paint(RED, TerminalSafe.escape(type)) : TerminalSafe.escape(type));
         String body = fields(type, e);
         if (!body.isEmpty()) {
             b.append("  ").append(body);
         }
         return b.toString();
+    }
+
+    /**
+     * Spec 073: whether an event reports a failure, shown in red: a type ending in {@code .error}, {@code _failed} or
+     * {@code .blocked}; a {@code status} of error, denied or blocked; an {@code outcome} of deny, block, error or timeout; a
+     * {@code stopReason} of error; or a permission decision that refused.
+     */
+    static boolean failed(String type, JsonNode body) {
+        if (type.endsWith(".error") || type.endsWith("_failed") || type.endsWith(".failed") || type.endsWith(".blocked")) {
+            return true;
+        }
+        String status = body.path("status").asText("");
+        String outcome = body.path("outcome").asText("");
+        return status.equals("error") || status.equals("denied") || status.equals("blocked")
+                || outcome.equals("deny") || outcome.equals("block") || outcome.equals("error") || outcome.equals("timeout")
+                || body.path("stopReason").asText("").equals("error")
+                || type.equals("permission.decided") && body.has("allowed") && !body.path("allowed").asBoolean(true);
     }
 
     private String fields(String type, JsonNode e) {

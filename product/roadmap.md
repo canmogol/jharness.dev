@@ -129,6 +129,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Alt+Backspace stops at `/` (D-103, spec 070)
 - [x] No `/plan`, no `[plan]` in the prompt (D-104, spec 071)
 - [x] `/a-NAME TASK` starts a custom agent in the background (D-105, spec 072)
+- [x] Colored event lines, failures in red (D-106, spec 073)
 
 **Gate:** v0.1 tagged; signed binaries for Linux and macOS; the manual browser and terminal checks pass on both (D-086, `docs/manual-checks.md`).
 

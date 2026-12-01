@@ -2305,7 +2305,7 @@ final class Tui {
             }
         }
         if (events.equals("all")) {
-            raw.println(styler.dim(eventLine(e)));
+            raw.println(shownEventLine(e));
         }
         out.flush();
     }
@@ -2315,6 +2315,14 @@ final class Tui {
      * length; streamed chunks never get here.
      */
     static String eventLine(Event e) {
+        return eventLine(e, false);
+    }
+
+    /**
+     * Spec 073: with {@code color}, the agent is cyan, the type plain or red for a failure ({@link LogFormat#failed}), and the
+     * body dim; each part is escaped, so the line goes out raw. Without, the plain line, which the caller escapes.
+     */
+    static String eventLine(Event e, boolean color) {
         com.fasterxml.jackson.databind.JsonNode body = e.body();
         if (e.type().equals("model.completed") && body.has("thinking")) {
             var b = ((com.fasterxml.jackson.databind.node.ObjectNode) body).deepCopy();
@@ -2322,7 +2330,18 @@ final class Tui {
             b.remove("thinkingCut");
             body = b;
         }
-        return "· [" + e.agent() + "] " + e.type() + " " + body;
+        if (!color) {
+            return "· [" + e.agent() + "] " + e.type() + " " + body;
+        }
+        String reset = "\u001b[0m";
+        String type = TerminalSafe.escape(e.type());
+        return "\u001b[2m·" + reset + " \u001b[36m[" + TerminalSafe.escape(e.agent()) + "]" + reset + " "
+                + (LogFormat.failed(e.type(), e.body()) ? "\u001b[31m" + type + reset : type) + " \u001b[2m" + TerminalSafe.escape(body.toString()) + reset;
+    }
+
+    /** Spec 073: an event line for {@code /events all}, colored when the terminal has color. */
+    private String shownEventLine(Event e) {
+        return styler.color() ? eventLine(e, true) : styler.dim(eventLine(e));
     }
 
     /** Streamed chunks of a reply or of thinking (spec 068): never an event line. */
@@ -2380,7 +2399,7 @@ final class Tui {
                 yield userStarted.remove(e.agent()) ? head + "\n" + userReply(e.agent()) : head;
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
-            default -> events.equals("all") && !streamed(e) ? styler.dim(eventLine(e)) : null;
+            default -> events.equals("all") && !streamed(e) ? shownEventLine(e) : null;
         };
         if (text == null || events.equals("none") && !e.type().equals("subagent.completed") && !e.type().startsWith("subagent.wait")) {
             return;

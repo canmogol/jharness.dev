@@ -33,4 +33,23 @@ class LogFormatTest {
         String bad = new LogFormat(ZoneOffset.UTC, false).colored(true).line(event("sub-1\u001b[31m"));
         assertFalse(bad.contains("sub-1\u001b[31m"), "the agent is escaped: " + bad);
     }
+
+    /** Spec 073: which events count as failures. */
+    @Test
+    void failures() {
+        assertTrue(LogFormat.failed("model.error", Json.object()));
+        assertTrue(LogFormat.failed("context.compact_failed", Json.object()));
+        assertTrue(LogFormat.failed("review.failed", Json.object()));
+        assertTrue(LogFormat.failed("network.blocked", Json.object()));
+        assertTrue(LogFormat.failed("api.call", Json.object().put("status", "denied")));
+        assertTrue(LogFormat.failed("loop.result", Json.object().put("status", "error")));
+        assertTrue(LogFormat.failed("review.verdict", Json.object().put("outcome", "deny")));
+        assertTrue(LogFormat.failed("subagent.wait_ended", Json.object().put("outcome", "timeout")));
+        assertTrue(LogFormat.failed("subagent.completed", Json.object().put("stopReason", "error")));
+        assertTrue(LogFormat.failed("permission.decided", Json.object().put("allowed", false)));
+        assertFalse(LogFormat.failed("permission.decided", Json.object().put("allowed", true)));
+        assertFalse(LogFormat.failed("api.call", Json.object().put("status", "ok")));
+        assertFalse(LogFormat.failed("subagent.wait_ended", Json.object().put("outcome", "asked")));
+        assertFalse(LogFormat.failed("turn.completed", Json.object().put("stopReason", "done")));
+    }
 }
