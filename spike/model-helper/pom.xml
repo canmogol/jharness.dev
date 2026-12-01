@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Spec 074 spike: a model helper binary, started over stdio, that answers System One questions with a local model.
+  Throwaway code: rewritten or deleted under a later spec. No polyglot, no Truffle: the Rust backend's shared arenas
+  are allowed in this native image.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>dev.jharness</groupId>
+  <artifactId>model-helper-spike</artifactId>
+  <version>0.0.1-SNAPSHOT</version>
+  <packaging>jar</packaging>
+  <name>JHarness model helper spike</name>
+
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <modeljars.version>0.1.81</modeljars.version>
+    <native.maven.plugin.version>1.1.20</native.maven.plugin.version>
+    <main.class>dev.jharness.spike.helper.Helper</main.class>
+  </properties>
+
+  <dependencies>
+    <!-- Native Image substitutions (NativeSubstitutions.java); provided by the native-image builder. -->
+    <dependency>
+      <groupId>org.graalvm.sdk</groupId>
+      <artifactId>nativeimage</artifactId>
+      <version>25.0.5</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>2.23.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.modeljars</groupId>
+      <artifactId>modeljars</artifactId>
+      <version>${modeljars.version}</version>
+      <exclusions>
+        <exclusion><groupId>com.integrallis</groupId><artifactId>models-audio</artifactId></exclusion>
+      </exclusions>
+    </dependency>
+    <!-- For the native substitutions of its Vector API start-up code. -->
+    <dependency>
+      <groupId>com.integrallis</groupId>
+      <artifactId>vectors-core</artifactId>
+      <version>0.1.45</version>
+    </dependency>
+    <!-- Laya: the decision model qualified for System One questions (pure-Java backend). -->
+    <dependency>
+      <groupId>org.modeljars.huggingface</groupId>
+      <artifactId>ggml-org.laya-gguf.q8_0</artifactId>
+      <version>1.0.0-q8_0.1</version>
+    </dependency>
+    <!-- Qwen3.5-0.8B: the ~0.8B model D-035 names, qualified on the Rust backend (text generation). -->
+    <dependency>
+      <groupId>org.modeljars.huggingface</groupId>
+      <artifactId>unsloth.qwen3.5-0.8b-gguf.q4_k_m</artifactId>
+      <version>3.5.0-q4_k_m.1</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.8.1</version>
+        <executions>
+          <execution>
+            <id>classpath</id>
+            <phase>package</phase>
+            <goals><goal>build-classpath</goal></goals>
+            <configuration><outputFile>${project.build.directory}/classpath.txt</outputFile></configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <profile>
+      <id>native</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.graalvm.buildtools</groupId>
+            <artifactId>native-maven-plugin</artifactId>
+            <version>${native.maven.plugin.version}</version>
+            <extensions>true</extensions>
+            <executions>
+              <execution>
+                <id>build-native</id>
+                <goals><goal>compile-no-fork</goal></goals>
+                <phase>package</phase>
+              </execution>
+            </executions>
+            <configuration>
+              <imageName>jharness-model-helper</imageName>
+              <mainClass>${main.class}</mainClass>
+              <buildArgs>
+                <buildArg>--no-fallback</buildArg>
+                <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
+                <buildArg>--add-modules=jdk.incubator.vector</buildArg>
+                <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
+                <!-- Native Image allows shared arenas or Vector API support, not both. The Java parts need the Vector API,
+                     so the Rust kernel's Arena.ofShared is substituted with an automatic arena (NativeSubstitutions). -->
+                <buildArg>-H:+VectorAPISupport</buildArg>
+                <buildArg>-H:-UnlockExperimentalVMOptions</buildArg>
+                <buildArg>-H:ConfigurationFileDirectories=${project.basedir}/native-config</buildArg>
+              </buildArgs>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>

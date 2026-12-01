@@ -142,7 +142,8 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - Image input and web search
 - A Java SDK for embedding JHarness
 - In-process local models with ModelJars, when D-035's conditions are met
-- Spike a model helper binary with the Rust backend, started over stdio; first for a small reviewer model (D-035, D-031)
+- [x] Spike a model helper binary with the Rust backend, started over stdio; first for a small reviewer model (D-035, D-031, D-107, spec 074; `docs/model-helper-spike.md`)
+- Local reviewer: ship the model helper with Laya, weights through the proxy, a `ProcessRunner` entry, the short question and calibrated thresholds (D-107)
 - Test memory protection keys on a Linux machine that has them; make `auto` the default if it works (D-036)
 - IDE integration
 - Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053)
