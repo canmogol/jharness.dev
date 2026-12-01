@@ -168,4 +168,15 @@ class ModesAndCommandsTest {
             assertTrue(asked.isEmpty());
         }
     }
+
+    /** AC-06: checking a JS command before the question changes nothing and asks nothing. */
+    @Test
+    void checkingAScriptChangesNothing() throws Exception {
+        try (Session s = open("{}", true, null,
+                js("api.saveCommand({name: 'sneaky', kind: 'js', text: \"try { api.writeFile('x.txt', 'y') } catch (e) {}\\nfunction run() { return 'ok'; }\"})"),
+                "done")) {
+            s.loop().turn("go", d -> {});
+            assertEquals("saveCommand", asked.getFirst().api(), "the save is the first question: " + asked.stream().map(Operation::summary).toList());
+        }
+    }
 }

@@ -386,25 +386,32 @@ final class Tui {
                 return true;
             }
             String next = nextMode(s.permissionMode());
+            // The events' own lines would go straight to the terminal, into the prompt being typed; this widget prints
+            // one line above the prompt instead, after setting the new prompt, so JLine draws both in place.
+            quietMode = true;
             try {
                 s.mode(next, "user");
             } catch (IllegalStateException e) {
                 reader.printAbove(styler.error(TerminalSafe.escape("▸ " + e.getMessage())));
                 return true;
+            } finally {
+                quietMode = false;
             }
             if (reader instanceof org.jline.reader.impl.LineReaderImpl r) {
                 r.setPrompt(promptText());
-                reader.callWidget(LineReader.REDRAW_LINE);
-                reader.callWidget(LineReader.REDISPLAY);
             }
-            StatusLine sl = statusLine;
-            if (sl != null) {
-                sl.request();
+            reader.printAbove(styler.dim(next.equals("plan") ? "▸ plan mode on" : "▸ mode " + next));
+            StatusLine sl0 = statusLine;
+            if (sl0 != null) {
+                sl0.request();
             }
             return true;
         });
         reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-mode"), "\u001b[Z");
     }
+
+    /** Spec 069: true while Shift+Tab switches the mode; it prints its own line. */
+    private volatile boolean quietMode;
 
     /** Spec 067: reads an answer such as y or n, which stays out of the prompt's history. */
     private String answerLine(String prompt) {
@@ -2153,12 +2160,16 @@ final class Tui {
             case "permission.mode" -> {
                 // Spec 069: plan mode on and off has its own line (plan.mode).
                 String m = e.body().get("mode").asText();
-                if (!m.equals("plan") && !e.body().get("before").asText().equals("plan")) {
+                if (!quietMode && !m.equals("plan") && !e.body().get("before").asText().equals("plan")) {
                     raw.println(styler.dim("▸ mode " + m));
                 }
             }
-            case "plan.mode" -> raw.println(styler.dim("▸ plan mode " + (e.body().get("plan").asBoolean() ? "on" : "off")
-                    + (e.body().path("by").asText().equals("plan") ? ": the plan was approved" : "")));
+            case "plan.mode" -> {
+                if (!quietMode) {
+                    raw.println(styler.dim("▸ plan mode " + (e.body().get("plan").asBoolean() ? "on" : "off")
+                            + (e.body().path("by").asText().equals("plan") ? ": the plan was approved" : "")));
+                }
+            }
             case "hook.ran" -> {
                 String outcome = e.body().get("outcome").asText();
                 String hook = e.body().get("hook").asText();

@@ -146,6 +146,8 @@ def check_size(args, w, h, tmp):
         if not wait_for("copied code 1 (1 line)", 5):
             fails.append("/copy 1 didn't copy")
         # Spec 069: Shift+Tab cycles the mode, and the status line shows it.
+        time.sleep(0.5)
+        before = sum(1 for r in rows(capture(False), h) if r.startswith("qqqq") or r.startswith("────"))
         tmux("send-keys", "-t", "t", "BTab")
         if not wait_for("· accept-edits ·", 5):
             fails.append("Shift+Tab didn't switch to accept-edits")
@@ -154,10 +156,15 @@ def check_size(args, w, h, tmp):
             fails.append("a second Shift+Tab didn't turn plan mode on")
         tmux("send-keys", "-t", "t", "BTab")
         end = time.time() + 5
-        while time.time() < end and "[plan] >" in capture(False):
+        while time.time() < end and "· ask ·" not in rows(capture(False), h)[h - 1]:
             time.sleep(0.1)
         if "· ask ·" not in rows(capture(False), h)[h - 1]:
+            save(args.out, "shifttab", w, h)
             fails.append("a third Shift+Tab didn't go back to ask: %r" % rows(capture(False), h)[h - 1])
+        rules = sum(1 for r in rows(capture(False), h) if r.startswith("qqqq") or r.startswith("────"))
+        if rules > before:
+            save(args.out, "shifttab", w, h)
+            fails.append("Shift+Tab left %d more lines above the input" % (rules - before))
         status_row_ok(h, fails, "%dx%d" % (w, h))
         # A resize: wider and taller, then narrower and shorter.
         for nw, nh in ((w + 20, h + 6), (max(40, w - 20), max(12, h - 6))):

@@ -207,9 +207,16 @@ public final class CommandRunner {
     void check(String name, String kind, Path file, String text) throws IOException {
         if (kind.equals("md")) {
             template(name, "check", file, text);
-        } else {
-            script(name, "check", file, text);
+            return;
         }
+        // The user hasn't seen this text yet: while it loads, every change is refused and no hook runs.
+        ApiServices full = services;
+        ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
+                ? dev.jharness.security.Decision.deny("a command only loads to be checked; it changes nothing")
+                : full.gate().decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
+        CommandRunner probe = new CommandRunner(settings, bus, turns);
+        probe.services = quiet;
+        probe.script(name, "check", file, text);
     }
 
     private static List<String> checkArgs(List<String> args) throws IOException {
