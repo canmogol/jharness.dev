@@ -55,6 +55,42 @@ public final class Executables {
         return resolve(name, System.getenv("PATH"), workspace);
     }
 
+    /** The local reviewer's model process (spec 075, D-108), shipped next to {@code jharness}. */
+    public static final String MODEL_HELPER = "jharness-model-helper";
+
+    /**
+     * {@code jharness-model-helper} in the folder of the running {@code jharness} binary's real path (spec 075, AC-04).
+     * Never from {@code PATH} or the workspace. Empty when this process isn't a {@code jharness} binary (the JVM in tests).
+     */
+    public static Optional<Executable> modelHelper(Path workspace) {
+        Optional<String> self = ProcessHandle.current().info().command();
+        if (self.isEmpty() || !Path.of(self.get()).getFileName().toString().equals("jharness")) {
+            return Optional.empty();
+        }
+        return modelHelper(Path.of(self.get()), workspace);
+    }
+
+    /**
+     * The helper next to {@code binary}, after its symlinks: present, executable, outside the workspace, and neither it
+     * nor its folder writable by others.
+     */
+    public static Optional<Executable> modelHelper(Path binary, Path workspace) {
+        Path dir = realOrSelf(binary).getParent();
+        if (dir == null) {
+            return Optional.empty();
+        }
+        Path candidate = dir.resolve(MODEL_HELPER);
+        if (!Files.isRegularFile(candidate) || !Files.isExecutable(candidate)) {
+            return Optional.empty();
+        }
+        Path real = realOrSelf(candidate);
+        Path ws = realOrSelf(workspace);
+        if (ws != null && real.startsWith(ws) || othersCanWrite(real) || othersCanWrite(real.getParent())) {
+            return Optional.empty();
+        }
+        return Optional.of(new Executable(MODEL_HELPER, real, dir));
+    }
+
     /** A file or folder anyone may write to (mode {@code o+w}) could be swapped under us (spec 015, AC-05). */
     static boolean othersCanWrite(Path p) {
         if (p == null) {

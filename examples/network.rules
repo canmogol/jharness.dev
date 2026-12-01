@@ -20,3 +20,8 @@ allow golang.org
 #   "GOPROXY": "https://goproxy.corp.example.com,https://proxy.golang.org",
 #   "GONOSUMDB": "corp.example.com/*"
 # Don't set GOPRIVATE or GONOPROXY: they send those modules around the proxy, to git, which is off.
+
+# Hugging Face and its CDN, for jharness models pull (spec 075, D-108). The pull adds these two lines itself
+# when they're missing.
+allow huggingface.co
+allow *.hf.co

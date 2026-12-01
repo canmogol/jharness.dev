@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -149,5 +150,107 @@ class ReviewerSessionTest {
         ConfigException e = assertThrows(ConfigException.class, () -> Session.open(home, ws, settings, Session.Access.prompter(op -> Prompter.Answer.ONCE),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("done"), bus, turns)));
         assertTrue(e.getMessage().contains("secret JH_TEST_UNSET_REVIEWER_KEY is not set"), e.getMessage());
+    }
+
+    // Spec 075: the local reviewer, with a fake jharness-model-helper (a script that speaks the protocol).
+
+    private Path fakeHelper(double answer) throws Exception {
+        Path bin = Files.createDirectories(tmp.resolve("bin"));
+        Path h = bin.resolve("jharness-model-helper");
+        Files.writeString(h, """
+                #!/bin/sh
+                echo '{"event":"load","status":"ok","model":"laya-q8_0","kernel":"rust fake","loadMs":3}'
+                while IFS= read -r line; do
+                  id=$(printf '%s' "$line" | sed -n 's/.*"id":\\([0-9]*\\).*/\\1/p')
+                  echo "{\\"id\\":$id,\\"answers\\":{\\"fits\\":{\\"noul\\":NOUL}},\\"ms\\":1}"
+                done
+                """.replace("NOUL", String.valueOf(answer)));
+        Files.setPosixFilePermissions(h, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+        return h;
+    }
+
+    /** A file with Laya's size, so the store counts it as downloaded. */
+    private void fakeWeights() throws Exception {
+        var store = new dev.jharness.net.models.ModelStore(dev.jharness.net.models.ModelStore.folder(home));
+        Files.createDirectories(store.folder());
+        try (var f = new java.io.RandomAccessFile(store.path(dev.jharness.net.models.LocalModels.LAYA).toFile(), "rw")) {
+            f.setLength(dev.jharness.net.models.LocalModels.LAYA.bytes());
+        }
+    }
+
+    private String localSettings(String mode) {
+        return "{\"permissions\": {\"mode\": \"" + mode + "\"}, \"reviewer\": {\"enabled\": true, \"model\": \"local\"}}";
+    }
+
+    private String runLocal(Path helper, Prompter.Answer answer, String... replies) throws Exception {
+        var before = Session.modelHelperLocator;
+        Session.modelHelperLocator = w -> helper == null ? Optional.empty() : dev.jharness.process.Executables.modelHelper(helper.resolveSibling("jharness"), w);
+        try {
+            Files.createDirectories(home.resolve(".jharness"));
+            Files.writeString(Settings.userFile(home), localSettings("auto"));
+            Settings settings = Settings.layered(home, ws, false, null).settings();
+            String line;
+            Path log;
+            try (Session s = Session.open(home, ws, settings, Session.Access.prompter(op -> {
+                asked.add(op.summary() + (op.detail().has("review") ? " [review]" : ""));
+                return answer;
+            }), (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(replies), bus, turns))) {
+                line = s.describeReviewer();
+                s.loop().turn("Write hello to a.txt", d -> {});
+                log = s.logPath();
+            }
+            events = SessionLog.read(log);
+            return line;
+        } finally {
+            Session.modelHelperLocator = before;
+        }
+    }
+
+    private List<String> types() {
+        return events.stream().map(e -> e.get("type").asText()).toList();
+    }
+
+    @Test
+    void theLocalReviewerRunsTheHelper() throws Exception {
+        fakeWeights();
+        String line = runLocal(fakeHelper(0.9), Prompter.Answer.DENY, js("api.writeFile('a.txt', 'hello'); 'ok'"), "done");
+        assertEquals("Action reviewer: Laya on this machine · asks below 0.15, denies below 0.05 · nothing leaves the machine", line);
+        assertEquals("hello", Files.readString(ws.resolve("a.txt")));
+        assertTrue(asked.isEmpty());
+        assertTrue(reviewed.isEmpty(), "no System One server is called");
+        assertTrue(types().containsAll(List.of("reviewer.ready", "reviewer.helper.started", "review.verdict", "reviewer.helper.stopped")), types().toString());
+        JsonNode started = events.stream().filter(e -> e.get("type").asText().equals("process.started")
+                && e.get("executable").asText().equals("jharness-model-helper")).findFirst().orElseThrow();
+        assertFalse(started.get("network").asBoolean(), "the helper has no network");
+        assertEquals("serve", started.get("args").get(0).asText());
+        assertTrue(events.stream().noneMatch(e -> e.get("type").asText().startsWith("network.")), "nothing goes out");
+    }
+
+    @Test
+    void theLocalReviewerDeniesALowScore() throws Exception {
+        fakeWeights();
+        runLocal(fakeHelper(0.01), Prompter.Answer.ONCE, js("try { api.writeFile('a.txt', 'x'); 'written' } catch (e) { e.message }"), "done");
+        assertFalse(Files.exists(ws.resolve("a.txt")));
+        assertTrue(asked.isEmpty());
+        assertTrue(resultOf(1).contains("the action reviewer judged this action off-task (confidence 0.01)"), resultOf(1));
+    }
+
+    @Test
+    void withoutWeightsEveryReviewAsks() throws Exception {
+        String line = runLocal(fakeHelper(0.9), Prompter.Answer.DENY, js("try { api.writeFile('a.txt', 'x'); 'written' } catch (e) { e.message }"), "done");
+        assertEquals("Action reviewer: Laya is not downloaded (run jharness models pull laya), so every review asks you", line);
+        assertFalse(Files.exists(ws.resolve("a.txt")));
+        assertEquals(List.of("write a.txt (1 byte) [review]"), asked.stream().map(a -> a.replace("bytes", "byte")).toList());
+        JsonNode failed = events.stream().filter(e -> e.get("type").asText().equals("review.failed")).findFirst().orElseThrow();
+        assertEquals("Laya is not downloaded (run jharness models pull laya)", failed.get("error").asText());
+        assertTrue(types().stream().noneMatch(t -> t.startsWith("reviewer.helper")), "nothing to start");
+    }
+
+    @Test
+    void withoutTheHelperEveryReviewAsks() throws Exception {
+        fakeWeights();
+        String line = runLocal(null, Prompter.Answer.DENY, js("try { api.writeFile('a.txt', 'x'); 'written' } catch (e) { e.message }"), "done");
+        assertEquals("Action reviewer: jharness-model-helper is not installed next to jharness (reinstall JHarness), so every review asks you", line);
+        assertEquals(1, asked.size());
     }
 }

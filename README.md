@@ -10,7 +10,7 @@ JHarness is a terminal coding agent in one native executable. The model acts onl
 - **Safe changes.** Edits, deletes, commits, builds and network writes ask first: `ask`, `accept-edits`, `plan` or `auto` mode, with saved "always" rules. A deny list keeps secrets out, and `/undo` and `/rewind` restore files.
 - **Build tools.** Maven, Gradle, npm, Go and gofmt run in an OS sandbox from JSON definitions in `~/.jharness/tools/`, online only through JHarness's egress proxy and `~/.jharness/network.rules`.
 - **Subagents.** The agent can start helpers, in the foreground or in the background; the user follows, talks to and answers them.
-- **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), MCP servers and an optional action reviewer.
+- **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), MCP servers and an optional action reviewer, on your machine (Laya) or hosted (Jev).
 - **Sessions.** Every event goes to a session log. Context is counted, compacted and cached, and sessions can be resumed or forked.
 - **Headless.** `jharness -p` runs one prompt for scripts and CI; `jharness view` shows a session in the browser.
 
@@ -54,6 +54,7 @@ Command line:
 | `--model NAME`, `--mode MODE`, `--agent NAME` | Pick a model profile, a permission mode, or a custom agent |
 | `--offline`, `--debug` | Allow only rule-listed connections; show every event and the thinking |
 | `jharness log` | List this folder's sessions, or show one's events |
+| `jharness models` | List, download or remove the local reviewer's model (`jharness models pull laya`) |
 | `jharness tools` | List, show, check or reset the tool definitions |
 | `jharness usage` | Show tokens and cost of recent sessions |
 | `jharness view` | Show a session in the browser, read-only |

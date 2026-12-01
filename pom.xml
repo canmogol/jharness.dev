@@ -23,6 +23,7 @@
     <module>jharness-agent</module>
     <module>jharness-web</module>
     <module>jharness-cli</module>
+    <module>jharness-model-helper</module>
     <module>jharness-testkit</module>
   </modules>
 

@@ -45,6 +45,8 @@ class Jharness < Formula
 
   def install
     bin.install "jharness"
+    # The local reviewer's model process (spec 075); jharness finds it next to its real path in the Cellar.
+    bin.install "jharness-model-helper" if File.exist?("jharness-model-helper")
   end
 
   test do

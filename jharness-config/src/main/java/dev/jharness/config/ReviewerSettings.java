@@ -17,6 +17,11 @@ import com.fasterxml.jackson.databind.JsonNode;
  *              "apiKeyEnv": "SYSTEMONE_API_KEY", "askBelow": 0.90, "denyBelow": 0.20, "timeoutMs": 3000, "onError": "ask"}
  * </pre>
  *
+ * <p>{@code "model": "local"} (spec 075) runs Laya in {@code jharness-model-helper} on this machine: no {@code url} or
+ * {@code apiKeyEnv}, and thresholds of its own ({@code askBelow} 0.15, {@code denyBelow} 0.05), since Laya's scores are
+ * ranks, not calibrated probabilities.
+ *
+ * @param url the System One endpoint, or null for the local reviewer
  * @param apiKeyEnv the secret (D-042) with the bearer token, or null for a local server without one
  * @param onError {@code ask} or {@code deny}: what an unreachable, slow or unreadable reviewer means
  */
@@ -29,12 +34,21 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
     public static final String DEFAULT_MODEL = "jev-latest";
     public static final double DEFAULT_ASK_BELOW = 0.90;
     public static final double DEFAULT_DENY_BELOW = 0.20;
+    /** The local reviewer's model name (spec 075). */
+    public static final String LOCAL = "local";
+    public static final double LOCAL_ASK_BELOW = 0.15;
+    public static final double LOCAL_DENY_BELOW = 0.05;
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(3);
     public static final long MIN_TIMEOUT_MS = 500;
     public static final long MAX_TIMEOUT_MS = 60_000;
 
     public static ReviewerSettings defaults() {
         return new ReviewerSettings(false, null, DEFAULT_MODEL, null, DEFAULT_ASK_BELOW, DEFAULT_DENY_BELOW, DEFAULT_TIMEOUT, "ask");
+    }
+
+    /** Whether reviews run in the local model helper instead of a System One server. */
+    public boolean local() {
+        return LOCAL.equals(model);
     }
 
     static ReviewerSettings parse(JsonNode n, String source) throws ConfigException {
@@ -62,21 +76,29 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         if (url != null && !url.matches("https?://[^\\s/?#]+(/[^\\s?#]*)?")) {
             throw new ConfigException(where + ".url must be an http or https URL, such as https://api.typesafe.ai/v1/systemone");
         }
-        if (enabled && url == null) {
-            throw new ConfigException(where + ".url is needed when the reviewer is enabled (the System One endpoint, ending in /v1/systemone)");
-        }
         String model = text(n, "model", where);
         if (model == null) {
             model = DEFAULT_MODEL;
         } else if (!MODEL.matcher(model).matches()) {
-            throw new ConfigException(where + ".model must be a model name, such as jev-latest");
+            throw new ConfigException(where + ".model must be a model name, such as jev-latest, or \"local\"");
+        }
+        boolean local = LOCAL.equals(model);
+        if (local && url != null) {
+            throw new ConfigException(where + ".url must not be set with \"model\": \"local\" (the local reviewer runs on this machine, with no server)");
+        }
+        if (enabled && !local && url == null) {
+            throw new ConfigException(where + ".url is needed when the reviewer is enabled (the System One endpoint, ending in /v1/systemone),"
+                    + " unless \"model\" is \"local\"");
         }
         String key = text(n, "apiKeyEnv", where);
+        if (key != null && local) {
+            throw new ConfigException(where + ".apiKeyEnv must not be set with \"model\": \"local\" (the local reviewer needs no key)");
+        }
         if (key != null && !SECRET.matcher(key).matches()) {
             throw new ConfigException(where + ".apiKeyEnv must be the name of a secret, such as SYSTEMONE_API_KEY");
         }
-        double ask = number(n, "askBelow", DEFAULT_ASK_BELOW, where);
-        double deny = number(n, "denyBelow", DEFAULT_DENY_BELOW, where);
+        double ask = number(n, "askBelow", local ? LOCAL_ASK_BELOW : DEFAULT_ASK_BELOW, where);
+        double deny = number(n, "denyBelow", local ? LOCAL_DENY_BELOW : DEFAULT_DENY_BELOW, where);
         if (deny > ask) {
             throw new ConfigException(where + ".denyBelow (" + deny + ") must not be above askBelow (" + ask + ")");
         }

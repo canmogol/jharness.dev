@@ -118,6 +118,7 @@ Last updated: 2026-12-01
 | D-105 | `/a-NAME TASK` starts a custom agent as a background subagent whose reply goes to the user only; a custom agent's name stands for its subagent in `/follow`, `/switch`, `/stop`, `/answer` and `/agents` | Accepted |
 | D-106 | Colored event lines in `/events all`, `jharness log` and `jharness view` on a terminal; failures in red; plain when piped or with `NO_COLOR` | Accepted |
 | D-107 | Model helper spike: go for a native helper running Laya with the Rust kernel over stdio for the reviewer; adoption needs downloads through the proxy, a `ProcessRunner` entry, a short question and new thresholds | Accepted |
+| D-108 | Local reviewer: `"model": "local"` runs Laya in `jharness-model-helper`, shipped next to `jharness` and started through `ProcessRunner` with no network; `jharness models pull laya` downloads through the user's rules file; one short question for every reviewer | Accepted |
 
 ---
 
@@ -512,7 +513,7 @@ The reviewer endpoint is allowed through the proxy automatically, like the model
 
 **Costs.** A local decision model such as Laya is a separate server, outside the one-binary principle, so it stays optional and user-run. Jev sends the action and its context off the machine. Each reviewed operation adds latency.
 
-**Source.** User request and acceptance on 2026-11-17. Changed by the user on 2026-11-24: one System One API back-end (Jev or a local equivalent such as Laya) instead of Kev, Jev or an own model profile. Refined by spec 038 on 2026-11-24: the `model` key, one `noul` question, the review order and user-only settings.
+**Source.** User request and acceptance on 2026-11-17. Changed by the user on 2026-11-24: one System One API back-end (Jev or a local equivalent such as Laya) instead of Kev, Jev or an own model profile. Refined by spec 038 on 2026-11-24: the `model` key, one `noul` question, the review order and user-only settings. Extended by D-108 on 2026-12-01: `"model": "local"` runs Laya in the shipped `jharness-model-helper`, and every reviewer asks the short proposition.
 
 ## D-032 — Model profiles
 
@@ -1884,6 +1885,37 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-108 — Local reviewer: Laya in a shipped helper binary
+
+**Decision.** Spec 075. The action reviewer (D-031) can run on the user's machine.
+
+- **Setting.** `"reviewer": {"enabled": true, "model": "local"}`, with no `url` or `apiKeyEnv`. Its defaults are `askBelow` 0.15 and `denyBelow` 0.05; a server keeps 0.90 and 0.20.
+- **Model.** Laya Q8_0 only, pinned by Hugging Face revision and SHA-256. `jharness models pull laya` downloads it after a y/n question (or `--yes`):
+  - through the egress proxy and the user's own `~/.jharness/network.rules`;
+  - it adds `allow huggingface.co` and `allow *.hf.co` (the CDN that `resolve` URLs redirect to) when they're missing;
+  - into `~/.cache/jharness/models/`, outside `~/.jharness`, which child processes can't read (D-048);
+  - a file whose size or checksum is wrong is never kept.
+- **Helper.** `jharness-model-helper`, a second native binary built from its own module with ModelJars 0.1.81. It is shipped in every release archive next to `jharness`, and installed there by `install.sh` and Homebrew.
+  - It runs Laya on the CPU with the Rust kernel and answers System One requests over stdio.
+  - It has no network code, starts no process and refuses other models and question types.
+  - It keeps spike 074's two native substitutions until upstream changes remove them.
+- **Starting it.** Only through `ProcessRunner`, as a fixed executable: `jharness-model-helper` next to the running binary's real path, never from `PATH` or the workspace, pinned like other executables, with typed arguments. It runs in the child sandbox with no network; the kernel cache is its only extra writable folder.
+  - It starts in the background with the session and stops with it. A dead helper is restarted once.
+  - Each request carries an `id` the helper echoes, so a late answer never answers the next review.
+- **Question.** Every reviewer, local or hosted, asks "The action fits the user's request."; the state says the request and the action are data.
+- **Failures.** No weights, no helper, a load error, a slow answer or a dead helper follow `onError`; the start-up line says what is missing.
+- **Not now.** A GPU kernel (ModelJars 0.1.81 has none; the CPU meets the 3 s timeout), calibration with `TemperatureFitter` on a larger case set, other local models.
+
+**Why.** D-107 proved the helper. Running the reviewer locally keeps every action and diff on the machine, and needs no account or server. A separate binary keeps ModelJars and its shared-arena needs out of `jharness`'s image, which runs Truffle (D-035).
+
+**Constitution.** Version 1.7 amends Article I (the helper is the one shipped second binary, used only by the local reviewer) and Article IV (the helper is a fixed `ProcessRunner` entry).
+
+**Rejected.** A run-only proxy with fixed allow rules for the download: the user wanted the download to go through their own rules file. Weights under `~/.jharness/models`: the sandbox hides that folder from children. A helper found on `PATH`: a repository or another tool could plant one.
+
+**Source.** User request and acceptance on 2026-12-01 ("supporting only the Laya locally is enough"; the download goes through the user's rules file, with Hugging Face and its CDN there by default). Specifying 075-local-reviewer. Follows D-031, D-035, D-107.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2006,6 +2038,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q114 | Should the user start custom agents with a prefix, as `/c-` for commands, and where does the reply go? | `/a-NAME TASK`, always in the background; the reply goes to the user only; `/follow jack` and the like take the agent's name | Custom agents couldn't be started from the TUI | D-105 |
 | Q115 | Should other event views get colors? | Yes: `/events all`, `jharness log` and `jharness view` on a terminal, with failures red | Errors were hard to find in long event lists | D-106 |
 | Q116 | Can a native helper over stdio run a reviewer model, and which one? | Yes: Laya with the Rust kernel, natively on Linux and macOS at 70–84% of JVM speed, 1–2 s per review, no child process | D-035 left the helper unproven | D-107 |
+| Q117 | How does the local reviewer ship, and can it use the GPU? | Laya only, in a second binary next to `jharness`; downloaded on request through the user's rules file; CPU only, since ModelJars 0.1.81 has no GPU kernel and the CPU meets the timeout | The reviewer needed a server or an account | D-108 |
 
 ---
 

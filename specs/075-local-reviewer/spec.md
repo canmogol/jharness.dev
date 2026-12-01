@@ -1,6 +1,6 @@
 # Spec 075 — Local reviewer
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-01
+Status: Done · Phase: After v0.1 · Created: 2026-12-01
 
 ## Summary
 
@@ -22,9 +22,9 @@ The action reviewer (spec 038) can run on the user's machine with no System One 
 | ID | Criterion |
 | --- | --- |
 | AC-01 | `reviewer.model: "local"` selects the local reviewer. With it, `url` and `apiKeyEnv` are refused, and with any other model `url` is still needed. Defaults depend on the model. For `local`, `askBelow` is 0.15 and `denyBelow` 0.05. For a server, the defaults stay 0.90 and 0.20. Values the user sets win. The other keys and the rule that a project's `reviewer` is ignored are unchanged. |
-| AC-02 | `jharness models` lists the local models with their size, license and whether they are downloaded; Laya is the only one. `jharness models pull laya` shows the size (449 MB) and license (Apache-2.0) and asks y/n on a terminal; `--yes` skips the question, and without a terminal and without `--yes` it refuses. It downloads the pinned file (`ggml-org/Laya-GGUF`, revision `845f314d…`, `Laya-Q8_0.gguf`) through the egress proxy and checks its SHA-256 (`c06528c5…`). It writes `~/.jharness/models/laya-q8_0.gguf` only after the check passes, and a wrong checksum leaves nothing behind. `jharness models remove laya` deletes the file. Each step emits an event. |
+| AC-02 | `jharness models` lists the local models with their size, license and whether they are downloaded; Laya is the only one. `jharness models pull laya` shows the size (449 MB) and license (Apache-2.0) and asks y/n on a terminal; `--yes` skips the question, and without a terminal and without `--yes` it refuses. It downloads the pinned file (`ggml-org/Laya-GGUF`, revision `845f314d…`, `Laya-Q8_0.gguf`) through the egress proxy and the user's own `~/.jharness/network.rules`. The rules must allow `huggingface.co` and `*.hf.co` (its CDN); the pull adds those lines when missing and says so before the question. It checks the SHA-256 (`c06528c5…`) and writes `~/.cache/jharness/models/laya-q8_0.gguf` only after the check passes; a wrong checksum or size leaves nothing behind. `jharness models remove laya` deletes the file. Each step emits an event. |
 | AC-03 | `jharness-model-helper serve --weights PATH --kernel-cache DIR` loads Laya with the Rust kernel. It writes one load line, then answers one System One request per line on stdin with one JSON line on stdout. It answers `{"op":"ping"}`, and a bad line gets `{"error": ...}` without stopping. It refuses other models, other question types and a missing Rust kernel. It opens no socket and starts no process (on macOS, the CPU topology comes from `sysctlbyname`). |
-| AC-04 | JHarness starts the helper only through `ProcessRunner`. It is a fixed executable: `jharness-model-helper`, found next to the running `jharness` (real path), pinned like other executables, with typed arguments. It runs in the child sandbox with no network, and the kernel cache (`~/.jharness/models/kernels`) is its only writable folder. A helper found anywhere else (on `PATH`, or in the workspace) is never run. |
+| AC-04 | JHarness starts the helper only through `ProcessRunner`. It is a fixed executable: `jharness-model-helper`, found next to the running `jharness` (real path), pinned like other executables, with typed arguments. It runs in the child sandbox with no network, and the kernel cache (`~/.cache/jharness/models/kernels`) is its only extra writable folder. The weights live outside `~/.jharness`, which the sandbox hides from children. A helper found anywhere else (on `PATH`, or in the workspace) is never run. |
 | AC-05 | With the local reviewer on, the helper starts in the background when the session starts, once per session, and stops when the session ends. If it dies, the next review restarts it once; a second death leaves reviews to `onError`. `reviewer.helper.started` (model, kernel, loadMs), `reviewer.helper.failed` (error) and `reviewer.helper.stopped` record it. |
 | AC-06 | The local reviewer reviews the same operations, in the same order and with the same state as spec 038, and publishes the same `review.verdict` and `review.failed` events. No answer within `timeoutMs`, including while the helper is still loading, a dead helper, an error line or a `noul` outside 0 to 1 count as failures that follow `onError`. It never allows. |
 | AC-07 | Every reviewer, local or server, asks one `noul` question named `fits` with the instructions "The action fits the user's request." The state still marks the action as data. |
@@ -45,8 +45,8 @@ The action reviewer (spec 038) can run on the user's machine with no System One 
 
 - D-031, D-035, D-107; spec 038 (reviewer), spec 074 (spike); the egress proxy (D-025), `ProcessRunner` and the child sandbox (D-049).
 - ModelJars 0.1.81 (models 0.5.23, vectors-core 0.1.45), built only into the helper.
-- Hugging Face keeps serving the pinned revision; its downloads redirect to its CDN, which the pull allows for that run only.
+- Hugging Face keeps serving the pinned revision; its downloads redirect to its CDN (`*.hf.co`, such as `us.aws.cdn.hf.co`).
 
 ## Open questions
 
-None. Settled with the user on 2026-12-01: Laya only; `"model": "local"`; download on request; start in the background; per-model thresholds; the short question for all reviewers; the helper ships in the release archive; file the upstream asks.
+None. Settled with the user on 2026-12-01: Laya only; `"model": "local"`; download on request, through the user's rules file with Hugging Face and its CDN allowed by default; start in the background; per-model thresholds; the short question for all reviewers; the helper ships in the release archive; file the upstream asks.

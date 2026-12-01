@@ -54,7 +54,7 @@ class ArchitectureTest {
         assertNotNull(root);
         List<String> violations = new ArrayList<>();
         int scanned = 0;
-        for (String module : List.of("jharness-events", "jharness-config", "jharness-security", "jharness-process", "jharness-net", "jharness-sandbox", "jharness-llm", "jharness-agent", "jharness-web", "jharness-cli")) {
+        for (String module : List.of("jharness-events", "jharness-config", "jharness-security", "jharness-process", "jharness-net", "jharness-sandbox", "jharness-llm", "jharness-agent", "jharness-web", "jharness-cli", "jharness-model-helper")) {
             Path src = root.resolve(module).resolve("src/main/java");
             try (Stream<Path> files = Files.walk(src)) {
                 for (Path f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
@@ -88,5 +88,31 @@ class ArchitectureTest {
                 "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java"), RULES.get(2).allowedFiles(), "the viewer listens on loopback (D-083)");
         assertTrue(RULES.get(2).pattern().matcher("HttpServer.create(addr, 0)").find());
         assertEquals(List.of(), RULES.get(1).allowedFiles().stream().filter(f -> f.equals(BRIDGE)).toList());
+    }
+
+    /**
+     * Spec 075, AC-03: the model helper has no network and starts no process. No {@code java.net} at all (it gets its
+     * weights as a file), no process API, and no ModelJars installer, which would download weights itself.
+     */
+    @Test
+    void theModelHelperHasNoNetworkAndStartsNoProcess() throws IOException {
+        Path src = root().resolve("jharness-model-helper/src/main/java");
+        Pattern refused = Pattern.compile("java\\.net\\.|ProcessBuilder|Runtime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*exec|ProcessHandle\\s*\\.\\s*(of|allProcesses)"
+                + "|ModelJarInstaller|ModelJars\\s*\\.|ModelLoadOptions");
+        List<String> found = new ArrayList<>();
+        int scanned = 0;
+        try (Stream<Path> files = Files.walk(src)) {
+            for (Path f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
+                scanned++;
+                var m = refused.matcher(Files.readString(f));
+                while (m.find()) {
+                    found.add(f.getFileName() + ": " + m.group());
+                }
+            }
+        }
+        assertTrue(scanned >= 3, "scanned only " + scanned + " files");
+        assertEquals(List.of(), found);
+        assertTrue(refused.matcher("import java.net.http.HttpClient;").find());
+        assertTrue(refused.matcher("new ModelJarInstaller(r)").find());
     }
 }

@@ -64,7 +64,17 @@ public final class Session implements AutoCloseable {
     private ApiServices services;
     private PlanState plans;
     private dev.jharness.mcp.McpServers mcp;
-    private dev.jharness.net.review.SystemOneReviewer reviewer;
+    private dev.jharness.net.review.DecisionReviewer reviewer;
+    /** The local reviewer's model process (spec 075), or null. */
+    private dev.jharness.process.ModelHelper modelHelper;
+    /** Why the local reviewer can't run (no weights, no helper), or null. */
+    private String reviewerMissing;
+
+    /**
+     * Finds {@code jharness-model-helper} for a workspace (spec 075). Next to the running binary; tests point it at a
+     * fake helper, since on the JVM the running program is {@code java}.
+     */
+    static volatile java.util.function.Function<Path, Optional<Executable>> modelHelperLocator = Executables::modelHelper;
     private volatile CommandRunner commands;
     private SubagentRunner subagents;
     private Path home;
@@ -226,14 +236,47 @@ public final class Session implements AutoCloseable {
                 : new PermissionEngine(mode, ProjectRules.load(home, ws.root()),
                         dev.jharness.security.Unattended.guard(access.prompter()), bus, turns);
         PermissionGate gate = access.gate() != null ? access.gate() : engine;
-        dev.jharness.net.review.SystemOneReviewer reviewer = null;
+        dev.jharness.net.review.DecisionReviewer reviewer = null;
+        dev.jharness.process.ModelHelper modelHelper = null;
+        String reviewerMissing = null;
         if (engine != null && settings.reviewer().enabled()) {
-            reviewer = new dev.jharness.net.review.SystemOneReviewer(settings.reviewer(), reviewerKey, bus, turns,
-                    ws.root().getFileName() == null ? ws.root().toString() : ws.root().getFileName().toString());
+            var rs = settings.reviewer();
+            String wsName = ws.root().getFileName() == null ? ws.root().toString() : ws.root().getFileName().toString();
+            if (rs.local()) {
+                // Spec 075: Laya in jharness-model-helper, loaded in the background so the load overlaps the start.
+                var store = new dev.jharness.net.models.ModelStore(dev.jharness.net.models.ModelStore.folder(home));
+                var laya = dev.jharness.net.models.LocalModels.LAYA;
+                Optional<Executable> helperExe = modelHelperLocator.apply(ws.root());
+                if (!store.present(laya)) {
+                    reviewerMissing = "Laya is not downloaded (run jharness models pull laya)";
+                } else if (helperExe.isEmpty()) {
+                    reviewerMissing = Executables.MODEL_HELPER + " is not installed next to jharness (reinstall JHarness)";
+                } else {
+                    modelHelper = dev.jharness.process.ModelHelper.of(runner, helperExe.get(), store.path(laya),
+                            dev.jharness.net.models.ModelStore.kernelCache(home), store.folder(), bus, turns);
+                }
+                dev.jharness.process.ModelHelper h = modelHelper;
+                String missing = reviewerMissing;
+                reviewer = new dev.jharness.net.review.LocalReviewer(rs, (line, timeout) -> {
+                    if (h == null) {
+                        throw new IOException(missing);
+                    }
+                    return h.ask(line, timeout);
+                }, bus, turns, wsName);
+            } else {
+                reviewer = new dev.jharness.net.review.SystemOneReviewer(rs, reviewerKey, bus, turns, wsName);
+            }
             engine.useReviewer(reviewer);
-            bus.publish(turns.get(), "reviewer.ready", Json.object().put("url", settings.reviewer().url()).put("model", settings.reviewer().model())
-                    .put("askBelow", settings.reviewer().askBelow()).put("denyBelow", settings.reviewer().denyBelow())
-                    .put("timeoutMs", settings.reviewer().timeout().toMillis()).put("onError", settings.reviewer().onError()));
+            var ready = Json.object().put("url", rs.url()).put("model", rs.model())
+                    .put("askBelow", rs.askBelow()).put("denyBelow", rs.denyBelow())
+                    .put("timeoutMs", rs.timeout().toMillis()).put("onError", rs.onError());
+            if (rs.local()) {
+                ready.put("missing", reviewerMissing);
+            }
+            bus.publish(turns.get(), "reviewer.ready", ready);
+            if (modelHelper != null) {
+                modelHelper.start();
+            }
         }
         PlanState plans = new PlanState(bus, engine, access.prompter(), agent != null && agent.mode() != null);
         Checkpoints checkpoints = new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), bus, turns);
@@ -318,6 +361,8 @@ public final class Session implements AutoCloseable {
         s.plans = plans;
         s.mcp = mcp;
         s.reviewer = reviewer;
+        s.modelHelper = modelHelper;
+        s.reviewerMissing = reviewerMissing;
         s.subagents = subagents;
         s.home = home;
         s.trusted = access.trusted();
@@ -419,7 +464,7 @@ public final class Session implements AutoCloseable {
 
     /** The reviewer's endpoint is allowed automatically, like model endpoints (D-031). */
     static List<Rule> reviewerEndpoint(dev.jharness.config.ReviewerSettings r) {
-        if (!r.enabled()) {
+        if (!r.enabled() || r.local()) {
             return List.of();
         }
         URI u = URI.create(r.url());
@@ -429,12 +474,19 @@ public final class Session implements AutoCloseable {
         return List.of(RulesFile.rule(Rule.Action.ALLOW, h + ":" + port, "action reviewer"));
     }
 
-    /** The start-up line for the reviewer, or null when it is off (spec 038). */
+    /** The start-up line for the reviewer, or null when it is off (spec 038, spec 075). */
     public String describeReviewer() {
         if (reviewer == null) {
             return null;
         }
         var r = reviewer.settings();
+        if (r.local()) {
+            if (reviewerMissing != null) {
+                return "Action reviewer: " + reviewerMissing + ", so every review " + (r.onError().equals("deny") ? "refuses" : "asks you");
+            }
+            return String.format("Action reviewer: Laya on this machine · asks below %.2f, denies below %.2f · nothing leaves the machine",
+                    r.askBelow(), r.denyBelow());
+        }
         return String.format("Action reviewer: %s at %s · asks below %.2f, denies below %.2f%s", r.model(), r.url(), r.askBelow(), r.denyBelow(),
                 NetworkRules.local(URI.create(r.url()).getHost()) ? "" : " · actions and their context are sent to this server");
     }
@@ -765,6 +817,9 @@ public final class Session implements AutoCloseable {
     @Override
     public void close() throws IOException {
         subagents.closeAll();
+        if (modelHelper != null) {
+            modelHelper.close();
+        }
         if (hooks != null) {
             hooks.close();
         }

@@ -28,7 +28,7 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
 ```
 
-It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, and puts `jharness` in `~/.local/bin`, with no sudo. `JHARNESS_VERSION=0.0.1` picks a version, and `JHARNESS_INSTALL_DIR` another folder. With Homebrew:
+It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, and puts `jharness` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo. `JHARNESS_VERSION=0.0.1` picks a version, and `JHARNESS_INSTALL_DIR` another folder. With Homebrew:
 
 ```bash
 brew install canmogol/jharness/jharness
@@ -195,15 +195,29 @@ allow localhost:8080
 ## MCP servers and the reviewer
 
 - **MCP.** Servers go in your own `settings.json` under `mcp.servers` ([docs/extensions.md](extensions.md#mcp-servers)). A stdio server runs in the OS sandbox with the network only through the proxy; an HTTP server's endpoint is allowed automatically. Each call asks unless you answer "always". `/extensions mcp` lists the servers and their tools.
-- **The action reviewer.** Optional. A decision model behind the System One API reviews each change against your request, and can only tighten. Turn it on in your own settings:
+- **The action reviewer.** Optional. A decision model reviews each change against your request with one question, "The action fits the user's request.", and can only tighten. It runs on your machine (Laya) or behind a System One server (Jev). Turn it on in your own settings.
+  - **On your machine.** Download Laya once (449 MB, Apache-2.0), then set `"model": "local"`:
 
-  ```json
-  "reviewer": {"enabled": true, "url": "https://api.typesafe.ai/v1/systemone", "model": "jev-latest", "apiKeyEnv": "SYSTEMONE_API_KEY"}
-  ```
+    ```sh
+    jharness models pull laya
+    ```
 
-  - **Scores.** Below `askBelow` (0.90) an allowed change asks you, even in auto mode. Below `denyBelow` (0.20) it is refused.
-  - **Failures.** If the reviewer is down, slow (`timeoutMs`, 3 s) or answers badly, you are asked (`"onError": "deny"` refuses instead).
-  - **Other servers.** DigitalOcean serves the same API at `https://inference.do-ai.run/v1/systemone` (model `typesafe-jev-1.13.0`), and a server on your own machine needs no key.
+    ```json
+    "reviewer": {"enabled": true, "model": "local"}
+    ```
+
+    - `jharness models pull` asks first and downloads through the egress proxy. It adds `allow huggingface.co` and `allow *.hf.co` to `~/.jharness/network.rules` if they're missing, and checks the SHA-256.
+    - The weights go to `~/.cache/jharness/models/`. `jharness models` lists them; `jharness models remove laya` deletes them.
+    - `jharness-model-helper`, installed next to `jharness`, runs Laya on the CPU with no network, in the OS sandbox. It starts with the session and loads in 2–3 s; a review then takes 1–2 s. Nothing leaves your machine.
+  - **Hosted.** Jev on TypeSafe:
+
+    ```json
+    "reviewer": {"enabled": true, "url": "https://api.typesafe.ai/v1/systemone", "model": "jev-latest", "apiKeyEnv": "SYSTEMONE_API_KEY"}
+    ```
+
+    DigitalOcean serves the same API at `https://inference.do-ai.run/v1/systemone` (model `typesafe-jev-1.13.0`), and a System One server on your own machine needs no key.
+  - **Scores.** Below `askBelow` an allowed change asks you, even in auto mode; below `denyBelow` it is refused. The defaults are 0.90 and 0.20 for a server, and 0.15 and 0.05 for Laya, whose scores are ranks rather than probabilities.
+  - **Failures.** If the reviewer is down, slow (`timeoutMs`, 3 s), still loading or answers badly, you are asked (`"onError": "deny"` refuses instead). So is every change while Laya isn't downloaded; the start-up line says how to fix it.
   - **What leaves.** Reads are never sent. With a hosted reviewer, each change, its diff and your request leave your machine; the start-up line says so.
 
 ## Subagents
@@ -280,6 +294,8 @@ jharness -p "/review src"                                      # slash commands 
 | A build can't download dependencies | The proxy asked and was denied, or `default deny` is set: add the hosts from `examples/network.rules`, or answer "always" |
 | A build fails writing a cache folder | The tool may write only the workspace and its own folders; the result's `hint` names them. Add the folder to the tool's `writable` in your own copy, or point the build at an allowed one |
 | `jharness tools` says `not found on PATH` | Install the tool; JHarness looks it up on `PATH` |
+| "Action reviewer: Laya is not downloaded" or "jharness-model-helper is not installed", and every change asks | Run `jharness models pull laya`, or reinstall JHarness so the helper sits next to `jharness` |
+| `jharness models pull` fails with HTTP 403 | The proxy refused a host: check that `~/.jharness/network.rules` allows `huggingface.co` and `*.hf.co`, with no `deny` line for them |
 | A project's tools, hooks or commands don't load | The project isn't trusted. The answer is in `~/.jharness/trusted.json`: remove the folder's entry and start `jharness` there to be asked again |
 | Shift+Enter sends the message | Map it to Alt+Enter (see [The terminal UI](#the-terminal-ui)) or use Ctrl-J |
 | HTTP 429 or 529 from the model | JHarness retries; raise `retries` or `retryMaxWait`, or wait |
@@ -309,7 +325,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `git` | `credentials`: host to secret name. Your settings only | none |
 | `offline` | true denies every connection no rule allows | false |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
-| `reviewer` | `enabled`, `url`, `model`, `apiKeyEnv`, `askBelow`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`). Your settings only | off; 0.90, 0.20, 3000, `ask` |
+| `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`). Your settings only | off; 0.90, 0.20 (0.15, 0.05 for `local`), 3000, `ask` |
 
 For example, `"sandbox": {"main": {"sandbox.MaxCPUTime": "60s"}}` gives the main agent's code a minute per step.
 
@@ -323,3 +339,5 @@ Other files in `~/.jharness/`:
 | `agents/`, `commands/`, `hooks/`, `statusline.js` | Your extensions ([docs/extensions.md](extensions.md)) |
 | `trusted.json` | Your trust answers per folder |
 | `sessions/`, `projects/`, `checkpoints/`, `crash/` | Logs and saved conversations, saved approvals, undo copies, crash reports |
+
+The local reviewer's model and its kernel library are in `~/.cache/jharness/models/` (`jharness models remove laya` deletes the model).

@@ -1,6 +1,6 @@
 # Plan 075 — Local reviewer
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-01
+Spec: `spec.md` · Status: Done · Created: 2026-12-01
 
 ## Approach
 
@@ -9,11 +9,11 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-01
   - `isLocal()` tells `Session` which reviewer to build.
 - **Model store** (`jharness-net`, new `models` package).
   - `LocalModels` holds the one catalog entry for Laya: name, file name, pinned URL, SHA-256, size and license.
-  - `ModelStore` handles `~/.jharness/models`:
+  - `ModelStore` handles `~/.cache/jharness/models` (outside `~/.jharness`, which the child sandbox hides):
     - downloads to a temp file in that folder, hashing while it writes;
     - moves the file into place only when the hash matches;
     - removes the temp file on any failure.
-  - The download uses `HttpClients.create()` behind an `EgressProxy`. That proxy runs for the command only, with fixed allow rules for `huggingface.co` and the CDN hosts it redirects to; the user's rules file isn't changed.
+  - The download uses `HttpClients.create()` behind an `EgressProxy` that loads the user's `~/.jharness/network.rules`. Before asking, the pull names the lines it adds when missing, `allow huggingface.co` and `allow *.hf.co` (the CDN that `resolve` URLs redirect to); then it writes them (`network.rule_added`). Redirects are followed by hand, and https never moves to http.
   - Events: `model.download.started`, `model.download.completed` (bytes, sha256, ms), `model.download.failed`, `model.removed`.
 - **CLI.**
   - `ModelsCommand` is a picocli subcommand: `jharness models`, `models pull NAME [--yes]` and `models remove NAME`.
@@ -25,11 +25,13 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-01
   - It keeps the spike's two substitutions (`Arena.ofShared` and `CpuTopology.sysctlInt`) and its reachability metadata.
   - An architecture test checks that the module has no `HttpClient`, `Socket` or `ProcessBuilder`.
 - **Starting it** (`jharness-process`).
-  - `Executables.modelHelper()` resolves `jharness-model-helper` in the folder of the running binary's real path; on the JVM, a test property names it.
-  - `ProcessRunner.start` runs it with `Grants(List.of(kernelCache), false)`.
+  - `Executables.modelHelper()` resolves `jharness-model-helper` in the folder of the running binary's real path; on the JVM it finds none, and session tests set a locator.
+  - `ModelHelper` runs it through `ProcessRunner.start` with `Grants(List.of(kernelCache), false)`, creating the kernel cache first since the sandbox binds it.
+  - The thread that starts the helper reads its output for as long as it runs: bubblewrap's `--die-with-parent` fires when the starting *thread* exits.
+  - Requests carry an `id` the helper echoes, so a late answer is dropped.
 - **Reviewer** (`jharness-net/review`).
   - The state, threshold mapping and events move out of `SystemOneReviewer` into a shared base.
-  - `LocalReviewer` keeps one `ModelHelper`, which owns the live process, a reader thread and one request at a time, bounded by `timeoutMs`.
+  - `LocalReviewer` asks through a `Link`; `Session` links it to a `ModelHelper` (in `jharness-process`, which owns the live process and one request at a time, bounded by `timeoutMs`).
   - `ModelHelper` handles the background start, one restart and the `reviewer.helper.*` events.
   - `SystemOneReviewer.INSTRUCTIONS` becomes the short proposition.
 - **Session.**
@@ -82,7 +84,7 @@ It goes on the roadmap as a possible later item, for a slower CPU that misses th
 | II Host owns side effects | The host downloads, starts and talks to the helper; agent JS can't reach any of it | Yes |
 | III Untrusted | Isolates unchanged | Yes |
 | IV No shell | Started only through `ProcessRunner` as a fixed executable next to `jharness`, with typed arguments and no network, sandboxed; the helper starts no process itself. Amended in 1.7 (D-108) | Yes, with the amendment |
-| V Proxy | The download goes through an egress proxy with fixed rules; the helper has no network in the sandbox and no network code | Yes |
+| V Proxy | The download goes through the egress proxy and the user's rules file; the helper has no network in the sandbox and no network code | Yes |
 | VI Strings | Nothing new crosses the isolate boundary | Yes |
 | VII Safe by default | Off by default; only tightens; failures follow `onError`; projects can't set it; no secrets | Yes |
 | VIII Events | `model.download.*`, `model.removed`, `reviewer.helper.*`, and the existing `review.*` events | Yes |

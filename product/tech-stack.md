@@ -29,6 +29,7 @@ Last updated: 2026-11-24
 | Diff | java-diff-utils | Edit previews and patches |
 | Search | `rg` (ripgrep) through `ProcessRunner`; Java NIO glob + regex when `rg` isn't installed | Read-only; `--pre`, `--search-zip` and `--follow` blocked (D-027) |
 | MCP | Our own thin client (`jharness-mcp`, D-076) | stdio and streamable HTTP |
+| Local reviewer model | ModelJars 0.1.81 (models 0.5.23, vectors-core 0.1.45), in `jharness-model-helper` only (D-108) | Laya's ModernBERT forward pass with the Rust matrix kernel; its own native image with the Vector API and two substitutions (`Arena.ofShared`, `sysctlbyname`); never linked into `jharness` |
 | Storage | JSONL session logs, JSON settings under `~/.jharness/` | No native database library |
 | Tests | JUnit 5, jqwik (property-based), the plugin's `nativeTest` | Security suites run on JVM and native |
 
@@ -38,7 +39,7 @@ Last updated: 2026-11-24
 | --- | --- | --- |
 | OpenAI-compatible | Own thin Chat Completions client | Ollama, llama.cpp, vLLM, other providers; the way local models run in v0.1 |
 | Claude | Own thin Anthropic Messages client | Native client, because the OpenAI-compatible endpoint is for testing and drops prompt caching |
-| Local, in-process | ModelJars + Integrallis Models | After v0.1: too slow in the native image in P0; revisit as a Rust-backend helper process (D-035) |
+| Local, in-process | ModelJars + Integrallis Models | After v0.1: too slow in the native image in P0 (D-035). The local reviewer runs Laya in a separate helper binary instead (D-108) |
 
 Default local models: Qwen2.5-Coder-7B-Instruct (Q8_0 or Q4_K_M); alternative DeepSeek-Coder-V2-Lite-Instruct. Served by Ollama or llama.cpp in v0.1 (D-035).
 
@@ -62,20 +63,19 @@ Prompt caching (D-078): Claude requests mark the system prompt and the last mess
 
 ## Action reviewer (optional, D-031)
 
-A decision model behind the System One API (`POST /v1/systemone`), with one HTTP client:
+A decision model, asked one `noul` question per state-changing operation: "The action fits the user's request." The answer from 0 to 1 is the confidence (specs 038, 075).
 
-| Example | Where it runs | Notes |
+| Back-end | Where it runs | Notes |
 | --- | --- | --- |
-| Jev | Hosted | Action and context leave the machine |
-| Laya | User-run, on this machine or the LAN | A locally running equivalent; works offline |
-
-One `noul` question per state-changing operation; the answer from 0 to 1 is the confidence (spec 038).
+| `"model": "local"` | `jharness-model-helper` on this machine (D-108) | Laya Q8_0 (449 MB, Apache-2.0) on the CPU with ModelJars' Rust kernel; no network; 1–2 s a review |
+| Jev | Hosted, System One API (`POST /v1/systemone`) | Action and context leave the machine |
+| Any System One server | User-run, on this machine or the LAN | Same client as Jev |
 
 | Key | Default | Range |
 | --- | --- | --- |
-| `model` | `jev-latest` | Any model name the server knows, such as `typesafe-jev-1.13.0` on DigitalOcean |
-| `askBelow` | 0.90 | 0 to 1 |
-| `denyBelow` | 0.20 | 0 to `askBelow` |
+| `model` | `jev-latest` | `local`, or any model name the server knows, such as `typesafe-jev-1.13.0` on DigitalOcean |
+| `askBelow` | 0.90; 0.15 for `local` | 0 to 1 |
+| `denyBelow` | 0.20; 0.05 for `local` | 0 to `askBelow` |
 | `timeoutMs` | 3000 | 500 to 60000 |
 | `onError` | `ask` | `ask` or `deny` |
 
@@ -165,7 +165,7 @@ The sandbox also limits network access to the proxy port, so a build script can'
 | --- | --- |
 | Targets | linux-amd64, linux-aarch64, macos-aarch64 (Windows later; GraalVM no longer supports macOS x64) |
 | CI | GitHub Actions matrix |
-| Distribution | GitHub releases with checksums, Homebrew tap, install script |
+| Distribution | GitHub releases with checksums, Homebrew tap, install script; each archive holds `jharness` and `jharness-model-helper` (D-108) |
 | macOS | Code-signed and notarized |
 | Development | On the JVM; native builds in CI and before releases |
 | Source license | MIT (`LICENSE`) |
