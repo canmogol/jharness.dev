@@ -1,6 +1,6 @@
 # Spec 068 — TUI polish 2: no delta flood, the waiting questions, code blocks and /copy
 
-Status: In progress · Phase: P4 · Created: 2026-12-01
+Status: Done · Phase: P4 · Created: 2026-12-01
 
 ## Summary
 

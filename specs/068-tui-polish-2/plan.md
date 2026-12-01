@@ -1,6 +1,6 @@
 # Plan 068 — TUI polish 2
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-01
+Spec: `spec.md` · Status: Done · Created: 2026-12-01
 
 ## Approach
 
@@ -46,9 +46,9 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-01
 
 ## Checks
 
-- [ ] `mvn install` on Linux
-- [ ] `mvn install` on macOS
-- [ ] `scripts/tui-tmux-check.py` with the native binary on Linux and macOS
+- [x] `mvn install` on Linux
+- [x] `mvn install` on macOS
+- [x] `scripts/tui-tmux-check.py` with the native binary on Linux and macOS
 - [ ] CI on all targets
 
 ## Risks
