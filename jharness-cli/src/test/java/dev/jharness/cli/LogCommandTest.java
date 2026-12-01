@@ -224,7 +224,9 @@ class LogCommandTest {
         m.err = new PrintStream(err, true, StandardCharsets.UTF_8);
         assertEquals(0, Main.run(m, java.util.Map.of(), picocli.CommandLine.Help.Ansi.ON, "log", "--home", home.toString(), "--cwd", ws.toString(), "s-2026-12-01T100000Z-c0f1"));
         String c = out();
-        assertTrue(c.contains("\u001b[2m10:00:00  t1\u001b[0m  \u001b[31mapi.call\u001b[0m"), "dim time, red failure: " + c);
+        // The time is local, so any time matches.
+        assertTrue(java.util.regex.Pattern.compile("\u001b\\[2m\\d\\d:\\d\\d:\\d\\d  t1\u001b\\[0m  \u001b\\[31mapi\\.call\u001b\\[0m").matcher(c).find(),
+                "dim time, red failure: " + c);
         assertTrue(c.contains("  turn.started  "), "a plain type for the rest: " + c);
         assertEquals(0, log("s-2026-12-01T100000Z-c0f1"));
         assertFalse(out().contains("\u001b["), "not a terminal: plain " + out());
