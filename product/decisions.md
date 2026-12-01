@@ -114,6 +114,7 @@ Last updated: 2026-12-01
 | D-101 | TUI polish 2: no streamed chunks as event lines, a row of waiting questions, numbered code blocks and `/copy` with OSC 52 | Accepted |
 | D-102 | Modes and commands: `/mode` and Shift+Tab; `bypass` renamed `auto`; the model told of mode changes and `api.mode()`; stricter-only subagent modes; `api.commands`, `saveCommand` and `deleteCommand` (always asked); `/c-NAME` commands; `/extensions` (changes D-041, D-074) | Accepted |
 | D-103 | Alt+Backspace stops at `/`: JLine's word characters without `/`; the command list stays on Tab | Accepted |
+| D-104 | `/plan` removed (`/mode plan` and Shift+Tab do it); no `[plan]` in the prompt, the status line shows the mode (changes D-075) | Accepted |
 
 ---
 
@@ -1221,6 +1222,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** Roadmap item "Todo list and plan mode". Recommended options accepted while the user was away, specifying 036-todos-and-plan-mode, 2026-11-24.
 
+**Note (D-104, spec 071).** `/plan` is gone: `/mode plan` and Shift+Tab turn plan mode on and off. The prompt no longer shows `[plan] `; the status line shows `plan`.
+
 ---
 
 ## D-076 — MCP client
@@ -1804,6 +1807,18 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-104 — No /plan, no [plan] in the prompt
+
+**Decision.** Spec 071. `/plan` is removed: `/mode plan` and Shift+Tab switch plan mode on and off, and an approved plan still turns it off. The prompt is `> ` (or `sub-2> `) in every mode; the status line's `mode` item shows the mode by name, `plan` included.
+
+**Why.** The user's request (2026-12-01): `/plan` duplicated `/mode plan` in the `/` menu, and only plan mode had a label on the input line.
+
+**Rejected.** The mode's name before the input line in every mode (the user chose the status line; it costs input width).
+
+**Source.** User request, 2026-12-01. Specifying 071-plan-command-and-prompt. Changes D-075.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -1922,6 +1937,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q110 | Where should waiting questions show: a side panel or the bottom? And how should code be copied? | The bottom, as a row above the status line, shown only while questions wait. Code blocks get top and bottom lines with no gutter, and `/copy` sends OSC 52 | A side panel breaks scrollback and selection; a gutter gets into mouse copies; OSC 52 works over SSH | D-101 |
 | Q111 | How should modes switch, can a subagent have its own mode, and can the model write slash commands? | `/mode` and Shift+Tab (without `auto`); `bypass` becomes `auto`; a subagent only stricter; the model saves commands after the user's yes, as `/c-NAME`; `/extensions` replaces four list commands | Modes changed only at start; the `/` menu grew with every command; writing commands by hand was slow | D-102 |
 | Q112 | Should Alt+Backspace stop at `/`, and should a lone `/` show the commands? | Yes, it stops at `/`; the list stays on Tab | "delete the word up to the `/` character" (user, 2026-12-01) | D-103 |
+| Q113 | Keep `/plan`, and should the input line show the mode? | Remove `/plan`; remove `[plan]` from the input line, and leave the mode to the status line | One command per action, and one place for the mode | D-104 |
 
 ---
 

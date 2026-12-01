@@ -61,7 +61,6 @@ final class Tui {
               /network allow|deny X [--project]   add a rule (host, *.suffix, IP or CIDR, optional :port)
               /network remove X [--project]       remove the rules naming X
               /network reload re-read both rules files
-              /plan           turn plan mode on or off (read-only; the agent proposes a plan for you to approve)
               /rewind N       undo every turn after turn N (add --force to overwrite your own edits)
               /stop NAME|all  stop a running background subagent, or all of them
               /switch NAME    talk to a subagent: your messages and its questions go to it (/switch main goes back)
@@ -1028,7 +1027,7 @@ final class Tui {
     /** Commands that change the conversation or take the prompt, which wait while a main turn runs (spec 055 AC-05). */
     private boolean waitsForTurn(String cmd, String arg) {
         boolean waits = switch (cmd) {
-            case "/clear", "/compact", "/diff", "/undo", "/rewind", "/plan", "/follow" -> true;
+            case "/clear", "/compact", "/diff", "/undo", "/rewind", "/follow" -> true;
             case "/model" -> !arg.isEmpty();
             case "/switch" -> !arg.isEmpty() && !arg.equals("main");
             default -> false;
@@ -1180,14 +1179,12 @@ final class Tui {
     private volatile String restoreBuffer;
 
     /**
-     * The prompt: {@code > }, or {@code sub-2> } while talking to a subagent, with {@code [plan] } in plan mode. On a live
+     * The prompt: {@code > }, or {@code sub-2> } while talking to a subagent; the status line shows the mode (spec 071). On a live
      * terminal a thin dim line across the screen sits above it (spec 067), one column short so it never wraps.
      */
     String promptText() {
         String t = talking;
-        Session s = current;
-        String plan = s != null && s.planMode() ? "[plan] " : "";
-        String p = plan + (t == null ? "> " : t + "> ");
+        String p = t == null ? "> " : t + "> ";
         if (!live) {
             return p;
         }
@@ -1460,15 +1457,6 @@ final class Tui {
             case "/switch" -> switchTo(session, parts.length > 1 ? parts[1].strip() : "");
             case "/answer" -> answer(session, parts.length > 1 ? parts[1].strip() : "");
             case "/network" -> network(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/plan" -> {
-                try {
-                    boolean on = session.togglePlanMode();
-                    out.println(on ? "Plan mode is on: the agent can read but not change anything, and proposes a plan for you to approve."
-                            : "Plan mode is off.");
-                } catch (IllegalStateException e) {
-                    out.println(e.getMessage());
-                }
-            }
             case "/todos" -> {
                 String who = talking == null ? "main" : talking;
                 List<String[]> items = session.todos(who);

@@ -152,7 +152,7 @@ def check_size(args, w, h, tmp):
         if not wait_for("· accept-edits ·", 5):
             fails.append("Shift+Tab didn't switch to accept-edits")
         tmux("send-keys", "-t", "t", "BTab")
-        if not wait_for("[plan] >", 5):
+        if not wait_for("· plan ·", 5):
             fails.append("a second Shift+Tab didn't turn plan mode on")
         tmux("send-keys", "-t", "t", "BTab")
         end = time.time() + 5

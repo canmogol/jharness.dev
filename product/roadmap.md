@@ -127,6 +127,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] TUI polish 2: no streamed chunks as event lines, a row of waiting questions, numbered code blocks and `/copy` (D-101, spec 068)
 - [x] Modes and commands: `/mode`, Shift+Tab, `auto`, stricter subagent modes, commands the model writes, `/c-NAME`, `/extensions` (D-102, spec 069)
 - [x] Alt+Backspace stops at `/` (D-103, spec 070)
+- [ ] No `/plan`, no `[plan]` in the prompt (D-104, spec 071)
 
 **Gate:** v0.1 tagged; signed binaries for Linux and macOS; the manual browser and terminal checks pass on both (D-086, `docs/manual-checks.md`).
 

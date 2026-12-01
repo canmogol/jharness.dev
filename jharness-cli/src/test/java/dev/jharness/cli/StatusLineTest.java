@@ -62,7 +62,7 @@ class StatusLineTest {
         assertEquals("claude (claude-opus-5-5) · 41% of 200K · main · ask · 1 running, 1 held · cache 77K read · turn 3 · working · shop", s.line(UiSettings.STATUS_ITEMS));
         assertEquals("turn 3 · working · 41% of 200K", s.line(List.of("turn", "context")));
         s.plan = true;
-        assertTrue(s.line(List.of("mode")).equals("[plan]"));
+        assertEquals("plan", s.line(List.of("mode")), "spec 071: the name, as for the other modes");
         assertTrue(s.apply(event("sub-1", 1, "subagent.completed", Json.object().put("stopReason", "done").put("steps", 1).put("durationMs", 5))));
         JsonNode snap = s.snapshot(UiSettings.STATUS_ITEMS);
         assertEquals(41, snap.get("context").get("percent").asInt());

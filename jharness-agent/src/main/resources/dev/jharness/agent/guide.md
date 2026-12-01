@@ -26,7 +26,6 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/mode [NAME]` | Show or switch the permission mode: ask, accept-edits, plan or auto |
 | `/model [NAME]` | List model profiles, or switch to one |
 | `/network [allow\|deny\|remove X \| reload]` | List or change the network rules |
-| `/plan` | Turn plan mode on or off (read-only; the agent proposes a plan) |
 | `/rewind N` | Undo every turn after turn N, files included |
 | `/stop NAME\|all` | Stop a running background subagent, or all of them |
 | `/switch NAME` | Talk to a subagent (`/switch main` goes back) |
