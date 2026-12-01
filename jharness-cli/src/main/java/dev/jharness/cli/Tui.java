@@ -154,6 +154,9 @@ final class Tui {
         r.setOpt(LineReader.Option.AUTO_LIST);
         r.setOpt(LineReader.Option.AUTO_MENU);
         r.unsetOpt(LineReader.Option.MENU_COMPLETE);
+        // Spec 070: JLine's word characters without '/', so Alt+Backspace on "/mode ask" deletes "ask", then "mode", then "/",
+        // and a path goes one folder at a time.
+        r.setVariable(LineReader.WORDCHARS, WORDCHARS);
         r.beforeResize = this::keepRoomForStatus;
         this.reader = r;
         this.live = !terminal.getType().startsWith("dumb");
@@ -1576,6 +1579,9 @@ final class Tui {
     }
 
     /** {@code /agents} and {@code /agents NAME} (spec 027 AC-08). */
+    /** Spec 070: the characters that count as part of a word: JLine's default, without {@code /}. */
+    static final String WORDCHARS = "*?_-.[]~=&;!#$%^(){}<>";
+
     /** The permission modes, for {@code /mode} (spec 069). */
     static final List<String> MODES = List.of("ask", "accept-edits", "plan", "auto");
 
