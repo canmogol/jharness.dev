@@ -212,4 +212,27 @@ class LogCommandTest {
         assertEquals(0, run("log", "--help"));
         assertTrue(out().contains("--type") && out().contains("SESSION"), out());
     }
+
+    /** Spec 073: on a terminal the lines are colored (a failure's type red); piped, or with NO_COLOR, they stay plain. */
+    @Test
+    void colorsOnATerminalOnly() throws Exception {
+        handLog("s-2026-12-01T100000Z-c0f1", event("2026-12-01T10:00:00Z", 1, "api.call", "{\"api\":\"writeFile\",\"status\":\"denied\",\"summary\":\"write a\"}"),
+                event("2026-12-01T10:00:01Z", 1, "turn.started", "{\"prompt\":\"hi\"}"));
+        out = new ByteArrayOutputStream();
+        Main m = new Main();
+        m.out = new PrintStream(out, true, StandardCharsets.UTF_8);
+        m.err = new PrintStream(err, true, StandardCharsets.UTF_8);
+        assertEquals(0, Main.run(m, java.util.Map.of(), picocli.CommandLine.Help.Ansi.ON, "log", "--home", home.toString(), "--cwd", ws.toString(), "s-2026-12-01T100000Z-c0f1"));
+        String c = out();
+        assertTrue(c.contains("\u001b[2m10:00:00  t1\u001b[0m  \u001b[31mapi.call\u001b[0m"), "dim time, red failure: " + c);
+        assertTrue(c.contains("  turn.started  "), "a plain type for the rest: " + c);
+        assertEquals(0, log("s-2026-12-01T100000Z-c0f1"));
+        assertFalse(out().contains("\u001b["), "not a terminal: plain " + out());
+        out = new ByteArrayOutputStream();
+        Main n = new Main();
+        n.out = new PrintStream(out, true, StandardCharsets.UTF_8);
+        n.err = new PrintStream(err, true, StandardCharsets.UTF_8);
+        assertEquals(0, Main.run(n, java.util.Map.of("NO_COLOR", "1"), null, "log", "--home", home.toString(), "--cwd", ws.toString(), "s-2026-12-01T100000Z-c0f1"));
+        assertFalse(out().contains("\u001b["), "NO_COLOR: plain " + out());
+    }
 }

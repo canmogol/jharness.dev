@@ -754,6 +754,14 @@ class TuiTest {
         assertEquals("· [sub-1] model.completed {\"provider\":\"p\",\"model\":\"m\",\"stopReason\":\"stop\",\"text\":\"hi\",\"thinkingChars\":9}",
                 Tui.eventLine(done));
         assertTrue(done.body().has("thinking"), "the event itself keeps the text");
+        // Spec 073: colored, each part escaped; a failure's type red.
+        assertEquals("\u001b[2m·\u001b[0m \u001b[36m[sub-1]\u001b[0m model.completed \u001b[2m{\"provider\":\"p\",\"model\":\"m\",\"stopReason\":\"stop\","
+                + "\"text\":\"hi\",\"thinkingChars\":9}\u001b[0m", Tui.eventLine(done, true));
+        var denied = bus.publish(new dev.jharness.events.Origin("main", 1), "api.call", dev.jharness.events.Json.object()
+                .put("api", "writeFile").put("status", "denied").put("summary", "x\u001b[2J"));
+        String line = Tui.eventLine(denied, true);
+        assertTrue(line.contains("\u001b[31mapi.call\u001b[0m"), line);
+        assertFalse(line.contains("\u001b[2J"), "the body is escaped: " + line);
         assertTrue(Tui.streamed(bus.publish(new dev.jharness.events.Origin("sub-1", 1), "model.thinking_delta", dev.jharness.events.Json.object().put("text", "The"))));
         assertTrue(Tui.streamed(bus.publish(new dev.jharness.events.Origin("main", 1), "model.delta", dev.jharness.events.Json.object().put("text", "a"))));
         assertFalse(Tui.streamed(done));

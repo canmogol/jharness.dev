@@ -170,7 +170,10 @@ final class LogCommand implements Callable<Integer> {
 
     private void show(PrintStream out, Path file, ZoneId z) throws IOException {
         List<Line> lines = read(file);
-        LogFormat f = new LogFormat(z, full);
+        // Spec 073: colored on a terminal; LogFormat escapes each part, so colored lines go out raw.
+        boolean color = !json && parent.color;
+        LogFormat f = new LogFormat(z, full).colored(color);
+        PrintStream lineOut = color ? parent.rawOut : out;
         if (!json) {
             out.println("Session log " + TerminalSafe.escape(file.toString()));
         }
@@ -189,7 +192,11 @@ final class LogCommand implements Callable<Integer> {
             if (source != null && !source.equals(l.event().path("source").asText())) {
                 continue;
             }
-            out.println(json ? TerminalSafe.escapeJson(Json.write(l.event())) : f.line(l.event()));
+            if (json) {
+                out.println(TerminalSafe.escapeJson(Json.write(l.event())));
+            } else {
+                lineOut.println(f.line(l.event()));
+            }
         }
     }
 }

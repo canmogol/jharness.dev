@@ -115,7 +115,9 @@ final class ViewCommand implements Callable<Integer> {
     private Thread printEvents(EventFeed feed, PrintStream out) {
         LinkedBlockingQueue<String> lines = new LinkedBlockingQueue<>();
         Consumer<String> listener = lines::add;
-        LogFormat f = new LogFormat(zone != null ? zone : ZoneId.systemDefault(), false);
+        // Spec 073: colored on a terminal, out raw (LogFormat escapes each part).
+        LogFormat f = new LogFormat(zone != null ? zone : ZoneId.systemDefault(), false).colored(parent.color);
+        PrintStream lineOut = parent.color ? parent.rawOut : out;
         Thread t = new Thread(() -> {
             try {
                 while (true) {
@@ -127,8 +129,8 @@ final class ViewCommand implements Callable<Integer> {
                     } catch (RuntimeException ignored) {
                         // Shown as "not JSON".
                     }
-                    out.println(e != null ? f.line(e) : "not JSON: " + TerminalSafe.escape(LogFormat.cut(raw, LogFormat.CUT)));
-                    out.flush();
+                    lineOut.println(e != null ? f.line(e) : "not JSON: " + TerminalSafe.escape(LogFormat.cut(raw, LogFormat.CUT)));
+                    lineOut.flush();
                 }
             } catch (InterruptedException done) {
                 feed.detach(listener);

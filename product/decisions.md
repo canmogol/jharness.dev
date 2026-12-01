@@ -116,6 +116,7 @@ Last updated: 2026-12-01
 | D-103 | Alt+Backspace stops at `/`: JLine's word characters without `/`; the command list stays on Tab | Accepted |
 | D-104 | `/plan` removed (`/mode plan` and Shift+Tab do it); no `[plan]` in the prompt, the status line shows the mode (changes D-075) | Accepted |
 | D-105 | `/a-NAME TASK` starts a custom agent as a background subagent whose reply goes to the user only; a custom agent's name stands for its subagent in `/follow`, `/switch`, `/stop`, `/answer` and `/agents` | Accepted |
+| D-106 | Colored event lines in `/events all`, `jharness log` and `jharness view` on a terminal; failures in red; plain when piped or with `NO_COLOR` | Accepted |
 
 ---
 
@@ -1838,6 +1839,26 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-106 — Colored event lines
+
+**Decision.** Spec 073.
+
+- **Scheme.** Time and turn dim, the agent cyan, the type in the terminal's own color, red for a failure.
+- **Failures.** A type ending in `.error`, `_failed` or `.blocked`; a `status` of error, denied or blocked; an `outcome` of deny, block, error or timeout; a `stopReason` of error; or `permission.decided` with `allowed: false`.
+- **Where.**
+  - `/events all`: the details are dim.
+  - `/agents NAME` (D-105).
+  - `jharness log` and `jharness view`: only when standard output is a terminal and `NO_COLOR` is unset; piped output stays plain.
+- **Safety.** Every part is escaped before it is colored, so a colored line goes out without the usual escaping pass.
+
+**Why.** The user's request (2026-12-01): long event lists were hard to scan, and errors didn't stand out.
+
+**Rejected.** Colors in piped output (it breaks `grep` and files). A color per event type (too many to learn; failures are what people scan for).
+
+**Source.** User request and the proposal they accepted, 2026-12-01. Specifying 073-colored-events.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -1958,6 +1979,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q112 | Should Alt+Backspace stop at `/`, and should a lone `/` show the commands? | Yes, it stops at `/`; the list stays on Tab | "delete the word up to the `/` character" (user, 2026-12-01) | D-103 |
 | Q113 | Keep `/plan`, and should the input line show the mode? | Remove `/plan`; remove `[plan]` from the input line, and leave the mode to the status line | One command per action, and one place for the mode | D-104 |
 | Q114 | Should the user start custom agents with a prefix, as `/c-` for commands, and where does the reply go? | `/a-NAME TASK`, always in the background; the reply goes to the user only; `/follow jack` and the like take the agent's name | Custom agents couldn't be started from the TUI | D-105 |
+| Q115 | Should other event views get colors? | Yes: `/events all`, `jharness log` and `jharness view` on a terminal, with failures red | Errors were hard to find in long event lists | D-106 |
 
 ---
 
