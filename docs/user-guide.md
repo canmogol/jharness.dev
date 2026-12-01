@@ -222,6 +222,8 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
   - `/follow sub-2` watches one live; Esc stops watching, not the subagent.
   - `/switch sub-2` talks to it, and `/switch main` goes back.
   - `/stop sub-2` or `/stop all` stops them.
+  - `/a-NAME TASK` starts your custom agent NAME on TASK in the background, such as `/a-jack check the build`. Its reply shows to you when it finishes; the main agent doesn't get it. Its own prompt, tools, model and mode apply, and the limit of 4 running at once (`agent.subagentsRunning`).
+  - These commands take a custom agent's name too: `/follow jack`, `/switch jack`, `/stop jack`. With two `jack`s running, name one by `sub-N`.
 - **Lifetime.** Subagents stay open after their task, up to 16 idle ones. Quitting stops them all.
 
 ## Sessions, logs and usage

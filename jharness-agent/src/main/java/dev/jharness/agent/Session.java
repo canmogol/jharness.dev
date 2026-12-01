@@ -628,6 +628,38 @@ public final class Session implements AutoCloseable {
         return subagents.awaitFinished();
     }
 
+    /**
+     * {@code /a-NAME TASK} (spec 072): starts the custom agent {@code agent} as a background subagent on {@code task}; its
+     * reply goes to the user only.
+     *
+     * @return the subagent's name, such as {@code sub-3}
+     * @throws IllegalArgumentException for an unknown agent or a full set of running subagents
+     */
+    public String startAgent(String agent, String task) throws Exception {
+        return subagents.startForUser(agent, task);
+    }
+
+    /** Spec 072: a finished subagent's reply, or null while it runs. */
+    public String subagentReply(String name) {
+        return subagents.reply(name);
+    }
+
+    /** Spec 072: the custom agents the user can start, by name, each with its description. */
+    public java.util.SequencedMap<String, String> customAgents() {
+        var out = new java.util.LinkedHashMap<String, String>();
+        for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
+            if (f.ignored() || out.containsKey(f.name())) {
+                continue;
+            }
+            try {
+                out.put(f.name(), AgentDefinition.resolve(home, workspace.root(), trusted, f.name()).description());
+            } catch (dev.jharness.config.ConfigException e) {
+                // An invalid agent can't start; /extensions agents says why.
+            }
+        }
+        return out;
+    }
+
     /** Called on the subagent's thread when a background subagent finishes (spec 054); null for none. */
     public void onSubagentFinished(Runnable r) {
         subagents.onFinished(r);

@@ -638,6 +638,53 @@ class TuiTest {
         assertEquals("ask", Tui.nextMode("auto"), "auto isn't in the cycle");
     }
 
+    /** Spec 072: /a-NAME TASK starts a custom agent in the background; its reply shows here, and the main agent never gets it. */
+    @Test
+    void aSlashAgentStartsACustomAgent() throws Exception {
+        Path home = tmp.resolve("home72");
+        Path a = Files.createDirectories(home.resolve(".jharness/agents/jack"));
+        Files.writeString(a.resolve("agent.json"), "{\"description\":\"checks things\"}");
+        Path ws = Files.createDirectories(tmp.resolve("ws72"));
+        long[] end = {0};
+        java.util.function.BooleanSupplier replied = () -> {
+            if (end[0] == 0) {
+                end[0] = System.nanoTime() + 10_000_000_000L;
+            }
+            return screen().contains("everything") || System.nanoTime() > end[0];
+        };
+        Tui tui = new Tui(xterm(new Keys("/a-jack\r/a-nobody look\r/a-jack check the build\r", replied, "/agents jack\r/help\r/exit\r")), null, java.util.Map.of());
+        ReplayProvider[] replay = new ReplayProvider[1];
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).interactive(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("Jack checked **everything**."), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Usage: /a-jack TASK"), sc);
+        assertTrue(sc.contains("nobody"), "an unknown agent is named: " + sc);
+        assertTrue(sc.contains("▸ [sub-1] started in the background as jack: check the build"), sc);
+        assertTrue(sc.contains("/follow jack watches it, /switch jack talks to it, /stop jack stops it (or use sub-1)"), sc);
+        assertTrue(sc.contains("events of sub-1"), "/agents jack meant sub-1: " + sc);
+        assertTrue(sc.matches("(?s).*▸ \\[sub-1\\] done after \\d+ steps.*Jack checked .*everything.*"), "the reply shows here: " + sc);
+        assertEquals(1, replay[0].requests().size(), "the main agent took no turn with it");
+        assertTrue(sc.contains("Your agents (/a-NAME TASK starts one in the background):") && sc.matches("(?s).*/a-jack +checks things.*"), sc);
+    }
+
+    /** Spec 072: a custom agent's name means its subagent; two running at once must be named by sub-N. */
+    @Test
+    void anAgentsNameMeansItsSubagent() {
+        var jack1 = new Session.Subagent("sub-1", "t", "jack", "m", true, "done", 1, 5, true, "ask");
+        var jack2 = new Session.Subagent("sub-2", "t", "jack", "m", true, "running", 1, 5, true, "ask");
+        var jack3 = new Session.Subagent("sub-3", "t", "jack", "m", true, "waiting", 1, 5, true, "ask");
+        var other = new Session.Subagent("sub-4", "t", "default", "m", true, "running", 1, 5, true, "ask");
+        List<String> said = new java.util.ArrayList<>();
+        assertEquals("sub-2", Tui.subagentFor(List.of(jack1, jack2, other), "jack", said::add), "the running one");
+        assertEquals("sub-1", Tui.subagentFor(List.of(jack1, other), "jack", said::add), "else the latest");
+        assertNull(Tui.subagentFor(List.of(jack2, jack3), "jack", said::add));
+        assertEquals(List.of("jack is running as sub-2 and sub-3; name one of them."), said);
+        assertEquals("sub-4", Tui.subagentFor(List.of(jack1), "sub-4", said::add), "sub-N as it is");
+        assertEquals("nobody", Tui.subagentFor(List.of(jack1), "nobody", said::add), "unknown names go on, for the usual message");
+    }
+
     /** Spec 070 AC-01: Alt+Backspace stops at '/': a command loses its argument, its name, then the slash; a path one folder at a time. */
     @Test
     void altBackspaceStopsAtSlash() throws Exception {

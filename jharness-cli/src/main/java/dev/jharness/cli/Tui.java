@@ -206,6 +206,9 @@ final class Tui {
         if (s != null) {
             s.commands().commands().values().forEach(c -> out.add(
                     new org.jline.reader.Candidate("/c-" + c.name(), "/c-" + c.name(), null, c.description(), null, null, true)));
+            // Spec 072: custom agents, which /a-NAME TASK starts in the background; no space is added, so the task follows.
+            s.customAgents().forEach((name, desc) -> out.add(
+                    new org.jline.reader.Candidate("/a-" + name, "/a-" + name, null, desc, null, null, true)));
         }
     }
 
@@ -281,7 +284,39 @@ final class Tui {
     }
 
     private static List<String> subagentNames(Session s) {
-        return s == null ? List.of() : s.subagents().stream().map(Session.Subagent::name).toList();
+        if (s == null) {
+            return List.of();
+        }
+        var names = new java.util.ArrayList<String>(s.subagents().stream().map(Session.Subagent::name).toList());
+        // Spec 072: the custom agents they run as, which name them too.
+        s.subagents().stream().map(Session.Subagent::customAgent).filter(a -> !a.equals("default")).distinct().forEach(names::add);
+        return List.copyOf(names);
+    }
+
+    /**
+     * Spec 072: the subagent a name means. {@code sub-N}, {@code main}, {@code all} and the empty name stay as they are. A
+     * custom agent's name means the subagent running as it, else the latest one that ran as it; with two or more running,
+     * this says which they are and returns null.
+     */
+    private String subagentFor(Session session, String name) {
+        return subagentFor(session.subagents(), name, out::println);
+    }
+
+    static String subagentFor(List<Session.Subagent> all, String name, java.util.function.Consumer<String> say) {
+        if (name.isEmpty() || name.equals("main") || name.equals("all") || name.matches("sub-\\d+")) {
+            return name;
+        }
+        List<Session.Subagent> as = all.stream().filter(x -> x.customAgent().equals(name)).toList();
+        List<Session.Subagent> running = as.stream().filter(x -> x.status().equals("running") || x.status().equals("waiting")).toList();
+        if (running.size() > 1) {
+            say.accept(name + " is running as " + String.join(" and ", running.stream().map(Session.Subagent::name).toList())
+                    + "; name one of them.");
+            return null;
+        }
+        if (running.size() == 1) {
+            return running.getFirst().name();
+        }
+        return as.isEmpty() ? name : as.getLast().name();
     }
 
     private static List<String> plus(List<String> a, String b) {
@@ -1380,6 +1415,11 @@ final class Tui {
                     out.println("Your commands:");
                     c.forEach(out::println);
                 }
+                var agents = session.customAgents();
+                if (!agents.isEmpty()) {
+                    out.println("Your agents (/a-NAME TASK starts one in the background):");
+                    agents.forEach((name, desc) -> out.printf("  %-15s %s%n", "/a-" + name, desc));
+                }
             }
             case "/context" -> {
                 var c = session.loop().context();
@@ -1451,11 +1491,19 @@ final class Tui {
             }
             case "/extensions" -> extensions(session, parts.length > 1 ? parts[1].strip() : "");
             case "/mode" -> mode(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/agents" -> agents(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/stop" -> stop(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/follow" -> follow(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/switch" -> switchTo(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/answer" -> answer(session, parts.length > 1 ? parts[1].strip() : "");
+            case "/agents", "/stop", "/follow", "/switch", "/answer" -> {
+                // Spec 072: a custom agent's name stands for the subagent running as it, such as /follow jack.
+                String who = subagentFor(session, parts.length > 1 ? parts[1].strip() : "");
+                if (who != null) {
+                    switch (parts[0]) {
+                        case "/agents" -> agents(session, who);
+                        case "/stop" -> stop(session, who);
+                        case "/follow" -> follow(session, who);
+                        case "/switch" -> switchTo(session, who);
+                        default -> answer(session, who);
+                    }
+                }
+            }
             case "/network" -> network(session, parts.length > 1 ? parts[1].strip() : "");
             case "/todos" -> {
                 String who = talking == null ? "main" : talking;
@@ -1483,7 +1531,9 @@ final class Tui {
             case "/view" -> view(session);
             case "/usage" -> usage(session);
             default -> {
-                if (!parts[0].startsWith("/c-") || !custom(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "")) {
+                if (parts[0].startsWith("/a-")) {
+                    startAgent(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");
+                } else if (!parts[0].startsWith("/c-") || !custom(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "")) {
                     out.println("Unknown command " + parts[0] + ". Type /help for the commands.");
                 }
             }
@@ -1519,6 +1569,44 @@ final class Tui {
             send(session, x.prompt());
         }
         return true;
+    }
+
+    /** Spec 072: a user-started subagent's reply, styled as a reply; it was never given to the main agent. */
+    private String userReply(String name) {
+        Session s = current;
+        String reply = s == null ? null : s.subagentReply(name);
+        if (reply == null || reply.isBlank()) {
+            return styler.dim("(no reply)");
+        }
+        // Its own styler: the main reply may be inside a code block right now.
+        Styler st = new Styler(styler.color()).unnumbered();
+        st.width(() -> terminal.getWidth() > 1 ? terminal.getWidth() : 80);
+        StringBuilder b = new StringBuilder();
+        for (String l : reply.strip().split("\n", -1)) {
+            if (!b.isEmpty()) {
+                b.append('\n');
+            }
+            b.append(st.line(l));
+        }
+        return b.toString();
+    }
+
+    /** Spec 072: the subagents the user started with {@code /a-NAME}, whose replies are shown when they finish. */
+    private final java.util.Set<String> userStarted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** {@code /a-NAME TASK} (spec 072): starts a custom agent as a background subagent; its reply is shown here when it ends. */
+    private void startAgent(Session session, String agent, String task) {
+        if (task.isEmpty()) {
+            out.println("Usage: /a-" + agent + " TASK, such as /a-" + agent + " review the changes in src/");
+            return;
+        }
+        try {
+            String name = session.startAgent(agent, task);
+            out.println("/follow " + agent + " watches it, /switch " + agent + " talks to it, /stop " + agent + " stops it (or use " + name
+                    + "); its reply shows here.");
+        } catch (Exception e) {
+            raw.println(styler.error(TerminalSafe.escape("▸ " + e.getMessage())));
+        }
     }
 
     /** The browser view of this session (spec 048), started on the first {@code /view}. */
@@ -1706,11 +1794,12 @@ final class Tui {
             raw.println(styler.error("cannot read " + logPath + ": " + ex.getMessage()));
             return;
         }
-        LogFormat f = new LogFormat(java.time.ZoneId.systemDefault(), false);
+        // Spec 072: colored; each part is escaped by LogFormat, so the line goes out raw.
+        LogFormat f = new LogFormat(java.time.ZoneId.systemDefault(), false).colored(styler.color());
         int from = Math.max(0, mine.size() - 20);
         out.println("Last " + (mine.size() - from) + " of " + mine.size() + " events of " + name + " (jharness log --agent " + name + " shows all):");
         for (var ev : mine.subList(from, mine.size())) {
-            out.println(f.line(ev));
+            raw.println(f.line(ev));
         }
     }
 
@@ -2276,6 +2365,9 @@ final class Tui {
         String text = switch (e.type()) {
             case "subagent.started" -> {
                 background.add(e.agent());
+                if (e.body().path("by").asText().equals("user")) {
+                    userStarted.add(e.agent());
+                }
                 String task = e.body().get("task").asText().strip().replaceAll("\\s+", " ");
                 String agent = e.body().get("customAgent").asText();
                 yield styler.step("▸ " + who + "started in the background" + (agent.equals("default") ? "" : " as " + agent) + ": "
@@ -2284,7 +2376,8 @@ final class Tui {
             case "subagent.completed" -> {
                 String stop = e.body().get("stopReason").asText();
                 String t = "▸ " + who + stop + " after " + e.body().get("steps").asInt() + " steps (/agents " + e.agent() + " shows its events)";
-                yield stop.equals("done") ? styler.step(t) : styler.error(t);
+                String head = stop.equals("done") ? styler.step(t) : styler.error(t);
+                yield userStarted.remove(e.agent()) ? head + "\n" + userReply(e.agent()) : head;
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
             default -> events.equals("all") && !streamed(e) ? styler.dim(eventLine(e)) : null;
