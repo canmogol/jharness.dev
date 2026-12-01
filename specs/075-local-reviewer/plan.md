@@ -98,7 +98,7 @@ It goes on the roadmap as a possible later item, for a slower CPU that misses th
 - [x] `mvn install` on macOS
 - [x] Native helper and `jharness` local review on Linux and macOS
 - [x] TUI start-up lines checked in a terminal on both machines
-- [ ] CI on all targets
+- [x] CI on all targets
 
 ## Risks
 

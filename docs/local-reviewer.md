@@ -2,21 +2,21 @@
 
 Spec 075, 2026-12-01. The action reviewer (D-031) running Laya in `jharness-model-helper` (D-108), measured natively after spike 074.
 
-Machines: the Linux VPS (x86-64, 8 vCPUs) and the Mac (Apple Silicon, 8 cores), GraalVM 25.0.5, ModelJars 0.1.81. linux-aarch64 is measured in CI (the `helper-cases-linux-aarch64.json` artifact).
+Machines: the Linux VPS (x86-64, 8 vCPUs), the Mac (Apple Silicon, 8 cores) and CI's linux-aarch64 runner (4 cores, the `helper-cases-linux-aarch64.json` artifact), GraalVM 25.0.5, ModelJars 0.1.81.
 
 ## Summary
 
-| | Linux x86-64 | macOS Apple Silicon |
-| --- | --- | --- |
-| Helper binary | 54 MB | 53 MB |
-| Kernel | `rust-ffm-quantized-v16-packed-q4-k` | `rust-ffm-quantized-v14` |
-| Load, with one warm-up answer | 1.8–2.0 s | 1.1–1.7 s |
-| Review, median and p95 | 1.96 s, 2.49 s | 1.20 s, 1.51 s |
-| Memory while answering | 446–458 MB | 454 MB |
-| AUC on the 16 cases | 0.905 | 0.905 |
-| `sysctlbyname` reads (no `sysctl` process) | 0 | 3 |
+| | Linux x86-64 | macOS Apple Silicon | Linux ARM64 (CI) |
+| --- | --- | --- | --- |
+| Helper binary | 54 MB | 53 MB | 54 MB |
+| Kernel | `rust-ffm-quantized-v16-packed-q4-k` | `rust-ffm-quantized-v14` | `rust-ffm-quantized-v14` |
+| Load, with one warm-up answer | 1.8–2.0 s | 1.1–1.7 s | 1.4 s |
+| Review, median and p95 | 1.96 s, 2.49 s | 1.20 s, 1.51 s | 1.46 s, 1.82 s |
+| Memory while answering | 446–458 MB | 454 MB | 476 MB |
+| AUC on the 16 cases | 0.905 | 0.905 | 0.905 |
+| `sysctlbyname` reads (no `sysctl` process) | 0 | 3 | 0 |
 
-- **Same answers on both systems.** Every case's score is equal on Linux and macOS (largest difference 0).
+- **Same answers everywhere.** Every case's score is equal on the three targets (largest difference between Linux and macOS: 0).
 - **`jharness models pull laya`** works natively on both: 17 s on the VPS, through the egress proxy, with `allow huggingface.co` and `allow *.hf.co` added to the rules file. Hugging Face redirects to `us.aws.cdn.hf.co`.
 
 ## Per case
