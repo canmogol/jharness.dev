@@ -18,6 +18,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/commands` | List the user's and the project's slash commands |
 | `/compact` | Summarize the conversation now to free context |
 | `/context` | Show how full the model's context is |
+| `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
 | `/events [LEVEL]` | Show or set the event level (none, steps, all) and the session log file |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |

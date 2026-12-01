@@ -96,7 +96,7 @@ class TuiEscapeTest {
             assertTrue(sc.contains("Done " + SHOWN), sc);
             assertTrue(sc.contains("+" + SHOWN), "the diff in the question: " + sc);
             assertTrue(sc.contains("ws-" + color + "-\\e[2J"), "the workspace name: " + sc);
-            assertTrue(sc.contains("· model.completed"), "events shown inline: " + sc);
+            assertTrue(sc.contains("· [main] model.completed"), "events shown inline: " + sc);
             assertTrue(sc.contains("line 1: Error: " + SHOWN), "the step error: " + sc);
             if (color) {
                 assertTrue(sc.contains("\u001b[36m▸ step 1"), "styling still works: " + sc);

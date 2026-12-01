@@ -41,6 +41,8 @@ final class StatusState {
     final Map<String, Boolean> agents = new LinkedHashMap<>();
     /** The main agent's questions held during a background turn (spec 055). */
     int mainHeld;
+    /** Spec 068: each agent with a question waiting for an answer, oldest first, and the question's summary. */
+    final Map<String, String> waiting = new LinkedHashMap<>();
 
     /** Updates the values from one event; true when the line may look different. */
     synchronized boolean apply(Event e) {
@@ -116,22 +118,31 @@ final class StatusState {
                 agents.put(e.agent(), false);
             }
             case "subagent.waiting" -> {
-                if (!agents.containsKey(e.agent())) {
-                    return false;
+                waiting.put(e.agent(), b.path("summary").asText(""));
+                if (agents.containsKey(e.agent())) {
+                    agents.put(e.agent(), true);
                 }
-                agents.put(e.agent(), true);
             }
             case "subagent.wait_ended" -> {
-                if (!agents.containsKey(e.agent())) {
-                    return false;
+                waiting.remove(e.agent());
+                if (agents.containsKey(e.agent())) {
+                    agents.put(e.agent(), false);
                 }
-                agents.put(e.agent(), false);
             }
             case "subagent.completed" -> {
-                return agents.remove(e.agent()) != null;
+                boolean was = waiting.remove(e.agent()) != null;
+                return agents.remove(e.agent()) != null || was;
             }
-            case "question.waiting" -> mainHeld++;
-            case "question.wait_ended" -> mainHeld = Math.max(0, mainHeld - 1);
+            case "question.waiting" -> {
+                mainHeld++;
+                waiting.put("main", b.path("summary").asText(""));
+            }
+            case "question.wait_ended" -> {
+                mainHeld = Math.max(0, mainHeld - 1);
+                if (mainHeld == 0) {
+                    waiting.remove("main");
+                }
+            }
             default -> {
                 return false;
             }
@@ -161,6 +172,39 @@ final class StatusState {
         o.put("turn", turn).put("busy", busy).put("workspace", workspace);
         o.put("line", line(items));
         return o;
+    }
+
+    /**
+     * Spec 068: the row of waiting questions, {@code ? 2 waiting: main (SUMMARY) · sub-3 (SUMMARY)  /answer NAME}, cut to
+     * {@code width} with {@code +K more}; null when none waits for an agent other than the one the prompt talks to.
+     */
+    synchronized String waitingRow(int width) {
+        List<String> parts = new ArrayList<>();
+        waiting.forEach((who, summary) -> {
+            if (!who.equals(agent)) {
+                String s = summary.strip().replaceAll("\\s+", " ");
+                parts.add(who + (s.isEmpty() ? "" : " (" + (s.length() > 60 ? s.substring(0, 60) + "…" : s) + ")"));
+            }
+        });
+        if (parts.isEmpty()) {
+            return null;
+        }
+        String head = "? " + parts.size() + " waiting: ";
+        String tail = "  /answer " + (parts.size() == 1 ? parts.getFirst().split(" ", 2)[0] : "NAME");
+        int room = Math.max(20, width) - 1;
+        StringBuilder b = new StringBuilder(head);
+        for (int i = 0; i < parts.size(); i++) {
+            String sep = i == 0 ? "" : " · ";
+            int left = parts.size() - i - 1;
+            String more = left > 0 ? " · +" + left + " more" : "";
+            if (b.length() + sep.length() + parts.get(i).length() + more.length() + tail.length() > room && i > 0) {
+                b.append(" · +").append(parts.size() - i).append(" more");
+                break;
+            }
+            b.append(sep).append(parts.get(i));
+        }
+        b.append(tail);
+        return b.length() > room ? b.substring(0, room - 1) + "…" : b.toString();
     }
 
     /** The built-in line: the chosen items, those with something to say, joined by " · ". */

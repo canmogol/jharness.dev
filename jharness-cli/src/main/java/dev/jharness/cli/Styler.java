@@ -1,5 +1,6 @@
 package dev.jharness.cli;
 
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,8 +32,36 @@ final class Styler {
     private final boolean color;
     private String fence;
 
+    /** A code block of a reply (spec 068): its number for the session, its language and its text as the model wrote it. */
+    record Block(int number, String lang, String text) {
+        int lines() {
+            return text.isEmpty() ? 0 : (int) text.chars().filter(c -> c == '\n').count() + (text.endsWith("\n") ? 0 : 1);
+        }
+    }
+
+    /** At most this many blocks, and this many characters in all, are kept for {@code /copy}; the oldest go first. */
+    static final int KEPT_BLOCKS = 200;
+    static final int KEPT_CHARS = 1_000_000;
+
+    private final java.util.ArrayDeque<Block> kept = new java.util.ArrayDeque<>();
+    private int keptChars;
+    private int blocks;
+    private String blockLang;
+    private StringBuilder block;
+    private java.util.function.IntSupplier width = () -> 80;
+
     Styler(boolean color) {
         this.color = color;
+    }
+
+    /** The terminal's width, for the lines that replace a code block's fences (spec 068). */
+    void width(java.util.function.IntSupplier w) {
+        width = w;
+    }
+
+    /** The kept code blocks, oldest first (spec 068). */
+    synchronized List<Block> blocks() {
+        return List.copyOf(kept);
     }
 
     /** Color unless {@code NO_COLOR} is set or the terminal is dumb. */
@@ -49,26 +78,66 @@ final class Styler {
     /** Forgets an open code fence, at the start of each reply. */
     void reset() {
         fence = null;
+        endBlock();
+    }
+
+    private synchronized void startBlock(String lang) {
+        blocks++;
+        blockLang = lang;
+        block = new StringBuilder();
+    }
+
+    private synchronized void endBlock() {
+        if (block == null) {
+            return;
+        }
+        String text = block.toString();
+        block = null;
+        if (text.length() > KEPT_CHARS) {
+            return;
+        }
+        kept.addLast(new Block(blocks, blockLang, text));
+        keptChars += text.length();
+        while (kept.size() > KEPT_BLOCKS || keptChars > KEPT_CHARS) {
+            keptChars -= kept.removeFirst().text().length();
+        }
+    }
+
+    /** The line that replaces an opening fence: {@code ── code 3 · java ───…}, one column short of the width. */
+    private String openLine(int n, String lang) {
+        String head = "── code " + n + (lang.isEmpty() ? "" : " · " + lang) + " ";
+        return head + "─".repeat(Math.max(3, width.getAsInt() - 1 - head.length()));
     }
 
     /** One line of Markdown, without its newline. */
     String line(String line) {
+        String original = line;
         line = TerminalSafe.text(line);
-        if (!color) {
-            return line;
-        }
+        // Spec 068: code blocks are numbered and kept, with or without color; only color replaces the fences.
         Matcher f = FENCE.matcher(line);
         if (fence == null && f.matches()) {
             fence = f.group(1);
-            return DIM + line + RESET;
+            String lang = line.strip().substring(fence.length()).strip().split("\\s+", 2)[0];
+            lang = lang.length() > 30 ? lang.substring(0, 30) : lang;
+            startBlock(lang);
+            return color ? DIM + openLine(blocks, lang) + RESET : line;
         }
         if (fence != null) {
             String t = line.strip();
             if (t.length() >= fence.length() && t.chars().allMatch(c -> c == fence.charAt(0))) {
                 fence = null;
-                return DIM + line + RESET;
+                endBlock();
+                return color ? DIM + "─".repeat(Math.max(3, width.getAsInt() - 1)) + RESET : line;
             }
-            return YELLOW + line + RESET;
+            synchronized (this) {
+                if (block != null) {
+                    block.append(original).append('\n');
+                }
+            }
+            return color ? YELLOW + line + RESET : line;
+        }
+        if (!color) {
+            return line;
         }
         if (HEADING.matcher(line).matches()) {
             return BOLD + BLUE + line + RESET;

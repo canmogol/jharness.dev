@@ -1,5 +1,7 @@
 package dev.jharness.cli;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
@@ -37,14 +39,50 @@ class StylerTest {
     @Test
     void codeFencesKeepState() {
         Styler s = new Styler(true);
-        assertEquals(ESC + "2m```js" + ESC + "0m", s.line("```js"));
+        s.width(() -> 30);
+        assertEquals(ESC + "2m── code 1 · js ──────────────" + ESC + "0m", s.line("```js"), "the opening fence: number, language, one column short");
         assertEquals(ESC + "33m# not a heading" + ESC + "0m", s.line("# not a heading"));
         assertEquals(ESC + "33m``` inside" + ESC + "0m", s.line("``` inside"), "a fence with text doesn't close");
-        assertEquals(ESC + "2m```" + ESC + "0m", s.line("```"));
+        assertEquals(ESC + "2m" + "─".repeat(29) + ESC + "0m", s.line("```"));
         assertEquals(ESC + "1m" + ESC + "34m# heading" + ESC + "0m", s.line("# heading"));
         s.line("~~~");
         s.reset();
         assertEquals("plain", s.line("plain"), "reset forgets an open fence");
+    }
+
+    /** Spec 068 AC-03, AC-04: blocks are numbered for the session and kept as written, without color too. */
+    @Test
+    void codeBlocksAreNumberedAndKept() {
+        Styler s = new Styler(false);
+        assertEquals("```java", s.line("```java"), "no color: the fence as written");
+        assertEquals("    int a;", s.line("    int a;"), "code as written, nothing before it");
+        s.line("```");
+        s.reset();
+        s.line("```");
+        s.line("x\u001b[2J");
+        s.reset();
+        List<Styler.Block> b = s.blocks();
+        assertEquals(2, b.size());
+        assertEquals(new Styler.Block(1, "java", "    int a;\n"), b.get(0));
+        assertEquals(new Styler.Block(2, "", "x\u001b[2J\n"), b.get(1), "an unclosed block ends with the reply; the text is the model's own");
+        assertEquals(1, b.get(0).lines());
+        Styler c = new Styler(true);
+        c.width(() -> 40);
+        assertTrue(c.line("```bash\u001b[31m").startsWith(ESC + "2m── code 1 · bash"), "the language is escaped: " + c.line("x"));
+    }
+
+    @Test
+    void onlyTheNewestBlocksAreKept() {
+        Styler s = new Styler(false);
+        for (int i = 0; i < Styler.KEPT_BLOCKS + 5; i++) {
+            s.line("```");
+            s.line("line " + i);
+            s.line("```");
+        }
+        List<Styler.Block> b = s.blocks();
+        assertEquals(Styler.KEPT_BLOCKS, b.size());
+        assertEquals(6, b.getFirst().number());
+        assertEquals(Styler.KEPT_BLOCKS + 5, b.getLast().number());
     }
 
     @Test

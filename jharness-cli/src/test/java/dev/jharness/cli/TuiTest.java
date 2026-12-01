@@ -584,13 +584,49 @@ class TuiTest {
         int split = sc.indexOf("Events: none");
         String all = sc.substring(0, split);
         String none = sc.substring(split);
-        assertTrue(all.contains("· turn.started {\"prompt\":\"one\"}"), all);
-        assertTrue(all.contains("· loop.result {"), all);
+        assertTrue(all.contains("· [main] turn.started {\"prompt\":\"one\"}"), all);
+        assertTrue(all.contains("· [main] loop.result {"), all);
         assertTrue(all.contains("▸ step 1: ok"), all);
-        assertFalse(all.contains("· model.delta"), all);
+        assertFalse(all.contains("model.delta"), all);
+        assertFalse(all.contains("model.thinking_delta"), all);
         assertTrue(none.contains("second done"), none);
         assertFalse(none.contains("▸ step"), none);
         assertFalse(none.contains("· "), none);
+    }
+
+    /** Spec 068 AC-04: /copy sends OSC 52 with the block or the reply as the model wrote it. */
+    @Test
+    void copyPutsTextOnTheClipboard() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws68"));
+        Tui tui = new Tui(terminal("go\n/copy 1\n/copy code\n/copy\n/copy 9\n/copy x\n/exit\n"), null);
+        String reply = "Here:\n```java\nint a = 1;\nint b = 2;\n```\nDone.";
+        try (Session session = replaySession(tmp.resolve("home68"), ws, "{}", tui, reply)) {
+            tui.run(session);
+        }
+        String sc = screen();
+        String code = java.util.Base64.getEncoder().encodeToString("int a = 1;\nint b = 2;\n".getBytes(StandardCharsets.UTF_8));
+        assertTrue(sc.contains("\u001b]52;c;" + code + "\u0007"), sc);
+        assertTrue(sc.contains("▸ copied code 1 (2 lines)"), sc);
+        String all = java.util.Base64.getEncoder().encodeToString(reply.getBytes(StandardCharsets.UTF_8));
+        assertTrue(sc.contains("\u001b]52;c;" + all + "\u0007"), sc);
+        assertTrue(sc.contains("▸ copied the last reply (6 lines)"), sc);
+        assertTrue(sc.contains("There is no code block 9."), sc);
+        assertTrue(sc.contains("Usage: /copy [N|code]"), sc);
+        assertEquals(List.of("code", "1"), Tui.argChoices("/copy", List.of(), null));
+    }
+
+    /** Spec 068 AC-01: every event line names its agent; a response's thinking shows as its length; chunks never show. */
+    @Test
+    void eventLinesNameTheAgent() {
+        var bus = new dev.jharness.events.EventBus("s");
+        var done = bus.publish(new dev.jharness.events.Origin("sub-1", 1), "model.completed", dev.jharness.events.Json.object()
+                .put("provider", "p").put("model", "m").put("stopReason", "stop").put("text", "hi").put("thinkingChars", 9).put("thinking", "The user "));
+        assertEquals("· [sub-1] model.completed {\"provider\":\"p\",\"model\":\"m\",\"stopReason\":\"stop\",\"text\":\"hi\",\"thinkingChars\":9}",
+                Tui.eventLine(done));
+        assertTrue(done.body().has("thinking"), "the event itself keeps the text");
+        assertTrue(Tui.streamed(bus.publish(new dev.jharness.events.Origin("sub-1", 1), "model.thinking_delta", dev.jharness.events.Json.object().put("text", "The"))));
+        assertTrue(Tui.streamed(bus.publish(new dev.jharness.events.Origin("main", 1), "model.delta", dev.jharness.events.Json.object().put("text", "a"))));
+        assertFalse(Tui.streamed(done));
     }
 
     @Test
@@ -654,13 +690,13 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("an idea"), sc);
-        assertTrue(sc.contains("· turn.started"), sc);
+        assertTrue(sc.contains("· [main] turn.started"), sc);
     }
 
     /** Spec 024 AC-03: every command in the help is completed, each with its description. */
     @Test
     void commandsComeFromTheHelp() {
-        assertEquals(List.of("/agent", "/agents", "/answer", "/clear", "/commands", "/compact", "/context", "/diff", "/events", "/exit", "/follow", "/help", "/hooks", "/mcp",
+        assertEquals(List.of("/agent", "/agents", "/answer", "/clear", "/commands", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/follow", "/help", "/hooks", "/mcp",
                 "/model", "/network", "/plan", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));

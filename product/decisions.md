@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-11-26
+Last updated: 2026-12-01
 
 ---
 
@@ -111,6 +111,7 @@ Last updated: 2026-11-26
 | D-098 | User docs: one user guide page (`docs/user-guide.md`) with a settings reference; `docs/api.md` generated from `api.d.ts` and checked by a test; `docs/extensions.md` quotes example files from `examples/` that tests load; the README links to them | Accepted |
 | D-099 | Compaction asks for the larger of the profile's `summaryTokens` (default 4,096) and `maxTokens`, and retries once with twice the room when a thinking model runs out empty; an `openai-compatible` profile without `contextWindow` asks the server (vLLM, llama.cpp, LM Studio, Ollama) at start, and a smaller server value wins over a set one | Accepted |
 | D-100 | TUI polish: a dim line above the input; an `agent` status item; styles closed on every line; other output held while a question is shown; answers kept out of the history; the main agent's questions take the prompt at once while it talks to the main agent (changes D-088) | Accepted |
+| D-101 | TUI polish 2: no streamed chunks as event lines, a row of waiting questions, numbered code blocks and `/copy` with OSC 52 | Accepted |
 
 ---
 
@@ -1748,6 +1749,23 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-101 — TUI polish 2: event lines, the waiting questions, code blocks and /copy
+
+**Decision.** Three changes to the terminal UI (spec 068).
+
+- **Event lines.** `model.delta` and `model.thinking_delta` never show as event lines. `model.completed` carries `thinkingChars`, and its event line shows that count, not the text. With `/events all` every event line starts with its agent, `[main]` included.
+- **Waiting questions.** While questions wait for an agent the prompt doesn't talk to, a row above the status line, in JLine's status area, says how many, who asks and what, oldest first. It shows with the status line off too. The one-off notices print only where there is no status area.
+- **Code blocks.** On a color terminal a code block's fences become a dim numbered line `── code N · LANG ───` and a dim line under it; nothing goes to the left of the code. Numbers count for the whole session.
+- **`/copy`.** `/copy`, `/copy N` and `/copy code` send the last reply's Markdown or a block's text with OSC 52, which also reaches the user's clipboard over SSH. At most 1 MB; the last 200 blocks are kept.
+
+**Why.** The user's reports and requests (2026-12-01): four background subagents' token-by-token thinking flooded `/events all`; waiting questions needed a count and their askers; copying code by mouse should take only code.
+
+**Rejected.** A side panel for the questions (the output would need a fixed column on every row, which breaks scrollback, mouse selection and narrow terminals). A gutter to the left of code (the mouse would copy it). Clickable copy links with OSC 8 (a click opens a URL and never reaches JHarness). Mouse reporting (it takes over selection and scrolling). Numbers per reply (older blocks couldn't be copied).
+
+**Source.** User requests, 2026-12-01. Specifying 068-tui-polish-2.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -1863,6 +1881,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q107 | How do users and extension authors learn JHarness? | One user guide page, an `api` reference generated from `api.d.ts`, and an extension guide built on tested examples | The README had grown into an unordered manual; the roadmap needs a guide and references for v0.1 | D-098 |
 | Q108 | Why does compaction fail with a local thinking model, and how does JHarness learn a local model's context? | The summary asks for the larger of `summaryTokens` and `maxTokens` and retries once; the server is asked for the loaded context, and a smaller one wins | "the summary was empty" with qwen3.6 in LM Studio, and `of 33K` for a 144K model (user, 2026-11-26) | D-099 |
 | Q109 | Should the main agent's question wait for `/answer` while the user is on the main chat? | No: it takes the prompt at once and the typing comes back; it waits only while the prompt talks to a subagent | "if that agent asks me a question, just show the question right away" (user, 2026-11-26) | D-100 |
+| Q110 | Where should waiting questions show: a side panel or the bottom? And how should code be copied? | The bottom, as a row above the status line, shown only while questions wait. Code blocks get top and bottom lines with no gutter, and `/copy` sends OSC 52 | A side panel breaks scrollback and selection; a gutter gets into mouse copies; OSC 52 works over SSH | D-101 |
 
 ---
 
