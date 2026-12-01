@@ -636,6 +636,26 @@ class TuiTest {
         assertEquals("ask", Tui.nextMode("auto"), "auto isn't in the cycle");
     }
 
+    /** Spec 070 AC-01: Alt+Backspace stops at '/': a command loses its argument, its name, then the slash; a path one folder at a time. */
+    @Test
+    void altBackspaceStopsAtSlash() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws70"));
+        String del = "\u001b\u007f";
+        // "/mode ask" less "ask" and "mode" is "/", and "plan" makes "/plan"; the path loses "App.java" and "main/".
+        Tui tui = new Tui(xterm("/mode ask" + del + del + "plan\r@src/main/App.java" + del + del + "x\r/mode ask" + del + del + del + "hello\r/exit\r"), null, java.util.Map.of());
+        Path log;
+        try (Session session = replaySession(tmp.resolve("home70"), ws, "{}", tui, "ok", "ok")) {
+            log = session.logPath();
+            tui.run(session);
+            assertTrue(session.planMode(), "/plan ran: " + screen());
+        }
+        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
+                && e.get("prompt").asText().equals("@src/x")), "the path went back one folder at a time");
+        // The third message may queue behind the second turn, so the screen is checked, not the log.
+        String sc = screen();
+        assertTrue(sc.contains("hello") && !sc.contains("/hello") && !sc.contains("Unknown command"), "a third Alt+Backspace took the slash too: " + sc);
+    }
+
     /** Spec 069 AC-03: Shift+Tab cycles the mode and keeps what is typed. */
     @Test
     void shiftTabCyclesTheMode() throws Exception {

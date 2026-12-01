@@ -113,6 +113,7 @@ Last updated: 2026-12-01
 | D-100 | TUI polish: a dim line above the input; an `agent` status item; styles closed on every line; other output held while a question is shown; answers kept out of the history; the main agent's questions take the prompt at once while it talks to the main agent (changes D-088) | Accepted |
 | D-101 | TUI polish 2: no streamed chunks as event lines, a row of waiting questions, numbered code blocks and `/copy` with OSC 52 | Accepted |
 | D-102 | Modes and commands: `/mode` and Shift+Tab; `bypass` renamed `auto`; the model told of mode changes and `api.mode()`; stricter-only subagent modes; `api.commands`, `saveCommand` and `deleteCommand` (always asked); `/c-NAME` commands; `/extensions` (changes D-041, D-074) | Accepted |
+| D-103 | Alt+Backspace stops at `/`: JLine's word characters without `/`; the command list stays on Tab | Accepted |
 
 ---
 
@@ -1791,6 +1792,18 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-103 — Alt+Backspace stops at /
+
+**Decision.** The prompt's word characters are JLine's default without `/` (spec 070). Alt+Backspace on `/mode ask` deletes `ask`, then `mode`, then `/`; a path goes one folder at a time; Alt+B and Alt+F move by the same words. A lone `/` shows nothing by itself: Tab lists the commands, as before.
+
+**Why.** The user's request (2026-12-01): delete a command's name and keep the `/`.
+
+**Rejected.** Showing the command list as soon as the input is `/` (the user chose to keep it on Tab). A special case for the first word only (paths behave better the same way, as in zsh).
+
+**Source.** User request, 2026-12-01. Specifying 070-slash-word-delete.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -1908,6 +1921,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q109 | Should the main agent's question wait for `/answer` while the user is on the main chat? | No: it takes the prompt at once and the typing comes back; it waits only while the prompt talks to a subagent | "if that agent asks me a question, just show the question right away" (user, 2026-11-26) | D-100 |
 | Q110 | Where should waiting questions show: a side panel or the bottom? And how should code be copied? | The bottom, as a row above the status line, shown only while questions wait. Code blocks get top and bottom lines with no gutter, and `/copy` sends OSC 52 | A side panel breaks scrollback and selection; a gutter gets into mouse copies; OSC 52 works over SSH | D-101 |
 | Q111 | How should modes switch, can a subagent have its own mode, and can the model write slash commands? | `/mode` and Shift+Tab (without `auto`); `bypass` becomes `auto`; a subagent only stricter; the model saves commands after the user's yes, as `/c-NAME`; `/extensions` replaces four list commands | Modes changed only at start; the `/` menu grew with every command; writing commands by hand was slow | D-102 |
+| Q112 | Should Alt+Backspace stop at `/`, and should a lone `/` show the commands? | Yes, it stops at `/`; the list stays on Tab | "delete the word up to the `/` character" (user, 2026-12-01) | D-103 |
 
 ---
 
