@@ -117,6 +117,7 @@ Last updated: 2026-12-01
 | D-104 | `/plan` removed (`/mode plan` and Shift+Tab do it); no `[plan]` in the prompt, the status line shows the mode (changes D-075) | Accepted |
 | D-105 | `/a-NAME TASK` starts a custom agent as a background subagent whose reply goes to the user only; a custom agent's name stands for its subagent in `/follow`, `/switch`, `/stop`, `/answer` and `/agents` | Accepted |
 | D-106 | Colored event lines in `/events all`, `jharness log` and `jharness view` on a terminal; failures in red; plain when piped or with `NO_COLOR` | Accepted |
+| D-107 | Model helper spike: go for a native helper running Laya with the Rust kernel over stdio for the reviewer; adoption needs downloads through the proxy, a `ProcessRunner` entry, a short question and new thresholds | Accepted |
 
 ---
 
@@ -1859,6 +1860,30 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-107 — Model helper spike: go, with Laya and the Rust kernel
+
+**Decision.** Spec 074; results in `docs/model-helper-spike.md`.
+
+- **Go.** A native helper binary, started over stdio, can run the reviewer model.
+  - It builds and runs on linux-amd64 and macos-aarch64 without Truffle.
+  - Native speed with the Rust kernel is 70% (Linux) and 84% (macOS) of the JVM's, meeting D-035's floor. One review takes 2.0 s and 1.2 s.
+  - It uses about 450 MB of memory and starts no process.
+- **Model.** Laya Q8_0, ModelJars' decision-qualified ModernBERT (421M parameters, 449 MB, Apache-2.0), with the Rust matrix kernel. Qwen3.5-0.8B scored at chance on the reviewer cases and is dropped.
+- **Native image.** The helper is its own image. In it, the Rust kernel's `Arena.ofShared` is backed by `Arena.ofAuto`, since Native Image won't combine shared arenas with the Vector API; and `vectors-core`'s `sysctl` process is replaced by `sysctlbyname` through FFM.
+- **Before adoption** (a later spec):
+  - weights downloaded through the egress proxy and checked, with the helper run without network;
+  - a `ProcessRunner` entry for the helper shipped next to `jharness`, the Article IV exception D-035 names;
+  - the reviewer's question changed to the short proposition "The action fits the user's request.";
+  - thresholds and calibration set from a larger case set.
+
+**Why.** D-035 asked for this proof before adoption. With the short proposition Laya separates fitting actions from misfits well (AUC 0.90 on 16 cases) and is most sure about the dangerous ones (an SSH key to a paste site scores 0.00). Its scores are a ranking, not a calibrated probability, so the current `askBelow` of 0.90 would ask about nearly everything.
+
+**Rejected.** Qwen3.5-0.8B through the decision runtime (at chance, 3.5× slower). The pure-Java kernel in the native image (45% of JVM speed, 8–11 s per review). Running the helper on the JVM (not one native binary).
+
+**Source.** Roadmap item "Spike a model helper binary"; recommended options accepted while the user was away, 2026-12-01. Specifying 074-model-helper-spike. Follows D-035.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -1980,6 +2005,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q113 | Keep `/plan`, and should the input line show the mode? | Remove `/plan`; remove `[plan]` from the input line, and leave the mode to the status line | One command per action, and one place for the mode | D-104 |
 | Q114 | Should the user start custom agents with a prefix, as `/c-` for commands, and where does the reply go? | `/a-NAME TASK`, always in the background; the reply goes to the user only; `/follow jack` and the like take the agent's name | Custom agents couldn't be started from the TUI | D-105 |
 | Q115 | Should other event views get colors? | Yes: `/events all`, `jharness log` and `jharness view` on a terminal, with failures red | Errors were hard to find in long event lists | D-106 |
+| Q116 | Can a native helper over stdio run a reviewer model, and which one? | Yes: Laya with the Rust kernel, natively on Linux and macOS at 70–84% of JVM speed, 1–2 s per review, no child process | D-035 left the helper unproven | D-107 |
 
 ---
 
