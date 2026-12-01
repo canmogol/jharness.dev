@@ -1,6 +1,6 @@
 # Spec 072 — /a-NAME TASK: start a custom agent
 
-Status: In progress · Phase: P4 · Created: 2026-12-01
+Status: Done · Phase: P4 · Created: 2026-12-01
 
 ## Summary
 
