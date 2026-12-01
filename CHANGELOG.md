@@ -1,6 +1,25 @@
 # Changelog
 
-<!-- last-commit: d10dd3750f5d91c4546f1a719b80e2aa99219167 -->
+<!-- last-commit: 154e13fe5f1f8bcf9ca8fadcc5424c145a0dee57 -->
+
+## 2026-11-26 · 067 TUI polish
+
+- A thin dim line sits above the input and follows a resize.
+- The status line shows the agent the prompt talks to: `main`, or a subagent after `/switch`. The item is `agent`; status scripts get `s.agent`.
+- Thinking text printed while you type no longer turns your input gray and italic: styles end at each line.
+- While a question waits for your answer, other output holds back and prints after it, so nothing lands on top of the question.
+- Answers to approval, plan, trust and project-tools questions (`y`, `n`, ...) stay out of the prompt's history.
+- A question from the main agent while you talk to it shows at once, and what you were typing comes back afterwards. Questions while you talk to a subagent wait for `/answer main`, as before.
+- Decision: TUI polish (D-100, Q109; note on D-088).
+
+## 2026-11-26 · 066 Compaction for thinking models, and the context window from the server
+
+- A profile key `summaryTokens` (default 4,096) sets the size of the compaction summary; the limit is the larger of it and `maxTokens`, at most half the window.
+- A thinking model that uses the whole limit thinking gets one more try with twice the limit. If it still writes nothing, the error says so and what to change; `context.compact_failed` carries the stop reason, token counts and attempts.
+- For `openai-compatible` profiles, JHarness asks the server how much context it loaded: vLLM and hosted model lists, llama.cpp, LM Studio and Ollama, with one 2 s deadline through the egress proxy.
+- A set `contextWindow` wins unless the server loaded less; otherwise the server's number, else 32,768. The TUI says which at start and after `/model`, and warns when the server loaded less or reported nothing; `-p` warns on stderr. New event: `model.context_window`.
+- The live P1 gate run against Claude passed, and the viewer's browser checks pass on both machines.
+- Decision: thinking-model compaction and the server's context window (D-099, Q108).
 
 ## 2026-11-26 · 065 User guide, api reference and extension guide
 
