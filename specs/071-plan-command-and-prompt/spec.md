@@ -1,6 +1,6 @@
 # Spec 071 — No /plan, no [plan] in the prompt
 
-Status: In progress · Phase: P4 · Created: 2026-12-01
+Status: Done · Phase: P4 · Created: 2026-12-01
 
 ## Summary
 
