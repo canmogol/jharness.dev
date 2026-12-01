@@ -1,6 +1,13 @@
 # Changelog
 
-<!-- last-commit: 0791c98d52dbed0bd30097f80ea4885374f298c0 -->
+<!-- last-commit: 8d35c020a58556210918e065de3dfd57436931a9 -->
+
+## 2026-12-01 · 073 Colored event lines
+
+- Event lines are easier to scan: the time and turn are dim, the agent cyan, and a failure's type red (an error, a refusal, a denied permission, a timeout).
+- `/events all` also dims the details.
+- `jharness log` and `jharness view` color their lines on a terminal; piped output, `--json` and `NO_COLOR` stay plain.
+- Decision: colored event lines (D-106, Q115).
 
 ## 2026-12-01 · 072 /a-NAME TASK starts a custom agent
 
