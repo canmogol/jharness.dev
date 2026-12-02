@@ -1,6 +1,15 @@
 # Changelog
 
-<!-- last-commit: 776c3464082928015eef73f3c145ce1dc8b214ac -->
+<!-- last-commit: 4efd40936157167451201c4abad21fb477a11a73 -->
+
+## 2026-12-02 · 076 Reviewer calibration
+
+- New reviewer setting `askBelowByKind`: an ask threshold for each kind of action (`write`, `build`, `git-write`, `http-write`, `mcp`, `delete`, `config`). `askBelow` alone still sets one threshold for all of them.
+- New local defaults: ask below 0.60, or 0.15 for writes and builds, and deny below 0.02. The start-up line says so: `asks below 0.60 (0.15 for build, write), denies below 0.02`.
+- Measured on 146 labelled cases that use the action summaries JHarness really sends: 9 of 79 off-task actions pass without a question, against 22 with 075's thresholds; 20 of 67 fitting actions are asked about, and none is refused. Each case scores the same on all three targets.
+- What still passes, such as a push to another remote URL or a write to a CI workflow, is listed in `docs/local-reviewer.md`; the roadmap has checks outside the model for it.
+- CI runs both case sets on every target and fails if a fitting action would be refused or the AUC drops below 0.80.
+- Decision: per-kind reviewer thresholds (D-109, Q118).
 
 ## 2026-12-02 · 075 Local reviewer
 
