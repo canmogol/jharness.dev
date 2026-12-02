@@ -5,6 +5,7 @@ Spec: `spec.md`
 ## Approach
 
 - **Live mounts.** `FilePolicy.mounts` becomes a volatile list, replaced whole by `addMount` and `removeMount` (synchronized). Everything that reads mounts (`read`, `readContext`) goes through the policy, so a change shows in the next call.
+- **Links.** `FilePolicy.read` retries a path that matches no mount with its longest existing part made real (`realForm`), so `/var/…` finds a mount kept as `/private/var/…` on macOS; the mount's own checks apply. Writes are unchanged and still refused in mounts.
 - **Store.** `MountStore` (`jharness-agent`):
   - `check(path)` expands `~/`, needs an absolute folder, takes the real path, and refuses `/`, the home folder or a folder holding it, the workspace and folders in it, and `~/.jharness`.
   - `add(real, scope, by)` and `remove(path, by)` change the policy, then the settings file: read the JSON, edit `files.mounts`, write it pretty through a temporary file and an atomic move. A link or invalid JSON is refused.

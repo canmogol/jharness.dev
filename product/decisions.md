@@ -2049,7 +2049,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Decision.** Spec 082.
 
 - **The user's commands.** `/mount PATH` adds a read-only mount at once and saves it: in the project's settings when the project is trusted, else for this session; `--user` saves it in `~/.jharness/settings.json`, `--session` keeps it for the session. `/unmount PATH` removes it now and from every settings file that lists it. `/mount` lists them.
-- **What can be mounted.** An absolute folder that exists, not `/`, not the home folder or one holding it, not in the workspace, not `~/.jharness`. The deny list applies inside, as before.
+- **What can be mounted.** An absolute folder that exists, not `/`, not the home folder or one holding it, not in the workspace, not `~/.jharness`. The deny list applies inside, as before. Reads through a link to a mounted folder find their mount, since mounts are kept as real paths; the macOS build found it (`/var` is `/private/var`).
 - **The model asks.** `api.requestMount({path, reason})` is checked the same way, then always asks the user as a `CONFIG` change with the reason; after a yes it's added with the default scope. A read outside the workspace and every mount names it in the error.
 - **Live.** The session's `FilePolicy` changes at once; `files.mount_changed` records it, and the main agent's next message carries a note.
 

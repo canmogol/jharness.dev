@@ -82,4 +82,20 @@ class FilePolicyTest {
         assertTrue(FilePolicy.saveHint(".jharness/functions/files.js").contains("api.saveFunction"));
         assertEquals("", FilePolicy.saveHint(".jharness/settings.json"));
     }
+
+    /** Spec 082: a mount is kept as a real path; reading it through a link to its parent (macOS's /var) still works. */
+    @Test
+    void mountsAreFoundThroughLinks(@org.junit.jupiter.api.io.TempDir Path t) throws Exception {
+        Path ws = Files.createDirectories(t.resolve("ws"));
+        Path real = Files.createDirectories(t.resolve("real/lgateway"));
+        Files.writeString(real.resolve("README.md"), "x");
+        Path link = Files.createSymbolicLink(t.resolve("link"), t.resolve("real"));
+        FilePolicy p = new FilePolicy(new Workspace(ws), java.util.List.of(), java.util.List.of());
+        assertTrue(p.addMount(real.toRealPath()));
+        FilePolicy.Target via = p.read(link.resolve("lgateway/README.md").toString());
+        assertTrue(via.mounted());
+        assertEquals(real.toRealPath().resolve("README.md"), via.path());
+        assertThrows(Workspace.PathException.class, () -> p.read(link.resolve("other.txt").toString()), "outside the mount");
+        assertThrows(Workspace.PathException.class, () -> p.write(link.resolve("lgateway/README.md").toString()), "mounts stay read-only");
+    }
 }

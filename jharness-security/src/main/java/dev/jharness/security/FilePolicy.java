@@ -88,6 +88,16 @@ public final class FilePolicy {
     /** A path the agent may read: in the workspace or a mount, and not denied. */
     public Target read(String path) {
         Optional<Workspace> mount = mountFor(path);
+        if (mount.isEmpty()) {
+            // Spec 082: mounts are kept as real paths; a path through a link (macOS's /var is /private/var) still finds its mount.
+            String r = realForm(path);
+            if (r != null) {
+                mount = mountFor(r);
+                if (mount.isPresent()) {
+                    path = r;
+                }
+            }
+        }
         if (mount.isPresent()) {
             Path real = mount.get().resolve(path);
             String rel = mount.get().relative(real);
@@ -114,6 +124,30 @@ public final class FilePolicy {
         String rel = workspace.relative(real);
         check(rel, path);
         return new Target(real, rel, rel, false);
+    }
+
+    /**
+     * Spec 082: an absolute path with its longest existing part made real, or null when that changes nothing (or the path
+     * isn't absolute). The mount's own checks still apply to the result.
+     */
+    static String realForm(String path) {
+        try {
+            Path p = Path.of(path).normalize();
+            if (!p.isAbsolute()) {
+                return null;
+            }
+            Path existing = p;
+            while (existing != null && !java.nio.file.Files.exists(existing)) {
+                existing = existing.getParent();
+            }
+            if (existing == null) {
+                return null;
+            }
+            Path real = existing.toRealPath().resolve(existing.relativize(p)).normalize();
+            return real.equals(p) ? null : real.toString();
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** A path the agent may write: in the workspace, not denied, not under {@code .jharness/}. */
