@@ -82,6 +82,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-01 | 0.1.0-SNAPSHOT (spec 069) | Linux x86-64 | Not run: no viewer change | Same as macOS |
 | 2026-12-02 | 0.1.0-SNAPSHOT (spec 078) | macOS 27.2.1 arm64 | Not run: no viewer change | 80x24, 120x40 and 50x16 pass on a cleared screen with the banner and session log on top; the row of waiting questions passes |
 | 2026-12-02 | 0.1.0-SNAPSHOT (spec 078) | Linux x86-64 | Not run: no viewer change | Same as macOS |
+| 2026-12-02 | 0.1.0-SNAPSHOT (spec 081) | macOS 27.2.1 arm64 | Not run: no viewer change | 80x24, 120x40 and 50x16 pass; the row of waiting questions passes; `/extensions functions` shows a table with yellow names at 100 columns (seen on Linux) |
+| 2026-12-02 | 0.1.0-SNAPSHOT (spec 081) | Linux x86-64 | Not run: no viewer change | Same as macOS |
 
 Notes:
 

@@ -653,6 +653,66 @@ public final class Session implements AutoCloseable {
         return HookRunner.projectHooks(workspace);
     }
 
+    /** Spec 081: one kind of extension for {@code /extensions}: name, description and where, then what didn't load. */
+    public record Extensions(List<List<String>> rows, List<String> errors) {}
+
+    /** Spec 081: the rows of {@code /extensions KIND}: agents, commands, functions, hooks or mcp. */
+    public Extensions extensions(String kind) {
+        List<List<String>> rows = new java.util.ArrayList<>();
+        List<String> errors = new java.util.ArrayList<>();
+        switch (kind) {
+            case "agents" -> {
+                String current = agent == null ? null : agent.name();
+                rows.add(List.of("default", "the built-in agent", current == null ? "built in, running now" : "built in"));
+                for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
+                    if (f.ignored()) {
+                        errors.add(f.name() + " (project): ignored, the project isn't trusted");
+                        continue;
+                    }
+                    try {
+                        AgentDefinition d = AgentDefinition.read(f);
+                        rows.add(List.of(d.name(), d.description(), f.source() + (d.name().equals(current) ? ", running now" : "")));
+                    } catch (ConfigException e) {
+                        errors.add(f.name() + " (" + f.source() + "): " + e.getMessage());
+                    }
+                }
+            }
+            case "commands" -> {
+                CommandRunner r = commands();
+                r.commands().values().forEach(c -> rows.add(List.of("/c-" + c.name(), c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
+                        c.source())));
+                r.errors().forEach((f, e) -> errors.add(f + ": " + e));
+            }
+            case "functions" -> {
+                if (functions != null) {
+                    functions.functions().values().forEach(f -> rows.add(List.of(f.call(), f.description(), f.shown())));
+                    functions.errors().forEach((f, e) -> errors.add(f + ": " + e));
+                }
+            }
+            case "hooks" -> {
+                for (HookRunner.Hook h : hooks.hooks()) {
+                    rows.add(List.of(h.name(), String.join(", ", h.functions()), h.source()));
+                }
+                hooks.errors().forEach((f, e) -> errors.add(f + ": " + e));
+            }
+            case "mcp" -> {
+                if (mcp != null) {
+                    mcp.servers().values().forEach(srv -> {
+                        if (srv.error() != null) {
+                            errors.add(srv.name() + ": unavailable: " + srv.error());
+                            return;
+                        }
+                        List<String> names = new java.util.ArrayList<>();
+                        srv.tools().forEach(t -> names.add(t.path("name").asText()));
+                        rows.add(List.of(srv.name(), String.join(", ", names), srv.kind()));
+                    });
+                }
+            }
+            default -> throw new IllegalArgumentException("no extension kind " + kind);
+        }
+        return new Extensions(rows, errors);
+    }
+
     /** {@code /hooks} (spec 034): each loaded hook as "name (source): functions", then the files that failed. */
     public List<String> describeHooks() {
         List<String> out = new java.util.ArrayList<>();

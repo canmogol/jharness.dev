@@ -1747,59 +1747,42 @@ final class Tui {
         };
     }
 
-    /** {@code /extensions [KIND]} (spec 069): custom agents, commands, hooks and MCP servers. */
+    /** Spec 081: each kind's title, table headers and what to do when there are none. */
+    private static final List<String[]> EXTENSION_KINDS = List.of(
+            new String[] {"agents", "Custom agents (start one with jharness --agent NAME, or /a-NAME TASK):", "Agent", "Description", "Where",
+                    "none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json, or ask the agent to write one"},
+            new String[] {"commands", "Commands (type /c-NAME):", "Command", "Description", "Where",
+                    "none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
+                            + " or ask the agent to write one"},
+            new String[] {"functions", "Functions (the agent's code calls fn.NAME):", "Function", "Description", "File",
+                    "none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/"},
+            new String[] {"hooks", "Hooks:", "Hook", "Runs on", "Where",
+                    "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"},
+            new String[] {"mcp", "MCP servers:", "Server", "Tools", "Kind",
+                    "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"});
+
+    /** {@code /extensions [KIND]} (spec 069): each kind as a table (spec 081), the name in yellow, then what didn't load in red. */
     private void extensions(Session session, String kind) {
-        if (!kind.isEmpty() && !List.of("agents", "commands", "functions", "hooks", "mcp").contains(kind)) {
+        if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k[0].equals(kind))) {
             out.println("Usage: /extensions [agents|commands|functions|hooks|mcp]");
             return;
         }
-        if (kind.isEmpty() || kind.equals("agents")) {
-            out.println("Custom agents (start one with jharness --agent NAME):");
-            List<String> a = session.describeAgents();
-            if (a.isEmpty() || a.stream().allMatch(String::isBlank)) {
-                out.println("  none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json");
-            } else {
-                a.forEach(out::println);
+        int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
+        for (String[] k : EXTENSION_KINDS) {
+            if (!kind.isEmpty() && !kind.equals(k[0])) {
+                continue;
             }
-        }
-        if (kind.isEmpty() || kind.equals("commands")) {
-            out.println("Commands (type /c-NAME):");
-            var runner = session.commands();
-            List<String> c = runner.describe();
-            if (c.isEmpty()) {
-                out.println("  none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
-                        + " or ask the agent to write one");
+            Session.Extensions x = session.extensions(k[0]);
+            out.println(k[1]);
+            if (x.rows().isEmpty() && x.errors().isEmpty()) {
+                out.println("  " + k[5]);
             }
-            c.forEach(out::println);
-            runner.errors().forEach((f, err) -> raw.println(styler.error(TerminalSafe.escape("  " + f + ": " + err))));
-        }
-        if ((kind.isEmpty() || kind.equals("functions")) && session.functions() != null) {
-            // Spec 079: the functions the agent wrote, which its code calls as fn.NAME.
-            out.println("Functions (the agent's code calls fn.NAME):");
-            var lib = session.functions();
-            List<String> f = lib.describe();
-            if (f.isEmpty()) {
-                out.println("  none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/");
+            if (!x.rows().isEmpty()) {
+                Table.render(List.of(k[2], k[3], k[4]), x.rows(), width, styler.color()).forEach(raw::println);
             }
-            f.forEach(l -> out.println(TerminalSafe.escape(l)));
-            lib.errors().forEach((file, err) -> raw.println(styler.error(TerminalSafe.escape("  " + file + ": " + err))));
+            x.errors().forEach(e -> raw.println(styler.error(TerminalSafe.escape("  " + e))));
         }
-        if (kind.isEmpty() || kind.equals("hooks")) {
-            out.println("Hooks:");
-            List<String> h = session.describeHooks();
-            if (h.isEmpty()) {
-                out.println("  none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/");
-            }
-            h.forEach(l -> out.println(l.startsWith("  ") ? l : "  " + l));
-        }
-        if (kind.isEmpty() || kind.equals("mcp")) {
-            out.println("MCP servers:");
-            List<String> m = session.describeMcp();
-            if (m.isEmpty()) {
-                out.println("  none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json");
-            }
-            m.forEach(l -> out.println(l.startsWith("  ") ? l : "  " + l));
-        }
+        out.flush();
     }
 
     private void agents(Session session, String name) {

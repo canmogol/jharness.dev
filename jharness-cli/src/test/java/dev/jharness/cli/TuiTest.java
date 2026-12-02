@@ -1185,7 +1185,7 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("· agent reviewer ·"), sc);
-        assertTrue(sc.contains("  default  the built-in agent") && sc.contains("* reviewer  (user) reviews"), sc);
+        assertTrue(sc.contains("| default  | the built-in agent | built in") && sc.contains("| reviewer | reviews") && sc.contains("user, running now"), sc);
     }
 
     /** Spec 079, AC-06: /extensions functions lists the agent's functions and the files that didn't load. */
@@ -1203,7 +1203,8 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("Functions (the agent's code calls fn.NAME):"), sc);
-        assertTrue(sc.contains("  fn.files(glob) — The files that match a glob.  (~/.jharness/functions/files.js)"), sc);
+        assertTrue(sc.contains("| Function       | Description                  | File                           |"), sc);
+        assertTrue(sc.contains("| fn.files(glob) | The files that match a glob. | ~/.jharness/functions/files.js |"), sc);
         assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
         assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|hooks|mcp]"), sc);
         assertFalse(sc.contains("Hooks:"), "one kind only: " + sc);
