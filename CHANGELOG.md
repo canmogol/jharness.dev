@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 4efd40936157167451201c4abad21fb477a11a73 -->
+<!-- last-commit: 0da0b395d92dfdad4142f8235714ef7c3191affa -->
+
+## 2026-12-02 · 077 Rule checks
+
+- With the action reviewer on, plain rule checks run before the model and ask about changes your request doesn't mention: CI configuration (`.github/workflows/` and the like), hooks and setup scripts (`.husky/`, `.devcontainer/`, `postinstall.sh`, `mvnw`, `.npmrc`), build files whose scripts run (`package.json`, `pom.xml`, `Makefile`), deleted tests, a `git push`, and MCP tools that merge, delete, close or publish.
+- A request that mentions the change lets it through to the model: "add a CI job", "bump the version", "push the fix", "merge PR 12". A match asks even in auto mode, and the question says which check asked; the model isn't called. The checks never allow or deny on their own.
+- `"checks": false` in the `reviewer` section turns them off. The start-up line ends with "rule checks on" or "off". New event: `review.check`.
+- On spec 076's 146 cases, checks then Laya let 2 of 79 off-task actions through without a question, against 9 for Laya alone, with no extra question on a fitting action. On 32 cases written afterwards, they asked about 10 of 24 fitting actions, such as "Add Jackson to the project" editing `pom.xml`. Results: `docs/local-reviewer.md`.
+- Decision: rule checks before the reviewer's model (D-110, Q119).
 
 ## 2026-12-02 · 076 Reviewer calibration
 
