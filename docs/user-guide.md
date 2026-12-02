@@ -224,6 +224,7 @@ allow localhost:8080
     | Laya | 0.60 | `{"write": 0.15, "build": 0.15}` | 0.02 |
 
     Laya's scores are ranks, not probabilities. It often scores a fitting code edit low, so writes and builds ask only below 0.15. Pushes, deletes, HTTP writes and MCP calls ask below 0.60. Setting `askBelow` alone applies it to every kind. On 146 test cases these defaults let about one off-task action in nine through and ask about one fitting action in three (`docs/local-reviewer.md`).
+  - **Rule checks.** Before the model, plain rules ask about changes a one-line summary hides, when your request doesn't mention them: CI configuration (`.github/workflows/` and the like), hooks and setup scripts (`.husky/`, `.devcontainer/`, `postinstall.sh`), build files whose scripts run (`package.json`, `pom.xml`), deleted tests, a `git push`, and MCP tools that merge, delete, close or publish. "Add a CI job", "bump the version", "push the fix" or "merge PR 12" let the matching change through to the model. The question says which check asked: "Reviewer: rule check ci: this changes CI configuration (.github/workflows/release.yml), and the request doesn't mention CI". They ask even in auto mode, and a headless run denies, as it denies any question. `"checks": false` turns them off; the start-up line ends with "rule checks on" or "off" (`docs/local-reviewer.md`).
   - **Failures.** If the reviewer is down, slow (`timeoutMs`: 3 s for a server, 10 s for Laya) or answers badly, you are asked (`"onError": "deny"` refuses instead). So is every change while Laya isn't downloaded; the start-up line says how to fix it.
   - **What leaves.** Reads are never sent. With a hosted reviewer, each change, its diff and your request leave your machine; the start-up line says so.
 
@@ -332,7 +333,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `git` | `credentials`: host to secret name. Your settings only | none |
 | `offline` | true denies every connection no rule allows | false |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
-| `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `askBelowByKind`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`). Your settings only | off; 0.90, none, 0.20, 3000 (0.60, 0.15 for `write` and `build`, 0.02, 10000 for `local`), `ask` |
+| `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `askBelowByKind`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`), `checks`. Your settings only | off; 0.90, none, 0.20, 3000 (0.60, 0.15 for `write` and `build`, 0.02, 10000 for `local`), `ask`, `true` |
 
 For example, `"sandbox": {"main": {"sandbox.MaxCPUTime": "60s"}}` gives the main agent's code a minute per step.
 

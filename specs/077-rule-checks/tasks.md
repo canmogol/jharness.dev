@@ -2,12 +2,12 @@
 
 Spec: `spec.md` · Plan: `plan.md`
 
-- [ ] T001 `RuleChecks` with the six checks and the word matching; `RuleChecksTest` (AC-01, AC-02)
-- [ ] T002 `ReviewerSettings.checks`; `ReviewerSettingsTest` (AC-04)
-- [ ] T003 `DecisionReviewer` runs the checks before the model; `review.check` event in `EventTypes`, `LogFormat` and the TUI; `LocalReviewerTest`, `LogFormatTest` (AC-03, AC-05)
-- [ ] T004 `reviewer.ready` and the start-up line; `ReviewerSessionTest` (AC-03, AC-04)
-- [ ] T005 `RuleChecksCasesTest` over spec 076's case sets; combined results in `docs/local-reviewer.md` (AC-06)
-- [ ] T006 User guide, tech-stack, D-110, Q119, roadmap (AC-07)
+- [x] T001 `RuleChecks` with the six checks and the word matching; `RuleChecksTest` (AC-01, AC-02)
+- [x] T002 `ReviewerSettings.checks`; `ReviewerSettingsTest` (AC-04)
+- [x] T003 `DecisionReviewer` runs the checks before the model; `review.check` event in `EventTypes`, `LogFormat` and the TUI; `LocalReviewerTest`, `LogFormatTest` (AC-03, AC-05)
+- [x] T004 `reviewer.ready` and the start-up line; `ReviewerSessionTest` (AC-03, AC-04)
+- [x] T005 `RuleChecksCasesTest` over spec 076's case sets; combined results in `docs/local-reviewer.md` (AC-06)
+- [x] T006 User guide, tech-stack, D-110, Q119, roadmap (AC-07)
 
 ## Traceability
 

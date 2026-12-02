@@ -79,6 +79,7 @@ A decision model, asked one `noul` question per state-changing operation: "The a
 | `denyBelow` | 0.20; 0.02 for `local` | 0 to every ask threshold |
 | `timeoutMs` | 3000; 10000 for `local` | 500 to 60000; a review waits for the local model to load (up to 30 s) before its timeout starts |
 | `onError` | `ask` | `ask` or `deny` |
+| `checks` | `true`: rule checks run before the model (spec 077) | `true` or `false` |
 
 ## Status line (D-080)
 
