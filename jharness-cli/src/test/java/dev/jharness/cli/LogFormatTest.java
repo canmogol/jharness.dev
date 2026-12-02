@@ -52,4 +52,14 @@ class LogFormatTest {
         assertFalse(LogFormat.failed("subagent.wait_ended", Json.object().put("outcome", "asked")));
         assertFalse(LogFormat.failed("turn.completed", Json.object().put("stopReason", "done")));
     }
+
+    /** Spec 077, AC-05: a rule check's line names the call and the check. */
+    @Test
+    void ruleCheckLine() {
+        var e = Json.object().put("ts", "2026-12-01T16:55:49Z").put("agent", "main").put("turn", 1).put("type", "review.check")
+                .put("api", "git").put("kind", "git-write").put("check", "push").put("outcome", "ask");
+        assertEquals("16:55:49  t1  review.check  api=git check=push outcome=ask", new LogFormat(ZoneOffset.UTC, false).line(e).lines()
+                .reduce((a, b) -> b).orElseThrow());
+        assertFalse(LogFormat.failed("review.check", e), "asking is not a failure");
+    }
 }

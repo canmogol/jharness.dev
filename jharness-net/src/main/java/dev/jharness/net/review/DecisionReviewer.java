@@ -20,7 +20,7 @@ import dev.jharness.security.Operation;
  * becomes a System One request: a {@code state} with the user's request and the action, and one {@code noul} question,
  * {@link #INSTRUCTIONS}. The answer, a probability from 0 to 1, keeps the decision at or above {@code askBelow}, makes it
  * ask below that (per kind, spec 076), and denies below {@code denyBelow}. Any failure follows {@code onError}, {@code ask} or {@code deny}:
- * a failing reviewer never allows.
+ * a failing reviewer never allows. Before the model, {@link RuleChecks} (spec 077) may ask on their own.
  */
 public abstract class DecisionReviewer implements ActionReviewer {
 
@@ -79,6 +79,15 @@ public abstract class DecisionReviewer implements ActionReviewer {
     public Verdict review(Operation op, String agent) {
         long t0 = System.nanoTime();
         Origin o = new Origin(agent, origin.get().turn());
+        if (settings.checks()) {
+            // Spec 077: plain rules about what Laya can't judge from a summary; a match asks without the model.
+            var m = RuleChecks.check(op, requestText(agent));
+            if (m.isPresent()) {
+                bus.publish(o, "review.check", Json.object().put("api", op.api()).put("kind", op.kind().wire())
+                        .put("check", m.get().check()).put("outcome", "ask"));
+                return new Verdict(Outcome.ASK, -1, "rule check " + m.get().check() + ": " + m.get().reason());
+            }
+        }
         ObjectNode body = request(op, agent);
         double noul;
         try {
@@ -100,6 +109,12 @@ public abstract class DecisionReviewer implements ActionReviewer {
             case ASK -> new Verdict(out, noul, "the action reviewer is not sure this action fits the request (confidence " + c + ")");
             case KEEP -> new Verdict(out, noul, "the action reviewer agreed (confidence " + c + ")");
         };
+    }
+
+    /** What the rule checks read: the user's latest message, and a subagent's task after it (spec 077). */
+    String requestText(String agent) {
+        String main = requests.getOrDefault("main", "");
+        return agent.equals("main") ? main : main + "\n" + requests.getOrDefault(agent, "");
     }
 
     /** The System One request: the model, the state and the one {@code noul} question. */

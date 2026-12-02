@@ -25,13 +25,14 @@ class ReviewerSettingsTest {
         assertEquals(0.20, r.denyBelow());
         assertEquals(Duration.ofSeconds(3), r.timeout());
         assertEquals("ask", r.onError());
+        assertTrue(r.checks(), "rule checks run with the reviewer (spec 077)");
     }
 
     @Test
     void readsEveryKey() throws Exception {
         ReviewerSettings r = Settings.parse("{\"reviewer\": {\"enabled\": true, \"url\": \"https://inference.do-ai.run/v1/systemone\", "
                 + "\"model\": \"typesafe-jev-1.13.0\", \"apiKeyEnv\": \"DO_KEY\", \"askBelow\": 0.8, \"denyBelow\": 0.1, \"timeoutMs\": 5000, "
-                + "\"onError\": \"deny\"}}", "t").reviewer();
+                + "\"onError\": \"deny\", \"checks\": false}}", "t").reviewer();
         assertTrue(r.enabled());
         assertEquals("https://inference.do-ai.run/v1/systemone", r.url());
         assertEquals("typesafe-jev-1.13.0", r.model());
@@ -40,6 +41,7 @@ class ReviewerSettingsTest {
         assertEquals(0.1, r.denyBelow());
         assertEquals(Duration.ofMillis(5000), r.timeout());
         assertEquals("deny", r.onError());
+        assertFalse(r.checks());
     }
 
     @Test
@@ -54,6 +56,7 @@ class ReviewerSettingsTest {
                 {"{\"onError\": \"allow\"}", "a failing reviewer never allows"},
                 {"{\"apiKeyEnv\": \"not a name\"}", "name of a secret"},
                 {"{\"enabled\": \"yes\"}", "enabled must be true or false"},
+                {"{\"checks\": \"off\"}", "checks must be true or false"},
         };
         for (String[] c : cases) {
             ConfigException e = assertThrows(ConfigException.class, () -> Settings.parse("{\"reviewer\": " + c[0] + "}", "t"), c[0]);

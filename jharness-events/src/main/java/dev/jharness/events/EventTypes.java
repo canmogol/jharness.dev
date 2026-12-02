@@ -64,6 +64,7 @@ public final class EventTypes {
         HOST.put("prompt.attached", List.of("files", "skipped", "chars"));
         HOST.put("review.verdict", List.of("api", "kind", "confidence", "outcome"));
         HOST.put("review.failed", List.of("api", "kind", "error", "outcome"));
+        HOST.put("review.check", List.of("api", "kind", "check", "outcome"));
         HOST.put("reviewer.ready", List.of("url", "model"));
         HOST.put("reviewer.helper.started", List.of("model", "kernel", "loadMs"));
         HOST.put("reviewer.helper.failed", List.of("error"));

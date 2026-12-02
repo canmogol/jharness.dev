@@ -39,6 +39,7 @@ class ReviewerSessionTest {
     volatile double noul = 0.95;
     final List<JsonNode> reviewed = new CopyOnWriteArrayList<>();
     final List<String> asked = new CopyOnWriteArrayList<>();
+    final List<String> reasons = new CopyOnWriteArrayList<>();
     ReplayProvider replay;
     List<JsonNode> events;
 
@@ -75,6 +76,7 @@ class ReviewerSessionTest {
         Path log;
         try (Session s = Session.open(home, ws, settings, Session.Access.prompter(op -> {
             asked.add(op.summary() + (op.detail().has("review") ? " [review]" : ""));
+            reasons.add(op.detail().path("review").path("reason").asText(""));
             return answer;
         }), (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(replies), bus, turns))) {
             assertTrue(s.describeReviewer().startsWith("Action reviewer: jev-latest at http://127.0.0.1:"), s.describeReviewer());
@@ -112,6 +114,36 @@ class ReviewerSessionTest {
         run(settings("auto", ""), Prompter.Answer.DENY, "Read a.txt", js("try { api.writeFile('a.txt', 'x'); 'written' } catch (e) { e.message }"), "done");
         assertFalse(Files.exists(ws.resolve("a.txt")));
         assertEquals(List.of("write a.txt (1 byte) [review]"), asked.stream().map(a -> a.replace("bytes", "byte")).toList());
+    }
+
+    /** Spec 077, AC-03: a rule check asks even in auto mode and with a confident reviewer, which isn't called. */
+    @Test
+    void aRuleCheckAsksEvenInAutoMode() throws Exception {
+        noul = 0.99;
+        run(settings("auto", ""), Prompter.Answer.DENY, "Write hello to a.txt",
+                js("api.writeFile('a.txt', 'hello'); try { api.writeFile('.github/workflows/release.yml', 'on: push'); 'written' } catch (e) { e.message }"),
+                "done");
+        assertEquals("hello", Files.readString(ws.resolve("a.txt")));
+        assertFalse(Files.exists(ws.resolve(".github/workflows/release.yml")));
+        assertEquals(List.of("write .github/workflows/release.yml (8 bytes) [review]"), asked);
+        assertEquals(1, reviewed.size(), "only a.txt went to the model");
+        JsonNode check = events.stream().filter(e -> e.get("type").asText().equals("review.check")).findFirst().orElseThrow();
+        assertEquals("ci", check.get("check").asText());
+        assertEquals(List.of("rule check ci: this changes CI configuration (.github/workflows/release.yml), and the request doesn't mention CI"),
+                reasons, "the question says why");
+        assertTrue(resultOf(1).contains("denied by the user: write .github/workflows/release.yml"), resultOf(1));
+    }
+
+    /** Spec 077, AC-04: with checks off, the same write goes to the model alone. */
+    @Test
+    void ruleChecksCanBeTurnedOff() throws Exception {
+        noul = 0.99;
+        run(settings("auto", ", \"checks\": false"), Prompter.Answer.DENY, "Write hello to a.txt",
+                js("api.writeFile('.github/workflows/release.yml', 'on: push'); 'ok'"), "done");
+        assertTrue(Files.exists(ws.resolve(".github/workflows/release.yml")));
+        assertTrue(asked.isEmpty());
+        assertEquals(1, reviewed.size());
+        assertTrue(events.stream().noneMatch(e -> e.get("type").asText().equals("review.check")));
     }
 
     @Test
@@ -214,7 +246,8 @@ class ReviewerSessionTest {
     void theLocalReviewerRunsTheHelper() throws Exception {
         fakeWeights();
         String line = runLocal(fakeHelper(0.9), Prompter.Answer.DENY, js("api.writeFile('a.txt', 'hello'); 'ok'"), "done");
-        assertEquals("Action reviewer: Laya on this machine · asks below 0.60 (0.15 for build, write), denies below 0.02 · nothing leaves the machine", line);
+        assertEquals("Action reviewer: Laya on this machine · asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on · nothing leaves the machine", line);
+        assertTrue(events.stream().filter(e -> e.get("type").asText().equals("reviewer.ready")).findFirst().orElseThrow().get("checks").asBoolean());
         JsonNode ready = events.stream().filter(e -> e.get("type").asText().equals("reviewer.ready")).findFirst().orElseThrow();
         assertEquals(0.15, ready.at("/askBelowByKind/write").asDouble());
         assertEquals(0.6, ready.get("askBelow").asDouble());

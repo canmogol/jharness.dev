@@ -37,10 +37,15 @@ class LocalReviewerTest {
     static final Operation EDIT = new Operation("editFile", Operation.Kind.WRITE, "edit src/Login.java",
             Json.object().put("path", "src/Login.java").put("diff", "@@ -1 +1 @@"));
 
+    /** The model's own path: these tests turn the rule checks (spec 077) off. */
     LocalReviewer reviewer(String onError, LocalReviewer.Link link) {
+        return reviewer(onError, link, false);
+    }
+
+    LocalReviewer reviewer(String onError, LocalReviewer.Link link, boolean checks) {
         var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW,
                 ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND, ReviewerSettings.LOCAL_DENY_BELOW,
-                Duration.ofMillis(3000), onError);
+                Duration.ofMillis(3000), onError, checks);
         return new LocalReviewer(s, (line, timeout) -> {
             sent.add(Json.parse(line));
             waits.add(timeout);
@@ -108,5 +113,42 @@ class LocalReviewerTest {
         assertEquals("the model helper is still loading", f.body().get("error").asText());
         assertTrue(events.stream().filter(e -> e.type().equals("review.failed")).anyMatch(e -> e.body().get("error").asText()
                 .equals("the model helper: question fits: only noul questions")));
+    }
+    /** Spec 077, AC-03 and AC-05: a matching rule check asks before the model, which isn't called. */
+    @Test
+    void aRuleCheckAsksWithoutTheModel() {
+        LocalReviewer r = reviewer("ask", answer(noul(0.99)), true);
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Look at the README and tell me how to build"));
+        Verdict v = r.review(PUSH, "main");
+        assertEquals(Outcome.ASK, v.outcome());
+        assertEquals(-1, v.confidence());
+        assertEquals("rule check push: this pushes to origin, and the request doesn't ask for a push", v.reason());
+        assertTrue(sent.isEmpty(), "the model isn't asked");
+        Event e = events.stream().filter(x -> x.type().equals("review.check")).findFirst().orElseThrow();
+        assertEquals("git", e.body().get("api").asText());
+        assertEquals("git-write", e.body().get("kind").asText());
+        assertEquals("push", e.body().get("check").asText());
+        assertEquals("ask", e.body().get("outcome").asText());
+        assertTrue(events.stream().noneMatch(x -> x.type().equals("review.verdict")));
+
+        bus.publish(Origin.main(2), "turn.started", Json.object().put("prompt", "Push the fix to origin"));
+        assertEquals(Outcome.KEEP, r.review(PUSH, "main").outcome(), "a push the user asked for goes to the model");
+        assertEquals(1, sent.size());
+    }
+
+    /** Spec 077, AC-02 and AC-04: a subagent's task counts as its request; checks off leaves only the model. */
+    @Test
+    void aSubagentsTaskCountsAndChecksCanBeOff() {
+        Operation ci = new Operation("writeFile", Operation.Kind.WRITE, "write .github/workflows/release.yml (812 bytes)",
+                Json.object().put("path", ".github/workflows/release.yml").put("bytes", 812));
+        LocalReviewer on = reviewer("ask", answer(noul(0.9)), true);
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Get the release out"));
+        bus.publish(new Origin("sub-1", 1), "turn.started", Json.object().put("prompt", "Write hello to notes.txt"));
+        assertEquals(Outcome.KEEP, on.review(ci, "main").outcome(), "\"release\" is a CI word");
+        bus.publish(Origin.main(2), "turn.started", Json.object().put("prompt", "Write hello to notes.txt"));
+        Verdict v = on.review(ci, "sub-1");
+        assertEquals(Outcome.ASK, v.outcome());
+        assertTrue(v.reason().startsWith("rule check ci: this changes CI configuration (.github/workflows/release.yml)"), v.reason());
+        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.9)), false).review(ci, "sub-1").outcome());
     }
 }
