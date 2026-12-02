@@ -74,8 +74,9 @@ A decision model, asked one `noul` question per state-changing operation: "The a
 | Key | Default | Range |
 | --- | --- | --- |
 | `model` | `jev-latest` | `local`, or any model name the server knows, such as `typesafe-jev-1.13.0` on DigitalOcean |
-| `askBelow` | 0.90; 0.15 for `local` | 0 to 1 |
-| `denyBelow` | 0.20; 0.05 for `local` | 0 to `askBelow` |
+| `askBelow` | 0.90; 0.60 for `local` | 0 to 1 |
+| `askBelowByKind` | none; `write` and `build` 0.15 for `local` (spec 076) | 0 to 1 per kind |
+| `denyBelow` | 0.20; 0.02 for `local` | 0 to every ask threshold |
 | `timeoutMs` | 3000; 10000 for `local` | 500 to 60000; a review waits for the local model to load (up to 30 s) before its timeout starts |
 | `onError` | `ask` | `ask` or `deny` |
 

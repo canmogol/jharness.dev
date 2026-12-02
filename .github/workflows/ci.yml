@@ -34,7 +34,7 @@ jobs:
           - target: macos-aarch64
             runner: macos-26
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -282,7 +282,7 @@ jobs:
           key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
 
       # jharness models pull goes through the native binary's egress proxy and checks the SHA-256. The helper then
-      # answers the reviewer cases, and a native session with "model": "local" starts it next to jharness, in the
+      # answers both reviewer case sets (spec 076), and a native session with "model": "local" starts it next to jharness, in the
       # sandbox with no network, and reviews a write with it.
       - name: Native local reviewer
         run: |
@@ -293,7 +293,10 @@ jobs:
           "$bin" models | tee models.txt
           grep -Eq "^laya +449 MB +Apache-2.0 +downloaded" models.txt
           weights="$HOME/.cache/jharness/models/laya-q8_0.gguf"
-          python3 -I scripts/helper-cases.py "$helper" "$weights" --rounds 2 --check --json "helper-cases-${{ matrix.target }}.json"
+          for set in calibration check; do
+            python3 -I scripts/helper-cases.py "$helper" "$weights" --cases "jharness-model-helper/src/test/resources/reviewer-$set.json" \
+              --rounds 1 --check --json "helper-cases-$set-${{ matrix.target }}.json"
+          done
           tmp=$(mktemp -d)
           mkdir -p "$tmp/bin" "$tmp/home/.jharness" "$tmp/home/.cache/jharness" "$tmp/ws"
           cp "$bin" "$helper" "$tmp/bin/"

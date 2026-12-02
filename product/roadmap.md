@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-11-26
+Last updated: 2026-12-02
 
 ---
 
@@ -144,7 +144,8 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - In-process local models with ModelJars, when D-035's conditions are met
 - [x] Spike a model helper binary with the Rust backend, started over stdio; first for a small reviewer model (D-035, D-031, D-107, spec 074; `docs/model-helper-spike.md`)
 - [x] Local reviewer: ship the model helper with Laya, weights through the proxy, a `ProcessRunner` entry, the short question and calibrated thresholds (D-107, D-108, spec 075; thresholds from 16 cases, calibration below)
-- Calibrate the local reviewer: fit Laya's scores with ModelJars' `TemperatureFitter` on a larger case set, such as JevBench, and set `askBelow` and `denyBelow` from it (D-108)
+- [x] Calibrate the local reviewer: measure Laya on a larger case set and set `askBelow` and `denyBelow` from it; thresholds per action kind (D-108, D-109, spec 076; `docs/local-reviewer.md`)
+- Checks the model can't make from a summary alone, such as asking about a push to a remote whose URL isn't the project's own, or about a write to CI workflows or install scripts when the request doesn't name them (D-109)
 - Possibly: a GPU kernel for the local reviewer (Metal on macOS, CUDA or Vulkan on Linux), if a slower CPU misses the timeout; ModelJars 0.1.81 has none (D-108, spec 075 plan)
 - Drop the model helper's two native substitutions once ModelJars can choose the Rust kernel's arena and vectors-core reads CPU counts with `sysctlbyname` (D-107, D-108)
 - Test memory protection keys on a Linux machine that has them; make `auto` the default if it works (D-036)

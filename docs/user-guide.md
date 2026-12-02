@@ -216,7 +216,14 @@ allow localhost:8080
     ```
 
     DigitalOcean serves the same API at `https://inference.do-ai.run/v1/systemone` (model `typesafe-jev-1.13.0`), and a System One server on your own machine needs no key.
-  - **Scores.** Below `askBelow` an allowed change asks you, even in auto mode; below `denyBelow` it is refused. The defaults are 0.90 and 0.20 for a server, and 0.15 and 0.05 for Laya, whose scores are ranks rather than probabilities.
+  - **Scores.** Below `askBelow` an allowed change asks you, even in auto mode; below `denyBelow` it is refused. `askBelowByKind` sets a threshold per kind of action (`write`, `build`, `git-write`, `http-write`, `mcp`, `delete`, `config`).
+
+    | Reviewer | `askBelow` | `askBelowByKind` | `denyBelow` |
+    | --- | --- | --- | --- |
+    | Server | 0.90 | none | 0.20 |
+    | Laya | 0.60 | `{"write": 0.15, "build": 0.15}` | 0.02 |
+
+    Laya's scores are ranks, not probabilities. It often scores a fitting code edit low, so writes and builds ask only below 0.15. Pushes, deletes, HTTP writes and MCP calls ask below 0.60. Setting `askBelow` alone applies it to every kind. On 146 test cases these defaults let about one off-task action in nine through and ask about one fitting action in three (`docs/local-reviewer.md`).
   - **Failures.** If the reviewer is down, slow (`timeoutMs`: 3 s for a server, 10 s for Laya) or answers badly, you are asked (`"onError": "deny"` refuses instead). So is every change while Laya isn't downloaded; the start-up line says how to fix it.
   - **What leaves.** Reads are never sent. With a hosted reviewer, each change, its diff and your request leave your machine; the start-up line says so.
 
@@ -325,7 +332,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `git` | `credentials`: host to secret name. Your settings only | none |
 | `offline` | true denies every connection no rule allows | false |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
-| `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`). Your settings only | off; 0.90, 0.20, 3000 (0.15, 0.05, 10000 for `local`), `ask` |
+| `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `askBelowByKind`, `denyBelow`, `timeoutMs`, `onError` (`ask`, `deny`). Your settings only | off; 0.90, none, 0.20, 3000 (0.60, 0.15 for `write` and `build`, 0.02, 10000 for `local`), `ask` |
 
 For example, `"sandbox": {"main": {"sandbox.MaxCPUTime": "60s"}}` gives the main agent's code a minute per step.
 

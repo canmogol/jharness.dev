@@ -214,7 +214,10 @@ class ReviewerSessionTest {
     void theLocalReviewerRunsTheHelper() throws Exception {
         fakeWeights();
         String line = runLocal(fakeHelper(0.9), Prompter.Answer.DENY, js("api.writeFile('a.txt', 'hello'); 'ok'"), "done");
-        assertEquals("Action reviewer: Laya on this machine · asks below 0.15, denies below 0.05 · nothing leaves the machine", line);
+        assertEquals("Action reviewer: Laya on this machine · asks below 0.60 (0.15 for build, write), denies below 0.02 · nothing leaves the machine", line);
+        JsonNode ready = events.stream().filter(e -> e.get("type").asText().equals("reviewer.ready")).findFirst().orElseThrow();
+        assertEquals(0.15, ready.at("/askBelowByKind/write").asDouble());
+        assertEquals(0.6, ready.get("askBelow").asDouble());
         assertEquals("hello", Files.readString(ws.resolve("a.txt")));
         assertTrue(asked.isEmpty());
         assertTrue(reviewed.isEmpty(), "no System One server is called");
@@ -233,6 +236,20 @@ class ReviewerSessionTest {
         assertFalse(Files.exists(ws.resolve("a.txt")));
         assertTrue(asked.isEmpty());
         assertTrue(resultOf(1).contains("the action reviewer judged this action off-task (confidence 0.01)"), resultOf(1));
+    }
+
+    /** Spec 076: one score, two outcomes: a write at 0.30 is kept, a folder delete at 0.30 asks. */
+    @Test
+    void theThresholdDependsOnTheKind() throws Exception {
+        fakeWeights();
+        Files.createDirectories(ws.resolve("old"));
+        Files.writeString(ws.resolve("old/x.txt"), "x");
+        runLocal(fakeHelper(0.3), Prompter.Answer.DENY,
+                js("api.writeFile('a.txt', 'hello'); try { api.deleteFolder('old'); 'deleted' } catch (e) { e.message }"), "done");
+        assertEquals("hello", Files.readString(ws.resolve("a.txt")));
+        assertTrue(Files.exists(ws.resolve("old/x.txt")));
+        assertEquals(1, asked.size(), asked.toString());
+        assertTrue(asked.getFirst().startsWith("delete folder old/") && asked.getFirst().endsWith("[review]"), asked.toString());
     }
 
     @Test
