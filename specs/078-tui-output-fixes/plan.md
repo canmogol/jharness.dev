@@ -32,7 +32,7 @@ Spec: `spec.md`
 - [x] `mvn install` on Linux
 - [x] `mvn install` on macOS
 - [x] `scripts/tui-tmux-check.py` on Linux and macOS
-- [ ] CI on all targets
+- [x] CI on all targets
 
 ## Risks
 
