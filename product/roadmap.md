@@ -130,6 +130,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] No `/plan`, no `[plan]` in the prompt (D-104, spec 071)
 - [x] `/a-NAME TASK` starts a custom agent in the background (D-105, spec 072)
 - [x] Colored event lines, failures in red (D-106, spec 073)
+- [x] TUI fixes: no reply text on the input line, a waiting and working count in the status line, a cleared screen at start (D-111, spec 078)
 
 **Gate:** v0.1 tagged; signed binaries for Linux and macOS; the manual browser and terminal checks pass on both (D-086, `docs/manual-checks.md`).
 

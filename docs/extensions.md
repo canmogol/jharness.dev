@@ -244,7 +244,7 @@ function status(s) {
 - `mode`, `plan`, and `agent`, the agent the prompt talks to (`main` or a subagent's name);
 - `agents`: `running`, `held` and `names`;
 - `cache`: `readTokens`, `writeTokens`, `inputTokens` and `readTotal`;
-- `costUsd` (or null), `turn`, `busy` and `workspace`;
+- `costUsd` (or null), `turn`, `busy`, `waiting` (a main-turn request is out with no reply yet), `busySeconds` (since the turn began; 0 when idle) and `workspace`;
 - `line`, the default line.
 
 If it throws, hits a limit or returns something other than a string, the default line shows and the TUI says why once. A run over 1 second turns it off for the session.

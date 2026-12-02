@@ -121,6 +121,7 @@ Last updated: 2026-12-02
 | D-108 | Local reviewer: `"model": "local"` runs Laya in `jharness-model-helper`, shipped next to `jharness` and started through `ProcessRunner` with no network; `jharness models pull laya` downloads through the user's rules file; one short question for every reviewer | Accepted |
 | D-109 | Reviewer calibration: `askBelowByKind`; the local reviewer asks below 0.60, 0.15 for writes and builds, and denies below 0.02, measured on 146 cases with JHarness's real summaries | Accepted |
 | D-110 | Rule checks: with the reviewer on, plain rules ask before the model about CI configuration, hooks and setup scripts, build manifests, deleted tests, pushes and destructive MCP tools the request doesn't mention; `reviewer.checks` turns them off; `review.check` | Accepted |
+| D-111 | TUI output fixes: a background line never flushes the main reply's partial line; every thread's partial line ends at a turn's end, and output goes above the prompt whenever it reads; the status line counts `waiting for the model Ns` and `working Ns`, painted in order; the screen is cleared at start (supersedes that part of D-091) | Accepted |
 
 ---
 
@@ -1569,7 +1570,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Why.** "Is it possible to start the jharness input field at the bottom of the terminal, and keep it at the bottom?" (user, 2026-11-26). The resize finding came from the same code.
 
-**Rejected.** Clearing the screen at start (loses what the user's terminal showed). Redrawing the whole screen on resize (JLine keeps no copy of the output). A setting (no case for the old top start was found).
+**Rejected.** Clearing the screen at start (loses what the user's terminal showed); superseded by D-111 at the user's request, 2026-12-02. Redrawing the whole screen on resize (JLine keeps no copy of the output). A setting (no case for the old top start was found).
 
 **Source.** User question, 2026-11-26; recommended design accepted while the user was away. Specifying 058-input-at-the-bottom.
 
@@ -1957,6 +1958,23 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-111 — TUI output fixes
+
+**Decision.** Spec 078.
+
+- **Partial lines.** A background subagent's line never flushes the main reply's partial line; the reply's line ends whole when its newline comes. When a main turn ends, every thread's partial line is ended above the prompt, not only the worker's. While the prompt reads, text from any other thread goes above it a whole line at a time, with or without a main turn.
+- **Waiting and working.** During a main turn the status line's turn item reads `waiting for the model Ns` from each main-agent `model.request` until the first chunk, thinking chunk or completed reply, else `working Ns` since `turn.started`; it is redrawn once a second while the turn runs. The `statusline.js` snapshot gains `waiting` and `busySeconds`.
+- **Ordered paints.** A refresh renders and paints under one lock, so an older line never paints over a newer one.
+- **Cleared start.** On a live terminal the screen is cleared (the terminal's `clear_screen`) before the banner: `JHarness in …` and `Session log: …` on top, the input and status line at the bottom. Dumb terminals and `-p` are left alone. The status line starts before the clear and draws once on the empty screen, since JLine reserves its row with a line feed on the last row, which would otherwise scroll the banner's top line away.
+
+**Why.** "The model's response went into the input field" and "we may need an indicator that the input went to the model and that it is currently working" (user, 2026-12-02), with a screenshot of "Once sub-4 reports, I can" on the input line and a status line reading `turn 17` with no `working`. The reply was flushed on a subagent's thread, and the per-thread buffer under the prompt kept it for the input line. A refresh on the prompt thread could render before `turn.started` and paint after the timer's newer line. Anthropic models stream no thinking unless asked, so nothing moved until the reply. The user then asked for the screen to be cleared at start.
+
+**Rejected.** A separate "sent" line above the prompt (it scrolls away with the reply). A spinner (a seconds count says the same at one redraw a second). A setting to keep the old screen (no case given; terminals keep the cleared screen in their scrollback).
+
+**Source.** User report and requests, 2026-12-02; recommended options accepted while the user was away. Specifying 078-tui-output-fixes. Supersedes D-091's rejection of clearing the screen at start; follows D-080, D-088, D-091.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2082,6 +2100,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q117 | How does the local reviewer ship, and can it use the GPU? | Laya only, in a second binary next to `jharness`; downloaded on request through the user's rules file; CPU only, since ModelJars 0.1.81 has no GPU kernel and the CPU meets the timeout | The reviewer needed a server or an account | D-108 |
 | Q118 | What thresholds should the local reviewer use? | Per action kind: ask below 0.60, 0.15 for writes and builds; deny below 0.02; measured on 146 cases, with what still passes listed | Spec 075's thresholds came from 16 cases and let a third of misfits through | D-109 |
 | Q119 | What can catch the misfits Laya can't judge from a summary? | Plain rule checks before the model, with the reviewer on: CI, setup scripts, build files, deleted tests, pushes and destructive MCP tools the request doesn't mention ask; `reviewer.checks` turns them off | Workflow writes, deleted tests, unasked pushes and MCP merges passed Laya | D-110 |
+| Q120 | Why did reply text land on the input line, how does the user see that the model is working, and should the screen clear at start? | A subagent's line flushed the reply's partial line on its own thread; now it doesn't, and every partial line ends at a turn's end. The status line counts `waiting for the model Ns`, then `working Ns`. The screen clears at start, the banner on top | Text on the input line; no sign of work with models that stream no thinking; a clean start | D-111 |
 
 ---
 

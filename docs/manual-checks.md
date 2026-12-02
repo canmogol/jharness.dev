@@ -47,7 +47,7 @@ node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chr
 
 `scripts/tui-tmux-check.py` complements `scripts/tui-pty-check.py` (which CI runs). For each size (default `80x24,120x40,50x16`) it starts the TUI in a detached tmux session with a recorded Markdown reply, then:
 
-1. answers the trust question, checks that the prompt starts on the row above the status line, and sends a prompt;
+1. answers the trust question, checks that the screen was cleared with the banner and session log on top (spec 078) and that the prompt starts on the row above the status line, and sends a prompt;
 2. checks the reply's styles in `capture-pane -e`: bold, a coloured code line, no raw `**`;
 3. checks that the status line is the last row and appears once;
 4. resizes the window larger, then smaller, and checks the status line again;
@@ -80,6 +80,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-01 | 0.1.0-SNAPSHOT (spec 068) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass | Same as macOS |
 | 2026-12-01 | 0.1.0-SNAPSHOT (spec 069) | macOS 27.2.1 arm64 | Not run: no viewer change | 80x24, 120x40 and 50x16 pass with Shift+Tab cycling ask, accept-edits and plan; the row of waiting questions passes |
 | 2026-12-01 | 0.1.0-SNAPSHOT (spec 069) | Linux x86-64 | Not run: no viewer change | Same as macOS |
+| 2026-12-02 | 0.1.0-SNAPSHOT (spec 078) | macOS 27.2.1 arm64 | Not run: no viewer change | 80x24, 120x40 and 50x16 pass on a cleared screen with the banner and session log on top; the row of waiting questions passes |
+| 2026-12-02 | 0.1.0-SNAPSHOT (spec 078) | Linux x86-64 | Not run: no viewer change | Same as macOS |
 
 Notes:
 

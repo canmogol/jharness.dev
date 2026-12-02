@@ -556,6 +556,10 @@ final class Tui {
         session.bus().subscribe(this::onEvent);
         current = session;
         logPath = session.logPath();
+        // Spec 078: the status line starts before the screen is cleared, so its first draw reserves the last row on an
+        // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line away.
+        startStatus(session);
+        clearScreen();
         out.println("JHarness in " + session.workspace().root() + " · model " + modelName(session)
                 + (session.agent() != null ? " · agent " + session.agent().name() : "")
                 + (session.offline() ? " · offline" : "") + " · /help for commands");
@@ -584,7 +588,10 @@ final class Tui {
         session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
         contextLine(session);
         session.describeHooks().stream().filter(l -> l.contains("  broken: ")).forEach(l -> raw.println(styler.error("Hook " + l)));
-        startStatus(session);
+        if (statusProblem != null) {
+            raw.println(styler.error(statusProblem));
+            statusProblem = null;
+        }
         out.flush();
         startAtBottom();
         // Spec 055: the main agent's questions during a background turn wait. Spec 067: while the prompt talks to the main
@@ -641,10 +648,31 @@ final class Tui {
         out.flush();
     }
 
+    /**
+     * Spec 078: on a live terminal the screen is cleared before the banner, so "JHarness in …" and "Session log: …" are the
+     * top lines and the input starts at the bottom of an empty screen. A terminal without the capability keeps its screen.
+     */
+    private void clearScreen() {
+        if (!live) {
+            return;
+        }
+        out.flush();
+        if (terminal.puts(org.jline.utils.InfoCmp.Capability.clear_screen)) {
+            terminal.flush();
+            StatusLine sl = statusLine;
+            if (sl != null) {
+                sl.refreshNow();
+            }
+        }
+    }
+
     /** The status line (spec 042); null on dumb terminals, when {@code ui.statusLine} is off, and in {@code -p}. */
     private StatusLine statusLine;
     private Status status;
     private volatile List<AttributedString> statusLines = List.of();
+
+    /** A status script's load failure, printed with the other start-up lines. */
+    private String statusProblem;
 
     private void startStatus(Session session) {
         List<String> items = session.settings().ui().statusLine();
@@ -659,7 +687,8 @@ final class Tui {
             String why = "~/.jharness/statusline.js " + e.getMessage();
             session.bus().publish(dev.jharness.events.Origin.main(0), "statusline.failed",
                     dev.jharness.events.Json.object().put("reason", "file").put("error", why));
-            raw.println(styler.error(TerminalSafe.escape("Status line script not used: " + why + "; showing the default line")));
+            // Printed after the banner (spec 078), since the screen is cleared after the status line starts.
+            statusProblem = TerminalSafe.escape("Status line script not used: " + why + "; showing the default line");
         }
         status = Status.getStatus(terminal);
         reader.getWidgets().put("jharness-status", () -> {
@@ -992,7 +1021,8 @@ final class Tui {
         }
         prompter().hold = false;
         try {
-            above.endLine();
+            // Spec 078: every thread's partial line, not only the worker's; one left behind would land on the input line.
+            above.endLines();
         } catch (IOException e) {
             // The terminal is gone.
         }
@@ -1351,8 +1381,8 @@ final class Tui {
         }
     }
 
-    /** Prints whole lines of the streamed reply, styled; the rest waits for its newline (AC-02). */
-    private synchronized void stream(String delta) {
+    /** Prints whole lines of the streamed reply, styled; the rest waits for its newline (AC-02). Package-private for tests. */
+    synchronized void stream(String delta) {
         pending.append(delta);
         int nl;
         boolean printed = false;
@@ -2406,7 +2436,8 @@ final class Tui {
         if (text == null || events.equals("none") && !e.type().equals("subagent.completed") && !e.type().startsWith("subagent.wait")) {
             return;
         }
-        flushPending();
+        // Spec 078: the main reply's partial line stays pending; flushed here, on the subagent's thread, it was cut off
+        // and could land on the input line later.
         if (reader.isReading()) {
             reader.printAbove(text);
         } else {

@@ -29,6 +29,11 @@ final class StatusState {
     boolean plan;
     int turn;
     boolean busy;
+    /** Spec 078: when the main turn started, and when its model request went out with no reply yet (0: none waits). */
+    long busySince;
+    long waitingSince;
+    /** The clock for the seconds shown; tests set it. */
+    java.util.function.LongSupplier clock = System::currentTimeMillis;
     int cacheRead;
     int cacheWrite;
     int inputTokens;
@@ -55,12 +60,15 @@ final class StatusState {
                 }
                 turn = e.turn();
                 busy = true;
+                busySince = clock.getAsLong();
+                waitingSince = 0;
             }
             case "turn.completed" -> {
                 if (!main) {
                     return false;
                 }
                 busy = false;
+                waitingSince = 0;
                 if (b.has("contextTokens")) {
                     contextTokens = b.get("contextTokens").asInt();
                     contextEstimated = false;
@@ -69,7 +77,24 @@ final class StatusState {
                     contextWindow = b.get("contextWindow").asInt();
                 }
             }
+            case "model.request" -> {
+                // Spec 078: the main agent's request is out; the line says so until the first chunk comes back.
+                if (!main || !busy) {
+                    return false;
+                }
+                waitingSince = clock.getAsLong();
+            }
+            case "model.delta", "model.thinking_delta" -> {
+                // Streamed chunks never refresh the line, except the first of a request, which ends the wait.
+                if (!main || waitingSince == 0) {
+                    return false;
+                }
+                waitingSince = 0;
+            }
             case "model.completed" -> {
+                if (main) {
+                    waitingSince = 0;
+                }
                 boolean costed = b.has("costUsd");
                 if (costed) {
                     cost += b.get("costUsd").asDouble();
@@ -173,7 +198,8 @@ final class StatusState {
         } else {
             o.putNull("costUsd");
         }
-        o.put("turn", turn).put("busy", busy).put("workspace", workspace);
+        o.put("turn", turn).put("busy", busy).put("waiting", busy && waitingSince != 0)
+                .put("busySeconds", busy ? seconds(busySince) : 0).put("workspace", workspace);
         o.put("line", line(items));
         return o;
     }
@@ -232,7 +258,7 @@ final class StatusState {
                 }
                 case "cache" -> cacheRead > 0 ? "cache " + kilo(cacheRead) + " read" : null;
                 case "cost" -> priced ? Usage.dollars(cost) : null;
-                case "turn" -> turn > 0 ? "turn " + turn + (busy ? " · working" : "") : busy ? "working" : null;
+                case "turn" -> turn > 0 ? "turn " + turn + (busy ? " · " + busyText() : "") : busy ? busyText() : null;
                 case "workspace" -> workspace.isEmpty() ? null : workspace;
                 default -> null;
             };
@@ -241,6 +267,31 @@ final class StatusState {
             }
         }
         return String.join(" · ", parts);
+    }
+
+    /** Spec 078: "waiting for the model 4s" from a request to its first chunk, else "working 12s" since the turn began. */
+    private String busyText() {
+        return waitingSince != 0 ? "waiting for the model " + elapsed(seconds(waitingSince)) : "working " + elapsed(seconds(busySince));
+    }
+
+    /** Whether a main turn runs, so the line's seconds need a redraw each second. */
+    synchronized boolean busy() {
+        return busy;
+    }
+
+    private long seconds(long since) {
+        return since <= 0 ? 0 : Math.max(0, (clock.getAsLong() - since) / 1000);
+    }
+
+    /** 4 → 4s, 65 → 1m 05s, 3700 → 1h 01m. */
+    static String elapsed(long s) {
+        if (s < 60) {
+            return s + "s";
+        }
+        if (s < 3600) {
+            return s / 60 + "m " + String.format(java.util.Locale.ROOT, "%02d", s % 60) + "s";
+        }
+        return s / 3600 + "h " + String.format(java.util.Locale.ROOT, "%02d", s / 60 % 60) + "m";
     }
 
     /** 200,000 → 200K, 1,500 → 1.5K, 1,000,000 → 1M. */
