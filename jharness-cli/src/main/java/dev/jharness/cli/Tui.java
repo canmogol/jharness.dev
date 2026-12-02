@@ -51,7 +51,7 @@ final class Tui {
               /events         show the event level and the session log file
               /events LEVEL   show none, steps or all events
               /exit           quit (also /quit, /q, or Ctrl-D)
-              /extensions [KIND]  list custom agents, commands (/c-NAME), functions (fn.NAME), hooks and MCP servers, or one kind
+              /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), hooks and MCP servers, one kind, or one whole
               /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
@@ -249,7 +249,9 @@ final class Tui {
                 return n == 0 ? MODES : List.of();
             }
             case "/extensions" -> {
-                return n == 0 ? List.of("agents", "commands", "functions", "hooks", "mcp") : List.of();
+                // Spec 081: then the names of that kind.
+                return n == 0 ? List.of("agents", "commands", "functions", "hooks", "mcp")
+                        : n == 1 && s != null ? s.extensionNames(before.getFirst()) : List.of();
             }
             case "/switch" -> {
                 return n == 0 ? java.util.stream.Stream.concat(java.util.stream.Stream.of("main"), subagentNames(s).stream()).toList() : List.of();
@@ -959,6 +961,11 @@ final class Tui {
     /** Set when the session ends: no turn starts any more. */
     private boolean stopping;
     private Thread worker;
+
+    /** Spec 081, for tests: how many code blocks /copy can take. */
+    int codeBlocks() {
+        return styler.blocks().size();
+    }
 
     /** Whether no main turn runs (spec 055); for tests. */
     boolean idle() {
@@ -1747,59 +1754,100 @@ final class Tui {
         };
     }
 
-    /** {@code /extensions [KIND]} (spec 069): custom agents, commands, hooks and MCP servers. */
-    private void extensions(Session session, String kind) {
-        if (!kind.isEmpty() && !List.of("agents", "commands", "functions", "hooks", "mcp").contains(kind)) {
-            out.println("Usage: /extensions [agents|commands|functions|hooks|mcp]");
+    /** Spec 081: each kind's title, table headers and what to do when there are none. */
+    private static final List<String[]> EXTENSION_KINDS = List.of(
+            new String[] {"agents", "Custom agents (start one with jharness --agent NAME, or /a-NAME TASK):", "Agent", "Description", "Where",
+                    "none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json, or ask the agent to write one"},
+            new String[] {"commands", "Commands (type /c-NAME):", "Command", "Description", "Where",
+                    "none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
+                            + " or ask the agent to write one"},
+            new String[] {"functions", "Functions (the agent's code calls fn.NAME):", "Function", "Description", "File",
+                    "none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/"},
+            new String[] {"hooks", "Hooks:", "Hook", "Runs on", "Where",
+                    "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"},
+            new String[] {"mcp", "MCP servers:", "Server", "Tools", "Kind",
+                    "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"});
+
+    /**
+     * {@code /extensions [KIND [NAME]]} (spec 069): each kind as a table (spec 081), the name in yellow, then what didn't load
+     * in red; with a name, that one extension in full.
+     */
+    private void extensions(Session session, String arg) {
+        String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
+        String kind = a.length > 0 ? a[0] : "";
+        if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k[0].equals(kind))) {
+            out.println("Usage: /extensions [agents|commands|functions|hooks|mcp] [NAME]");
             return;
         }
-        if (kind.isEmpty() || kind.equals("agents")) {
-            out.println("Custom agents (start one with jharness --agent NAME):");
-            List<String> a = session.describeAgents();
-            if (a.isEmpty() || a.stream().allMatch(String::isBlank)) {
-                out.println("  none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json");
-            } else {
-                a.forEach(out::println);
-            }
+        if (a.length > 1) {
+            extension(session, kind, a[1].strip());
+            return;
         }
-        if (kind.isEmpty() || kind.equals("commands")) {
-            out.println("Commands (type /c-NAME):");
-            var runner = session.commands();
-            List<String> c = runner.describe();
-            if (c.isEmpty()) {
-                out.println("  none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
-                        + " or ask the agent to write one");
+        int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
+        for (String[] k : EXTENSION_KINDS) {
+            if (!kind.isEmpty() && !kind.equals(k[0])) {
+                continue;
             }
-            c.forEach(out::println);
-            runner.errors().forEach((f, err) -> raw.println(styler.error(TerminalSafe.escape("  " + f + ": " + err))));
-        }
-        if ((kind.isEmpty() || kind.equals("functions")) && session.functions() != null) {
-            // Spec 079: the functions the agent wrote, which its code calls as fn.NAME.
-            out.println("Functions (the agent's code calls fn.NAME):");
-            var lib = session.functions();
-            List<String> f = lib.describe();
-            if (f.isEmpty()) {
-                out.println("  none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/");
+            Session.Extensions x = session.extensions(k[0]);
+            out.println(k[1]);
+            if (x.rows().isEmpty() && x.errors().isEmpty()) {
+                out.println("  " + k[5]);
             }
-            f.forEach(l -> out.println(TerminalSafe.escape(l)));
-            lib.errors().forEach((file, err) -> raw.println(styler.error(TerminalSafe.escape("  " + file + ": " + err))));
-        }
-        if (kind.isEmpty() || kind.equals("hooks")) {
-            out.println("Hooks:");
-            List<String> h = session.describeHooks();
-            if (h.isEmpty()) {
-                out.println("  none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/");
+            if (!x.rows().isEmpty()) {
+                Table.render(List.of(k[2], k[3], k[4]), x.rows(), width, styler.color()).forEach(raw::println);
             }
-            h.forEach(l -> out.println(l.startsWith("  ") ? l : "  " + l));
+            x.errors().forEach(e -> raw.println(styler.error(TerminalSafe.escape("  " + e))));
         }
-        if (kind.isEmpty() || kind.equals("mcp")) {
-            out.println("MCP servers:");
-            List<String> m = session.describeMcp();
-            if (m.isEmpty()) {
-                out.println("  none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json");
+        out.flush();
+    }
+
+    /**
+     * Spec 081: one extension in full: its name or signature in yellow, the whole description, the path, and each file as a
+     * numbered code block that {@code /copy N} copies; an MCP server's tools as a table.
+     */
+    private void extension(Session session, String kind, String name) {
+        Session.ExtensionDetail d = session.extension(kind, name);
+        if (d == null) {
+            String singular = switch (kind) {
+                case "agents" -> "custom agent";
+                case "commands" -> "command";
+                case "functions" -> "function";
+                case "hooks" -> "hook";
+                default -> "MCP server";
+            };
+            List<String> names = session.extensionNames(kind);
+            out.println("No " + singular + " " + TerminalSafe.escape(name) + "." + (names.isEmpty() ? ""
+                    : " Known: " + TerminalSafe.escape(String.join(", ", names)) + "."));
+            out.flush();
+            return;
+        }
+        String title = TerminalSafe.escape(d.title());
+        raw.println(styler.color() ? Table.YELLOW + title + Table.RESET : title);
+        out.println(TerminalSafe.escape(d.description()));
+        raw.println(styler.dim(TerminalSafe.escape(d.path())));
+        styler.reset();
+        for (Session.ExtensionFile f : d.files()) {
+            String text = f.text().endsWith("\n") ? f.text().substring(0, f.text().length() - 1) : f.text();
+            // A fence longer than any run of backticks in the file, so the file can't end the block early.
+            int longest = 2;
+            var m = java.util.regex.Pattern.compile("`+").matcher(text);
+            while (m.find()) {
+                longest = Math.max(longest, m.group().length());
             }
-            m.forEach(l -> out.println(l.startsWith("  ") ? l : "  " + l));
+            String fence = "`".repeat(longest + 1);
+            out.println();
+            out.println(TerminalSafe.escape(f.name()) + ":");
+            raw.println(styler.line(fence + f.lang()));
+            for (String l : text.split("\n", -1)) {
+                raw.println(styler.line(l));
+            }
+            raw.println(styler.line(fence));
         }
+        if (!d.tools().isEmpty()) {
+            int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
+            Table.render(List.of("Tool", "Description"), d.tools(), width, styler.color()).forEach(raw::println);
+        }
+        out.flush();
     }
 
     private void agents(Session session, String name) {

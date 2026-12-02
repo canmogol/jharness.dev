@@ -124,6 +124,7 @@ Last updated: 2026-12-02
 | D-111 | TUI output fixes: a background line never flushes the main reply's partial line; every thread's partial line ends at a turn's end, and output goes above the prompt whenever it reads; the status line counts `waiting for the model Ns` and `working Ns`, painted in order; the screen is cleared at start (supersedes that part of D-091) | Accepted |
 | D-112 | Functions the model writes: `NAME.js` in `~/.jharness/functions/` or a trusted project's `.jharness/functions/`, in every block of every agent as `fn.NAME`, run on first use; `api.functions`, `saveFunction`, `deleteFunction`; a project save is decided like a write, a user save always asks; commands stay the user's; also `api.stat`, `api.moveFile`, request objects for file methods, `{functions\|commands, errors}` lists | Accepted |
 | D-113 | Agents the model writes and follow-ups for subagents: `api.customAgents`, `saveAgent`, `deleteAgent` (always asked, tools only narrow); `api.messageAgent` continues an idle subagent in its own conversation, the way it started; `api.agents` says which are idle | Accepted |
+| D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
 
 ---
 
@@ -2022,6 +2023,25 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-114 — Extension tables
+
+**Decision.** Spec 081.
+
+- **Tables.** `/extensions` and `/extensions KIND` print each kind as a Markdown table of three columns: agents (Agent, Description, Where), commands (Command, Description, Where), functions (Function, Description, File), hooks (Hook, Runs on, Where), MCP servers (Server, Tools, Kind). The running agent says `running now`.
+- **Color.** The first column's cells are yellow when colors are on.
+- **Width.** The description column is cut with "…" first, down to 20 characters, then the others, so a row stays one line. Cells are escaped (D-060) and `|` is escaped.
+- **Errors.** Files that didn't load stay below the table, in red.
+- **One in full.** `/extensions KIND NAME` shows one extension: its name or signature in yellow, its whole description and path, and each file as a numbered code block that `/copy N` copies; an MCP server's tools as a table. Tab completes the names.
+- **No `!` commands.** Typing `!command` in the input doesn't run a shell command (Q125).
+
+**Why.** "I want the list as a table, maybe a Markdown table. Also, I would like the function signature to be in color (yellow). Apply this change to all the /extension lists" (user, 2026-12-02). The user also asked whether `!command` would run shell commands, and decided against it: the constitution allows no command strings (Article IV), and a second terminal does the same.
+
+**Rejected.** Wrapping long descriptions (rows of several lines are harder to scan; the files hold the whole text). Box-drawing tables (a Markdown table can be pasted into notes as it is).
+
+**Source.** User request and decision, 2026-12-02. Specifying 081-extension-tables. Follows D-060, D-102, D-112.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2151,6 +2171,8 @@ Questions raised during design, the answers given, and why each mattered.
 | Q121 | How does the model reuse code it wrote, and compose it? | Functions it saves as files, in every block as `fn.NAME`, returning plain values so they chain; a project save is decided like a write, a user save always asks; commands stay the user's | The model wrote the same code in every turn and session | D-112 |
 | Q122 | Would objects instead of JSON strings make the api faster, and what else does it lack? | No: the string crosses the isolate boundary either way, so objects would only move the parse; a later spec may return objects for shorter code. Added: `api.stat`, `api.moveFile`, one request object per file method, lists apart from their errors | Review of PR #144 | D-112 |
 | Q123 | Can the model write custom agents, and reuse finished subagents? | Yes: `api.saveAgent`, `deleteAgent` and `customAgents`, always asked, with tools that only narrow; `api.messageAgent` gives an idle subagent a follow-up in its own conversation | The model always spawned fresh subagents and couldn't keep a role | D-113 |
+| Q124 | How should `/extensions` show long lists? | As a Markdown table per kind, the name in yellow, descriptions cut to fit | Long lines were hard to scan | D-114 |
+| Q125 | Should `!command` in the input run a shell command? | No: the constitution allows no command strings (Article IV), and a second terminal does the same | The user asked, then decided against it | D-114 |
 
 ---
 

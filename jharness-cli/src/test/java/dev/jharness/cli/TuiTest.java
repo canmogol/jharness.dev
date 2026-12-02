@@ -1200,7 +1200,7 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("· agent reviewer ·"), sc);
-        assertTrue(sc.contains("  default  the built-in agent") && sc.contains("* reviewer  (user) reviews"), sc);
+        assertTrue(sc.contains("| default  | the built-in agent | built in") && sc.contains("| reviewer | reviews") && sc.contains("user, running now"), sc);
     }
 
     /** Spec 079, AC-06: /extensions functions lists the agent's functions and the files that didn't load. */
@@ -1218,10 +1218,41 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("Functions (the agent's code calls fn.NAME):"), sc);
-        assertTrue(sc.contains("  fn.files(glob) — The files that match a glob.  (~/.jharness/functions/files.js)"), sc);
+        assertTrue(sc.contains("| Function       | Description                  | File                           |"), sc);
+        assertTrue(sc.contains("| fn.files(glob) | The files that match a glob. | ~/.jharness/functions/files.js |"), sc);
         assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
         assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|hooks|mcp]"), sc);
         assertFalse(sc.contains("Hooks:"), "one kind only: " + sc);
+    }
+
+    /** Spec 081: /extensions KIND NAME shows one extension whole, each file as a code block /copy can take; Tab offers the names. */
+    @Test
+    void extensionsShowsOneInFull() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-one"));
+        Path home = tmp.resolve("home-one");
+        Path fd = Files.createDirectories(home.resolve(".jharness/functions"));
+        String longText = "Numbered lines of a file as an array, 80 lines from line 1 by default; the last item says how to continue.";
+        Files.writeString(fd.resolve("show.js"), "// " + longText + "\nfunction show(path, from, to) {\n  return ['```', path];\n}\n");
+        Path ad = Files.createDirectories(home.resolve(".jharness/agents/reviewer"));
+        Files.writeString(ad.resolve("agent.json"), "{\"description\":\"reviews\"}");
+        Files.writeString(ad.resolve("prompt.md"), "Be strict.\n");
+        Path cd = Files.createDirectories(home.resolve(".jharness/commands"));
+        Files.writeString(cd.resolve("hi.md"), "Say hi to $ARGUMENTS.\n");
+        Tui tui = new Tui(terminal("/extensions functions fn.show\n/extensions agents reviewer\n/extensions commands /c-hi\n/extensions functions nope\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            assertEquals(List.of("show"), Tui.argChoices("/extensions", List.of("functions"), session));
+            assertEquals(List.of("reviewer"), Tui.argChoices("/extensions", List.of("agents"), session));
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("fn.show(path, from, to)\n" + longText + "\n~/.jharness/functions/show.js"), "the whole description: " + sc);
+        assertTrue(sc.contains("show.js:\n````js\n// " + longText + "\nfunction show(path, from, to) {\n  return ['```', path];\n}\n````"),
+                "the file whole, in a fence its own backticks can't close: " + sc);
+        assertTrue(sc.contains("agent.json:\n```json\n{\"description\":\"reviews\"}\n```") && sc.contains("prompt.md:\n```markdown\nBe strict.\n```"), sc);
+        assertTrue(sc.contains("/c-hi\n") && sc.contains("Say hi to $ARGUMENTS."), sc);
+        assertTrue(sc.contains("No function nope. Known: show."), sc);
+        assertEquals(4, tui.codeBlocks(), "each file is a numbered block for /copy");
     }
 
     @Test

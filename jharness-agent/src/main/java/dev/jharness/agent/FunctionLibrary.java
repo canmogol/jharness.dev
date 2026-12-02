@@ -30,11 +30,16 @@ public final class FunctionLibrary {
     /** One loaded function. {@code signature} is its {@code function NAME(…)} line. */
     public record Function(String name, String scope, String description, String signature, Path file, String code) {
 
-        /** How the system prompt and {@code /extensions} show it: {@code fn.files(glob) — Lists files}. */
+        /** How the system prompt shows it: {@code fn.files(glob) — Lists files}. */
         public String line() {
+            return call() + " — " + description;
+        }
+
+        /** Spec 081: the call, {@code fn.files(glob)}. */
+        public String call() {
             String params = signature.substring(signature.indexOf('('));
             int close = params.indexOf(')');
-            return "fn." + name + (close >= 0 ? params.substring(0, close + 1) : "()") + " — " + description;
+            return "fn." + name + (close >= 0 ? params.substring(0, close + 1) : "()");
         }
 
         /** The path as the model and the user see it. */
