@@ -84,6 +84,13 @@ public final class RuleChecks {
                 boolean delete = folder || api.equals("deleteFile");
                 return files(path, folder, delete, text, words);
             }
+            case "moveFile" -> {
+                // Spec 079: the source is checked as a delete, the target as a write.
+                String from = d.path("from").asText("");
+                String to = d.path("path").asText("");
+                Optional<Match> m = from.isEmpty() ? Optional.empty() : files(from, false, true, text, words);
+                return m.isPresent() || to.isEmpty() ? m : files(to, false, false, text, words);
+            }
             case "git" -> {
                 if (!d.path("op").asText().equals("push")) {
                     return Optional.empty();

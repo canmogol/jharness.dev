@@ -123,7 +123,7 @@ class ModesAndCommandsTest {
     void theModelWritesCommands() throws Exception {
         try (Session s = open("{\"permissions\":{\"mode\":\"auto\"}}", true, null,
                 js("api.saveCommand({name: 'review', text: '---\\ndescription: review it\\n---\\nReview $ARGUMENTS.'})"),
-                js("JSON.stringify(JSON.parse(api.commands()).map(c => c.command + ':' + c.source))"),
+                js("const l = JSON.parse(api.commands());\nJSON.stringify(l.commands.map(c => c.command + ':' + c.source)) + ' errors ' + l.errors.length"),
                 js("api.saveCommand({name: 'c-hi', text: 'function run(a) { return {print: \"hi \" + a}; }', kind: 'js', scope: 'user'})"),
                 js("const out = [];\nfor (const q of [{name: 'Bad', text: 'x'}, {name: 'x', text: ''}, {name: 'x', text: 'x', kind: 'py'},"
                         + " {name: 'x', text: 'x', scope: 'team'}, {name: 'broken', text: 'function run( {', kind: 'js'}, {name: 'x', text: 'y', extra: 1}]) {\n"
@@ -135,7 +135,7 @@ class ModesAndCommandsTest {
             assertEquals(Operation.Kind.CONFIG, asked.getFirst().kind(), "auto mode still asked");
             assertTrue(asked.getFirst().detail().path("text").asText().contains("Review $ARGUMENTS."), "the question shows the text");
             assertEquals(".jharness/commands/review.md", asked.getFirst().detail().path("path").asText());
-            assertTrue(resultOf(2).contains("/c-review:project"), "listed at once: " + resultOf(2));
+            assertTrue(resultOf(2).contains("/c-review:project") && resultOf(2).contains("errors 0"), "listed at once: " + resultOf(2));
             assertTrue(Files.exists(home.resolve(".jharness/commands/hi.js")), "c- is dropped from the name");
             assertEquals("hi Bob", s.commands().run("hi", "Bob").print());
             String bad = resultOf(4);
@@ -166,6 +166,22 @@ class ModesAndCommandsTest {
             s.loop().turn("plan", d -> {});
             assertTrue(resultOf(3).contains("plan mode"), resultOf(3));
             assertTrue(asked.isEmpty());
+        }
+    }
+
+    /** Spec 079: a JS command's first-line comment describes it; a delete without a scope finds the user's command. */
+    @Test
+    void commentDescriptionsAndDeleteScope() throws Exception {
+        home = Files.createDirectories(tmp.resolve("home"));
+        Path d = Files.createDirectories(home.resolve(".jharness/commands"));
+        Files.writeString(d.resolve("changed.js"), "// List the changed files.\nfunction run() { return {print: 'x'}; }\n");
+        Files.writeString(d.resolve("both.js"), "// Not this one.\nconst description = 'The const wins';\nfunction run() {}\n");
+        try (Session s = open("{\"permissions\":{\"mode\":\"auto\"}}", true, null, js("api.deleteCommand('changed')"), "done")) {
+            assertEquals("List the changed files.", s.commands().get("changed").description());
+            assertEquals("The const wins", s.commands().get("both").description());
+            s.loop().turn("go", x -> {});
+            assertTrue(resultOf(1).contains("\"change\":\"deleted\""), resultOf(1));
+            assertFalse(Files.exists(d.resolve("changed.js")));
         }
     }
 

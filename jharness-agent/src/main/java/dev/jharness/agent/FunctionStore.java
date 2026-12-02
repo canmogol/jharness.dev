@@ -77,11 +77,13 @@ final class FunctionStore {
 
     /** {@code api.functions()} (AC-03). */
     String list() {
-        var a = Json.array();
+        var o = Json.object();
+        var a = o.putArray("functions");
         library.functions().values().forEach(f -> a.addObject().put("name", f.name()).put("scope", f.scope()).put("description", f.description())
                 .put("signature", f.signature()).put("path", f.shown()));
-        library.errors().forEach((f, e) -> a.addObject().put("path", f).put("error", e));
-        return Json.write(a);
+        var e = o.putArray("errors");
+        library.errors().forEach((f, why) -> e.addObject().put("path", f).put("error", why));
+        return Json.write(o);
     }
 
     /** Checks a save or delete request; throws {@link IllegalArgumentException} for a bad one. */
@@ -109,7 +111,7 @@ final class FunctionStore {
         if (!FunctionLibrary.NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("\"name\" is a lower-case letter, then letters and digits, at most 40 (it becomes fn.NAME)");
         }
-        String scope = q.path("scope").asText("project");
+        String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -126,7 +128,7 @@ final class FunctionStore {
         String shown = (scope.equals("user") ? "~/.jharness/functions/" : ".jharness/functions/") + name + ".js";
         if (delete) {
             if (before == null) {
-                throw new IllegalArgumentException("there is no " + scope + " function " + name);
+                throw new IllegalArgumentException("there is no " + (q.has("scope") ? scope + " " : "") + "function " + name);
             }
             return new Change(f, name, scope, null, before, "delete fn." + name + " (" + shown + ")");
         }
@@ -192,6 +194,17 @@ final class FunctionStore {
             r.put("error", err);
         }
         return Json.write(r);
+    }
+
+    /** A delete without a scope finds the function: the project's first, as it hides the user's. */
+    private String deleteScope(String name) {
+        if (trusted && Files.isRegularFile(FunctionLibrary.projectFolder(workspace).resolve(name + ".js"), LinkOption.NOFOLLOW_LINKS)) {
+            return "project";
+        }
+        if (Files.isRegularFile(FunctionLibrary.userFolder(home).resolve(name + ".js"), LinkOption.NOFOLLOW_LINKS)) {
+            return "user";
+        }
+        return trusted ? "project" : "user";
     }
 
     private static String read(Path f) {

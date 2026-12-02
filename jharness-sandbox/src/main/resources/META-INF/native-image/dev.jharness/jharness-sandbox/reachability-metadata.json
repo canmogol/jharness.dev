@@ -144,6 +144,19 @@
           ]
         },
         {
+          "name": "stat",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "moveFile",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.String"
+          ]
+        },
+        {
           "name": "fetch",
           "parameterTypes": [
             "java.lang.String"

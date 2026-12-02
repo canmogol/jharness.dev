@@ -65,10 +65,10 @@ function diffOf(path) {
 
 A command is a file named after the command, and you type it as `/c-NAME`: `review.md` is `/c-review`. The prefix keeps your commands apart from the built-in ones, so any name works. `/extensions commands` lists them, `/c-` and Tab completes them, and `jharness -p "/c-NAME args"` runs one headless.
 
-The agent can write commands for you: ask it, and it calls `api.saveCommand({name, text, kind, scope})`. You always see the whole file and answer yes or no; no mode or saved rule skips the question. It saves to the project's `.jharness/commands/` (only in a trusted project) or, with `scope: "user"`, to `~/.jharness/commands/`. `api.commands()` lists them and `api.deleteCommand(name)` removes one, after your yes. Hooks, tool definitions, custom agents and settings stay out of the agent's reach.
+The agent can write commands for you: ask it, and it calls `api.saveCommand({name, text, kind, scope})`. You always see the whole file and answer yes or no; no mode or saved rule skips the question. It saves to the project's `.jharness/commands/` (only in a trusted project) or, with `scope: "user"`, to `~/.jharness/commands/`. `api.commands()` lists them (`{commands, errors}`, the errors being files that didn't load) and `api.deleteCommand(name)` removes one, after your yes; without a `scope` it finds the command in the project or your folder. Hooks, tool definitions, custom agents and settings stay out of the agent's reach.
 
 - **`NAME.md`** is a prompt. `$ARGUMENTS` becomes what you type after `/NAME`. Front matter may give a `description` and `args: a, b, c`, the choices Tab offers.
-- **`NAME.js`** defines `run(args)`. It may call the `api` first and returns a prompt string, `{prompt}`, `{print: text}` (shown, not sent) or nothing. `const description` and `const args = [...]` work like the front matter.
+- **`NAME.js`** defines `run(args)`. It may call the `api` first and returns a prompt string, `{prompt}`, `{print: text}` (shown, not sent) or nothing. A first-line `//` comment describes it, as for [functions](#functions); `const description = "…"` does too and wins when both are there. `const args = [...]` works like the front matter.
 
 <!-- file: examples/.jharness/commands/review.md -->
 ```markdown
@@ -95,7 +95,7 @@ function run(args) {
 
 ## Functions
 
-Functions are code the agent writes once and reuses. Commands are yours; functions are the agent's. It saves one with `api.saveFunction({name, description, code, scope})`, and from the next block on, every block of the main agent and of every subagent can call it as `fn.NAME(...)`, in this session and later ones. The system prompt lists them, so the agent knows what it already has. `/extensions functions` lists them for you.
+Functions are code the agent writes once and reuses. Commands are yours; functions are the agent's. It saves one with `api.saveFunction({name, description, code, scope})` (`api.functions()` lists them as `{functions, errors}`, and `api.deleteFunction(name)` finds one in the project or your folder), and from the next block on, every block of the main agent and of every subagent can call it as `fn.NAME(...)`, in this session and later ones. The system prompt lists them, so the agent knows what it already has. `/extensions functions` lists them for you.
 
 - **A file per function.** `NAME.js`: the first line is a `//` comment that says what it does, the rest declares `function NAME(...)`. Names are a lower-case letter, then letters and digits. At most 16 KB a file and 50 functions; `/extensions functions` lists files that don't load, with the reason.
 - **Who decides.** A project function (`.jharness/functions/`, the default, only in a trusted project) is decided like a file write: `accept-edits` and `auto` allow it, `ask` shows you the diff. A user function (`scope: "user"`, `~/.jharness/functions/`) works in every project, so it always asks, as commands do. Before you're asked, the code runs once with every change refused, to check that it loads.

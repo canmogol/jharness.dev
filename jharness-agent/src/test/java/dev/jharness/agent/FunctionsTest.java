@@ -59,7 +59,7 @@ class FunctionsTest {
                 js("api.saveFunction({name: 'sizes', description: 'Each file and its length.', "
                         + "code: 'function sizes(paths) { return paths.map(p => ({path: p, chars: api.readFile(p).length})); }'})"),
                 js("fn.sizes(fn.txtFiles()).filter(x => x.chars > 2).map(x => x.path).sort().slice(0, 5).join(',')"),
-                js("JSON.parse(api.functions()).map(f => f.name + ' ' + f.scope + ' ' + f.signature + ' — ' + f.description).join('\\n')"),
+                js("JSON.parse(api.functions()).functions.map(f => f.name + ' ' + f.scope + ' ' + f.signature + ' — ' + f.description).join('\\n')"),
                 js("api.deleteFunction('sizes')"),
                 js("('sizes' in fn) + ' ' + Object.keys(fn).join(',') + ' ' + (() => { try { return fn.sizes(); } catch (e) { return e.message; } })()"),
                 "done")) {
@@ -140,7 +140,7 @@ class FunctionsTest {
             assertTrue(bad.contains("lower-case letter") && bad.contains("\"description\" is one line") && bad.contains("doesn't declare function x")
                     && bad.contains("wouldn't load") && bad.contains("project or user") && bad.contains("unknown field \"extra\"")
                     && bad.contains("larger than 16 KB"), bad);
-            assertTrue(resultOf(2).contains("there is no project function nothing"), resultOf(2));
+            assertTrue(resultOf(2).contains("there is no function nothing"), resultOf(2));
             assertTrue(asked.isEmpty(), "nothing asked for bad requests: " + asked);
         }
         answer = Prompter.Answer.DENY;
@@ -161,6 +161,20 @@ class FunctionsTest {
             assertTrue(resultOf(1).contains("plan mode"), resultOf(1));
             assertTrue(asked.isEmpty(), "plan mode refuses without asking");
             assertFalse(Files.exists(ws.resolve(".jharness/functions/b.js")));
+        }
+    }
+
+    /** AC-04: a delete without a scope finds the function where it is; the user's asks as config. */
+    @Test
+    void deleteFindsTheScope() throws Exception {
+        home = Files.createDirectories(tmp.resolve("home"));
+        write(home.resolve(".jharness/functions/hi.js"), "// Says hi.\nfunction hi() { return 'hi'; }\n");
+        try (Session s = open("{\"permissions\":{\"mode\":\"auto\"}}", true, js("api.deleteFunction({name: 'hi'})"),
+                js("try { api.deleteFunction('hi') } catch (e) { e.message }"), "done")) {
+            s.loop().turn("go", d -> {});
+            assertTrue(resultOf(1).contains("\"change\":\"deleted\"") && resultOf(1).contains("~/.jharness/functions/hi.js"), resultOf(1));
+            assertEquals(Operation.Kind.CONFIG, asked.getFirst().kind());
+            assertTrue(resultOf(2).contains("there is no function hi"), resultOf(2));
         }
     }
 
@@ -195,13 +209,14 @@ class FunctionsTest {
         try (Session s = open("{}", true,
                 js("[typeof globalThis.ranLazy, fn.who(), fn.lazy(), typeof globalThis.ranLazy].join(' ')"),
                 js("try { fn.broken() } catch (e) { e.message }"),
-                js("JSON.parse(api.functions()).filter(f => f.error).map(f => f.path + ': ' + f.error).join('\\n')"),
+                js("const l = JSON.parse(api.functions());\nl.errors.map(f => f.path + ': ' + f.error).join('\\n') + '\\nloaded ' + l.functions.map(f => f.name).join(',')"),
                 "done")) {
             s.loop().turn("go", d -> {});
             assertTrue(resultOf(1).contains("undefined project ran boolean"), "lazy, and the project's who: " + resultOf(1));
             assertTrue(resultOf(2).contains("fn.broken failed to load"), resultOf(2));
             String errors = resultOf(3);
             assertTrue(errors.contains("noDescription.js: the first line must be a // comment") && errors.contains("big.js: is larger than 16 KB"), errors);
+            assertTrue(errors.contains("loaded broken,lazy,who"), "errors apart from the functions: " + errors);
             assertTrue(s.functions().describe().stream().anyMatch(l -> l.contains("fn.who() — Who wrote it.  (.jharness/functions/who.js)")),
                     s.functions().describe().toString());
         }

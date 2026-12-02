@@ -42,14 +42,33 @@ public final class AgentIsolate implements AutoCloseable {
               };
               const s = (v) => (v === undefined || v === null) ? undefined : (typeof v === 'string' ? v : JSON.stringify(v));
               const t = (v) => v === undefined ? undefined : String(v);
+              // Spec 079: each file method also takes one request object; a field it doesn't know is an error.
+              const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+              const only = (v, keys) => {
+                for (const k of Object.keys(v)) {
+                  if (!keys.includes(k)) throw new Error('unknown field "' + k + '"; expected ' + keys.join(', '));
+                }
+                return v;
+              };
+              const part = (v) => {
+                const c = {};
+                for (const k of Object.keys(v)) if (k !== 'path') c[k] = v[k];
+                return Object.keys(c).length ? s(c) : undefined;
+              };
               const api = Object.freeze({
                 readContext: () => call('readContext', []),
-                readFile: (path, opts) => call('readFile', [t(path), s(opts)]),
-                readBytes: (path, opts) => call('readBytes', [t(path), s(opts)]),
-                writeFile: (path, content) => call('writeFile', [t(path), t(content)]),
-                editFile: (path, oldText, newText) => call('editFile', [t(path), t(oldText), t(newText)]),
-                deleteFile: (path) => call('deleteFile', [t(path)]),
-                deleteFolder: (path) => call('deleteFolder', [t(path)]),
+                readFile: (path, opts) => obj(path) ? call('readFile', [t(path.path), part(path)]) : call('readFile', [t(path), s(opts)]),
+                readBytes: (path, opts) => obj(path) ? call('readBytes', [t(path.path), part(path)]) : call('readBytes', [t(path), s(opts)]),
+                writeFile: (path, content) => obj(path) ? call('writeFile', [t(only(path, ['path', 'content']).path), t(path.content)])
+                    : call('writeFile', [t(path), t(content)]),
+                editFile: (path, oldText, newText) => obj(path)
+                    ? call('editFile', [t(only(path, ['path', 'oldText', 'newText']).path), t(path.oldText), t(path.newText)])
+                    : call('editFile', [t(path), t(oldText), t(newText)]),
+                deleteFile: (path) => call('deleteFile', [t(obj(path) ? only(path, ['path']).path : path)]),
+                deleteFolder: (path) => call('deleteFolder', [t(obj(path) ? only(path, ['path']).path : path)]),
+                moveFile: (from, to) => obj(from) ? call('moveFile', [t(only(from, ['from', 'to']).from), t(from.to)])
+                    : call('moveFile', [t(from), t(to)]),
+                stat: (path) => call('stat', [t(obj(path) ? only(path, ['path']).path : path)]),
                 listFiles: (q) => call('listFiles', [s(q)]),
                 grep: (q) => call('grep', [s(q)]),
                 git: (q) => call('git', [s(q)]),
@@ -73,7 +92,7 @@ public final class AgentIsolate implements AutoCloseable {
                 // Removed in spec 054 (D-087): a turn never waits for a subagent; its reply starts a new turn.
                 waitAgent: () => { throw new Error("api.waitAgent was removed: end your turn instead; a background subagent's reply starts a new turn of yours when it finishes, and the user answers its questions"); },
                 agents: () => call('agents', []),
-                stopAgent: (name) => call('stopAgent', [t(name)]),
+                stopAgent: (name) => call('stopAgent', [t(obj(name) ? only(name, ['name']).name : name)]),
               });
               const text = (v) => v === undefined ? null : (typeof v === 'string' ? v : JSON.stringify(v));
               return [api, text];

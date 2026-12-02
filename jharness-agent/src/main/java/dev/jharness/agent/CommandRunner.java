@@ -27,7 +27,8 @@ import dev.jharness.sandbox.RunResult;
  * Slash commands (spec 035, D-074): {@code NAME.md} prompt templates and {@code NAME.js} commands in
  * {@code ~/.jharness/commands/} and, in a trusted project, {@code .jharness/commands/}. A template's text,
  * with {@code $ARGUMENTS} replaced, becomes the prompt. A JS command's {@code run(args)} returns a prompt
- * string, {@code {prompt}}, {@code {print}} or nothing; it runs in its own isolate with the subagent
+ * string, {@code {prompt}}, {@code {print}} or nothing; {@code const description} or a first-line {@code //} comment
+ * describes it (spec 079). It runs in its own isolate with the subagent
  * limits, and its {@code api} calls go through the gate and the hooks.
  */
 public final class CommandRunner {
@@ -184,8 +185,23 @@ public final class CommandRunner {
             }
             List<String> args = new ArrayList<>();
             v.get(2).forEach(a -> args.add(a.asText()));
-            return new Command(name, source, "js", f, v.get(1).asText(), text, checkArgs(args));
+            String description = v.get(1).asText();
+            if (description.isEmpty()) {
+                // Spec 079: as for functions, a first-line // comment describes the command when no const description does.
+                description = commentDescription(text);
+            }
+            return new Command(name, source, "js", f, description, text, checkArgs(args));
         }
+    }
+
+    /** The text of a first-line {@code //} comment, cut at 80 characters; empty without one. */
+    static String commentDescription(String text) {
+        String first = text.strip().lines().findFirst().orElse("").strip();
+        if (!first.startsWith("//") || first.startsWith("///")) {
+            return "";
+        }
+        String d = first.substring(2).strip();
+        return d.length() > 80 ? d.substring(0, 80) + "…" : d;
     }
 
     private AgentIsolate isolate(String name) {

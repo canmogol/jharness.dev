@@ -10,7 +10,7 @@ class SystemPromptTest {
     void containsApiExamplesRulesAndContext() {
         String p = SystemPrompt.build("{\"workspace\":\"/w\",\"git\":{\"branch\":\"main\"}}");
         assertTrue(p.contains("declare const api"), "api.d.ts");
-        assertTrue(p.contains("editFile(path: string, oldText: string, newText: string)"));
+        assertTrue(p.contains("editFile(path: string | { path: string; oldText: string; newText: string }, oldText?: string, newText?: string)"));
         assertTrue(p.contains("api.git({op: \"commit\""), "examples");
         assertTrue(p.contains("One `js` block per reply"), "rules");
         assertTrue(p.contains("reply without any code block"), "rules");

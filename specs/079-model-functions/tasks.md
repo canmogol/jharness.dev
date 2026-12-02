@@ -9,6 +9,9 @@ Spec: `spec.md` · Plan: `plan.md`
 - [x] T005 `function.changed` in `EventTypes` and `LogFormat`; `/extensions functions`; `TuiTest` (AC-06)
 - [x] T006 Examples and `FunctionsTest.theExamplesChain`; `DocsTest` quotes (AC-07)
 - [x] T007 Extensions, api reference, user guide, tech-stack, D-112, Q121, roadmap (AC-08)
+- [x] T008 `api.stat` and `api.moveFile`; saved rules and rule checks for moves; `FileCallsTest`, `ProjectRulesMoveTest`, `RuleChecksTest.moves` (AC-09)
+- [x] T009 Request objects in the shim; `FileCallsTest.requestObjects` (AC-10)
+- [x] T010 `{functions, errors}`, `{commands, errors}`, `FunctionRef`, `CommandRef`, found delete scopes, comment descriptions for JS commands; `FunctionsTest`, `ModesAndCommandsTest` (AC-11)
 
 ## Traceability
 
@@ -22,3 +25,6 @@ Spec: `spec.md` · Plan: `plan.md`
 | AC-06 | T005 |
 | AC-07 | T006 |
 | AC-08 | T007 |
+| AC-09 | T008 |
+| AC-10 | T009 |
+| AC-11 | T010 |

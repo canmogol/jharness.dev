@@ -30,12 +30,16 @@ The model acts by writing JavaScript, but nothing it writes outlives the block: 
 | AC-06 | Each change publishes `function.changed` (`name`, `scope`, `change`). `/extensions functions` lists the functions and the files that didn't load. A custom agent's `tools` list can name `functions`, `saveFunction` and `deleteFunction`. |
 | AC-07 | `examples/.jharness/functions/` has `files`, `matches` and `lines` (the api's file list, grep matches and a file's lines as plain values); a test loads them and chains them with array methods, as `docs/extensions.md` shows. |
 | AC-08 | Docs are updated: extensions (a Functions section), api reference, user guide, tech-stack limits, D-112, Q121, roadmap. |
+| AC-09 | `api.stat(path)` returns `path`, `exists`, `type` (`file`, `folder`, `link`, `other` or null), `bytes` for a file and `modified`; it is a read, and a missing path is a result, not an error. `api.moveFile(from, to)` moves or renames one file of at most the undo limit: the source is checked as a delete and the target as a write, the target must not exist, and the question shows `move FROM to TO (N bytes)`. It is a `WRITE`: modes decide it like a write; saved rules allow it only when they allow writing both paths, and an "always" saves no rule. `/undo` brings both paths back; `file.changed` is published for each, the source's with `movedTo`. The rule checks check the source as a delete and the target as a write. |
+| AC-10 | Each file method also takes one request object: `readFile({path, fromLine, lines})`, `readBytes({path, …})`, `writeFile({path, content})`, `editFile({path, oldText, newText})`, `deleteFile({path})`, `deleteFolder({path})`, `moveFile({from, to})`, `stat({path})`, `stopAgent({name})`. An unknown field is an error naming the fields it takes. The old forms still work. |
+| AC-11 | `api.functions()` returns `{functions, errors}` and `api.commands()` returns `{commands, errors}`, the errors being files that didn't load (`path`, `error`). `deleteFunction` and `deleteCommand` take a `FunctionRef` or `CommandRef` (`{name, scope?}`) or a name; without a scope they find the file in the project, then in the user's folder. A JS command's first-line `//` comment describes it when no `const description` does. |
 
 ## Out of scope
 
 - **Running commands from the model.** Commands stay the user's (the user's decision).
 - **Agents the model writes, and continuing subagents.** Spec 080.
-- **An api that returns objects instead of JSON strings.** It would change every call the model already knows (D-005); functions return values instead. A roadmap item.
+- **An api that returns objects instead of JSON strings.** It would change every call the model already knows (D-005); functions return values instead. A roadmap item. It wouldn't be faster: the value crosses the isolate boundary as a string either way, and the parse moves from the model's code into the shim.
+- **Continuing a finished subagent.** Spec 080.
 - **Sharing functions between projects other than through the user's folder,** and versions or tests for functions.
 - **Undo for a saved function.** As for commands: a project function shows its diff when asked; the file is in the project's git.
 
@@ -46,4 +50,4 @@ The model acts by writing JavaScript, but nothing it writes outlives the block: 
 
 ## Open questions
 
-None. The user asked for reusable, composable functions on 2026-12-02, chose commands for users only, the split into 079 and 080, and project saves decided like a file write.
+None. The user asked for reusable, composable functions on 2026-12-02, chose commands for users only, the split into 079 and 080, and project saves decided like a file write. In the review of PR #144 the user asked for AC-09 to AC-11: the missing file calls, one request object per method, lists apart from their errors, named refs with a found scope, and comment descriptions for JS commands.

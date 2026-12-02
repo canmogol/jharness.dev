@@ -126,7 +126,7 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
 ## Files, undo and clear
 
 - **Reads.** `api.readFile` reads whole UTF-8 files up to 1 MB, or a part: `{fromLine, lines}` or `{offset, length}`. `api.readBytes` reads any file, binary too, as base64, hex or text in a charset, at most 1 MB per call.
-- **Writes and deletes.** `api.writeFile`, `api.editFile` and `api.deleteFile` are edits. `api.deleteFolder` always asks, even in `accept-edits`, unless you answered "always" for that folder or the mode is `auto`; the question says how many files go and lists the first 20. JHarness refuses, even if you approve:
+- **Writes and deletes.** `api.writeFile`, `api.editFile`, `api.deleteFile` and `api.moveFile` are edits; a move needs both paths, and an "always" for one saves no rule, so the next move asks again. `api.deleteFolder` always asks, even in `accept-edits`, unless you answered "always" for that folder or the mode is `auto`; the question says how many files go and lists the first 20. JHarness refuses, even if you approve:
   - the workspace itself, `.git`, `.jharness` and mounted folders;
   - paths outside the workspace and files on the deny list;
   - folders holding a denied file, a link, a file over 10 MB or more than 1,000 files.
