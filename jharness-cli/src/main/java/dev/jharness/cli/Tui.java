@@ -51,7 +51,7 @@ final class Tui {
               /events         show the event level and the session log file
               /events LEVEL   show none, steps or all events
               /exit           quit (also /quit, /q, or Ctrl-D)
-              /extensions [KIND]  list custom agents, commands (/c-NAME), hooks and MCP servers, or one kind
+              /extensions [KIND]  list custom agents, commands (/c-NAME), functions (fn.NAME), hooks and MCP servers, or one kind
               /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
@@ -249,7 +249,7 @@ final class Tui {
                 return n == 0 ? MODES : List.of();
             }
             case "/extensions" -> {
-                return n == 0 ? List.of("agents", "commands", "hooks", "mcp") : List.of();
+                return n == 0 ? List.of("agents", "commands", "functions", "hooks", "mcp") : List.of();
             }
             case "/switch" -> {
                 return n == 0 ? java.util.stream.Stream.concat(java.util.stream.Stream.of("main"), subagentNames(s).stream()).toList() : List.of();
@@ -1749,8 +1749,8 @@ final class Tui {
 
     /** {@code /extensions [KIND]} (spec 069): custom agents, commands, hooks and MCP servers. */
     private void extensions(Session session, String kind) {
-        if (!kind.isEmpty() && !List.of("agents", "commands", "hooks", "mcp").contains(kind)) {
-            out.println("Usage: /extensions [agents|commands|hooks|mcp]");
+        if (!kind.isEmpty() && !List.of("agents", "commands", "functions", "hooks", "mcp").contains(kind)) {
+            out.println("Usage: /extensions [agents|commands|functions|hooks|mcp]");
             return;
         }
         if (kind.isEmpty() || kind.equals("agents")) {
@@ -1772,6 +1772,17 @@ final class Tui {
             }
             c.forEach(out::println);
             runner.errors().forEach((f, err) -> raw.println(styler.error(TerminalSafe.escape("  " + f + ": " + err))));
+        }
+        if ((kind.isEmpty() || kind.equals("functions")) && session.functions() != null) {
+            // Spec 079: the functions the agent wrote, which its code calls as fn.NAME.
+            out.println("Functions (the agent's code calls fn.NAME):");
+            var lib = session.functions();
+            List<String> f = lib.describe();
+            if (f.isEmpty()) {
+                out.println("  none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/");
+            }
+            f.forEach(l -> out.println(TerminalSafe.escape(l)));
+            lib.errors().forEach((file, err) -> raw.println(styler.error(TerminalSafe.escape("  " + file + ": " + err))));
         }
         if (kind.isEmpty() || kind.equals("hooks")) {
             out.println("Hooks:");

@@ -13,9 +13,11 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`readContext()`](#readcontext) | Workspace root, OS, date, git branch and the top-level files. |
 | [`readFile(path, part?)`](#readfile) | UTF-8 text of a file, up to 1 MB. |
 | [`readBytes(path, options?)`](#readbytes) | Any file's bytes, binary too: {offset, length} (at most 1 MB per call, default from 0) as base64 (the default), hex, or text in a charset such as "ISO-8859-1", "windows-1252" or "UTF-16LE". |
-| [`writeFile(path, content)`](#writefile) | Creates or replaces a file in the workspace; creates missing folders. |
-| [`editFile(path, oldText, newText)`](#editfile) | Replaces oldText, which must occur exactly once, with newText. |
+| [`writeFile(path, content?)`](#writefile) | Creates or replaces a file in the workspace; creates missing folders. |
+| [`editFile(path, oldText?, newText?)`](#editfile) | Replaces oldText, which must occur exactly once, with newText. |
 | [`deleteFile(path)`](#deletefile) | Deletes one file in the workspace. |
+| [`moveFile(from, to?)`](#movefile) | Moves or renames one file; the target must not exist. |
+| [`stat(path)`](#stat) | Whether a path exists, and its type, size and time; never fails for a missing path. |
 | [`deleteFolder(path)`](#deletefolder) | Deletes a folder and everything in it. |
 | [`listFiles(query?)`](#listfiles) | Lists files, skipping hidden and git-ignored ones. |
 | [`grep(query)`](#grep) | Searches file contents line by line. |
@@ -35,6 +37,9 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`commands()`](#commands) | The user's slash commands. |
 | [`saveCommand(request)`](#savecommand) | Creates or replaces a slash command. |
 | [`deleteCommand(request)`](#deletecommand) | Deletes a slash command, by name or {name, scope}. |
+| [`functions()`](#functions) | Your saved functions, which every block has as fn.NAME(...). |
+| [`saveFunction(request)`](#savefunction) | Saves code you'll reuse as fn.NAME, in this and later sessions; replaces one with the same name. |
+| [`deleteFunction(request)`](#deletefunction) | Deletes a saved function, by name or {name, scope}; decided as saveFunction. |
 | [`emit(event)`](#emit) | Records an event in the session log; returns its id. |
 
 ### readContext
@@ -50,57 +55,77 @@ Types: [`ContextJson`](#contextjson)
 ### readFile
 
 ```ts
-api.readFile(path: string, part?: ReadPart): string
+api.readFile(path: string | ReadFileRequest, part?: ReadPart): string
 ```
 
 UTF-8 text of a file, up to 1 MB. For a larger file, read a part: {fromLine, lines} (1-based, whole lines; an empty string past the end) or {offset, length} (bytes, cut to whole characters). At most 1 MB per call.
 
-Types: [`ReadPart`](#readpart)
+Types: [`ReadFileRequest`](#readfilerequest), [`ReadPart`](#readpart)
 
 ### readBytes
 
 ```ts
-api.readBytes(path: string, options?: ReadBytesOptions): BytesJson
+api.readBytes(path: string | ReadBytesRequest, options?: ReadBytesOptions): BytesJson
 ```
 
 Any file's bytes, binary too: {offset, length} (at most 1 MB per call, default from 0) as base64 (the default), hex, or text in a charset such as "ISO-8859-1", "windows-1252" or "UTF-16LE". Go on from nextOffset until eof.
 
-Types: [`ReadBytesOptions`](#readbytesoptions), [`BytesJson`](#bytesjson)
+Types: [`ReadBytesRequest`](#readbytesrequest), [`ReadBytesOptions`](#readbytesoptions), [`BytesJson`](#bytesjson)
 
 ### writeFile
 
 ```ts
-api.writeFile(path: string, content: string): WriteResultJson
+api.writeFile(path: string | { path: string; content: string }, content?: string): WriteResultJson
 ```
 
-Creates or replaces a file in the workspace; creates missing folders. Needs approval.
+Creates or replaces a file in the workspace; creates missing folders. Needs approval. Also writeFile({path, content}).
 
 Types: [`WriteResultJson`](#writeresultjson)
 
 ### editFile
 
 ```ts
-api.editFile(path: string, oldText: string, newText: string): EditResultJson
+api.editFile(path: string | { path: string; oldText: string; newText: string }, oldText?: string, newText?: string): EditResultJson
 ```
 
-Replaces oldText, which must occur exactly once, with newText. Needs approval.
+Replaces oldText, which must occur exactly once, with newText. Needs approval. Also editFile({path, oldText, newText}).
 
 Types: [`EditResultJson`](#editresultjson)
 
 ### deleteFile
 
 ```ts
-api.deleteFile(path: string): DeleteFileResultJson
+api.deleteFile(path: string | { path: string }): DeleteFileResultJson
 ```
 
 Deletes one file in the workspace. Needs approval like writeFile; /undo brings it back. Not for folders.
 
 Types: [`DeleteFileResultJson`](#deletefileresultjson)
 
+### moveFile
+
+```ts
+api.moveFile(from: string | { from: string; to: string }, to?: string): MoveResultJson
+```
+
+Moves or renames one file; the target must not exist. Needs approval like writing both paths; /undo brings both back. Also moveFile({from, to}).
+
+Types: [`MoveResultJson`](#moveresultjson)
+
+### stat
+
+```ts
+api.stat(path: string | { path: string }): StatJson
+```
+
+Whether a path exists, and its type, size and time; never fails for a missing path.
+
+Types: [`StatJson`](#statjson)
+
 ### deleteFolder
 
 ```ts
-api.deleteFolder(path: string): DeleteFolderResultJson
+api.deleteFolder(path: string | { path: string }): DeleteFolderResultJson
 ```
 
 Deletes a folder and everything in it. Always asks the user unless a saved rule or auto mode allows it. Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files, files over 10 MB or more than 1,000 files. /undo brings the files back.
@@ -220,7 +245,7 @@ Types: [`AgentsJson`](#agentsjson)
 ### stopAgent
 
 ```ts
-api.stopAgent(name: string): string
+api.stopAgent(name: string | { name: string }): string
 ```
 
 Stops a running background subagent.
@@ -278,12 +303,42 @@ Types: [`CommandRequest`](#commandrequest), [`CommandResultJson`](#commandresult
 ### deleteCommand
 
 ```ts
-api.deleteCommand(request: { name: string; scope?: "project" | "user" } | string): CommandResultJson
+api.deleteCommand(request: CommandRef | string): CommandResultJson
 ```
 
 Deletes a slash command, by name or {name, scope}. Always asks the user.
 
-Types: [`CommandResultJson`](#commandresultjson)
+Types: [`CommandRef`](#commandref), [`CommandResultJson`](#commandresultjson)
+
+### functions
+
+```ts
+api.functions(): FunctionsJson
+```
+
+Your saved functions, which every block has as fn.NAME(...).
+
+Types: [`FunctionsJson`](#functionsjson)
+
+### saveFunction
+
+```ts
+api.saveFunction(request: FunctionRequest): FunctionResultJson
+```
+
+Saves code you'll reuse as fn.NAME, in this and later sessions; replaces one with the same name. A project function is decided like a file write; a user one always asks. The code must load: it runs once with every change refused.
+
+Types: [`FunctionRequest`](#functionrequest), [`FunctionResultJson`](#functionresultjson)
+
+### deleteFunction
+
+```ts
+api.deleteFunction(request: FunctionRef | string): FunctionResultJson
+```
+
+Deletes a saved function, by name or {name, scope}; decided as saveFunction.
+
+Types: [`FunctionRef`](#functionref), [`FunctionResultJson`](#functionresultjson)
 
 ### emit
 
@@ -334,6 +389,20 @@ type ReadPart = { fromLine?: number; lines?: number } | { offset?: number; lengt
 ```ts
 /** encoding: "base64" (default), "hex", or a charset name */
 type ReadBytesOptions = { offset?: number; length?: number; encoding?: string };
+```
+
+### ReadFileRequest
+
+```ts
+/** readFile's path and part in one object: {path, fromLine, lines} or {path, offset, length}. */
+type ReadFileRequest = { path: string } & ReadPart;
+```
+
+### ReadBytesRequest
+
+```ts
+/** readBytes' path and options in one object. */
+type ReadBytesRequest = { path: string } & ReadBytesOptions;
 ```
 
 ### BytesJson
@@ -611,9 +680,19 @@ type ModeJson = string;
 ### CommandsJson
 
 ```ts
-/** [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}]
- *   — command is what the user types, /c-NAME; a file that didn't load is listed as {"file": string, "error": string} */
+/** {"commands": [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}],
+ *   "errors": [{"path": string, "error": string}]} — command is what the user types, /c-NAME; errors are files that didn't load */
 type CommandsJson = string;
+```
+
+### CommandRef
+
+```ts
+/** A saved command by name. Without scope, the project's if it has one, else the user's. */
+interface CommandRef {
+  name: string;
+  scope?: "project" | "user";
+}
 ```
 
 ### CommandRequest
@@ -623,7 +702,8 @@ type CommandsJson = string;
  * name: lower-case letters, digits and "-", starting with a letter; the user types /c-NAME.
  * text: the file's content. kind "md" (default): a prompt, where $ARGUMENTS becomes what the user types after the
  * command, with optional front matter (---, description: …, args: a, b, ---). kind "js": defines run(args), which may
- * call the api and returns a prompt string, {prompt}, {print: text} or nothing; const description = "…" describes it.
+ * call the api and returns a prompt string, {prompt}, {print: text} or nothing; a first-line // comment, or
+ * const description = "…", describes it.
  * scope "project" (default): .jharness/commands/ in this project, only when the user trusts it; "user": ~/.jharness/commands/.
  */
 interface CommandRequest {
@@ -639,6 +719,64 @@ interface CommandRequest {
 ```ts
 /** {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
 type CommandResultJson = string;
+```
+
+### FunctionsJson
+
+```ts
+/** {"functions": [{"name": string, "scope": "project" | "user", "description": string, "signature": string, "path": string}],
+ *   "errors": [{"path": string, "error": string}]} — call each as fn.NAME(...); errors are files that didn't load */
+type FunctionsJson = string;
+```
+
+### FunctionRef
+
+```ts
+/** A saved function by name. Without scope, the project's if it has one, else the user's. */
+interface FunctionRef {
+  name: string;
+  scope?: "project" | "user";
+}
+```
+
+### StatJson
+
+```ts
+/** {"path": string, "exists": boolean, "type": "file" | "folder" | "link" | "other" | null, "bytes"?: number,
+ *   "modified"?: string} — bytes for files; modified as an ISO-8601 time */
+type StatJson = string;
+```
+
+### MoveResultJson
+
+```ts
+/** {"from": string, "to": string, "bytes": number} */
+type MoveResultJson = string;
+```
+
+### FunctionRequest
+
+```ts
+/**
+ * name: a lower-case letter, then letters and digits, at most 40; every block then has fn.NAME.
+ * description: one line saying what it does and returns. code: declares function NAME(...), at most 16 KB; it may
+ * call api and fn.OTHER, and runs the first time a block uses it. Return plain values (arrays, objects, strings), not
+ * JSON strings, so functions chain. scope "project" (default): .jharness/functions/, only when the user trusts the
+ * project, decided like a file write; "user": ~/.jharness/functions/, for every project, always asks.
+ */
+interface FunctionRequest {
+  name: string;
+  description: string;
+  code: string;
+  scope?: "project" | "user";
+}
+```
+
+### FunctionResultJson
+
+```ts
+/** {"function": "fn.NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+type FunctionResultJson = string;
 ```
 
 ### AgentEvent

@@ -55,15 +55,15 @@ final class CommandStore {
 
     /** {@code api.commands()}: every loaded command. */
     String list() {
-        var a = Json.array();
+        var o = Json.object();
+        var a = o.putArray("commands");
         CommandRunner r = runner.get();
         r.commands().values().forEach(c -> a.addObject().put("name", c.name()).put("command", "/c-" + c.name()).put("kind", c.kind())
                 .put("source", c.source()).put("description", c.description()));
-        if (!r.errors().isEmpty()) {
-            // Files that didn't load, so the model can fix them.
-            r.errors().forEach((f, e) -> a.addObject().put("file", f).put("error", e));
-        }
-        return Json.write(a);
+        // Spec 079: files that didn't load, apart from the commands, so the model can fix them.
+        var e = o.putArray("errors");
+        r.errors().forEach((f, why) -> e.addObject().put("path", f).put("error", why));
+        return Json.write(o);
     }
 
     /** Checks a save ({@code delete} false) or delete request; throws {@link IllegalArgumentException} for a bad one. */
@@ -90,7 +90,7 @@ final class CommandStore {
         if (!CommandRunner.NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("\"name\" uses lower-case letters, digits and '-', starting with a letter, at most 40 (it becomes /c-NAME)");
         }
-        String scope = q.path("scope").asText("project");
+        String scope = q.path("scope").asText(delete ? deleteScope(name) : "project");
         if (!scope.equals("project") && !scope.equals("user")) {
             throw new IllegalArgumentException("\"scope\" is project or user");
         }
@@ -113,7 +113,7 @@ final class CommandStore {
                     return new Change(f, name, kind, scope, text, true, "delete /c-" + name + " (" + c.shown() + ")");
                 }
             }
-            throw new IllegalArgumentException("there is no " + scope + " command " + name);
+            throw new IllegalArgumentException("there is no " + (q.has("scope") ? scope + " " : "") + "command " + name);
         }
         String kind = q.path("kind").asText("md");
         if (!kind.equals("md") && !kind.equals("js")) {
@@ -178,6 +178,21 @@ final class CommandStore {
             r.put("error", err);
         }
         return Json.write(r);
+    }
+
+    /** Spec 079: a delete without a scope finds the command: the project's first, then the user's. */
+    private String deleteScope(String name) {
+        for (String kind : new String[] {"md", "js"}) {
+            if (trusted && Files.isRegularFile(CommandRunner.projectFolder(workspace).resolve(name + "." + kind), LinkOption.NOFOLLOW_LINKS)) {
+                return "project";
+            }
+        }
+        for (String kind : new String[] {"md", "js"}) {
+            if (Files.isRegularFile(CommandRunner.userFolder(home).resolve(name + "." + kind), LinkOption.NOFOLLOW_LINKS)) {
+                return "user";
+            }
+        }
+        return trusted ? "project" : "user";
     }
 
     /** The commands folder and its parent must not be links, so a write can't land elsewhere. */

@@ -374,6 +374,92 @@ public final class HostApi {
     /** The most files one {@code deleteFolder} may remove (spec 056), so undo stays complete and the question readable. */
     static final int MAX_DELETE_FILES = 1000;
 
+    /** {@code api.stat(path)} (spec 079): whether a path exists, and its type, size and time; a read. */
+    @HostAccess.Export
+    public String stat(String path) {
+        Path p;
+        String rel;
+        try {
+            FilePolicy.Target t = s.files().read(path);
+            p = t.path();
+            rel = t.display();
+        } catch (RuntimeException e) {
+            return reject("stat", e);
+        }
+        return call("stat", Operation.Kind.READ, "stat " + rel, Json.object().put("path", rel), () -> {
+            var o = Json.object().put("path", rel);
+            if (!Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                return Json.write(o.put("exists", false).putNull("type"));
+            }
+            var a = Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            o.put("exists", true).put("type", a.isDirectory() ? "folder" : a.isRegularFile() ? "file" : a.isSymbolicLink() ? "link" : "other");
+            if (a.isRegularFile()) {
+                o.put("bytes", a.size());
+            }
+            o.put("modified", a.lastModifiedTime().toInstant().toString());
+            return Json.write(o);
+        });
+    }
+
+    /**
+     * {@code api.moveFile(from, to)} (spec 079): moves or renames one file, decided like a write of both paths. The
+     * target must not exist; {@code /undo} brings both back.
+     */
+    @HostAccess.Export
+    public String moveFile(String from, String to) {
+        Path src;
+        Path dst;
+        String relFrom;
+        String relTo;
+        long size;
+        try {
+            if (from == null || to == null) {
+                throw new IllegalArgumentException("moveFile needs from and to");
+            }
+            FilePolicy.Target a = s.files().delete(from);
+            FilePolicy.Target b = s.files().write(to);
+            src = a.path();
+            dst = b.path();
+            relFrom = a.display();
+            relTo = b.display();
+            if (Files.isDirectory(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalArgumentException(relFrom + " is a folder; moveFile moves one file");
+            }
+            if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalArgumentException("no such file: " + relFrom);
+            }
+            if (src.equals(dst)) {
+                throw new IllegalArgumentException("from and to are the same file");
+            }
+            if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalArgumentException(relTo + " already exists; delete it first or pick another name");
+            }
+            size = Files.size(src);
+            if (size > Checkpoints.MAX_BYTES) {
+                throw new IllegalArgumentException(relFrom + " is " + size + " bytes; moveFile moves up to " + Checkpoints.MAX_BYTES
+                        + ", so that undo can bring it back");
+            }
+        } catch (RuntimeException | IOException e) {
+            return reject("moveFile", e);
+        }
+        String text = currentText(src);
+        String diff = text == null ? "" : Diffs.unified(relTo, null, text);
+        return call("moveFile", Operation.Kind.WRITE, "move " + relFrom + " to " + relTo + " (" + size + " bytes)",
+                Json.object().put("path", relTo).put("from", relFrom).put("bytes", size), () -> {
+                    if (!Files.isRegularFile(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        throw new IllegalArgumentException("no such file: " + relFrom);
+                    }
+                    if (Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        throw new IllegalArgumentException(relTo + " already exists");
+                    }
+                    change(dst, relTo, diff, Files.readAllBytes(src));
+                    remove(src, relFrom);
+                    s.bus().publish(s.origin().get(), "file.changed", Json.object().put("path", relFrom).put("diff", "").put("deleted", true)
+                            .put("movedTo", relTo));
+                    return Json.write(Json.object().put("from", relFrom).put("to", relTo).put("bytes", size));
+                });
+    }
+
     @HostAccess.Export
     public String deleteFile(String path) {
         Path p;
@@ -885,6 +971,43 @@ public final class HostApi {
         }
         String summary = change.remove("summary").asText();
         return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete));
+    }
+
+    @HostAccess.Export
+    public String functions() {
+        if (s.planning() == null) {
+            return reject("functions", new IllegalArgumentException("functions is not available in this session"));
+        }
+        return call("functions", Operation.Kind.READ, "list functions", Json.object(), () -> s.planning().functions());
+    }
+
+    /** {@code api.saveFunction(request)} (spec 079): a project function is decided like a write; a user one always asks. */
+    @HostAccess.Export
+    public String saveFunction(String json) {
+        return changeFunction("saveFunction", json, false);
+    }
+
+    /** {@code api.deleteFunction(request)} (spec 079): as {@link #saveFunction}. */
+    @HostAccess.Export
+    public String deleteFunction(String json) {
+        return changeFunction("deleteFunction", json, true);
+    }
+
+    private String changeFunction(String api, String json, boolean delete) {
+        if (s.planning() == null) {
+            return reject(api, new IllegalArgumentException(api + " is not available in this session"));
+        }
+        ObjectNode change;
+        try {
+            // The code is loaded once to check it; outside this run's clock.
+            change = outsideRunClock(() -> s.planning().functionChange(json, delete));
+        } catch (RuntimeException e) {
+            return reject(api, e);
+        }
+        String summary = change.remove("summary").asText();
+        boolean user = change.remove("user").asBoolean();
+        return call(api, user ? Operation.Kind.CONFIG : Operation.Kind.WRITE, summary, change,
+                () -> s.planning().applyFunctionChange(json, delete));
     }
 
     /** {@code api.proposePlan(text)} (spec 036): in plan mode, asks the user to approve the plan. */

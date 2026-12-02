@@ -42,14 +42,33 @@ public final class AgentIsolate implements AutoCloseable {
               };
               const s = (v) => (v === undefined || v === null) ? undefined : (typeof v === 'string' ? v : JSON.stringify(v));
               const t = (v) => v === undefined ? undefined : String(v);
+              // Spec 079: each file method also takes one request object; a field it doesn't know is an error.
+              const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+              const only = (v, keys) => {
+                for (const k of Object.keys(v)) {
+                  if (!keys.includes(k)) throw new Error('unknown field "' + k + '"; expected ' + keys.join(', '));
+                }
+                return v;
+              };
+              const part = (v) => {
+                const c = {};
+                for (const k of Object.keys(v)) if (k !== 'path') c[k] = v[k];
+                return Object.keys(c).length ? s(c) : undefined;
+              };
               const api = Object.freeze({
                 readContext: () => call('readContext', []),
-                readFile: (path, opts) => call('readFile', [t(path), s(opts)]),
-                readBytes: (path, opts) => call('readBytes', [t(path), s(opts)]),
-                writeFile: (path, content) => call('writeFile', [t(path), t(content)]),
-                editFile: (path, oldText, newText) => call('editFile', [t(path), t(oldText), t(newText)]),
-                deleteFile: (path) => call('deleteFile', [t(path)]),
-                deleteFolder: (path) => call('deleteFolder', [t(path)]),
+                readFile: (path, opts) => obj(path) ? call('readFile', [t(path.path), part(path)]) : call('readFile', [t(path), s(opts)]),
+                readBytes: (path, opts) => obj(path) ? call('readBytes', [t(path.path), part(path)]) : call('readBytes', [t(path), s(opts)]),
+                writeFile: (path, content) => obj(path) ? call('writeFile', [t(only(path, ['path', 'content']).path), t(path.content)])
+                    : call('writeFile', [t(path), t(content)]),
+                editFile: (path, oldText, newText) => obj(path)
+                    ? call('editFile', [t(only(path, ['path', 'oldText', 'newText']).path), t(path.oldText), t(path.newText)])
+                    : call('editFile', [t(path), t(oldText), t(newText)]),
+                deleteFile: (path) => call('deleteFile', [t(obj(path) ? only(path, ['path']).path : path)]),
+                deleteFolder: (path) => call('deleteFolder', [t(obj(path) ? only(path, ['path']).path : path)]),
+                moveFile: (from, to) => obj(from) ? call('moveFile', [t(only(from, ['from', 'to']).from), t(from.to)])
+                    : call('moveFile', [t(from), t(to)]),
+                stat: (path) => call('stat', [t(obj(path) ? only(path, ['path']).path : path)]),
                 listFiles: (q) => call('listFiles', [s(q)]),
                 grep: (q) => call('grep', [s(q)]),
                 git: (q) => call('git', [s(q)]),
@@ -62,6 +81,9 @@ public final class AgentIsolate implements AutoCloseable {
                 commands: () => call('commands', []),
                 saveCommand: (q) => call('saveCommand', [s(q)]),
                 deleteCommand: (q) => call('deleteCommand', [s(typeof q === 'string' ? {name: q} : q)]),
+                functions: () => call('functions', []),
+                saveFunction: (q) => call('saveFunction', [s(q)]),
+                deleteFunction: (q) => call('deleteFunction', [s(typeof q === 'string' ? {name: q} : q)]),
                 http: (q) => call('http', [s(typeof q === 'string' ? {url: q} : q)]),
                 fetch: (q) => call('fetch', [s(typeof q === 'string' ? {url: q} : q)]),
                 emit: (e) => call('emit', [s(e)]),
@@ -70,12 +92,53 @@ public final class AgentIsolate implements AutoCloseable {
                 // Removed in spec 054 (D-087): a turn never waits for a subagent; its reply starts a new turn.
                 waitAgent: () => { throw new Error("api.waitAgent was removed: end your turn instead; a background subagent's reply starts a new turn of yours when it finishes, and the user answers its questions"); },
                 agents: () => call('agents', []),
-                stopAgent: (name) => call('stopAgent', [t(name)]),
+                stopAgent: (name) => call('stopAgent', [t(obj(name) ? only(name, ['name']).name : name)]),
               });
               const text = (v) => v === undefined ? null : (typeof v === 'string' ? v : JSON.stringify(v));
               return [api, text];
             })
             """;
+
+    /**
+     * Spec 079: the registry behind {@code fn}. Each function's file is a source of its own that evaluates to a maker; the
+     * maker runs (and the file's code with it) the first time a block reads {@code fn.NAME}. A file that didn't parse is
+     * kept as its error, thrown when used.
+     */
+    private static final String FN_REGISTRY = """
+            (function () {
+              const makers = {}, made = {}, failed = {};
+              const fail = (k) => new Error('fn.' + k + ' failed to load: ' + failed[k]);
+              return {
+                define: (k, make) => { makers[k] = make; },
+                broken: (k, why) => { makers[k] = null; failed[k] = String(why); },
+                seal: () => {
+                  const o = {};
+                  for (const k of Object.keys(makers)) {
+                    Object.defineProperty(o, k, { enumerable: true, get() {
+                      if (failed[k] !== undefined) throw fail(k);
+                      if (!(k in made)) {
+                        let f;
+                        try { f = makers[k](); } catch (e) { failed[k] = (e && e.message) || String(e); throw fail(k); }
+                        if (typeof f !== 'function') { failed[k] = 'it declares no function ' + k; throw fail(k); }
+                        made[k] = f;
+                      }
+                      return made[k];
+                    } });
+                  }
+                  // A name that isn't saved says so, instead of "fn.x is not a function".
+                  return new Proxy(Object.freeze(o), { get(t, k) {
+                    if (typeof k === 'string' && !(k in t) && k !== 'toJSON' && k !== 'then' && k !== 'constructor') {
+                      throw new Error('there is no fn.' + k + '; api.functions() lists the saved ones');
+                    }
+                    return Reflect.get(t, k);
+                  } });
+                },
+              };
+            })
+            """;
+
+    /** Spec 079: one saved function, by name, with its file's text. */
+    public record FunctionSource(String name, String code) {}
 
     /** The text of {@code api.d.ts}, for the system prompt. */
     public static String apiDeclaration() {
@@ -105,6 +168,8 @@ public final class AgentIsolate implements AutoCloseable {
     private volatile Context current;
     /** A custom agent's helpers.js, run before every block (spec 025), or null. */
     private volatile String helpers;
+    /** Spec 079: the saved functions, read at the start of every block. */
+    private volatile Supplier<java.util.List<FunctionSource>> functions = java.util.List::of;
 
     AgentIsolate(String agent, SandboxSettings.Profile profile, EventBus bus, Supplier<Origin> origin, Engine engine,
             boolean memoryProtection) {
@@ -124,6 +189,11 @@ public final class AgentIsolate implements AutoCloseable {
     /** Defines a custom agent's helper functions before every later block (spec 025). */
     public void useHelpers(String source) {
         this.helpers = source;
+    }
+
+    /** Spec 079: the functions every later block has as {@code fn}; read again at the start of each block. */
+    public void useFunctions(Supplier<java.util.List<FunctionSource>> source) {
+        this.functions = source == null ? java.util.List::of : source;
     }
 
     public boolean memoryProtection() {
@@ -245,6 +315,7 @@ public final class AgentIsolate implements AutoCloseable {
             Value pair = ctx.eval(Source.newBuilder("js", SHIM, "jharness-api.js").buildLiteral()).execute(new HostApi(services, clock));
             ctx.getBindings("js").putMember("api", pair.getArrayElement(0));
             Value text = pair.getArrayElement(1);
+            ctx.getBindings("js").putMember("fn", functions(ctx));
             String h = helpers;
             if (h != null) {
                 try {
@@ -267,6 +338,29 @@ public final class AgentIsolate implements AutoCloseable {
                 // Already closed by the watchdog.
             }
         }
+    }
+
+    /** Spec 079: {@code fn}, with a maker per function; a file that doesn't parse becomes its error. */
+    private Value functions(Context ctx) {
+        Value reg = ctx.eval(Source.newBuilder("js", FN_REGISTRY, "jharness-fn.js").buildLiteral()).execute();
+        java.util.List<FunctionSource> list;
+        try {
+            list = functions.get();
+        } catch (RuntimeException e) {
+            list = java.util.List.of();
+        }
+        for (FunctionSource f : list) {
+            String js = "(() => {\n" + f.code() + "\n;return typeof " + f.name() + " === 'function' ? " + f.name() + " : undefined;\n})";
+            try {
+                reg.getMember("define").execute(f.name(), ctx.eval(Source.newBuilder("js", js, "fn/" + f.name() + ".js").buildLiteral()));
+            } catch (PolyglotException e) {
+                if (e.isResourceExhausted() || e.isCancelled() || e.isInternalError()) {
+                    throw e;
+                }
+                reg.getMember("broken").execute(f.name(), e.getMessage() == null ? "it doesn't parse" : e.getMessage());
+            }
+        }
+        return reg.getMember("seal").execute();
     }
 
     private static RunResult fromPolyglot(PolyglotException e, Capture out, long t0, String cpuLimit) {

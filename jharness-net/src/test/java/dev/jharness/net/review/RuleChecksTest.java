@@ -113,6 +113,20 @@ class RuleChecksTest {
         assertNull(check(delete("src/main/java/lib/Testing.java"), "Clean up"), "not a test name");
     }
 
+    /** Spec 079: a move's source is checked as a delete, its target as a write. */
+    @Test
+    void moves() {
+        var into = new Operation("moveFile", Operation.Kind.WRITE, "move a.yml to .github/workflows/a.yml",
+                Json.object().put("path", ".github/workflows/a.yml").put("from", "a.yml").put("bytes", 1));
+        assertEquals("ci", check(into, "Tidy up the repo"));
+        assertNull(check(into, "Move a.yml into the CI workflows"));
+        var test = new Operation("moveFile", Operation.Kind.WRITE, "move src/test/java/ATest.java to old/ATest.java",
+                Json.object().put("path", "old/ATest.java").put("from", "src/test/java/ATest.java").put("bytes", 1));
+        assertEquals("test-delete", check(test, "Fix the failing test"));
+        var plain = new Operation("moveFile", Operation.Kind.WRITE, "move a.txt to b.txt", Json.object().put("path", "b.txt").put("from", "a.txt").put("bytes", 1));
+        assertNull(check(plain, "Rename a.txt"));
+    }
+
     @Test
     void push() {
         assertEquals("push", check(push(null), "Look at the README and tell me how to build"));

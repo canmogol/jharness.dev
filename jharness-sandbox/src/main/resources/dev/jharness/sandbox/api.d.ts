@@ -24,6 +24,12 @@ type ReadPart = { fromLine?: number; lines?: number } | { offset?: number; lengt
 /** encoding: "base64" (default), "hex", or a charset name */
 type ReadBytesOptions = { offset?: number; length?: number; encoding?: string };
 
+/** readFile's path and part in one object: {path, fromLine, lines} or {path, offset, length}. */
+type ReadFileRequest = { path: string } & ReadPart;
+
+/** readBytes' path and options in one object. */
+type ReadBytesRequest = { path: string } & ReadBytesOptions;
+
 /**
  * {"path": string, "size": number, "offset": number, "length": number, "nextOffset": number, "eof": boolean,
  *  "encoding": string, "content": string} — length is the bytes read; a charset's last cut character waits for the next call
@@ -192,15 +198,22 @@ type PlanResultJson = string;
  *  file edits and file deletes without asking; plan refuses every change; auto runs changes without asking. */
 type ModeJson = string;
 
-/** [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}]
- *   — command is what the user types, /c-NAME; a file that didn't load is listed as {"file": string, "error": string} */
+/** {"commands": [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}],
+ *   "errors": [{"path": string, "error": string}]} — command is what the user types, /c-NAME; errors are files that didn't load */
 type CommandsJson = string;
+
+/** A saved command by name. Without scope, the project's if it has one, else the user's. */
+interface CommandRef {
+  name: string;
+  scope?: "project" | "user";
+}
 
 /**
  * name: lower-case letters, digits and "-", starting with a letter; the user types /c-NAME.
  * text: the file's content. kind "md" (default): a prompt, where $ARGUMENTS becomes what the user types after the
  * command, with optional front matter (---, description: …, args: a, b, ---). kind "js": defines run(args), which may
- * call the api and returns a prompt string, {prompt}, {print: text} or nothing; const description = "…" describes it.
+ * call the api and returns a prompt string, {prompt}, {print: text} or nothing; a first-line // comment, or
+ * const description = "…", describes it.
  * scope "project" (default): .jharness/commands/ in this project, only when the user trusts it; "user": ~/.jharness/commands/.
  */
 interface CommandRequest {
@@ -212,6 +225,40 @@ interface CommandRequest {
 
 /** {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
 type CommandResultJson = string;
+
+/** {"functions": [{"name": string, "scope": "project" | "user", "description": string, "signature": string, "path": string}],
+ *   "errors": [{"path": string, "error": string}]} — call each as fn.NAME(...); errors are files that didn't load */
+type FunctionsJson = string;
+
+/** A saved function by name. Without scope, the project's if it has one, else the user's. */
+interface FunctionRef {
+  name: string;
+  scope?: "project" | "user";
+}
+
+/** {"path": string, "exists": boolean, "type": "file" | "folder" | "link" | "other" | null, "bytes"?: number,
+ *   "modified"?: string} — bytes for files; modified as an ISO-8601 time */
+type StatJson = string;
+
+/** {"from": string, "to": string, "bytes": number} */
+type MoveResultJson = string;
+
+/**
+ * name: a lower-case letter, then letters and digits, at most 40; every block then has fn.NAME.
+ * description: one line saying what it does and returns. code: declares function NAME(...), at most 16 KB; it may
+ * call api and fn.OTHER, and runs the first time a block uses it. Return plain values (arrays, objects, strings), not
+ * JSON strings, so functions chain. scope "project" (default): .jharness/functions/, only when the user trusts the
+ * project, decided like a file write; "user": ~/.jharness/functions/, for every project, always asks.
+ */
+interface FunctionRequest {
+  name: string;
+  description: string;
+  code: string;
+  scope?: "project" | "user";
+}
+
+/** {"function": "fn.NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+type FunctionResultJson = string;
 
 /** type must start with "agent." or "custom."; at most 64 KB */
 interface AgentEvent {
@@ -226,24 +273,31 @@ declare const api: {
    * UTF-8 text of a file, up to 1 MB. For a larger file, read a part: {fromLine, lines} (1-based, whole lines; an empty
    * string past the end) or {offset, length} (bytes, cut to whole characters). At most 1 MB per call.
    */
-  readFile(path: string, part?: ReadPart): string;
+  readFile(path: string | ReadFileRequest, part?: ReadPart): string;
   /**
    * Any file's bytes, binary too: {offset, length} (at most 1 MB per call, default from 0) as base64 (the default), hex,
    * or text in a charset such as "ISO-8859-1", "windows-1252" or "UTF-16LE". Go on from nextOffset until eof.
    */
-  readBytes(path: string, options?: ReadBytesOptions): BytesJson;
-  /** Creates or replaces a file in the workspace; creates missing folders. Needs approval. */
-  writeFile(path: string, content: string): WriteResultJson;
-  /** Replaces oldText, which must occur exactly once, with newText. Needs approval. */
-  editFile(path: string, oldText: string, newText: string): EditResultJson;
+  readBytes(path: string | ReadBytesRequest, options?: ReadBytesOptions): BytesJson;
+  /** Creates or replaces a file in the workspace; creates missing folders. Needs approval. Also writeFile({path, content}). */
+  writeFile(path: string | { path: string; content: string }, content?: string): WriteResultJson;
+  /** Replaces oldText, which must occur exactly once, with newText. Needs approval. Also editFile({path, oldText, newText}). */
+  editFile(path: string | { path: string; oldText: string; newText: string }, oldText?: string, newText?: string): EditResultJson;
   /** Deletes one file in the workspace. Needs approval like writeFile; /undo brings it back. Not for folders. */
-  deleteFile(path: string): DeleteFileResultJson;
+  deleteFile(path: string | { path: string }): DeleteFileResultJson;
+  /**
+   * Moves or renames one file; the target must not exist. Needs approval like writing both paths; /undo brings both back.
+   * Also moveFile({from, to}).
+   */
+  moveFile(from: string | { from: string; to: string }, to?: string): MoveResultJson;
+  /** Whether a path exists, and its type, size and time; never fails for a missing path. */
+  stat(path: string | { path: string }): StatJson;
   /**
    * Deletes a folder and everything in it. Always asks the user unless a saved rule or auto mode allows it.
    * Refused for the workspace root, .git, .jharness, mounts, and folders with links, denied files, files over
    * 10 MB or more than 1,000 files. /undo brings the files back.
    */
-  deleteFolder(path: string): DeleteFolderResultJson;
+  deleteFolder(path: string | { path: string }): DeleteFolderResultJson;
   /** Lists files, skipping hidden and git-ignored ones. */
   listFiles(query?: ListQuery | string): FilesJson;
   /** Searches file contents line by line. */
@@ -285,7 +339,7 @@ declare const api: {
   /** This session's subagents; "waiting" means one waits for the user to answer a question. */
   agents(): AgentsJson;
   /** Stops a running background subagent. */
-  stopAgent(name: string): string;
+  stopAgent(name: string | { name: string }): string;
   /**
    * Your todo list for this task: pass the whole list to set it, or nothing to read it. Keep one item
    * "in_progress" while you work on it and mark items "done" as you finish them; the user sees the list.
@@ -308,7 +362,16 @@ declare const api: {
    */
   saveCommand(request: CommandRequest): CommandResultJson;
   /** Deletes a slash command, by name or {name, scope}. Always asks the user. */
-  deleteCommand(request: { name: string; scope?: "project" | "user" } | string): CommandResultJson;
+  deleteCommand(request: CommandRef | string): CommandResultJson;
+  /** Your saved functions, which every block has as fn.NAME(...). */
+  functions(): FunctionsJson;
+  /**
+   * Saves code you'll reuse as fn.NAME, in this and later sessions; replaces one with the same name. A project function
+   * is decided like a file write; a user one always asks. The code must load: it runs once with every change refused.
+   */
+  saveFunction(request: FunctionRequest): FunctionResultJson;
+  /** Deletes a saved function, by name or {name, scope}; decided as saveFunction. */
+  deleteFunction(request: FunctionRef | string): FunctionResultJson;
   /** Records an event in the session log; returns its id. */
   emit(event: AgentEvent | string): string;
 };

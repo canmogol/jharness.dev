@@ -96,6 +96,10 @@ public final class ProjectRules {
 
     /** The rule that would cover this operation, or null if it can't be made permanent. */
     public static Rule ruleFor(Operation op) {
+        if (moves(op)) {
+            // Spec 079: a move changes two paths, so no single rule covers it, and an "always" saves none.
+            return null;
+        }
         return switch (op.kind()) {
             case WRITE -> op.detail().hasNonNull("path") ? new Rule(Operation.Kind.WRITE, op.detail().get("path").asText()) : null;
             case GIT_WRITE -> op.detail().hasNonNull("op") ? new Rule(Operation.Kind.GIT_WRITE, op.detail().get("op").asText()) : null;
@@ -107,7 +111,17 @@ public final class ProjectRules {
         };
     }
 
+    /** Spec 079: {@code api.moveFile}, whose detail has the source as {@code from} and the target as {@code path}. */
+    static boolean moves(Operation op) {
+        return op.kind() == Operation.Kind.WRITE && op.detail() != null && op.detail().hasNonNull("from") && op.detail().hasNonNull("path");
+    }
+
     public synchronized boolean allows(Operation op) {
+        if (moves(op)) {
+            // Saved rules allow a move only when they allow writing both paths.
+            return rules.contains(new Rule(Operation.Kind.WRITE, op.detail().get("path").asText()))
+                    && rules.contains(new Rule(Operation.Kind.WRITE, op.detail().get("from").asText()));
+        }
         Rule r = ruleFor(op);
         return r != null && rules.contains(r);
     }
