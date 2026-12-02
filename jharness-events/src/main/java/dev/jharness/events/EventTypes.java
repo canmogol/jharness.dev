@@ -78,6 +78,8 @@ public final class EventTypes {
         HOST.put("plan.mode", List.of("plan", "mode"));
         HOST.put("permission.mode", List.of("mode", "before", "by"));
         HOST.put("command.changed", List.of("name", "scope", "kind", "change"));
+        HOST.put("agent.changed", List.of("name", "scope", "change"));
+        HOST.put("subagent.continued", List.of("message", "background"));
         HOST.put("function.changed", List.of("name", "scope", "change"));
         HOST.put("plan.proposed", List.of("plan"));
         HOST.put("plan.decided", List.of("approved"));

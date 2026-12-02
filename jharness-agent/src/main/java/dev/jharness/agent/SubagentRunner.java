@@ -109,8 +109,13 @@ final class SubagentRunner implements Subagents {
         final int maxSteps;
         /** Spec 069: the mode it asked for or its custom agent sets, or null for the session's. */
         volatile dev.jharness.security.PermissionMode mode;
-        final long t0 = System.nanoTime();
-        final CompletableFuture<String> done = new CompletableFuture<>();
+        /** When its current turn began; a continuation (spec 080) starts a new one. */
+        volatile long t0 = System.nanoTime();
+        volatile CompletableFuture<String> done = new CompletableFuture<>();
+        /** Spec 080: who started it (a /a-NAME run is the user's), its custom agent's tools (null for all) and its turn counter. */
+        volatile boolean byUser;
+        volatile java.util.Set<String> tools;
+        volatile TurnCounter turns;
         volatile AgentLoop loop;
         volatile String status = "running";
         volatile int steps;
@@ -170,7 +175,7 @@ final class SubagentRunner implements Subagents {
 
     /** For {@code /agents} and {@code api.agents}: one row per subagent, oldest first. */
     record Info(String name, String task, String customAgent, String model, boolean background, String status, int steps, long durationMs,
-            boolean open, String mode) {}
+            boolean open, String mode, boolean byUser, int contextTokens) {}
 
     /** Spec 069: the session's permission engine, for subagents that run stricter; null with a fixed gate (tests). */
     private volatile dev.jharness.security.PermissionEngine engine;
@@ -462,6 +467,9 @@ final class SubagentRunner implements Subagents {
             }
         };
         run.mode = modeLimit;
+        run.byUser = byUser;
+        run.tools = def == null ? null : def.tools();
+        run.turns = turns;
         // Spec 072: a run the user started is never delivered to the main agent; its reply is the user's.
         run.collected = byUser;
         runs.add(run);
@@ -587,9 +595,15 @@ final class SubagentRunner implements Subagents {
     public String agents() {
         var list = Json.array();
         for (Info i : list()) {
-            list.addObject().put("agent", i.name()).put("task", i.task()).put("customAgent", i.customAgent()).put("model", i.model())
+            var row = list.addObject().put("agent", i.name()).put("task", i.task()).put("customAgent", i.customAgent()).put("model", i.model())
                     .put("background", i.background()).put("mode", i.mode()).put("status", i.status()).put("steps", i.steps())
                     .put("durationMs", i.durationMs());
+            // Spec 080: whether api.messageAgent can continue it, and how much it already knows.
+            boolean idle = i.open() && !i.status().equals("running") && !i.status().equals("waiting");
+            row.put("open", i.open()).put("idle", idle).put("by", i.byUser() ? "user" : "agent");
+            if (idle && i.contextTokens() >= 0) {
+                row.put("contextTokens", i.contextTokens());
+            }
         }
         return Json.write(list);
     }
@@ -607,10 +621,129 @@ final class SubagentRunner implements Subagents {
     List<Info> list() {
         List<Info> out = new ArrayList<>();
         for (Run r : runs) {
+            AgentLoop l = r.loop;
+            int tokens = -1;
+            if (r.open && !r.running() && l != null) {
+                try {
+                    tokens = l.context().tokens();
+                } catch (RuntimeException e) {
+                    // Unknown.
+                }
+            }
             out.add(new Info(r.name, r.task, r.customAgent, r.model, r.background, r.waiting != null && r.running() ? "waiting" : r.status,
-                    r.stepsSoFar(), r.elapsedMs(), r.open, modeOf(r)));
+                    r.stepsSoFar(), r.elapsedMs(), r.open, modeOf(r), r.byUser, tokens));
         }
         return out;
+    }
+
+    static final String FROM_AGENT = "The agent that gave you your task has a follow-up for you. It says:\n\n";
+
+    /** Spec 080: the {@code api} methods a subagent's custom agent allows, or null for all. */
+    java.util.Set<String> tools(String name) {
+        return find(name).tools;
+    }
+
+    /**
+     * {@code api.messageAgent} (spec 080): a new turn in an open, idle subagent's own conversation. A foreground one runs
+     * now and returns its reply, as {@link #spawn} does; a background one runs on its own thread and its reply is
+     * delivered like any background reply. It continues the way it started.
+     */
+    @Override
+    public String message(ObjectNode req) throws Exception {
+        for (var it = req.fieldNames(); it.hasNext();) {
+            String f = it.next();
+            if (!f.equals("agent") && !f.equals("message")) {
+                throw new IllegalArgumentException("messageAgent does not take \"" + f + "\" (takes: agent, message)");
+            }
+        }
+        String name = req.path("agent").asText("").strip();
+        String message = req.path("message").asText("").strip();
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("messageAgent needs an \"agent\", such as sub-2 from api.agents()");
+        }
+        if (message.isEmpty()) {
+            throw new IllegalArgumentException("messageAgent needs a \"message\"");
+        }
+        if (message.length() > MAX_TASK_CHARS) {
+            throw new IllegalArgumentException("the message is longer than " + MAX_TASK_CHARS + " characters");
+        }
+        Run run = find(name);
+        if (run.byUser) {
+            throw new IllegalArgumentException(name + " was started by the user (/a-NAME); its replies are theirs");
+        }
+        if (name.equals(attended)) {
+            throw new IllegalArgumentException("the user is talking to " + name + " (/switch); leave it to them");
+        }
+        AgentLoop parent = parentLoop;
+        synchronized (this) {
+            if (!run.open || run.loop == null) {
+                throw new IllegalArgumentException(name + " is closed (at most " + MAX_OPEN + " finished subagents stay open); spawn a new one");
+            }
+            if (run.running()) {
+                throw new IllegalArgumentException(name + " is still running" + (run.background
+                        ? "; end your turn: its reply starts a new turn of yours" : ""));
+            }
+            int most = settings.agent().subagentsRunning();
+            if (run.background && runs.stream().filter(x -> x.background && x.running()).count() >= most) {
+                throw new IllegalArgumentException(most + " background subagents are running, the most at once (agent.subagentsRunning); "
+                        + "end your turn, and message " + name + " when one of them has finished");
+            }
+            int perTurnMost = settings.agent().subagentsPerTurn();
+            if (perTurn.computeIfAbsent(parentTurns.current(), t -> new AtomicInteger()).incrementAndGet() > perTurnMost) {
+                throw new IllegalArgumentException("this turn already started or continued " + perTurnMost
+                        + " subagents, the most one turn may (agent.subagentsPerTurn)");
+            }
+            run.status = "running";
+        }
+        run.stopped = false;
+        run.done = new CompletableFuture<>();
+        run.t0 = System.nanoTime();
+        run.durationMs = -1;
+        run.collected = !run.background;
+        int before = run.steps;
+        TurnCounter turns = run.turns;
+        bus.publish(turns.get(), "subagent.continued", Json.object().put("message", message.length() > 2000 ? message.substring(0, 2000) + "…" : message)
+                .put("background", run.background));
+        java.util.concurrent.Callable<String> body = () -> {
+            TurnResult r;
+            try {
+                AgentLoop loop = run.loop;
+                loop.resume();
+                if (!run.background) {
+                    parent.child(loop);
+                }
+                try {
+                    r = loop.turn(FROM_AGENT + message, x -> {});
+                } finally {
+                    if (!run.background) {
+                        parent.child(null);
+                    }
+                }
+            } catch (RuntimeException | Error e) {
+                if (run.running()) {
+                    finish(run, turns, new TurnResult("", "error", 0, String.valueOf(e.getMessage())));
+                    run.steps += before;
+                }
+                throw e;
+            }
+            String json = finish(run, turns, r);
+            run.steps = before + r.steps();
+            closeExtra();
+            return json;
+        };
+        if (!run.background) {
+            return body.call();
+        }
+        Thread t = Thread.ofPlatform().name("jharness-" + name).daemon().unstarted(() -> {
+            try {
+                body.call();
+            } catch (Exception | Error e) {
+                // Recorded by finish above.
+            }
+        });
+        run.thread = t;
+        t.start();
+        return Json.write(Json.object().put("agent", name).put("status", "running"));
     }
 
     /**

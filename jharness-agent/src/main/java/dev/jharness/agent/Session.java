@@ -380,6 +380,16 @@ public final class Session implements AutoCloseable {
         s.startMode = mode.wire();
         subagents.useEngine(engine);
         plans.useCommands(new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
+        // Spec 080: an agent's tools: the session's custom agent for main, a subagent's own for a subagent.
+        AgentDefinition mainAgent = agent;
+        plans.useAgents(new AgentStore(home, ws.root(), access.trusted(), m -> {
+            try {
+                settings.models().resolve(m);
+                return true;
+            } catch (ConfigException e) {
+                return false;
+            }
+        }, who -> who.equals("main") ? (mainAgent == null ? null : mainAgent.tools()) : subagents.tools(who), bus, turns));
         plans.useFunctions(new FunctionStore(home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
         s.functions = functions;
         s.proxy = proxy;
@@ -711,6 +721,117 @@ public final class Session implements AutoCloseable {
             default -> throw new IllegalArgumentException("no extension kind " + kind);
         }
         return new Extensions(rows, errors);
+    }
+
+    /** Spec 081: one file of an extension, shown whole: its name, its code block's language and its text. */
+    public record ExtensionFile(String name, String lang, String text) {}
+
+    /**
+     * Spec 081: one extension for {@code /extensions KIND NAME}: its title (the signature for a function), whole description,
+     * path, files, and for an MCP server its tools as rows of name and description.
+     */
+    public record ExtensionDetail(String title, String description, String path, List<ExtensionFile> files, List<List<String>> tools) {}
+
+    /** Spec 081: the names {@code /extensions KIND NAME} takes, for Tab. */
+    public List<String> extensionNames(String kind) {
+        List<String> out = new java.util.ArrayList<>();
+        switch (kind) {
+            case "agents" -> AgentDefinition.find(home, workspace.root(), trusted).stream().filter(f -> !f.ignored()).forEach(f -> out.add(f.name()));
+            case "commands" -> out.addAll(commands().commands().keySet());
+            case "functions" -> {
+                if (functions != null) {
+                    out.addAll(functions.functions().keySet());
+                }
+            }
+            case "hooks" -> hooks.hooks().forEach(h -> out.add(h.name()));
+            case "mcp" -> {
+                if (mcp != null) {
+                    out.addAll(mcp.servers().keySet());
+                }
+            }
+            default -> {
+                // No names.
+            }
+        }
+        return out.stream().sorted().toList();
+    }
+
+    /** Spec 081: {@code /extensions KIND NAME}; null when there is no such extension. */
+    public ExtensionDetail extension(String kind, String name) {
+        switch (kind) {
+            case "functions" -> {
+                String n = name.startsWith("fn.") ? name.substring(3) : name;
+                int paren = n.indexOf('(');
+                if (paren > 0) {
+                    n = n.substring(0, paren);
+                }
+                var f = functions == null ? null : functions.functions().get(n);
+                return f == null ? null : new ExtensionDetail(f.call(), f.description(), f.shown(), List.of(new ExtensionFile(f.name() + ".js", "js", f.code())), List.of());
+            }
+            case "commands" -> {
+                var c = commands().get(name.startsWith("/c-") ? name.substring(3) : name.startsWith("c-") ? name.substring(2) : name);
+                if (c == null) {
+                    return null;
+                }
+                return new ExtensionDetail("/c-" + c.name(), c.description().isEmpty() ? "(" + c.kind() + ")" : c.description(),
+                        (c.source().equals("user") ? "~/.jharness/commands/" : ".jharness/commands/") + c.file().getFileName(),
+                        List.of(new ExtensionFile(c.file().getFileName().toString(), c.kind(), readQuietly(c.file()))), List.of());
+            }
+            case "agents" -> {
+                for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
+                    if (!f.name().equals(name) || f.ignored()) {
+                        continue;
+                    }
+                    List<ExtensionFile> files = new java.util.ArrayList<>();
+                    for (String[] x : new String[][] {{"agent.json", "json"}, {"prompt.md", "markdown"}, {"helpers.js", "js"}}) {
+                        java.nio.file.Path p = f.dir().resolve(x[0]);
+                        if (java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                            files.add(new ExtensionFile(x[0], x[1], readQuietly(p)));
+                        }
+                    }
+                    String description;
+                    try {
+                        description = AgentDefinition.read(f).description();
+                    } catch (ConfigException e) {
+                        description = "invalid: " + e.getMessage();
+                    }
+                    return new ExtensionDetail(f.name(), description,
+                            (f.source().equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + f.name() + "/", files, List.of());
+                }
+                return null;
+            }
+            case "hooks" -> {
+                for (HookRunner.Hook h : hooks.hooks()) {
+                    if (h.name().equals(name)) {
+                        return new ExtensionDetail(h.name(), "runs on " + String.join(", ", h.functions()),
+                                (h.source().equals("user") ? "~/.jharness/hooks/" : ".jharness/hooks/") + h.file().getFileName(),
+                                List.of(new ExtensionFile(h.file().getFileName().toString(), "js", h.code())), List.of());
+                    }
+                }
+                return null;
+            }
+            case "mcp" -> {
+                var srv = mcp == null ? null : mcp.servers().get(name);
+                if (srv == null) {
+                    return null;
+                }
+                List<List<String>> tools = new java.util.ArrayList<>();
+                srv.tools().forEach(t -> tools.add(List.of(t.path("name").asText(), t.path("description").asText(""))));
+                return new ExtensionDetail(srv.name(), srv.error() != null ? "unavailable: " + srv.error() : srv.kind() + " server", "mcp in ~/.jharness/settings.json",
+                        List.of(), tools);
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    private static String readQuietly(java.nio.file.Path p) {
+        try {
+            return java.nio.file.Files.readString(p, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            return "(can't be read: " + e.getMessage() + ")";
+        }
     }
 
     /** {@code /hooks} (spec 034): each loaded hook as "name (source): functions", then the files that failed. */

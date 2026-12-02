@@ -163,9 +163,46 @@ interface SpawnRequest {
  *   {"agent": string, "status": "running"}. */
 type SpawnResultJson = string;
 
-/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": "plan" | "ask" | "accept-edits" | "auto",
- *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number}] */
+/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": string,
+ *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number, "open": boolean, "idle": boolean,
+ *    "by": "agent" | "user", "contextTokens"?: number}] — idle ones take messageAgent */
 type AgentsJson = string;
+
+/** agent: a name from api.agents(), such as "sub-2" */
+interface MessageRequest {
+  agent: string;
+  message: string;
+}
+
+/** {"agents": [{"name", "scope", "description", "model", "tools", "maxSteps", "mode", "path", "prompt": boolean,
+ *   "helpers": boolean}], "errors": [{"path", "error"}]} — null fields mean the session's; tools null means all */
+type CustomAgentsJson = string;
+
+/**
+ * The whole agent (a field left out is removed): name (a-z, 0-9, "-") is its folder; prompt joins its system prompt;
+ * helpers is JS run before its blocks; model from api.models(); tools never more than yours; maxSteps 1 to 500.
+ * scope "project" (default, trusted projects): .jharness/agents/NAME/; "user": ~/.jharness/agents/NAME/.
+ */
+interface AgentRequest {
+  name: string;
+  description: string;
+  prompt?: string;
+  helpers?: string;
+  model?: string;
+  tools?: string[];
+  maxSteps?: number;
+  mode?: "plan" | "ask" | "accept-edits" | "auto";
+  scope?: "project" | "user";
+}
+
+/** Without scope: the project's if it has one, else the user's. */
+interface AgentRef {
+  name: string;
+  scope?: "project" | "user";
+}
+
+/** {"agent": string, "change": "saved" | "replaced" | "deleted", "path": string} */
+type AgentResultJson = string;
 
 /** {"current": string | null, "models": [{"name": string, "provider": string, "model": string, "notes"?: string}]}
  *   — current is the session's profile */
@@ -338,6 +375,17 @@ declare const api: {
   models(): ModelsJson;
   /** This session's subagents; "waiting" means one waits for the user to answer a question. */
   agents(): AgentsJson;
+  /**
+   * A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for
+   * related work. Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
+   */
+  messageAgent(request: MessageRequest): SpawnResultJson;
+  /** The custom agents spawnAgent({agent}) can start, and folders that didn't load. */
+  customAgents(): CustomAgentsJson;
+  /** Creates or replaces a custom agent; always asks the user. spawnAgent({agent}) can use it at once. */
+  saveAgent(request: AgentRequest): AgentResultJson;
+  /** Deletes a custom agent, by name or {name, scope}. Always asks the user. */
+  deleteAgent(request: AgentRef | string): AgentResultJson;
   /** Stops a running background subagent. */
   stopAgent(name: string | { name: string }): string;
   /**

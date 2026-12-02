@@ -148,7 +148,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Calibrate the local reviewer: measure Laya on a larger case set and set `askBelow` and `denyBelow` from it; thresholds per action kind (D-108, D-109, spec 076; `docs/local-reviewer.md`)
 - [x] Checks the model can't make from a summary alone: rule checks before the model ask about CI configuration, setup scripts, build files, deleted tests, pushes and destructive MCP tools the request doesn't mention (D-109, D-110, spec 077; `docs/local-reviewer.md`)
 - [x] Functions the model writes once and reuses: saved in the project or the user's folder, loaded into every block as `fn.NAME`, composable (D-112, spec 079)
-- Agents the model writes, and continuing a finished subagent instead of spawning a new one (spec 080)
+- [x] Agents the model writes, and continuing a finished subagent instead of spawning a new one (D-113, spec 080)
 - [x] `/extensions` as tables, the names in color (D-114, spec 081)
 - Possibly: an api that returns objects instead of JSON strings, so calls chain without `JSON.parse` (D-005, D-112)
 - Richer summaries for the reviewer: paths for `git add`, `commit` and `restore`, the whole MCP input, and possibly a short diff, each measured on new cases (D-110)

@@ -1,6 +1,18 @@
 # Changelog
 
-<!-- last-commit: 7ea095ac60bfa00f97b2cea0af27b4b441bec2a8 -->
+<!-- last-commit: 8e80cabc744974578d3d2fe7c93c3a1a9e22be15 -->
+
+## 2026-12-02 · 079 Functions the model writes
+
+- The agent can save code it will reuse as a function: `api.saveFunction({name, description, code, scope})`. From the next block on, every block of the main agent and of every subagent calls it as `fn.NAME(...)`, in this session and later ones.
+- Functions return plain values, so they chain like a pipe: `fn.matches("TODO", fn.files("*.java")).length`. Three examples are in `examples/.jharness/functions/`: `files`, `matches` and `lines`.
+- A project function (`.jharness/functions/`, trusted projects only) is decided like a file write. A user function (`~/.jharness/functions/`) works in every project, so it always asks. The code runs once with every change refused before you're asked.
+- A function's file runs only the first time a block uses it. A broken one fails only when called, and an unknown name says `there is no fn.NAME`. At most 16 KB a file and 50 functions.
+- `api.functions()` and `api.deleteFunction`; the system prompt lists the saved functions; `/extensions functions` lists them for you. New event: `function.changed`.
+- New file calls: `api.stat(path)`, and `api.moveFile(from, to)`, which is decided like writing both paths and undone by `/undo`. Every file method also takes one request object, such as `writeFile({path, content})`.
+- `api.commands()` now returns `{commands, errors}`. A delete without a `scope` finds the command or function where it is, and a JS command's first-line `//` comment describes it.
+- Commands stay yours: the agent can write them but doesn't run them.
+- Decision: functions the model writes (D-112, Q121, Q122).
 
 ## 2026-12-02 · 078 TUI output fixes
 

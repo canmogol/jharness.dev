@@ -162,6 +162,38 @@ final class PlanState implements Planning {
         return store().apply(store().check(json, delete));
     }
 
+    /** Spec 080: the session's custom agents; null until the session sets it. */
+    private volatile AgentStore agentStore;
+
+    void useAgents(AgentStore a) {
+        agentStore = a;
+    }
+
+    private AgentStore agentStore() {
+        AgentStore a = agentStore;
+        if (a == null) {
+            throw new IllegalArgumentException("custom agents are not available in this session");
+        }
+        return a;
+    }
+
+    @Override
+    public String customAgents() {
+        return agentStore().list();
+    }
+
+    @Override
+    public com.fasterxml.jackson.databind.node.ObjectNode agentChange(String json, boolean delete, String caller) {
+        AgentStore.Change c = agentStore().check(json, delete, caller);
+        return c.detail().put("summary", c.summary());
+    }
+
+    @Override
+    public String applyAgentChange(String json, boolean delete, String caller) throws Exception {
+        // Checked again: the files may have changed while the user read the question.
+        return agentStore().apply(agentStore().check(json, delete, caller));
+    }
+
     /** Spec 079: the session's functions; null until the session sets it. */
     private volatile FunctionStore functionStore;
 
