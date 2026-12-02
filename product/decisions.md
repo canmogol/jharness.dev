@@ -125,6 +125,7 @@ Last updated: 2026-12-02
 | D-112 | Functions the model writes: `NAME.js` in `~/.jharness/functions/` or a trusted project's `.jharness/functions/`, in every block of every agent as `fn.NAME`, run on first use; `api.functions`, `saveFunction`, `deleteFunction`; a project save is decided like a write, a user save always asks; commands stay the user's; also `api.stat`, `api.moveFile`, request objects for file methods, `{functions\|commands, errors}` lists | Accepted |
 | D-113 | Agents the model writes and follow-ups for subagents: `api.customAgents`, `saveAgent`, `deleteAgent` (always asked, tools only narrow); `api.messageAgent` continues an idle subagent in its own conversation, the way it started; `api.agents` says which are idle | Accepted |
 | D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
+| D-115 | Mounts without a restart: `/mount`, `/unmount` change the session's read-only mounts at once and save them (project when trusted, else the session; `--user`); `api.requestMount` always asks the user; `/`, home and `~/.jharness` refused | Accepted |
 | D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
 
 ---
@@ -2043,6 +2044,23 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-115 — Mounts without a restart
+
+**Decision.** Spec 082.
+
+- **The user's commands.** `/mount PATH` adds a read-only mount at once and saves it: in the project's settings when the project is trusted, else for this session; `--user` saves it in `~/.jharness/settings.json`, `--session` keeps it for the session. `/unmount PATH` removes it now and from every settings file that lists it. `/mount` lists them.
+- **What can be mounted.** An absolute folder that exists, not `/`, not the home folder or one holding it, not in the workspace, not `~/.jharness`. The deny list applies inside, as before.
+- **The model asks.** `api.requestMount({path, reason})` is checked the same way, then always asks the user as a `CONFIG` change with the reason; after a yes it's added with the default scope. A read outside the workspace and every mount names it in the error.
+- **Live.** The session's `FilePolicy` changes at once; `files.mount_changed` records it, and the main agent's next message carries a note.
+
+**Why.** "If a user wants to add a folder to .jharness/settings.json as a read-only mount, not only can they do it manually, but they also need to restart the jharness … Can we make a CRUD API for a trusted project's read-only mounts?" (user, 2026-12-02). A mount widens what the agent can read, so the user decides each one (D-102 keeps settings out of the model's hands); the model may ask, with its reason.
+
+**Rejected.** Letting the model add mounts by itself (it would widen its own reach). Writable mounts (D-041). Saving to an untrusted project's settings (they're ignored there, D-011).
+
+**Source.** User request, 2026-12-02; recommended options accepted while the user was away. Specifying 082-live-mounts. Follows D-011, D-041, D-102.
+
+---
+
 ## D-116 — Code that didn't run
 
 **Decision.** Spec 083.
@@ -2190,6 +2208,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q123 | Can the model write custom agents, and reuse finished subagents? | Yes: `api.saveAgent`, `deleteAgent` and `customAgents`, always asked, with tools that only narrow; `api.messageAgent` gives an idle subagent a follow-up in its own conversation | The model always spawned fresh subagents and couldn't keep a role | D-113 |
 | Q124 | How should `/extensions` show long lists? | As a Markdown table per kind, the name in yellow, descriptions cut to fit | Long lines were hard to scan | D-114 |
 | Q125 | Should `!command` in the input run a shell command? | No: the constitution allows no command strings (Article IV), and a second terminal does the same | The user asked, then decided against it | D-114 |
+| Q126 | Can mounts change without editing settings and restarting? | Yes: `/mount` and `/unmount` change them at once and save them; the model can only ask with `api.requestMount`, every time | Adding a mount meant a manual edit and a restart | D-115 |
 | Q127 | What happens when the model writes code without the js fence? | The loop sees code calling the api outside a js block and asks once for it in one; nothing runs on a guess | A reply's code was taken as the final answer and nothing ran | D-116 |
 
 ---

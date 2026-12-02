@@ -121,6 +121,11 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
 - **Only yours.** A project can never set `git` credentials, `mcp` servers or the `reviewer`, even when trusted.
 - **The deny list.** `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*` and `.git/` internals can't be read, written or listed, and never reach the model. `"files": {"deny": [...]}` adds globs.
 - **Mounts.** `"files": {"mounts": ["/abs/path"]}` lets the agent read folders outside the workspace, never change them.
+  - `/mount PATH` adds one at once, with no restart. It's saved in the project's `.jharness/settings.json`; in a project you haven't trusted, it lasts this session.
+  - `--user` saves it in `~/.jharness/settings.json` for every project; `--session` keeps it for this session only.
+  - `/mount` lists them, and `/unmount PATH` removes one now and from the settings that hold it.
+  - `/` itself, your home folder (or a folder that holds it), `~/.jharness` and folders inside the workspace can't be mounted.
+  - When the agent needs a folder outside, `api.requestMount({path, reason})` asks you first, every time, and adds it only after your yes.
 - **Headless.** With `-p`, anything left to ask is denied; the result lists it.
 
 ## Files, undo and clear

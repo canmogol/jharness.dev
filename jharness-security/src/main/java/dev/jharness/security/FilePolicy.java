@@ -16,7 +16,8 @@ public final class FilePolicy {
     public record Target(Path path, String display, String relative, boolean mounted) {}
 
     private final Workspace workspace;
-    private final List<Workspace> mounts;
+    /** Spec 082: replaced whole when the user adds or removes a mount during the session. */
+    private volatile List<Workspace> mounts;
     private final DenyList deny;
 
     public FilePolicy(Workspace workspace, List<Path> mounts, List<String> extraDeny) {
@@ -39,6 +40,25 @@ public final class FilePolicy {
 
     public List<Path> mounts() {
         return mounts.stream().map(Workspace::root).toList();
+    }
+
+    /** Spec 082: adds a read-only mount (a real, absolute folder) for the rest of the session; false if it is one already. */
+    public synchronized boolean addMount(Path real) {
+        if (mounts().contains(real)) {
+            return false;
+        }
+        List<Workspace> m = new ArrayList<>(mounts);
+        m.add(new Workspace(real));
+        mounts = List.copyOf(m);
+        return true;
+    }
+
+    /** Spec 082: removes a mount for the rest of the session; false if it isn't one. */
+    public synchronized boolean removeMount(Path real) {
+        List<Workspace> m = new ArrayList<>(mounts);
+        boolean removed = m.removeIf(w -> w.root().equals(real));
+        mounts = List.copyOf(m);
+        return removed;
     }
 
     public DenyList denyList() {
@@ -74,7 +94,23 @@ public final class FilePolicy {
             check(rel, path);
             return new Target(real, real.toString(), rel, true);
         }
-        Path real = workspace.resolve(path);
+        Path real;
+        try {
+            real = workspace.resolve(path);
+        } catch (Workspace.PathException e) {
+            // Spec 082: a read of an absolute path outside says how to get the folder mounted.
+            boolean absolute;
+            try {
+                absolute = path != null && Path.of(path).isAbsolute();
+            } catch (RuntimeException bad) {
+                absolute = false;
+            }
+            if (absolute && String.valueOf(e.getMessage()).endsWith("is outside the workspace")) {
+                throw new Workspace.PathException(e.getMessage() + " and every mount; if the task needs that folder, "
+                        + "api.requestMount({path, reason}) asks the user to mount it read-only");
+            }
+            throw e;
+        }
         String rel = workspace.relative(real);
         check(rel, path);
         return new Target(real, rel, rel, false);

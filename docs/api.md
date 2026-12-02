@@ -31,6 +31,7 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`models()`](#models) | The model profiles spawnAgent can use, by name. |
 | [`agents()`](#agents) | This session's subagents; "waiting" means one waits for the user to answer a question. |
 | [`messageAgent(request)`](#messageagent) | A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for related work. |
+| [`requestMount(request)`](#requestmount) | Asks the user to make a folder outside the workspace readable (read-only), for this session or saved in the project. |
 | [`customAgents()`](#customagents) | The custom agents spawnAgent({agent}) can start, and folders that didn't load. |
 | [`saveAgent(request)`](#saveagent) | Creates or replaces a custom agent; always asks the user. |
 | [`deleteAgent(request)`](#deleteagent) | Deletes a custom agent, by name or {name, scope}. |
@@ -255,6 +256,14 @@ api.messageAgent(request: MessageRequest): SpawnResultJson
 A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for related work. Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
 
 Types: [`MessageRequest`](#messagerequest), [`SpawnResultJson`](#spawnresultjson)
+
+### requestMount
+
+```ts
+api.requestMount(request: { path: string; reason: string }): string
+```
+
+Asks the user to make a folder outside the workspace readable (read-only), for this session or saved in the project. Always asks; use it when a read fails with "outside the workspace" and the task needs that folder. Then read its files by their absolute path.
 
 ### customAgents
 

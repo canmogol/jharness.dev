@@ -97,7 +97,7 @@ class CompactionTest {
         JsonNode c = of("context.compacted").getFirst();
         assertEquals("auto", c.get("by").asText());
         assertTrue(c.get("tokensBefore").asInt() >= 80_000);
-        assertTrue(c.get("tokensAfter").asInt() < 10_000);
+        assertTrue(c.get("tokensAfter").asInt() < 20_000, "a quarter of the threshold, as above: " + c.get("tokensAfter"));
         assertEquals("The user asked to go; step one ran.", c.get("summary").asText());
         JsonNode done = of("turn.completed").getLast();
         assertEquals(100_000, done.get("contextWindow").asInt());

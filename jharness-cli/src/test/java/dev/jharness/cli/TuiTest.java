@@ -907,7 +907,7 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/network", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
+                "/mode", "/model", "/mount", "/network", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
         assertTrue(Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view") && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"), Tui.HELP);
@@ -1262,6 +1262,27 @@ class TuiTest {
         assertTrue(sc.contains("/c-hi\n") && sc.contains("Say hi to $ARGUMENTS."), sc);
         assertTrue(sc.contains("No function nope. Known: show."), sc);
         assertEquals(4, tui.codeBlocks(), "each file is a numbered block for /copy");
+    }
+
+    /** Spec 082: /mount lists and adds, /unmount removes; Tab offers the mounts; an untrusted project mounts for the session. */
+    @Test
+    void mountAndUnmount() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-m"));
+        Path home = tmp.resolve("home-m");
+        Path other = Files.createDirectories(tmp.resolve("lgateway"));
+        Tui tui = new Tui(terminal("/mount\n/mount " + other + "\n/mount\n/unmount " + other + "\n/mount relative\n/unmount\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        String real = other.toRealPath().toString();
+        assertTrue(sc.contains("No read-only mounts. /mount PATH adds one"), sc);
+        assertTrue(sc.contains("Mounted " + real + " read-only for this session.") && sc.contains("This project isn't trusted"), sc);
+        assertTrue(sc.contains("| Mount") && sc.contains("| " + real) && sc.contains("this session only"), sc);
+        assertTrue(sc.contains("Unmounted " + real + "."), sc);
+        assertTrue(sc.contains("relative must be an absolute path"), sc);
+        assertTrue(sc.contains("Usage: /unmount PATH"), sc);
     }
 
     @Test

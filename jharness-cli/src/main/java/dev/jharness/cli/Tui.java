@@ -57,6 +57,7 @@ final class Tui {
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
               /model          list model profiles
               /model NAME     switch to another profile
+              /mount [PATH]   list the read-only mounts, or mount a folder now (saved in the project; --user for every project, --session for now)
               /network        list the network rules, built-in denies and this session's allows
               /network allow|deny X [--project]   add a rule (host, *.suffix, IP or CIDR, optional :port)
               /network remove X [--project]       remove the rules naming X
@@ -67,6 +68,7 @@ final class Tui {
               /thinking       show or hide the model's thinking
               /todos          show the agent's todo list
               /undo           undo the last turn's file changes and remove it from the conversation
+              /unmount PATH   remove a read-only mount now and from the settings that hold it
               /usage          show this session's tokens and cost, for each agent
               /view           show this session in the browser, read-only (prints the address)
             Keys:
@@ -247,6 +249,9 @@ final class Tui {
             }
             case "/mode" -> {
                 return n == 0 ? MODES : List.of();
+            }
+            case "/unmount" -> {
+                return n == 0 && s != null && s.mounts() != null ? s.mounts().list().stream().map(m -> m.path().toString()).toList() : List.of();
             }
             case "/extensions" -> {
                 // Spec 081: then the names of that kind.
@@ -1507,6 +1512,18 @@ final class Tui {
                     }
                 }
             }
+            case "/mount" -> mount(session, parts.length > 1 ? parts[1].strip() : "");
+            case "/unmount" -> {
+                if (parts.length < 2 || parts[1].isBlank()) {
+                    out.println("Usage: /unmount PATH");
+                } else {
+                    try {
+                        out.println(TerminalSafe.escape(session.mounts().remove(parts[1].strip(), "user")));
+                    } catch (IllegalArgumentException | IOException e) {
+                        raw.println(styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
+                    }
+                }
+            }
             case "/model" -> {
                 if (parts.length == 1) {
                     if (session.models().all().isEmpty()) {
@@ -1846,6 +1863,44 @@ final class Tui {
         if (!d.tools().isEmpty()) {
             int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
             Table.render(List.of("Tool", "Description"), d.tools(), width, styler.color()).forEach(raw::println);
+        }
+        out.flush();
+    }
+
+    /** {@code /mount [PATH] [--user|--session]} (spec 082): the mounts as a table, or one added now. */
+    private void mount(Session session, String arg) {
+        var store = session.mounts();
+        if (arg.isEmpty()) {
+            var list = store.list();
+            if (list.isEmpty()) {
+                out.println("No read-only mounts. /mount PATH adds one; the agent reads its files by their absolute path.");
+            } else {
+                int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
+                Table.render(List.of("Mount", "Saved in"), list.stream().map(m -> List.of(m.path().toString(), switch (m.scope()) {
+                    case PROJECT -> ".jharness/settings.json";
+                    case USER -> "~/.jharness/settings.json";
+                    case SESSION -> "this session only";
+                })).toList(), width, styler.color()).forEach(raw::println);
+            }
+            out.flush();
+            return;
+        }
+        var scope = store.defaultScope();
+        String path = arg;
+        if (path.endsWith(" --user")) {
+            scope = dev.jharness.agent.MountStore.Scope.USER;
+            path = path.substring(0, path.length() - 7).strip();
+        } else if (path.endsWith(" --session")) {
+            scope = dev.jharness.agent.MountStore.Scope.SESSION;
+            path = path.substring(0, path.length() - 10).strip();
+        }
+        try {
+            out.println(TerminalSafe.escape(store.add(store.check(path), scope, "user")));
+            if (scope == dev.jharness.agent.MountStore.Scope.SESSION && store.defaultScope() == scope && !arg.endsWith(" --session")) {
+                out.println("This project isn't trusted, so the mount lasts this session; --user saves it for every project.");
+            }
+        } catch (IllegalArgumentException | IOException e) {
+            raw.println(styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
         }
         out.flush();
     }

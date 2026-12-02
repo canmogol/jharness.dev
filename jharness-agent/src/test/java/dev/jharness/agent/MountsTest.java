@@ -1,0 +1,155 @@
+package dev.jharness.agent;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import dev.jharness.config.Settings;
+import dev.jharness.events.SessionLog;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.security.Operation;
+import dev.jharness.security.Prompter;
+
+/** Spec 082: read-only mounts added and removed during a session, by the user or after the user's yes. */
+class MountsTest {
+
+    @TempDir
+    Path tmp;
+    Path home;
+    Path ws;
+    Path other;
+    ReplayProvider replay;
+    final List<Operation> asked = new ArrayList<>();
+    Prompter.Answer answer = Prompter.Answer.ONCE;
+
+    @org.junit.jupiter.api.BeforeEach
+    void folders() throws Exception {
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws"));
+        other = Files.createDirectories(tmp.resolve("lgateway"));
+        Files.writeString(other.resolve("README.md"), "AgentClinic\n");
+    }
+
+    private Session open(String settings, boolean trusted, String... replies) throws Exception {
+        return Session.open(home, ws, Settings.parse(settings, "t"), Session.Access.prompter(op -> {
+            asked.add(op);
+            return answer;
+        }).trusted(trusted), (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(replies), bus, turns));
+    }
+
+    private static String js(String code) {
+        return "```js\n" + code + "\n```";
+    }
+
+    private String resultOf(int request) {
+        return replay.requests().get(request).messages().getLast().content();
+    }
+
+    private String read() {
+        return js("try { api.readFile('" + other.resolve("README.md") + "') } catch (e) { e.message }");
+    }
+
+    /** AC-01 to AC-04: /mount works at once, is saved in the project, told to the model; /unmount takes it back. */
+    @Test
+    void theUserMountsAndUnmounts() throws Exception {
+        Path log;
+        try (Session s = open("{}", true, read(), "no", read(), "yes", read(), "gone")) {
+            Files.createDirectories(ws.resolve(".jharness"));
+            Files.writeString(ws.resolve(".jharness/settings.json"), "{\"agent\":{\"maxSteps\":50}}");
+            log = s.logPath();
+            s.loop().turn("read it", d -> {});
+            assertTrue(resultOf(1).contains("is outside the workspace and every mount") && resultOf(1).contains("api.requestMount"), resultOf(1));
+            MountStore m = s.mounts();
+            assertEquals(MountStore.Scope.PROJECT, m.defaultScope());
+            String said = m.add(m.check(other.toString()), m.defaultScope(), "user");
+            assertEquals("Mounted " + other.toRealPath() + " read-only, saved in .jharness/settings.json.", said);
+            String saved = Files.readString(ws.resolve(".jharness/settings.json"));
+            assertTrue(saved.contains("\"maxSteps\" : 50") && saved.contains(other.toRealPath().toString()), "other settings kept: " + saved);
+            assertEquals(List.of(new MountStore.Mount(other.toRealPath(), MountStore.Scope.PROJECT)), m.list());
+            s.loop().turn("read it now", d -> {});
+            assertTrue(resultOf(3).contains("AgentClinic"), "readable at once: " + resultOf(3));
+            assertTrue(replay.requests().get(2).messages().getLast().content().contains("[The user mounted " + other.toRealPath() + " read-only"),
+                    "the model is told once: " + replay.requests().get(2).messages().getLast().content());
+            assertTrue(m.remove(other.toString(), "user").contains("removed from .jharness/settings.json"));
+            assertFalse(Files.readString(ws.resolve(".jharness/settings.json")).contains(other.toRealPath().toString()));
+            s.loop().turn("and now", d -> {});
+            assertTrue(resultOf(5).contains("outside the workspace"), resultOf(5));
+            assertTrue(m.list().isEmpty());
+        }
+        var changes = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("files.mount_changed")).toList();
+        assertEquals(List.of("added", "removed"), changes.stream().map(e -> e.get("change").asText()).toList());
+        assertEquals("project", changes.getFirst().get("scope").asText());
+    }
+
+    /** AC-02: what can't be mounted. */
+    @Test
+    void checks() throws Exception {
+        try (Session s = open("{}", true, "done")) {
+            MountStore m = s.mounts();
+            Files.writeString(tmp.resolve("file.txt"), "x");
+            Files.createDirectories(ws.resolve("sub"));
+            Files.createDirectories(home.resolve(".jharness/functions"));
+            for (String[] c : new String[][] {{"relative/path", "absolute"}, {tmp.resolve("missing").toString(), "not a folder"},
+                    {tmp.resolve("file.txt").toString(), "not a folder"}, {"/", "whole file system"}, {home.toString(), "home folder"},
+                    {tmp.toString(), "home folder"}, {ws.resolve("sub").toString(), "in the workspace"},
+                    {home.resolve(".jharness/functions").toString(), "JHarness's own folder"}, {"", "absolute path"}}) {
+                var e = assertThrows(IllegalArgumentException.class, () -> m.check(c[0]), c[0]);
+                assertTrue(e.getMessage().contains(c[1]), c[0] + ": " + e.getMessage());
+            }
+            assertEquals(other.toRealPath(), m.check(other + "/"));
+        }
+    }
+
+    /** AC-02: an untrusted project mounts for the session by default, or in the user's settings; never in its own. */
+    @Test
+    void untrustedProjects() throws Exception {
+        try (Session s = open("{}", false, "done")) {
+            MountStore m = s.mounts();
+            assertEquals(MountStore.Scope.SESSION, m.defaultScope());
+            assertThrows(IllegalArgumentException.class, () -> m.add(m.check(other.toString()), MountStore.Scope.PROJECT, "user"));
+            assertEquals("Mounted " + other.toRealPath() + " read-only for this session.", m.add(m.check(other.toString()), MountStore.Scope.SESSION, "user"));
+            assertFalse(Files.exists(ws.resolve(".jharness/settings.json")));
+            m.remove(other.toString(), "user");
+            m.add(m.check(other.toString()), MountStore.Scope.USER, "user");
+            assertTrue(Files.readString(home.resolve(".jharness/settings.json")).contains(other.toRealPath().toString()));
+            assertEquals(MountStore.Scope.USER, m.list().getFirst().scope());
+        }
+    }
+
+    /** AC-05: api.requestMount always asks, then the folder is readable in the next block; bad requests never ask; no means no. */
+    @Test
+    void theModelAsks() throws Exception {
+        try (Session s = open("{\"permissions\":{\"mode\":\"auto\"}}", true,
+                js("const out = [];\nfor (const q of [{path: 'rel'}, {path: '" + other + "'}, {path: '" + other + "', reason: 'x', extra: 1}]) {\n"
+                        + "  try { api.requestMount(q); out.push('ok'); } catch (e) { out.push(e.message); }\n}\nout.join('\\n')"),
+                js("JSON.parse(api.requestMount({path: '" + other + "', reason: 'The README you asked about is there.'})).result"),
+                read(),
+                js("try { api.requestMount({path: '" + other + "', reason: 'again'}) } catch (e) { e.message }"),
+                "done")) {
+            s.loop().turn("read lgateway's README", d -> {});
+            String bad = resultOf(1);
+            assertTrue(bad.contains("\"reason\" says why") && bad.contains("unknown field \"extra\""), bad);
+            assertEquals(1, asked.size(), "only the good request asked");
+            Operation q = asked.getFirst();
+            assertEquals(Operation.Kind.CONFIG, q.kind(), "auto mode still asks");
+            assertEquals("mount " + other.toRealPath() + " read-only (saved in .jharness/settings.json)", q.summary());
+            assertTrue(q.detail().path("text").asText().contains("The README you asked about is there."));
+            assertTrue(resultOf(2).contains("Mounted " + other.toRealPath()), resultOf(2));
+            assertTrue(resultOf(3).contains("AgentClinic"), resultOf(3));
+            assertTrue(resultOf(4).contains("already mounted"), resultOf(4));
+        }
+        answer = Prompter.Answer.DENY;
+        asked.clear();
+        try (Session s = open("{}", true, js("try { api.requestMount({path: '" + other + "', reason: 'need it'}) } catch (e) { e.message }"), "done")) {
+            s.loop().turn("go", d -> {});
+            assertTrue(resultOf(1).contains("denied by the user"), resultOf(1));
+            assertTrue(s.mounts().list().isEmpty());
+        }
+    }
+}

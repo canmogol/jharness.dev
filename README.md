@@ -32,6 +32,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/help` | Show the commands |
 | `/mode [NAME]` | Show or switch the permission mode: ask, accept-edits, plan or auto |
 | `/model [NAME]` | List model profiles, or switch to one |
+| `/mount [PATH]` | List read-only mounts, or mount a folder now (saved in the project; `--user`, `--session`) |
 | `/network [allow\|deny\|remove X \| reload]` | List or change the network rules |
 | `/rewind N` | Undo every turn after turn N, files included |
 | `/stop NAME\|all` | Stop a running background subagent, or all of them |
@@ -39,6 +40,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/thinking` | Show or hide the model's thinking |
 | `/todos` | Show the agent's todo list |
 | `/undo` | Undo the last turn's file changes and remove it from the conversation |
+| `/unmount PATH` | Remove a read-only mount now and from the settings that hold it |
 | `/usage` | Show this session's tokens and cost, for each agent |
 | `/view` | Show this session in the browser, read-only |
 

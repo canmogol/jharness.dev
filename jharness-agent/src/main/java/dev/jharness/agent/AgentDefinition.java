@@ -44,7 +44,7 @@ public record AgentDefinition(String name, String source, Path dir, String descr
     public static final Set<String> API = Set.of("readContext", "readFile", "readBytes", "writeFile", "editFile", "deleteFile", "deleteFolder", "listFiles", "grep", "git",
             "tool", "tools", "mcp", "todos", "proposePlan", "http", "fetch", "emit", "spawnAgent", "models", "agents", "stopAgent", "mode", "commands", "saveCommand", "deleteCommand",
             "functions", "saveFunction", "deleteFunction", "stat", "moveFile",
-            "customAgents", "saveAgent", "deleteAgent", "messageAgent");
+            "customAgents", "saveAgent", "deleteAgent", "messageAgent", "requestMount");
 
     static final Set<String> KEYS = Set.of("description", "model", "tools", "maxSteps", "plan", "mode");
 
