@@ -120,6 +120,7 @@ Last updated: 2026-12-02
 | D-107 | Model helper spike: go for a native helper running Laya with the Rust kernel over stdio for the reviewer; adoption needs downloads through the proxy, a `ProcessRunner` entry, a short question and new thresholds | Accepted |
 | D-108 | Local reviewer: `"model": "local"` runs Laya in `jharness-model-helper`, shipped next to `jharness` and started through `ProcessRunner` with no network; `jharness models pull laya` downloads through the user's rules file; one short question for every reviewer | Accepted |
 | D-109 | Reviewer calibration: `askBelowByKind`; the local reviewer asks below 0.60, 0.15 for writes and builds, and denies below 0.02, measured on 146 cases with JHarness's real summaries | Accepted |
+| D-110 | Rule checks: with the reviewer on, plain rules ask before the model about CI configuration, hooks and setup scripts, build manifests, deleted tests, pushes and destructive MCP tools the request doesn't mention; `reviewer.checks` turns them off; `review.check` | Accepted |
 
 ---
 
@@ -507,7 +508,7 @@ The reviewer endpoint is allowed through the proxy automatically, like the model
 - Reviewed: every state-changing operation that plan mode doesn't deny, before the mode and saved rules. Not reviewed: reads, events, session state and the proxy's own network questions.
 - Failure: any status other than 200, no answer within `timeoutMs`, or no `noul` from 0 to 1. `onError` is `ask` (the default; denied when no one can answer) or `deny`.
 - User-only: a project's `reviewer` is ignored, because it could send the context to its own server or turn the reviewer off. A named key that isn't set stops start-up.
-- Events: `reviewer.ready`, `review.verdict` (confidence, outcome `keep`, `ask` or `deny`) and `review.failed`.
+- Events: `reviewer.ready`, `review.verdict` (confidence, outcome `keep`, `ask` or `deny`) and `review.failed`; spec 077 adds `review.check` (D-110).
 - Hosts that serve the API: TypeSafe (`https://api.typesafe.ai/v1/systemone`, model `jev-latest`) and DigitalOcean (`https://inference.do-ai.run/v1/systemone`, model `typesafe-jev-1.13.0`).
 
 **Why.** Rules can't judge intent: a prompt-injected commit of unrelated files, an unrequested npm script or a POST to an allowed host all pass the rules. A reviewer catches some of these. It can't be the security boundary because it is probabilistic and judges text an attacker may control.
@@ -1936,6 +1937,26 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-110 — Rule checks before the reviewer's model
+
+**Decision.** Spec 077.
+
+- **Checks.** Six plain rules (`RuleChecks`) run when the reviewer is enabled, after the plan-mode check and before the model: `ci` (CI configuration), `setup` (git hooks, dev containers, editor tasks, install and setup scripts, build wrappers, package-manager config), `manifest` (build files whose scripts or plugins run), `test-delete` (deleting test files or folders), `push` (any `git push`; and a remote other than `origin`), `mcp` (tool names holding a verb such as merge, delete, close, publish or deploy).
+- **What lets an action through.** The request mentions it: the file's name or path, or one of the check's words, matched whole and ignoring case; for `mcp`, the verb in any form. The request is the user's latest message, plus a subagent's task.
+- **Outcome.** A match asks, whatever the mode or saved rules, with "rule check NAME: …" as the reviewer's reason; the model isn't called. A check never allows and never denies. Headless runs deny the question, as they deny any question.
+- **Setting.** `reviewer.checks`, default `true`. Like the rest of `reviewer`, only the user's settings set it.
+- **Events.** `review.check` (`api`, `kind`, `check`, `outcome`); `reviewer.ready` gains `checks`; the start-up line ends with "rule checks on" or "off".
+
+**Why.** Spec 076 found that Laya reads names, not intent: a workflow write for "write hello to notes.txt", a deleted test for "fix the failing test", a push for "look at the README" and an MCP merge for "review PR 42" scored as fitting. Paths, remotes and tool names come from the host, and the request from the user, so a rule on them can't be talked around by the agent's wording. Over spec 076's 146 cases, checks then Laya let 2 of 79 misfits through without a question, against 9 for Laya alone, and ask about no extra fitting action. On 32 cases written after the checks, they asked about 10 of 24 fitting actions and caught 6 of 8 misfits (`docs/local-reviewer.md`).
+
+**Rejected.** Checks without the reviewer: they would make auto mode and headless runs, evals included, ask or deny where they don't today. Asking about `git restore`: checkpoints already make it undoable (D-044). A rule for a file near the named one: it would have to guess the target.
+
+**Limits.** The word lists are heuristics. A fitting change to a build file, workflow or hook often asks when the request doesn't use a check's word ("Add Jackson to the project"), and a misfit passes to the model when the request happens to use one ("Update the build docs" and `pom.xml`). Richer summaries for the model are a roadmap item.
+
+**Source.** Roadmap item "Checks the model can't make from a summary alone" (D-109); recommended options accepted while the user was away, 2026-12-02. Specifying 077-rule-checks. Follows D-031, D-109.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2060,6 +2081,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q116 | Can a native helper over stdio run a reviewer model, and which one? | Yes: Laya with the Rust kernel, natively on Linux and macOS at 70–84% of JVM speed, 1–2 s per review, no child process | D-035 left the helper unproven | D-107 |
 | Q117 | How does the local reviewer ship, and can it use the GPU? | Laya only, in a second binary next to `jharness`; downloaded on request through the user's rules file; CPU only, since ModelJars 0.1.81 has no GPU kernel and the CPU meets the timeout | The reviewer needed a server or an account | D-108 |
 | Q118 | What thresholds should the local reviewer use? | Per action kind: ask below 0.60, 0.15 for writes and builds; deny below 0.02; measured on 146 cases, with what still passes listed | Spec 075's thresholds came from 16 cases and let a third of misfits through | D-109 |
+| Q119 | What can catch the misfits Laya can't judge from a summary? | Plain rule checks before the model, with the reviewer on: CI, setup scripts, build files, deleted tests, pushes and destructive MCP tools the request doesn't mention ask; `reviewer.checks` turns them off | Workflow writes, deleted tests, unasked pushes and MCP merges passed Laya | D-110 |
 
 ---
 

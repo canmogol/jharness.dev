@@ -269,7 +269,7 @@ public final class Session implements AutoCloseable {
             engine.useReviewer(reviewer);
             var ready = Json.object().put("url", rs.url()).put("model", rs.model())
                     .put("askBelow", rs.askBelow()).put("denyBelow", rs.denyBelow())
-                    .put("timeoutMs", rs.timeout().toMillis()).put("onError", rs.onError());
+                    .put("timeoutMs", rs.timeout().toMillis()).put("onError", rs.onError()).put("checks", rs.checks());
             var byKind = ready.putObject("askBelowByKind");
             rs.sortedAskBelowByKind().forEach(byKind::put);
             if (rs.local()) {
@@ -486,10 +486,15 @@ public final class Session implements AutoCloseable {
             if (reviewerMissing != null) {
                 return "Action reviewer: " + reviewerMissing + ", so every review " + (r.onError().equals("deny") ? "refuses" : "asks you");
             }
-            return "Action reviewer: Laya on this machine · " + thresholds(r) + " · nothing leaves the machine";
+            return "Action reviewer: Laya on this machine · " + thresholds(r) + checks(r) + " · nothing leaves the machine";
         }
-        return String.format("Action reviewer: %s at %s · %s%s", r.model(), r.url(), thresholds(r),
+        return String.format("Action reviewer: %s at %s · %s%s%s", r.model(), r.url(), thresholds(r), checks(r),
                 NetworkRules.local(URI.create(r.url()).getHost()) ? "" : " · actions and their context are sent to this server");
+    }
+
+    /** Spec 077: whether the rule checks run before the model. */
+    static String checks(dev.jharness.config.ReviewerSettings r) {
+        return r.checks() ? " · rule checks on" : " · rule checks off";
     }
 
     /** "asks below 0.60 (0.15 for build, write), denies below 0.02" (spec 076): per-kind values grouped by value. */

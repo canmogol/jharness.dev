@@ -32,12 +32,13 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param askBelow the threshold for kinds {@code askBelowByKind} doesn't name
  * @param askBelowByKind per-kind thresholds, sorted by kind; empty for one threshold
  * @param onError {@code ask} or {@code deny}: what an unreachable, slow or unreadable reviewer means
+ * @param checks whether the rule checks (spec 077, {@code RuleChecks}) run before the model; on by default
  */
 public record ReviewerSettings(boolean enabled, String url, String model, String apiKeyEnv, double askBelow,
-        Map<String, Double> askBelowByKind, double denyBelow, Duration timeout, String onError) {
+        Map<String, Double> askBelowByKind, double denyBelow, Duration timeout, String onError, boolean checks) {
 
     static final Set<String> KEYS = Set.of("enabled", "url", "model", "apiKeyEnv", "askBelow", "askBelowByKind", "denyBelow",
-            "timeoutMs", "onError");
+            "timeoutMs", "onError", "checks");
     /** The kinds a reviewer sees: the state-changing ones (D-010), as their wire names. */
     public static final Set<String> KINDS = Set.of("write", "build", "git-write", "http-write", "mcp", "delete", "config");
     static final Pattern SECRET = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
@@ -63,7 +64,7 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
     }
 
     public static ReviewerSettings defaults() {
-        return new ReviewerSettings(false, null, DEFAULT_MODEL, null, DEFAULT_ASK_BELOW, Map.of(), DEFAULT_DENY_BELOW, DEFAULT_TIMEOUT, "ask");
+        return new ReviewerSettings(false, null, DEFAULT_MODEL, null, DEFAULT_ASK_BELOW, Map.of(), DEFAULT_DENY_BELOW, DEFAULT_TIMEOUT, "ask", true);
     }
 
     /** The {@code askBelow} for an action of this kind (its wire name, such as {@code git-write}). */
@@ -155,7 +156,14 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         } else if (!onError.equals("ask") && !onError.equals("deny")) {
             throw new ConfigException(where + ".onError must be \"ask\" or \"deny\" (a failing reviewer never allows)");
         }
-        return new ReviewerSettings(enabled, url, model, key, ask, byKind, deny, timeout, onError);
+        boolean checks = true;
+        if (n.has("checks")) {
+            if (!n.get("checks").isBoolean()) {
+                throw new ConfigException(where + ".checks must be true or false");
+            }
+            checks = n.get("checks").asBoolean();
+        }
+        return new ReviewerSettings(enabled, url, model, key, ask, byKind, deny, timeout, onError, checks);
     }
 
     private static Map<String, Double> byKind(JsonNode v, String where) throws ConfigException {

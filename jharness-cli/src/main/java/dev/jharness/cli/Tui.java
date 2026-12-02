@@ -2290,6 +2290,8 @@ final class Tui {
                             e.body().get("confidence").asDouble())));
                 }
             }
+            case "review.check" -> raw.println(styler.dim("▸ rule check " + e.body().get("check").asText() + " asks about "
+                    + e.body().get("api").asText()));
             case "review.failed" -> raw.println(styler.error("▸ reviewer failed on " + e.body().get("api").asText() + ": "
                     + e.body().get("error").asText() + (e.body().get("outcome").asText().equals("deny") ? "; refused" : "; asking you")));
             case "model.retry" -> {

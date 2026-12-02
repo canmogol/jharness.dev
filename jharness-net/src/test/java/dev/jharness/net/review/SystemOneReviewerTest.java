@@ -75,8 +75,9 @@ class SystemOneReviewerTest {
                 + "\"usage\": {\"input_tokens\": 300, \"output_tokens\": 5}}", 0);
     }
 
+    /** The model's own path, so the rule checks (spec 077) are off; {@code LocalReviewerTest} covers them. */
     private SystemOneReviewer reviewer(String url, String key, String onError, long timeoutMs) {
-        var s = new ReviewerSettings(true, url, "jev-latest", key == null ? null : "K", 0.90, java.util.Map.of(), 0.20, Duration.ofMillis(timeoutMs), onError);
+        var s = new ReviewerSettings(true, url, "jev-latest", key == null ? null : "K", 0.90, java.util.Map.of(), 0.20, Duration.ofMillis(timeoutMs), onError, false);
         return new SystemOneReviewer(s, key, bus, () -> Origin.main(1), "shop");
     }
 
