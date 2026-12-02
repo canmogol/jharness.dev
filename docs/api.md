@@ -30,6 +30,10 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`spawnAgent(request)`](#spawnagent) | Runs a subagent on a task in its own sandbox and returns its final reply. |
 | [`models()`](#models) | The model profiles spawnAgent can use, by name. |
 | [`agents()`](#agents) | This session's subagents; "waiting" means one waits for the user to answer a question. |
+| [`messageAgent(request)`](#messageagent) | A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for related work. |
+| [`customAgents()`](#customagents) | The custom agents spawnAgent({agent}) can start, and folders that didn't load. |
+| [`saveAgent(request)`](#saveagent) | Creates or replaces a custom agent; always asks the user. |
+| [`deleteAgent(request)`](#deleteagent) | Deletes a custom agent, by name or {name, scope}. |
 | [`stopAgent(name)`](#stopagent) | Stops a running background subagent. |
 | [`todos(list?)`](#todos) | Your todo list for this task: pass the whole list to set it, or nothing to read it. |
 | [`proposePlan(plan)`](#proposeplan) | In plan mode (changes are refused): show the user your plan, as Markdown, and ask whether to leave plan mode and carry it out. |
@@ -241,6 +245,46 @@ api.agents(): AgentsJson
 This session's subagents; "waiting" means one waits for the user to answer a question.
 
 Types: [`AgentsJson`](#agentsjson)
+
+### messageAgent
+
+```ts
+api.messageAgent(request: MessageRequest): SpawnResultJson
+```
+
+A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for related work. Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
+
+Types: [`MessageRequest`](#messagerequest), [`SpawnResultJson`](#spawnresultjson)
+
+### customAgents
+
+```ts
+api.customAgents(): CustomAgentsJson
+```
+
+The custom agents spawnAgent({agent}) can start, and folders that didn't load.
+
+Types: [`CustomAgentsJson`](#customagentsjson)
+
+### saveAgent
+
+```ts
+api.saveAgent(request: AgentRequest): AgentResultJson
+```
+
+Creates or replaces a custom agent; always asks the user. spawnAgent({agent}) can use it at once.
+
+Types: [`AgentRequest`](#agentrequest), [`AgentResultJson`](#agentresultjson)
+
+### deleteAgent
+
+```ts
+api.deleteAgent(request: AgentRef | string): AgentResultJson
+```
+
+Deletes a custom agent, by name or {name, scope}. Always asks the user.
+
+Types: [`AgentRef`](#agentref), [`AgentResultJson`](#agentresultjson)
 
 ### stopAgent
 
@@ -613,9 +657,66 @@ type SpawnResultJson = string;
 ### AgentsJson
 
 ```ts
-/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": "plan" | "ask" | "accept-edits" | "auto",
- *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number}] */
+/** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": string,
+ *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number, "open": boolean, "idle": boolean,
+ *    "by": "agent" | "user", "contextTokens"?: number}] — idle ones take messageAgent */
 type AgentsJson = string;
+```
+
+### MessageRequest
+
+```ts
+/** agent: a name from api.agents(), such as "sub-2" */
+interface MessageRequest {
+  agent: string;
+  message: string;
+}
+```
+
+### CustomAgentsJson
+
+```ts
+/** {"agents": [{"name", "scope", "description", "model", "tools", "maxSteps", "mode", "path", "prompt": boolean,
+ *   "helpers": boolean}], "errors": [{"path", "error"}]} — null fields mean the session's; tools null means all */
+type CustomAgentsJson = string;
+```
+
+### AgentRequest
+
+```ts
+/**
+ * The whole agent (a field left out is removed): name (a-z, 0-9, "-") is its folder; prompt joins its system prompt;
+ * helpers is JS run before its blocks; model from api.models(); tools never more than yours; maxSteps 1 to 500.
+ * scope "project" (default, trusted projects): .jharness/agents/NAME/; "user": ~/.jharness/agents/NAME/.
+ */
+interface AgentRequest {
+  name: string;
+  description: string;
+  prompt?: string;
+  helpers?: string;
+  model?: string;
+  tools?: string[];
+  maxSteps?: number;
+  mode?: "plan" | "ask" | "accept-edits" | "auto";
+  scope?: "project" | "user";
+}
+```
+
+### AgentRef
+
+```ts
+/** Without scope: the project's if it has one, else the user's. */
+interface AgentRef {
+  name: string;
+  scope?: "project" | "user";
+}
+```
+
+### AgentResultJson
+
+```ts
+/** {"agent": string, "change": "saved" | "replaced" | "deleted", "path": string} */
+type AgentResultJson = string;
 ```
 
 ### ModelsJson

@@ -84,6 +84,19 @@ class StatusLineTest {
         assertEquals("1M", StatusState.kilo(1_000_000));
     }
 
+    /** Spec 080: a background subagent given a follow-up counts as running again; a foreground one doesn't show. */
+    @Test
+    void aContinuedSubagentRunsAgain() {
+        StatusState s = new StatusState();
+        assertTrue(s.apply(event("sub-1", 1, "subagent.started", Json.object().put("task", "t").put("customAgent", "default").put("model", "m")
+                .put("maxSteps", 5).put("background", true))));
+        assertTrue(s.apply(event("sub-1", 1, "subagent.completed", Json.object().put("stopReason", "done").put("steps", 1).put("durationMs", 5))));
+        assertEquals("", s.line(List.of("agents")));
+        assertTrue(s.apply(event("sub-1", 2, "subagent.continued", Json.object().put("message", "again").put("background", true))));
+        assertEquals("1 running", s.line(List.of("agents")));
+        assertFalse(s.apply(event("sub-2", 2, "subagent.continued", Json.object().put("message", "x").put("background", false))));
+    }
+
     /** Spec 078, AC-03: from a request to its first chunk the line says the model is being waited for, then working, with seconds. */
     @Test
     void waitingAndWorkingCountSeconds() {

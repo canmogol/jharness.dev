@@ -29,6 +29,8 @@ A custom agent is a folder with up to three files. Start one with `jharness --ag
 | `prompt.md` | Instructions added to the system prompt |
 | `helpers.js` | Functions defined before every block the agent runs |
 
+The agent can write custom agents too: `api.saveAgent({name, description, prompt, helpers, model, tools, maxSteps, mode, scope})` writes the folder in the project (only a trusted one) or, with `scope: "user"`, in `~/.jharness/agents/`. The request is the whole agent, so a field it leaves out is removed. You always see the files and answer yes or no; no mode or saved rule skips the question. The agent can't give a custom agent more `api` methods than it has itself. `api.customAgents()` lists them, and `api.deleteAgent(name)` removes one after your yes. A saved agent works at once with `api.spawnAgent({task, agent})`.
+
 [`examples/.jharness/agents/reviewer/`](../examples/.jharness/agents/reviewer) reviews the uncommitted changes and can't change anything. Copy it into `.jharness/agents/` and run `jharness --agent reviewer`.
 
 <!-- file: examples/.jharness/agents/reviewer/agent.json -->

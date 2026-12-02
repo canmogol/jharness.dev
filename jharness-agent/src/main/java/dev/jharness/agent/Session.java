@@ -380,6 +380,16 @@ public final class Session implements AutoCloseable {
         s.startMode = mode.wire();
         subagents.useEngine(engine);
         plans.useCommands(new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
+        // Spec 080: an agent's tools: the session's custom agent for main, a subagent's own for a subagent.
+        AgentDefinition mainAgent = agent;
+        plans.useAgents(new AgentStore(home, ws.root(), access.trusted(), m -> {
+            try {
+                settings.models().resolve(m);
+                return true;
+            } catch (ConfigException e) {
+                return false;
+            }
+        }, who -> who.equals("main") ? (mainAgent == null ? null : mainAgent.tools()) : subagents.tools(who), bus, turns));
         plans.useFunctions(new FunctionStore(home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
         s.functions = functions;
         s.proxy = proxy;

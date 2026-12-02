@@ -89,9 +89,23 @@ public final class FilePolicy {
         String rel = workspace.relative(real);
         check(rel, path);
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
-            throw new Workspace.PathException(path + " is JHarness project configuration, which the agent can't change");
+            throw new Workspace.PathException(path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
         }
         return new Target(real, rel, rel, false);
+    }
+
+    /** Spec 080: for the folders the agent changes through its own calls, which call to use instead. */
+    static String saveHint(String rel) {
+        if (rel.startsWith(".jharness/agents/")) {
+            return " with file calls; use api.saveAgent or api.deleteAgent, which ask the user";
+        }
+        if (rel.startsWith(".jharness/commands/")) {
+            return " with file calls; use api.saveCommand or api.deleteCommand, which ask the user";
+        }
+        if (rel.startsWith(".jharness/functions/")) {
+            return " with file calls; use api.saveFunction or api.deleteFunction";
+        }
+        return "";
     }
 
     /**

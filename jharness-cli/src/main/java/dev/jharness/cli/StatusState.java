@@ -146,6 +146,13 @@ final class StatusState {
                 }
                 agents.put(e.agent(), false);
             }
+            case "subagent.continued" -> {
+                // Spec 080: a background subagent given a follow-up runs again.
+                if (!b.path("background").asBoolean(false)) {
+                    return false;
+                }
+                agents.put(e.agent(), false);
+            }
             case "subagent.waiting" -> {
                 waiting.put(e.agent(), b.path("summary").asText(""));
                 if (agents.containsKey(e.agent())) {
