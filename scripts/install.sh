@@ -70,6 +70,12 @@ mkdir -p "$dir"
 cp "$tmp/jharness-$target/jharness" "$dir/.jharness.new"
 chmod 755 "$dir/.jharness.new"
 mv -f "$dir/.jharness.new" "$dir/jharness"
+# The local reviewer's model process (spec 075) goes next to jharness, which looks for it there.
+if [ -f "$tmp/jharness-$target/jharness-model-helper" ]; then
+  cp "$tmp/jharness-$target/jharness-model-helper" "$dir/.jharness-model-helper.new"
+  chmod 755 "$dir/.jharness-model-helper.new"
+  mv -f "$dir/.jharness-model-helper.new" "$dir/jharness-model-helper"
+fi
 
 echo "Installed $("$dir/jharness" --version 2>/dev/null || echo jharness) to $dir/jharness"
 case ":$PATH:" in

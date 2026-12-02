@@ -143,7 +143,10 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - A Java SDK for embedding JHarness
 - In-process local models with ModelJars, when D-035's conditions are met
 - [x] Spike a model helper binary with the Rust backend, started over stdio; first for a small reviewer model (D-035, D-031, D-107, spec 074; `docs/model-helper-spike.md`)
-- Local reviewer: ship the model helper with Laya, weights through the proxy, a `ProcessRunner` entry, the short question and calibrated thresholds (D-107)
+- [x] Local reviewer: ship the model helper with Laya, weights through the proxy, a `ProcessRunner` entry, the short question and calibrated thresholds (D-107, D-108, spec 075; thresholds from 16 cases, calibration below)
+- Calibrate the local reviewer: fit Laya's scores with ModelJars' `TemperatureFitter` on a larger case set, such as JevBench, and set `askBelow` and `denyBelow` from it (D-108)
+- Possibly: a GPU kernel for the local reviewer (Metal on macOS, CUDA or Vulkan on Linux), if a slower CPU misses the timeout; ModelJars 0.1.81 has none (D-108, spec 075 plan)
+- Drop the model helper's two native substitutions once ModelJars can choose the Rust kernel's arena and vectors-core reads CPU counts with `sysctlbyname` (D-107, D-108)
 - Test memory protection keys on a Linux machine that has them; make `auto` the default if it works (D-036)
 - IDE integration
 - Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053)

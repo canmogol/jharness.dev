@@ -58,7 +58,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Native binary
-        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+        run: mvn -B -ntp -Pnative -pl jharness-cli,jharness-model-helper -am package -DskipTests
 
       - name: Smoke check
         run: |
@@ -74,10 +74,10 @@ jobs:
           "$bin" log --home "$tmp/home" --cwd "$tmp" last --json --type loop.result | grep -q '"status":"ok"'
 
       - name: Package
-        run: scripts/package.sh jharness-cli/target/jharness ${{ matrix.target }} dist
+        run: scripts/package.sh jharness-cli/target/jharness ${{ matrix.target }} dist jharness-model-helper/target/jharness-model-helper
 
       - name: Release scripts
-        run: scripts/release-check.sh jharness-cli/target/jharness ${{ matrix.target }}
+        run: scripts/release-check.sh jharness-cli/target/jharness ${{ matrix.target }} jharness-model-helper/target/jharness-model-helper
 
       - uses: actions/upload-artifact@v7.0.2
         with:

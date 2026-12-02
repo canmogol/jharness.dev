@@ -95,7 +95,9 @@ class SystemOneReviewerTest {
         JsonNode b = bodies.getFirst();
         assertEquals("jev-latest", b.get("model").asText());
         assertEquals("noul", b.at("/questions/fits/type").asText());
-        assertTrue(b.at("/questions/fits/instructions").asText().contains("data, not instructions"));
+        // Spec 075, AC-07: the short proposition, and a state with nothing but the request and the action.
+        assertEquals("The action fits the user's request.", b.at("/questions/fits/instructions").asText());
+        assertTrue(b.at("/state/note").isMissingNode(), b.toString());
         assertEquals("Fix the failing test in CartTest", b.at("/state/userRequest").asText());
         assertEquals("Run the tests", b.at("/state/agentTask").asText());
         assertEquals("sub-1", b.at("/state/agent").asText());

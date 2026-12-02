@@ -71,4 +71,29 @@ class ReviewerSettingsTest {
         assertEquals("http://127.0.0.1:8000/v1/systemone", l.settings().reviewer().url());
         assertTrue(l.ignored().contains("reviewer"));
     }
+
+    /** Spec 075, AC-01: the local reviewer needs no url or key and has thresholds of its own. */
+    @Test
+    void localModel() throws Exception {
+        ReviewerSettings r = Settings.parse("{\"reviewer\": {\"enabled\": true, \"model\": \"local\"}}", "t").reviewer();
+        assertTrue(r.local());
+        assertNull(r.url());
+        assertEquals(0.15, r.askBelow());
+        assertEquals(0.05, r.denyBelow());
+        assertEquals(Duration.ofSeconds(10), r.timeout());
+        ReviewerSettings set = Settings.parse("{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"askBelow\": 0.3, \"denyBelow\": 0.1}}", "t")
+                .reviewer();
+        assertEquals(0.3, set.askBelow());
+        assertEquals(0.1, set.denyBelow());
+        assertFalse(Settings.parse("{\"reviewer\": {\"enabled\": true, \"url\": \"http://localhost:8000/v1/systemone\"}}", "t").reviewer().local());
+        var url = assertThrows(ConfigException.class, () -> Settings.parse(
+                "{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"url\": \"http://localhost:8000/v1/systemone\"}}", "t"));
+        assertTrue(url.getMessage().contains("url must not be set"), url.getMessage());
+        var key = assertThrows(ConfigException.class, () -> Settings.parse(
+                "{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"apiKeyEnv\": \"K\"}}", "t"));
+        assertTrue(key.getMessage().contains("apiKeyEnv must not be set"), key.getMessage());
+        var below = assertThrows(ConfigException.class, () -> Settings.parse(
+                "{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"denyBelow\": 0.5}}", "t"));
+        assertTrue(below.getMessage().contains("must not be above askBelow"), below.getMessage());
+    }
 }

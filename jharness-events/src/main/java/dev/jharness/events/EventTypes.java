@@ -65,6 +65,14 @@ public final class EventTypes {
         HOST.put("review.verdict", List.of("api", "kind", "confidence", "outcome"));
         HOST.put("review.failed", List.of("api", "kind", "error", "outcome"));
         HOST.put("reviewer.ready", List.of("url", "model"));
+        HOST.put("reviewer.helper.started", List.of("model", "kernel", "loadMs"));
+        HOST.put("reviewer.helper.failed", List.of("error"));
+        HOST.put("reviewer.helper.stopped", List.of("reason"));
+        HOST.put("model.download.started", List.of("model", "url", "bytes"));
+        HOST.put("model.download.completed", List.of("model", "path", "bytes", "sha256", "durationMs"));
+        HOST.put("model.download.failed", List.of("model", "error"));
+        HOST.put("model.removed", List.of("model", "path"));
+        HOST.put("network.rule_added", List.of("file", "line", "reason"));
         HOST.put("todo.updated", List.of("items"));
         HOST.put("plan.mode", List.of("plan", "mode"));
         HOST.put("permission.mode", List.of("mode", "before", "by"));

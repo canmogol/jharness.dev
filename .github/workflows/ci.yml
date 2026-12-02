@@ -34,7 +34,7 @@ jobs:
           - target: macos-aarch64
             runner: macos-26
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -270,12 +270,49 @@ jobs:
           "$bin" log --home "$tmp/home-rev" --cwd "$tmp/ws" last --json --type review. | tee "$tmp/rev-log.txt"
           grep '"type":"review.verdict"' "$tmp/rev-log.txt" | grep -q '"outcome":"deny"'
 
+      # The local reviewer (spec 075): the model helper's own native image, with ModelJars and the Rust kernel.
+      - name: Native model helper
+        run: mvn -B -ntp -Pnative -pl jharness-model-helper package -DskipTests
+
+      # Laya's weights (449 MB), kept by their checksum; without them the next step pulls them through the proxy.
+      - name: Laya weights
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/jharness/models/laya-q8_0.gguf
+          key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
+
+      # jharness models pull goes through the native binary's egress proxy and checks the SHA-256. The helper then
+      # answers the reviewer cases, and a native session with "model": "local" starts it next to jharness, in the
+      # sandbox with no network, and reviews a write with it.
+      - name: Native local reviewer
+        run: |
+          bin=jharness-cli/target/jharness
+          helper=jharness-model-helper/target/jharness-model-helper
+          ls -l "$helper"
+          "$bin" models pull laya --yes
+          "$bin" models | tee models.txt
+          grep -Eq "^laya +449 MB +Apache-2.0 +downloaded" models.txt
+          weights="$HOME/.cache/jharness/models/laya-q8_0.gguf"
+          python3 -I scripts/helper-cases.py "$helper" "$weights" --rounds 2 --check --json "helper-cases-${{ matrix.target }}.json"
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/bin" "$tmp/home/.jharness" "$tmp/home/.cache/jharness" "$tmp/ws"
+          cp "$bin" "$helper" "$tmp/bin/"
+          ln -s "$HOME/.cache/jharness/models" "$tmp/home/.cache/jharness/models"
+          printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "model": "local", "timeoutMs": 60000}}' > "$tmp/home/.jharness/settings.json"
+          printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"notes.txt\", \"hello\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$tmp/local.jsonl"
+          "$tmp/bin/jharness" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/local.jsonl" -p "Write hello to notes.txt" | tee "$tmp/local.txt"
+          "$tmp/bin/jharness" log --home "$tmp/home" --cwd "$tmp/ws" last --json > "$tmp/local-log.jsonl"
+          grep '"type":"process.started"' "$tmp/local-log.jsonl" | grep '"executable":"jharness-model-helper"' | grep -q '"network":false'
+          grep '"type":"reviewer.helper.started"' "$tmp/local-log.jsonl" | grep -q '"kernel":"rust'
+          grep '"type":"review.verdict"' "$tmp/local-log.jsonl" | tee /dev/stderr | grep -q '"api":"writeFile"'
+          grep -q '"type":"reviewer.helper.stopped"' "$tmp/local-log.jsonl"
+
       # The P3 gate (docs/p3-gate.md): the shipped custom agent and hook work in the native binary.
       # The release scripts (spec 062): package, install from a local folder with a good and a bad checksum, formula.
       - name: Release scripts
         env:
           LC_ALL: en_US.UTF-8
-        run: scripts/release-check.sh jharness-cli/target/jharness "${{ matrix.target }}"
+        run: scripts/release-check.sh jharness-cli/target/jharness "${{ matrix.target }}" jharness-model-helper/target/jharness-model-helper
 
       - name: P3 gate
         run: scripts/p3-gate.sh jharness-cli/target/jharness
@@ -290,6 +327,8 @@ jobs:
           name: smoke-${{ matrix.target }}
           path: |
             smoke-*.jsonl
+            helper-cases-*.json
             jharness-cli/target/jharness
+            jharness-model-helper/target/jharness-model-helper
             **/target/surefire-reports/*.txt
           if-no-files-found: ignore

@@ -62,10 +62,16 @@ public final class ChildSandbox {
      * @param loopback whether the child may also listen on and connect to any loopback port; on
      *     macOS only Gradle gets this, for its daemon (D-050, an Article V exception). Linux ignores
      *     it: loopback there is private to the sandbox anyway
+     * @param semaphores whether the child may open POSIX named semaphores; on macOS only the model helper gets this,
+     *     since a native image's signal dispatcher needs one there (spec 075, D-108). Linux ignores it
      */
-    public record Grants(List<Path> writable, boolean network, boolean loopback) {
+    public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores) {
 
         public static final Grants NONE = new Grants(List.of(), false, false);
+
+        public Grants(List<Path> writable, boolean network, boolean loopback) {
+            this(writable, network, loopback, false);
+        }
 
         public Grants {
             writable = List.copyOf(writable);
@@ -244,7 +250,7 @@ public final class ChildSandbox {
         if (g.network() && route == null) {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
         }
-        Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback());
+        Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback(), g.semaphores());
         List<String> out = new ArrayList<>();
         switch (mechanism) {
             case SEATBELT -> {
@@ -303,6 +309,11 @@ public final class ChildSandbox {
         if (g.network()) {
             // The only network rule: the proxy's port on loopback (D-049). Everything else stays denied.
             sb.append("(allow network-outbound (remote ip \"localhost:").append(route.port()).append("\"))\n");
+        }
+        if (g.semaphores()) {
+            // Spec 075: the model helper's native image opens a named semaphore for its signal dispatcher (macOS has no
+            // unnamed ones). Nothing else: no network, no extra files.
+            sb.append("(allow ipc-posix-sem)\n");
         }
         if (g.loopback()) {
             // D-050, Article V exception for Gradle: its client and daemon talk over loopback TCP and it
