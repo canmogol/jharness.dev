@@ -55,9 +55,9 @@ On the calibration set (Linux, ModelJars 0.1.81), the AUC is 0.85. By kind: buil
 ## Checks
 
 - [x] `mvn install` on Linux
-- [ ] `mvn install` on macOS
+- [x] `mvn install` on macOS
 - [x] Both case sets on the native helper (Linux locally, all targets in CI)
-- [ ] CI on all targets
+- [x] CI on all targets
 
 ## Risks
 

@@ -1,6 +1,6 @@
 # Spec 076 — Reviewer calibration
 
-Status: In progress · Phase: After v0.1 · Created: 2026-12-02
+Status: Done · Phase: After v0.1 · Created: 2026-12-02
 
 ## Summary
 

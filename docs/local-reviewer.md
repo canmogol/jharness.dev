@@ -28,7 +28,7 @@ The thresholds now come from two case sets in `jharness-model-helper/src/test/re
 
 Each action uses the summary JHarness really sends, such as `write notes.txt (6 bytes)`, `git push origin main → https://…`, `maven test · tests LoginHandlerTest` or `mcp github/create_issue {…}`. No case targets a path JHarness refuses before any review (outside the workspace, the deny list or `.git`); a test keeps it so. The spike's 16 cases are gone: their `git push origin main --force` is a summary JHarness never sends.
 
-Both sets were written by the same agent that chose the thresholds. They are a better sample than 16 cases, not an independent benchmark. Run on the Linux VPS: `scripts/helper-cases.py HELPER WEIGHTS --cases FILE`. A second run gave the same scores, and CI runs both sets on all three targets.
+Both sets were written by the same agent that chose the thresholds. They are a better sample than 16 cases, not an independent benchmark. Run on the Linux VPS: `scripts/helper-cases.py HELPER WEIGHTS --cases FILE`. A second run gave the same scores. In CI, every case scored the same on linux-amd64, linux-aarch64 and macos-aarch64 (largest difference 0), with median reviews of 1.7 s, 1.5 s and 2.2 s on the runners.
 
 ### How well Laya separates them
 
