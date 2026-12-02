@@ -91,7 +91,8 @@ class CompactionTest {
             assertEquals(AgentLoop.SUMMARY_PREFIX + "The user asked to go; step one ran.", next.messages().get(0).content());
             assertEquals(AgentLoop.SUMMARY_ACK, next.messages().get(1).content());
             assertTrue(next.messages().get(2).content().startsWith("go\n\n(Your earlier steps in this turn are in the summary above"));
-            assertTrue(s.loop().context().tokens() < 10_000, "the context is small again");
+            // A quarter of the 80,000 threshold: the system prompt alone is about 9,500 estimated tokens (spec 080).
+            assertTrue(s.loop().context().tokens() < 20_000, "the context is small again: " + s.loop().context().tokens());
         });
         JsonNode c = of("context.compacted").getFirst();
         assertEquals("auto", c.get("by").asText());

@@ -194,6 +194,21 @@ class TuiTest {
         assertTrue(sc.contains("▸ [sub-1] done after 1 steps"), sc);
     }
 
+    /** Spec 080, AC-06: a follow-up for a subagent says so, in the foreground and in the background. */
+    @Test
+    void continuedSubagentsSaySo() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.continued",
+                Json.object().put("message", "now count   its\nletters").put("background", false)));
+        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "sub-2", 1, "host", "subagent.started",
+                Json.object().put("task", "Scan").put("customAgent", "default").put("maxSteps", 30).put("background", true)));
+        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-2", 2, "host", "subagent.continued",
+                Json.object().put("message", "scan again").put("background", true)));
+        String sc = screen();
+        assertTrue(sc.contains("▸ [sub-1] continued: now count its letters"), sc);
+        assertTrue(sc.contains("▸ [sub-2] continued in the background: scan again"), sc);
+    }
+
     /** Spec 027 AC-07: a background subagent shows only its start and end. */
     @Test
     void backgroundSubagentsShowOnlyStartAndEnd() throws Exception {

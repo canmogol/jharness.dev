@@ -2206,6 +2206,13 @@ final class Tui {
                             + (task.length() > 100 ? task.substring(0, 100) + "…" : task)));
                 }
             }
+            case "subagent.continued" -> {
+                if (steps) {
+                    String msg = e.body().get("message").asText().strip().replaceAll("\\s+", " ");
+                    out.println();
+                    raw.println(styler.step(TerminalSafe.escape("▸ " + who + "continued: " + (msg.length() > 100 ? msg.substring(0, 100) + "…" : msg))));
+                }
+            }
             case "subagent.completed" -> {
                 if (steps) {
                     if (flushed) {
@@ -2442,6 +2449,10 @@ final class Tui {
                 yield userStarted.remove(e.agent()) ? head + "\n" + userReply(e.agent()) : head;
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
+            case "subagent.continued" -> {
+                String msg = e.body().get("message").asText().strip().replaceAll("\\s+", " ");
+                yield styler.step(TerminalSafe.escape("▸ " + who + "continued in the background: " + (msg.length() > 100 ? msg.substring(0, 100) + "…" : msg)));
+            }
             default -> events.equals("all") && !streamed(e) ? shownEventLine(e) : null;
         };
         if (text == null || events.equals("none") && !e.type().equals("subagent.completed") && !e.type().startsWith("subagent.wait")) {

@@ -123,6 +123,7 @@ Last updated: 2026-12-02
 | D-110 | Rule checks: with the reviewer on, plain rules ask before the model about CI configuration, hooks and setup scripts, build manifests, deleted tests, pushes and destructive MCP tools the request doesn't mention; `reviewer.checks` turns them off; `review.check` | Accepted |
 | D-111 | TUI output fixes: a background line never flushes the main reply's partial line; every thread's partial line ends at a turn's end, and output goes above the prompt whenever it reads; the status line counts `waiting for the model Ns` and `working Ns`, painted in order; the screen is cleared at start (supersedes that part of D-091) | Accepted |
 | D-112 | Functions the model writes: `NAME.js` in `~/.jharness/functions/` or a trusted project's `.jharness/functions/`, in every block of every agent as `fn.NAME`, run on first use; `api.functions`, `saveFunction`, `deleteFunction`; a project save is decided like a write, a user save always asks; commands stay the user's; also `api.stat`, `api.moveFile`, request objects for file methods, `{functions\|commands, errors}` lists | Accepted |
+| D-113 | Agents the model writes and follow-ups for subagents: `api.customAgents`, `saveAgent`, `deleteAgent` (always asked, tools only narrow); `api.messageAgent` continues an idle subagent in its own conversation, the way it started; `api.agents` says which are idle | Accepted |
 
 ---
 
@@ -1797,7 +1798,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Why.** The user's requests (2026-12-01): switch modes without restarting; send read-only helpers out; have the model write commands; keep the `/` menu short.
 
-**Rejected.** A subagent looser than the session (what runs without asking would depend on which agent did it). `auto` in the Shift+Tab cycle (a stray key would turn every question off). An alias for `bypass`, and keeping the four old list commands (no users to break). Model-written hooks, tool definitions, custom agents or settings (they change what JHarness lets the agent do). Undo for saved commands (the question shows the file first).
+**Rejected.** A subagent looser than the session (what runs without asking would depend on which agent did it). `auto` in the Shift+Tab cycle (a stray key would turn every question off). An alias for `bypass`, and keeping the four old list commands (no users to break). Model-written hooks, tool definitions, custom agents or settings (they change what JHarness lets the agent do; custom agents were allowed later, by D-113). Undo for saved commands (the question shows the file first).
 
 **Source.** User requests, 2026-12-01. Specifying 069-modes-and-commands. Changes D-041 (the mode's name) and D-074 (command names, discovery).
 
@@ -1998,6 +1999,29 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-113 — Agents the model writes, and follow-ups for subagents
+
+**Decision.** Spec 080.
+
+- **Custom agents.** `api.customAgents()` returns `{agents, errors}`. `api.saveAgent({name, description, prompt?, helpers?, model?, tools?, maxSteps?, mode?, scope?})` writes `.jharness/agents/NAME/` (trusted projects only) or `~/.jharness/agents/NAME/`. The request is the whole agent: files it leaves out are removed. `api.deleteAgent(name | {name, scope})` removes the three files, and the folder when empty; without a scope it finds the agent.
+- **Checks.** A save is read as loading would, on a staged copy. `model` must be a profile. `tools` can't name a method the saving agent can't call, and an agent limited to some methods can't save one with all.
+- **Who decides.** Every save and delete is a `CONFIG` change: it always asks, showing the files, with no "always". Plan mode refuses it and `-p` denies it. `agent.changed` records each change.
+- **Follow-ups.** `api.messageAgent({agent, message})` gives an open, idle subagent a new turn in its own conversation, marked as from the agent that started it. A foreground one runs now and returns its reply; a background one returns `running`, and its reply is delivered like any background reply.
+  - It continues the way it started, since its questions are decided by how it started.
+  - It counts toward the per-turn and running limits.
+  - It's refused for a subagent that is unknown, closed or running, one the user started (`/a-NAME`), and the one the user is talking to (`/switch`).
+  - It publishes `subagent.continued`.
+- **Seeing them.** `api.agents()` rows gain `open`, `idle`, `by` and an idle one's `contextTokens`. The system prompt says to check them before spawning.
+- **The refused write says what to use.** A file call under `.jharness/agents/`, `commands/` or `functions/` is still refused (D-011), and the error names `api.saveAgent`, `saveCommand` or `saveFunction`; a model had tried `writeFile` for an agent.
+
+**Why.** "What do you think about allowing jharness to do CRUD on the agents? Maybe we can provide an API for the project agents like the commands?" and "When I ask spawn agents, jharness creates new agents. Although the old ones are done, it doesn't reuse them" (user, 2026-12-02). D-102 rejected model-written agents because they change what JHarness lets the agent do. Since D-102, though, a subagent's mode is the stricter of its own and the session's, and tools that may only narrow can't widen anything. A model choice costs money, and the question shows it. Finished subagents already stay open (D-071), so continuing one keeps what it read at no new cost.
+
+**Rejected.** Asking like a write for project agents (an agent's prompt and helpers steer every later spawn, so they're configuration, as commands are). Switching a subagent between foreground and background on a follow-up (its gate was built for how it started). Reopening closed subagents (their isolate and conversation are gone).
+
+**Source.** User requests, 2026-12-02; the user split them from spec 079 and accepted the recommended options while away. Specifying 080-model-agents. Changes D-102 (custom agents may be written by the model); follows D-064, D-071, D-112.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2126,6 +2150,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q120 | Why did reply text land on the input line, how does the user see that the model is working, and should the screen clear at start? | A subagent's line flushed the reply's partial line on its own thread; now it doesn't, and every partial line ends at a turn's end. The status line counts `waiting for the model Ns`, then `working Ns`. The screen clears at start, the banner on top | Text on the input line; no sign of work with models that stream no thinking; a clean start | D-111 |
 | Q121 | How does the model reuse code it wrote, and compose it? | Functions it saves as files, in every block as `fn.NAME`, returning plain values so they chain; a project save is decided like a write, a user save always asks; commands stay the user's | The model wrote the same code in every turn and session | D-112 |
 | Q122 | Would objects instead of JSON strings make the api faster, and what else does it lack? | No: the string crosses the isolate boundary either way, so objects would only move the parse; a later spec may return objects for shorter code. Added: `api.stat`, `api.moveFile`, one request object per file method, lists apart from their errors | Review of PR #144 | D-112 |
+| Q123 | Can the model write custom agents, and reuse finished subagents? | Yes: `api.saveAgent`, `deleteAgent` and `customAgents`, always asked, with tools that only narrow; `api.messageAgent` gives an idle subagent a follow-up in its own conversation | The model always spawned fresh subagents and couldn't keep a role | D-113 |
 
 ---
 

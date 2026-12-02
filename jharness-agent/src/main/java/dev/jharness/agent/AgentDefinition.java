@@ -43,7 +43,8 @@ public record AgentDefinition(String name, String source, Path dir, String descr
     /** The {@code api} methods an agent may list in {@code tools}; {@code readContext} is always allowed. */
     public static final Set<String> API = Set.of("readContext", "readFile", "readBytes", "writeFile", "editFile", "deleteFile", "deleteFolder", "listFiles", "grep", "git",
             "tool", "tools", "mcp", "todos", "proposePlan", "http", "fetch", "emit", "spawnAgent", "models", "agents", "stopAgent", "mode", "commands", "saveCommand", "deleteCommand",
-            "functions", "saveFunction", "deleteFunction", "stat", "moveFile");
+            "functions", "saveFunction", "deleteFunction", "stat", "moveFile",
+            "customAgents", "saveAgent", "deleteAgent", "messageAgent");
 
     static final Set<String> KEYS = Set.of("description", "model", "tools", "maxSteps", "plan", "mode");
 

@@ -973,6 +973,79 @@ public final class HostApi {
         return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete));
     }
 
+    /** {@code api.customAgents()} (spec 080). */
+    @HostAccess.Export
+    public String customAgents() {
+        if (s.planning() == null) {
+            return reject("customAgents", new IllegalArgumentException("customAgents is not available in this session"));
+        }
+        return call("customAgents", Operation.Kind.READ, "list custom agents", Json.object(), () -> s.planning().customAgents());
+    }
+
+    /** {@code api.saveAgent(request)} (spec 080): always asks, showing the agent's files. */
+    @HostAccess.Export
+    public String saveAgent(String json) {
+        return changeAgent("saveAgent", json, false);
+    }
+
+    /** {@code api.deleteAgent(request)} (spec 080): always asks. */
+    @HostAccess.Export
+    public String deleteAgent(String json) {
+        return changeAgent("deleteAgent", json, true);
+    }
+
+    private String changeAgent(String api, String json, boolean delete) {
+        if (s.planning() == null) {
+            return reject(api, new IllegalArgumentException(api + " is not available in this session"));
+        }
+        String caller = s.origin().get().agent();
+        ObjectNode change;
+        try {
+            change = s.planning().agentChange(json, delete, caller);
+        } catch (RuntimeException e) {
+            return reject(api, e);
+        }
+        String summary = change.remove("summary").asText();
+        return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyAgentChange(json, delete, caller));
+    }
+
+    /** {@code api.messageAgent(request)} (spec 080): a follow-up for an idle subagent, in its own conversation. */
+    @HostAccess.Export
+    public String messageAgent(String json) {
+        ObjectNode a;
+        String summary;
+        try {
+            if (s.subagents() == null) {
+                throw new IllegalArgumentException("messageAgent is not available here (a subagent can't message other agents)");
+            }
+            a = args(json);
+            String name = optText(a, "agent");
+            String message = optText(a, "message");
+            if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("messageAgent needs an \"agent\", such as sub-2 from api.agents()");
+            }
+            String m = message == null ? "" : message.strip().replaceAll("\\s+", " ");
+            summary = "message " + name + ": " + (m.length() > 80 ? m.substring(0, 80) + "…" : m);
+        } catch (RuntimeException e) {
+            return reject("messageAgent", e);
+        }
+        return call("messageAgent", Operation.Kind.AGENT, summary, Json.object().put("agent", a.path("agent").asText()), () -> {
+            try {
+                return outsideRunClock(() -> {
+                    try {
+                        return s.subagents().message(a);
+                    } catch (RuntimeException e) {
+                        throw e;
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+            } catch (IllegalStateException e) {
+                throw e.getCause() instanceof Exception x ? x : e;
+            }
+        });
+    }
+
     @HostAccess.Export
     public String functions() {
         if (s.planning() == null) {

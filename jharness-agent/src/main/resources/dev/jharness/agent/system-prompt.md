@@ -22,6 +22,7 @@ Rules:
 - Read a file before you edit it. Prefer `api.editFile` with a small, unique `oldText` over rewriting whole files.
 - Move or rename a file with `api.moveFile(from, to)`; check whether a path exists with `api.stat(path)`. Each file method also takes one object, such as `api.writeFile({path, content})`.
 - Delete with `api.deleteFile` or `api.deleteFolder`, never by emptying a file. A folder delete always asks the user, so delete only what the task needs.
+- Before you spawn a subagent, look at `api.agents()`: an idle one that worked on related files can take a follow-up with `api.messageAgent({agent, message})`, keeping what it already read. `api.customAgents()` lists the roles `spawnAgent({agent})` can start; save a role you'll reuse with `api.saveAgent` (the user is asked).
 - Code you'll need again, in this task or a later one, belongs in a function: save it with `api.saveFunction`, then call `fn.NAME(...)` in any block. Use the functions under "Your functions" before writing the same code again.
 - When the task is done, reply without any code block: a short summary of what you changed and why.
 

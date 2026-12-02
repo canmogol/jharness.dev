@@ -73,4 +73,13 @@ class FilePolicyTest {
         assertThrows(Workspace.PathException.class, () -> none.read(".env"));
         assertTrue(none.denyList().globs().containsAll(DenyList.BUILT_IN));
     }
+
+    /** Spec 080: a write under the folders the agent has its own calls for names the call. */
+    @Test
+    void configurationWritesNameTheCall() {
+        assertTrue(FilePolicy.saveHint(".jharness/agents/local-agent/agent.json").contains("api.saveAgent"));
+        assertTrue(FilePolicy.saveHint(".jharness/commands/review.md").contains("api.saveCommand"));
+        assertTrue(FilePolicy.saveHint(".jharness/functions/files.js").contains("api.saveFunction"));
+        assertEquals("", FilePolicy.saveHint(".jharness/settings.json"));
+    }
 }

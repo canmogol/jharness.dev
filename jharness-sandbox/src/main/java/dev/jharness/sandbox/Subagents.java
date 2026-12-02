@@ -16,4 +16,9 @@ public interface Subagents {
 
     /** {@code api.stopAgent}: stops a running background subagent. */
     String stopAgent(String name) throws Exception;
+
+    /** Spec 080, {@code api.messageAgent}: a new turn in an idle subagent's conversation; throws for a bad request. */
+    default String message(ObjectNode request) throws Exception {
+        throw new IllegalArgumentException("messageAgent is not available in this session");
+    }
 }

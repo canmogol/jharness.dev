@@ -38,6 +38,26 @@ public interface Planning {
         throw new IllegalArgumentException("commands can't be changed in this session");
     }
 
+    /** Spec 080: the custom agents, and folders that didn't load, as JSON. */
+    default String customAgents() {
+        throw new IllegalArgumentException("customAgents is not available in this session");
+    }
+
+    /**
+     * Spec 080: checks a save ({@code delete} false) or delete request from {@code caller}, before the gate; throws for a bad
+     * one.
+     *
+     * @return the question's {@code summary} and its detail: {@code path}, {@code name}, {@code scope}, {@code text}
+     */
+    default ObjectNode agentChange(String json, boolean delete, String caller) {
+        throw new IllegalArgumentException("agents can't be changed in this session");
+    }
+
+    /** Spec 080: makes a change {@link #agentChange} checked, after the user's yes; returns the result as JSON. */
+    default String applyAgentChange(String json, boolean delete, String caller) throws Exception {
+        throw new IllegalArgumentException("agents can't be changed in this session");
+    }
+
     /** Spec 079: the saved functions, and files that didn't load, as a JSON array. */
     default String functions() {
         throw new IllegalArgumentException("functions is not available in this session");
