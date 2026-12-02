@@ -1898,7 +1898,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - **Helper.** `jharness-model-helper`, a second native binary built from its own module with ModelJars 0.1.81. It is shipped in every release archive next to `jharness`, and installed there by `install.sh` and Homebrew.
   - It runs Laya on the CPU with the Rust kernel and answers System One requests over stdio.
   - It has no network code, starts no process and refuses other models and question types.
-  - It keeps spike 074's two native substitutions until upstream changes remove them: an arena option for the Rust kernel ([integrallis/models#560](https://github.com/integrallis/models/issues/560)) and `sysctlbyname` in vectors-core ([integrallis/vectors#227](https://github.com/integrallis/vectors/issues/227)).
+  - It keeps spike 074's two native substitutions until upstream changes remove them: an arena option for the Rust kernel and `sysctlbyname` in vectors-core.
 - **Starting it.** Only through `ProcessRunner`, as a fixed executable: `jharness-model-helper` next to the running binary's real path, never from `PATH` or the workspace, pinned like other executables, with typed arguments. It runs in the child sandbox with no network; the kernel cache is its only extra writable folder.
   - It starts in the background with the session and stops with it, and answers one warm-up question before it reports ready, since the weights are mapped lazily. A review that comes while it loads waits for the load (up to 30 s) before its own timeout starts. A dead helper is restarted once.
   - Each request carries an `id` the helper echoes, so a late answer never answers the next review.

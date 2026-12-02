@@ -31,7 +31,7 @@ The action reviewer (spec 038) can run on the user's machine with no System One 
 | AC-08 | Missing weights or a missing helper binary don't stop start-up. The start-up line says what is missing and how to fix it (`jharness models pull laya`, or reinstall), and reviews follow `onError`. With the local reviewer ready, the start-up line says reviews run locally and nothing leaves the machine. |
 | AC-09 | CI builds the helper natively for linux-amd64, linux-aarch64 and macos-aarch64. On each target a native step runs one real review with cached weights: a fitting action scores above a misfit. A release archive holds `jharness` and `jharness-model-helper`, and `install.sh`, the Homebrew formula and `release-check.sh` handle both. `jharness` itself gains no ModelJars dependency. |
 | AC-10 | The spike's 16 cases run on the native helper on all three targets. The results go in `docs/local-reviewer.md`: speed, memory, and each case's score per target, including the largest difference between Linux and macOS. |
-| AC-11 | Docs are updated: the user guide, README, tech-stack, D-108 (local reviewer and the helper binary), and constitution 1.7 (Article I: the helper is the one shipped second binary; Article IV: the helper as a fixed `ProcessRunner` entry). Later roadmap items are added: a GPU kernel, calibration, and the two upstream asks. |
+| AC-11 | Docs are updated: the user guide, README, tech-stack, D-108 (local reviewer and the helper binary), and constitution 1.7 (Article I: the helper is the one shipped second binary; Article IV: the helper as a fixed `ProcessRunner` entry). Later roadmap items are added: a GPU kernel, calibration, and dropping the two substitutions once upstream changes allow it. |
 
 ## Out of scope
 
@@ -49,4 +49,4 @@ The action reviewer (spec 038) can run on the user's machine with no System One 
 
 ## Open questions
 
-None. Settled with the user on 2026-12-01: Laya only; `"model": "local"`; download on request, through the user's rules file with Hugging Face and its CDN allowed by default; start in the background; per-model thresholds; the short question for all reviewers; the helper ships in the release archive; file the upstream asks.
+None. Settled with the user on 2026-12-01: Laya only; `"model": "local"`; download on request, through the user's rules file with Hugging Face and its CDN allowed by default; start in the background; per-model thresholds; the short question for all reviewers; the helper ships in the release archive.

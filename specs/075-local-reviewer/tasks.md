@@ -12,7 +12,7 @@ Spec: `spec.md` · Plan: `plan.md`
 - [x] T008 Session wiring and start-up lines for ready, loading, no weights and no helper; `ReviewerSessionTest` (AC-05, AC-08)
 - [x] T009 CI: native helper per target, cached weights, native review check; release packaging, `install.sh`, Homebrew, `release-check.sh` (AC-09)
 - [x] T010 The 16 cases on the native helper on all three targets; `docs/local-reviewer.md` (AC-10)
-- [x] T011 D-108, Q117, constitution 1.7, user guide, README, tech-stack, roadmap and later items; file the upstream asks (AC-11)
+- [x] T011 D-108, Q117, constitution 1.7, user guide, README, tech-stack, roadmap and later items (AC-11)
 
 ## Traceability
 

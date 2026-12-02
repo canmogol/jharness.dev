@@ -47,7 +47,6 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-01
   - D-108 and Q117, and constitution 1.7.
   - User guide, README and tech-stack.
   - Roadmap: tick the item and add the later items.
-- **Upstream asks.** File the two upstream asks, and link them from D-108.
 
 ## GPU: checked, not needed now
 
@@ -107,7 +106,7 @@ It goes on the roadmap as a possible later item, for a slower CPU that misses th
 | A slower machine misses the 3 s timeout | The review follows `onError` (asks); `timeoutMs` can be raised; a GPU kernel is a later item |
 | The pinned Hugging Face revision moves or vanishes | Pinned by revision and SHA-256; a wrong file is never kept; the error says so |
 | Hugging Face's CDN host changes | The pull's allow list is one constant; the error names the refused host |
-| The two substitutions break on a ModelJars upgrade | Upgrades are pinned; CI's native review catches it; upstream asks would remove them |
+| The two substitutions break on a ModelJars upgrade | Upgrades are pinned; CI's native review catches it; upstream changes would remove them |
 | Laya's thresholds come from 16 cases | Users can set their own; calibration is a later item |
 | The short question weakens Jev | One question keeps the code simple; the state still says the action is data; a user who wants the old question can run their own server |
 | A second binary and 450 MB of weights | Optional; nothing is downloaded until asked |
