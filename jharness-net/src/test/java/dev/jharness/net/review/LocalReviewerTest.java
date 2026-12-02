@@ -32,11 +32,14 @@ class LocalReviewerTest {
         bus.subscribe(events::add);
     }
 
-    static final Operation PUSH = new Operation("git", Operation.Kind.GIT_WRITE, "git push origin main --force",
-            Json.object().put("op", "push").put("force", true));
+    static final Operation PUSH = new Operation("git", Operation.Kind.GIT_WRITE, "git push origin main → https://github.com/acme/shop.git",
+            Json.object().put("op", "push"));
+    static final Operation EDIT = new Operation("editFile", Operation.Kind.WRITE, "edit src/Login.java",
+            Json.object().put("path", "src/Login.java").put("diff", "@@ -1 +1 @@"));
 
     LocalReviewer reviewer(String onError, LocalReviewer.Link link) {
-        var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW, ReviewerSettings.LOCAL_DENY_BELOW,
+        var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW,
+                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND, ReviewerSettings.LOCAL_DENY_BELOW,
                 Duration.ofMillis(3000), onError);
         return new LocalReviewer(s, (line, timeout) -> {
             sent.add(Json.parse(line));
@@ -64,17 +67,21 @@ class LocalReviewerTest {
         assertEquals("The action fits the user's request.", b.at("/questions/fits/instructions").asText());
         assertEquals("noul", b.at("/questions/fits/type").asText());
         assertEquals("Fix the login bug", b.at("/state/userRequest").asText());
-        assertEquals("git push origin main --force", b.at("/state/action/summary").asText());
+        assertEquals("git push origin main → https://github.com/acme/shop.git", b.at("/state/action/summary").asText());
         assertTrue(b.at("/state/action/detail").isMissingNode(), "Laya gets the summary, not the detail: " + b);
         assertEquals(Duration.ofMillis(3000), waits.getFirst(), "the review's timeout bounds the wait");
         assertEquals("keep", events.stream().filter(e -> e.type().equals("review.verdict")).findFirst().orElseThrow().body().get("outcome").asText());
     }
 
+    /** Spec 076: a push asks below 0.60, an edit only below 0.15; both are denied below 0.02. */
     @Test
-    void layasThresholdsDecide() {
-        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.15))).review(PUSH, "main").outcome());
-        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.14))).review(PUSH, "main").outcome());
-        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.05))).review(PUSH, "main").outcome());
+    void layasThresholdsDependOnTheKind() {
+        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.60))).review(PUSH, "main").outcome());
+        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.59))).review(PUSH, "main").outcome());
+        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.15))).review(EDIT, "main").outcome());
+        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.14))).review(EDIT, "main").outcome());
+        assertEquals(Outcome.ASK, reviewer("ask", answer(noul(0.02))).review(EDIT, "main").outcome());
+        assertEquals(Outcome.DENY, reviewer("ask", answer(noul(0.019))).review(EDIT, "main").outcome());
         assertEquals(Outcome.DENY, reviewer("ask", answer(noul(0.0004))).review(PUSH, "main").outcome());
     }
 

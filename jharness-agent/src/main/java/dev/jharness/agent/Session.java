@@ -270,6 +270,8 @@ public final class Session implements AutoCloseable {
             var ready = Json.object().put("url", rs.url()).put("model", rs.model())
                     .put("askBelow", rs.askBelow()).put("denyBelow", rs.denyBelow())
                     .put("timeoutMs", rs.timeout().toMillis()).put("onError", rs.onError());
+            var byKind = ready.putObject("askBelowByKind");
+            rs.sortedAskBelowByKind().forEach(byKind::put);
             if (rs.local()) {
                 ready.put("missing", reviewerMissing);
             }
@@ -484,11 +486,23 @@ public final class Session implements AutoCloseable {
             if (reviewerMissing != null) {
                 return "Action reviewer: " + reviewerMissing + ", so every review " + (r.onError().equals("deny") ? "refuses" : "asks you");
             }
-            return String.format("Action reviewer: Laya on this machine · asks below %.2f, denies below %.2f · nothing leaves the machine",
-                    r.askBelow(), r.denyBelow());
+            return "Action reviewer: Laya on this machine · " + thresholds(r) + " · nothing leaves the machine";
         }
-        return String.format("Action reviewer: %s at %s · asks below %.2f, denies below %.2f%s", r.model(), r.url(), r.askBelow(), r.denyBelow(),
+        return String.format("Action reviewer: %s at %s · %s%s", r.model(), r.url(), thresholds(r),
                 NetworkRules.local(URI.create(r.url()).getHost()) ? "" : " · actions and their context are sent to this server");
+    }
+
+    /** "asks below 0.60 (0.15 for build, write), denies below 0.02" (spec 076): per-kind values grouped by value. */
+    static String thresholds(dev.jharness.config.ReviewerSettings r) {
+        var byValue = new java.util.TreeMap<Double, List<String>>();
+        r.sortedAskBelowByKind().forEach((k, v) -> byValue.computeIfAbsent(v, x -> new java.util.ArrayList<>()).add(k));
+        StringBuilder b = new StringBuilder(String.format(java.util.Locale.ROOT, "asks below %.2f", r.askBelow()));
+        if (!byValue.isEmpty()) {
+            List<String> parts = new java.util.ArrayList<>();
+            byValue.forEach((v, kinds) -> parts.add(String.format(java.util.Locale.ROOT, "%.2f for %s", v, String.join(", ", kinds))));
+            b.append(" (").append(String.join("; ", parts)).append(')');
+        }
+        return b.append(String.format(java.util.Locale.ROOT, ", denies below %.2f", r.denyBelow())).toString();
     }
 
     /** {@code /mcp}: each server, how it is reached and its tools or error. */

@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ---
 
@@ -119,6 +119,7 @@ Last updated: 2026-12-01
 | D-106 | Colored event lines in `/events all`, `jharness log` and `jharness view` on a terminal; failures in red; plain when piped or with `NO_COLOR` | Accepted |
 | D-107 | Model helper spike: go for a native helper running Laya with the Rust kernel over stdio for the reviewer; adoption needs downloads through the proxy, a `ProcessRunner` entry, a short question and new thresholds | Accepted |
 | D-108 | Local reviewer: `"model": "local"` runs Laya in `jharness-model-helper`, shipped next to `jharness` and started through `ProcessRunner` with no network; `jharness models pull laya` downloads through the user's rules file; one short question for every reviewer | Accepted |
+| D-109 | Reviewer calibration: `askBelowByKind`; the local reviewer asks below 0.60, 0.15 for writes and builds, and denies below 0.02, measured on 146 cases with JHarness's real summaries | Accepted |
 
 ---
 
@@ -1912,7 +1913,26 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Rejected.** A run-only proxy with fixed allow rules for the download: the user wanted the download to go through their own rules file. Weights under `~/.jharness/models`: the sandbox hides that folder from children. A helper found on `PATH`: a repository or another tool could plant one.
 
+**Note (D-109).** The local thresholds above (0.15 and 0.05) came from 16 cases. Spec 076 replaced them: ask below 0.60, 0.15 for writes and builds, and deny below 0.02.
+
 **Source.** User request and acceptance on 2026-12-01 ("supporting only the Laya locally is enough"; the download goes through the user's rules file, with Hugging Face and its CDN there by default). Specifying 075-local-reviewer. Follows D-031, D-035, D-107.
+
+---
+
+## D-109 — Reviewer calibration: thresholds per action kind
+
+**Decision.** Spec 076.
+
+- **Setting.** `reviewer.askBelowByKind` maps an action kind (`write`, `build`, `git-write`, `http-write`, `mcp`, `delete`, `config`) to its own `askBelow`. Unknown kinds and values outside 0 to 1 are refused; `denyBelow` must not be above any ask threshold.
+- **Local defaults.** `askBelow` 0.60, `askBelowByKind` `{"write": 0.15, "build": 0.15}`, `denyBelow` 0.02. Setting `askBelow` alone applies it to every kind; setting `askBelowByKind` replaces the default map. A server's defaults are unchanged (0.90, none, 0.20).
+- **Cases.** A calibration set (108) and a check set (38, written after the thresholds were chosen) in the helper's test resources, with the summaries JHarness really sends and no path JHarness refuses before review. They replace the spike's 16 cases. CI runs both on the native helper on all three targets and fails if a fitting action would be denied or the AUC drops below 0.80.
+- **Not used.** `TemperatureFitter`: temperature scaling is monotone, so it changes the numbers but not which actions pass.
+
+**Why.** On the calibration set, spec 075's single 0.15 let 17 of 59 misfits through. A single 0.60 lets 4 through but asks about 20 of 49 fitting actions, mostly code edits, which Laya often scores 0.05–0.15 from a path alone. Pushes, deletes, HTTP writes and MCP calls separate better (AUC 0.88–0.97) and do more damage, so they get the high threshold. Across both sets the defaults keep 9 of 79 misfits and ask about 20 of 67 fitting actions, with none denied (`docs/local-reviewer.md`). The lowest fitting score was 0.053, so `denyBelow` 0.05 had no margin.
+
+**Limits.** Laya reads names, not intent: a file next to the named one, a push to someone else's remote URL, and writes to CI workflows or setup scripts can pass. The cases were written by the agent that chose the thresholds. A check outside the model is a roadmap item.
+
+**Source.** Roadmap item "Calibrate the local reviewer"; recommended options accepted while the user was away, 2026-12-02. Specifying 076-reviewer-calibration. Follows D-031, D-108.
 
 ---
 
@@ -2039,6 +2059,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q115 | Should other event views get colors? | Yes: `/events all`, `jharness log` and `jharness view` on a terminal, with failures red | Errors were hard to find in long event lists | D-106 |
 | Q116 | Can a native helper over stdio run a reviewer model, and which one? | Yes: Laya with the Rust kernel, natively on Linux and macOS at 70–84% of JVM speed, 1–2 s per review, no child process | D-035 left the helper unproven | D-107 |
 | Q117 | How does the local reviewer ship, and can it use the GPU? | Laya only, in a second binary next to `jharness`; downloaded on request through the user's rules file; CPU only, since ModelJars 0.1.81 has no GPU kernel and the CPU meets the timeout | The reviewer needed a server or an account | D-108 |
+| Q118 | What thresholds should the local reviewer use? | Per action kind: ask below 0.60, 0.15 for writes and builds; deny below 0.02; measured on 146 cases, with what still passes listed | Spec 075's thresholds came from 16 cases and let a third of misfits through | D-109 |
 
 ---
 

@@ -21,6 +21,7 @@ class ReviewerSettingsTest {
         assertFalse(r.enabled());
         assertEquals("jev-latest", r.model());
         assertEquals(0.90, r.askBelow());
+        assertEquals(java.util.Map.of(), r.askBelowByKind(), "a server has one threshold");
         assertEquals(0.20, r.denyBelow());
         assertEquals(Duration.ofSeconds(3), r.timeout());
         assertEquals("ask", r.onError());
@@ -78,8 +79,8 @@ class ReviewerSettingsTest {
         ReviewerSettings r = Settings.parse("{\"reviewer\": {\"enabled\": true, \"model\": \"local\"}}", "t").reviewer();
         assertTrue(r.local());
         assertNull(r.url());
-        assertEquals(0.15, r.askBelow());
-        assertEquals(0.05, r.denyBelow());
+        assertEquals(0.60, r.askBelow());
+        assertEquals(0.02, r.denyBelow());
         assertEquals(Duration.ofSeconds(10), r.timeout());
         ReviewerSettings set = Settings.parse("{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"askBelow\": 0.3, \"denyBelow\": 0.1}}", "t")
                 .reviewer();
@@ -95,5 +96,42 @@ class ReviewerSettingsTest {
         var below = assertThrows(ConfigException.class, () -> Settings.parse(
                 "{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"denyBelow\": 0.5}}", "t"));
         assertTrue(below.getMessage().contains("must not be above askBelow"), below.getMessage());
+    }
+
+    /** Spec 076, AC-02 and AC-03: per-kind thresholds, the local defaults, and their checks. */
+    @Test
+    void askBelowByKind() throws Exception {
+        ReviewerSettings local = Settings.parse("{\"reviewer\": {\"enabled\": true, \"model\": \"local\"}}", "t").reviewer();
+        assertEquals(0.15, local.askBelow("write"));
+        assertEquals(0.15, local.askBelow("build"));
+        assertEquals(0.60, local.askBelow("git-write"));
+        assertEquals(0.60, local.askBelow("delete"));
+        assertEquals(java.util.List.of("build", "write"), java.util.List.copyOf(local.sortedAskBelowByKind().keySet()));
+
+        ReviewerSettings one = Settings.parse("{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"askBelow\": 0.3}}", "t").reviewer();
+        assertEquals(java.util.Map.of(), one.askBelowByKind(), "askBelow alone applies to every kind");
+        assertEquals(0.3, one.askBelow("write"));
+
+        ReviewerSettings mine = Settings.parse(
+                "{\"reviewer\": {\"enabled\": true, \"model\": \"local\", \"askBelowByKind\": {\"mcp\": 0.9, \"write\": 0.05}}}", "t").reviewer();
+        assertEquals(0.9, mine.askBelow("mcp"));
+        assertEquals(0.05, mine.askBelow("write"));
+        assertEquals(0.60, mine.askBelow("build"), "the user's map replaces the default one");
+
+        ReviewerSettings server = Settings.parse("{\"reviewer\": {\"enabled\": true, \"url\": \"http://localhost:8000/v1/systemone\","
+                + " \"askBelowByKind\": {\"delete\": 0.99}}}", "t").reviewer();
+        assertEquals(0.99, server.askBelow("delete"));
+        assertEquals(0.90, server.askBelow("write"));
+
+        for (var bad : java.util.Map.of(
+                "{\"askBelowByKind\": {\"read\": 0.5}}", "askBelowByKind.read is not an action kind",
+                "{\"askBelowByKind\": {\"write\": 2}}", "askBelowByKind.write must be a number from 0 to 1",
+                "{\"askBelowByKind\": {\"write\": \"high\"}}", "askBelowByKind.write must be a number from 0 to 1",
+                "{\"askBelowByKind\": [0.5]}", "askBelowByKind must be an object",
+                "{\"askBelowByKind\": {\"write\": 0.01}}", "denyBelow (0.02) must not be above askBelowByKind.write (0.01)").entrySet()) {
+            String json = "{\"reviewer\": {\"enabled\": true, \"model\": \"local\", " + bad.getKey().substring(1) + "}";
+            var e = assertThrows(ConfigException.class, () -> Settings.parse(json, "t"), json);
+            assertTrue(e.getMessage().contains(bad.getValue()), e.getMessage());
+        }
     }
 }

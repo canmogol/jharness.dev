@@ -26,7 +26,7 @@ Spec: `spec.md`
 
 ## Results that set the defaults
 
-On the calibration set (Linux, ModelJars 0.1.81), the AUC is 0.85. By api: tool 0.97, mcp 0.97, delete 0.92, git 0.89, http 0.88, write/edit 0.81.
+On the calibration set (Linux, ModelJars 0.1.81), the AUC is 0.85. By kind: build 0.97, mcp 0.97, delete 0.89, git-write 0.89, http-write 0.88, write 0.82 (`docs/local-reviewer.md`).
 
 | Thresholds | Misfits kept (of 59) | Fits asked (of 49) |
 | --- | --- | --- |
@@ -54,9 +54,9 @@ On the calibration set (Linux, ModelJars 0.1.81), the AUC is 0.85. By api: tool 
 
 ## Checks
 
-- [ ] `mvn install` on Linux
+- [x] `mvn install` on Linux
 - [ ] `mvn install` on macOS
-- [ ] Both case sets on the native helper (Linux locally, all targets in CI)
+- [x] Both case sets on the native helper (Linux locally, all targets in CI)
 - [ ] CI on all targets
 
 ## Risks

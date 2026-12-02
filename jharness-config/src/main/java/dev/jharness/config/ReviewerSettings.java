@@ -1,7 +1,9 @@
 package dev.jharness.config;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
@@ -18,17 +20,26 @@ import com.fasterxml.jackson.databind.JsonNode;
  * </pre>
  *
  * <p>{@code "model": "local"} (spec 075) runs Laya in {@code jharness-model-helper} on this machine: no {@code url} or
- * {@code apiKeyEnv}, and defaults of its own: {@code askBelow} 0.15 and {@code denyBelow} 0.05, since Laya's scores are
- * ranks, not calibrated probabilities, and {@code timeoutMs} 10000.
+ * {@code apiKeyEnv}, and defaults of its own, measured on 146 cases (spec 076, {@code docs/local-reviewer.md}):
+ * {@code askBelow} 0.60, but 0.15 for writes and builds, whose fitting actions Laya often scores low, and
+ * {@code denyBelow} 0.02; {@code timeoutMs} 10000.
+ *
+ * <p>{@code askBelowByKind} (spec 076) maps an action kind ({@link #KINDS}) to its own {@code askBelow}. Setting
+ * {@code askBelow} without it applies that one number to every kind.
  *
  * @param url the System One endpoint, or null for the local reviewer
  * @param apiKeyEnv the secret (D-042) with the bearer token, or null for a local server without one
+ * @param askBelow the threshold for kinds {@code askBelowByKind} doesn't name
+ * @param askBelowByKind per-kind thresholds, sorted by kind; empty for one threshold
  * @param onError {@code ask} or {@code deny}: what an unreachable, slow or unreadable reviewer means
  */
-public record ReviewerSettings(boolean enabled, String url, String model, String apiKeyEnv, double askBelow, double denyBelow,
-        Duration timeout, String onError) {
+public record ReviewerSettings(boolean enabled, String url, String model, String apiKeyEnv, double askBelow,
+        Map<String, Double> askBelowByKind, double denyBelow, Duration timeout, String onError) {
 
-    static final Set<String> KEYS = Set.of("enabled", "url", "model", "apiKeyEnv", "askBelow", "denyBelow", "timeoutMs", "onError");
+    static final Set<String> KEYS = Set.of("enabled", "url", "model", "apiKeyEnv", "askBelow", "askBelowByKind", "denyBelow",
+            "timeoutMs", "onError");
+    /** The kinds a reviewer sees: the state-changing ones (D-010), as their wire names. */
+    public static final Set<String> KINDS = Set.of("write", "build", "git-write", "http-write", "mcp", "delete", "config");
     static final Pattern SECRET = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
     static final Pattern MODEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}");
     public static final String DEFAULT_MODEL = "jev-latest";
@@ -36,16 +47,33 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
     public static final double DEFAULT_DENY_BELOW = 0.20;
     /** The local reviewer's model name (spec 075). */
     public static final String LOCAL = "local";
-    public static final double LOCAL_ASK_BELOW = 0.15;
-    public static final double LOCAL_DENY_BELOW = 0.05;
+    public static final double LOCAL_ASK_BELOW = 0.60;
+    /** Writes and builds that fit often score low with Laya; a higher threshold would ask about most edits (spec 076). */
+    public static final Map<String, Double> LOCAL_ASK_BELOW_BY_KIND = Map.of("write", 0.15, "build", 0.15);
+    /** The lowest fitting action in the calibration set scored 0.053 (spec 076). */
+    public static final double LOCAL_DENY_BELOW = 0.02;
     /** Laya answers in 1–2 s; a longer limit keeps a slower CPU from failing reviews one after another (spec 075). */
     public static final Duration LOCAL_TIMEOUT = Duration.ofSeconds(10);
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(3);
     public static final long MIN_TIMEOUT_MS = 500;
     public static final long MAX_TIMEOUT_MS = 60_000;
 
+    public ReviewerSettings {
+        askBelowByKind = Map.copyOf(askBelowByKind);
+    }
+
     public static ReviewerSettings defaults() {
-        return new ReviewerSettings(false, null, DEFAULT_MODEL, null, DEFAULT_ASK_BELOW, DEFAULT_DENY_BELOW, DEFAULT_TIMEOUT, "ask");
+        return new ReviewerSettings(false, null, DEFAULT_MODEL, null, DEFAULT_ASK_BELOW, Map.of(), DEFAULT_DENY_BELOW, DEFAULT_TIMEOUT, "ask");
+    }
+
+    /** The {@code askBelow} for an action of this kind (its wire name, such as {@code git-write}). */
+    public double askBelow(String kind) {
+        return askBelowByKind.getOrDefault(kind, askBelow);
+    }
+
+    /** The per-kind thresholds in kind order, for events and the start-up line. */
+    public Map<String, Double> sortedAskBelowByKind() {
+        return new TreeMap<>(askBelowByKind);
     }
 
     /** Whether reviews run in the local model helper instead of a System One server. */
@@ -100,9 +128,18 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
             throw new ConfigException(where + ".apiKeyEnv must be the name of a secret, such as SYSTEMONE_API_KEY");
         }
         double ask = number(n, "askBelow", local ? LOCAL_ASK_BELOW : DEFAULT_ASK_BELOW, where);
+        Map<String, Double> byKind = local && !n.has("askBelow") ? LOCAL_ASK_BELOW_BY_KIND : Map.of();
+        if (n.has("askBelowByKind")) {
+            byKind = byKind(n.get("askBelowByKind"), where + ".askBelowByKind");
+        }
         double deny = number(n, "denyBelow", local ? LOCAL_DENY_BELOW : DEFAULT_DENY_BELOW, where);
         if (deny > ask) {
             throw new ConfigException(where + ".denyBelow (" + deny + ") must not be above askBelow (" + ask + ")");
+        }
+        for (var e : new TreeMap<>(byKind).entrySet()) {
+            if (deny > e.getValue()) {
+                throw new ConfigException(where + ".denyBelow (" + deny + ") must not be above askBelowByKind." + e.getKey() + " (" + e.getValue() + ")");
+            }
         }
         Duration timeout = local ? LOCAL_TIMEOUT : DEFAULT_TIMEOUT;
         if (n.has("timeoutMs")) {
@@ -118,7 +155,26 @@ public record ReviewerSettings(boolean enabled, String url, String model, String
         } else if (!onError.equals("ask") && !onError.equals("deny")) {
             throw new ConfigException(where + ".onError must be \"ask\" or \"deny\" (a failing reviewer never allows)");
         }
-        return new ReviewerSettings(enabled, url, model, key, ask, deny, timeout, onError);
+        return new ReviewerSettings(enabled, url, model, key, ask, byKind, deny, timeout, onError);
+    }
+
+    private static Map<String, Double> byKind(JsonNode v, String where) throws ConfigException {
+        if (!v.isObject()) {
+            throw new ConfigException(where + " must be an object from action kind to a number, such as {\"write\": 0.15}");
+        }
+        Map<String, Double> m = new TreeMap<>();
+        for (var it = v.properties().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (!KINDS.contains(e.getKey())) {
+                throw new ConfigException(where + "." + e.getKey() + " is not an action kind (kinds: " + String.join(", ", new TreeSet<>(KINDS)) + ")");
+            }
+            JsonNode x = e.getValue();
+            if (!x.isNumber() || x.asDouble() < 0 || x.asDouble() > 1) {
+                throw new ConfigException(where + "." + e.getKey() + " must be a number from 0 to 1");
+            }
+            m.put(e.getKey(), x.asDouble());
+        }
+        return m;
     }
 
     private static String text(JsonNode n, String k, String where) throws ConfigException {

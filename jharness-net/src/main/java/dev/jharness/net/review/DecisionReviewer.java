@@ -19,7 +19,7 @@ import dev.jharness.security.Operation;
  * ({@link SystemOneReviewer}) or the local model helper ({@link LocalReviewer}, spec 075). Each state-changing operation
  * becomes a System One request: a {@code state} with the user's request and the action, and one {@code noul} question,
  * {@link #INSTRUCTIONS}. The answer, a probability from 0 to 1, keeps the decision at or above {@code askBelow}, makes it
- * ask below that, and denies below {@code denyBelow}. Any failure follows {@code onError}, {@code ask} or {@code deny}:
+ * ask below that (per kind, spec 076), and denies below {@code denyBelow}. Any failure follows {@code onError}, {@code ask} or {@code deny}:
  * a failing reviewer never allows.
  */
 public abstract class DecisionReviewer implements ActionReviewer {
@@ -90,7 +90,8 @@ public abstract class DecisionReviewer implements ActionReviewer {
             return new Verdict(deny ? Outcome.DENY : Outcome.ASK, -1,
                     "the action reviewer failed (" + f.getMessage() + "), so " + (deny ? "this is refused" : "you are asked"));
         }
-        Outcome out = noul < settings.denyBelow() ? Outcome.DENY : noul < settings.askBelow() ? Outcome.ASK : Outcome.KEEP;
+        // Spec 076: the threshold for asking can depend on the action's kind.
+        Outcome out = noul < settings.denyBelow() ? Outcome.DENY : noul < settings.askBelow(op.kind().wire()) ? Outcome.ASK : Outcome.KEEP;
         bus.publish(o, "review.verdict", Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("confidence", noul)
                 .put("outcome", out.name().toLowerCase()).put("durationMs", ms(t0)));
         String c = String.format("%.2f", noul);

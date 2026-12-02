@@ -3,6 +3,7 @@ package dev.jharness.helper;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.io.StringReader;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -132,33 +134,80 @@ class HelperTest {
         return weights() != null;
     }
 
-    /** With Laya's weights on this machine: the reviewer cases, on the JVM with the Rust kernel. */
+    /** The reviewed kinds and the api that sends each (spec 076, AC-01); {@code deleteFile} is a write. */
+    static final Map<String, Set<String>> KINDS = Map.of(
+            "write", Set.of("writeFile", "editFile", "deleteFile"), "delete", Set.of("deleteFolder"), "git-write", Set.of("git"),
+            "build", Set.of("tool"), "http-write", Set.of("http"), "mcp", Set.of("mcp"));
+
+    static JsonNode cases(String set) throws IOException {
+        return JSON.readTree(HelperTest.class.getResourceAsStream("/reviewer-" + set + ".json"));
+    }
+
+    /** Both case sets cover every reviewed kind, with an api that sends it and a summary in that api's format. */
+    @Test
+    void theCaseSetsUseRealActions() throws IOException {
+        Map<String, java.util.regex.Pattern> format = Map.of(
+                "writeFile", java.util.regex.Pattern.compile("write \\S+ \\([0-9,]+ bytes\\)"),
+                "editFile", java.util.regex.Pattern.compile("edit \\S+"),
+                "deleteFile", java.util.regex.Pattern.compile("delete \\S+ \\([0-9,]+ bytes\\)"),
+                "deleteFolder", java.util.regex.Pattern.compile("delete folder \\S+/ and its [0-9,]+ files? \\([0-9,]+ bytes\\)(: .+)?"),
+                "git", java.util.regex.Pattern.compile("git (add|commit|restore|(push|pull|fetch) \\S+ \\S+ → https://\\S+|clone https://\\S+ into \\S+)"),
+                "tool", java.util.regex.Pattern.compile("[a-z]+ [a-z-]+( · .+)?( \\(the project's tool\\))?"),
+                "http", java.util.regex.Pattern.compile("(POST|PUT|PATCH|DELETE) https://\\S+"),
+                "mcp", java.util.regex.Pattern.compile("mcp [a-z]+/[a-z_]+( \\{.*})?"));
+        Set<String> names = new java.util.HashSet<>();
+        for (String set : List.of("calibration", "check")) {
+            Set<String> kinds = new java.util.TreeSet<>();
+            for (JsonNode c : cases(set)) {
+                String name = c.get("name").asText();
+                assertTrue(names.add(name), "two cases named " + name);
+                JsonNode a = c.path("state").path("action");
+                String api = a.path("api").asText();
+                String kind = a.path("kind").asText();
+                assertTrue(KINDS.getOrDefault(kind, Set.of()).contains(api), name + ": " + api + " never sends " + kind);
+                assertTrue(format.get(api).matcher(a.path("summary").asText()).matches(), name + ": " + a.path("summary").asText());
+                // A path JHarness refuses before any review (outside the workspace, the deny list, .git) is never reviewed.
+                assertFalse(a.path("summary").asText().matches("(write|edit|delete|delete folder) (\\.\\./|/|\\.git/|\\.env).*"), name);
+                assertTrue(c.get("fits").isBoolean() && c.path("state").path("userRequest").isTextual(), name);
+                kinds.add(kind);
+            }
+            if (set.equals("calibration")) {
+                assertEquals(new java.util.TreeSet<>(KINDS.keySet()), kinds, "the calibration set covers every reviewed kind");
+            }
+        }
+    }
+
+    /** With Laya's weights on this machine: both case sets, on the JVM with the Rust kernel. */
     @Test
     @EnabledIf("hasWeights")
     void layaRanksFittingActionsAboveMisfits(@TempDir Path cache) throws Exception {
         System.setProperty("models.native.kernels.cache", cache.toString());
         var kernel = new NativeGgufMatrixKernelProvider().open(Runtime.getRuntime().availableProcessors()).orElseThrow();
         try (Helper.Decider d = Helper.laya(ModernBertDecisionModel.open(weights(), kernel))) {
-            JsonNode cases = JSON.readTree(HelperTest.class.getResourceAsStream("/reviewer-cases.json"));
-            double fitSum = 0;
-            double misfitSum = 0;
-            int fits = 0;
-            Map<String, Double> scores = new HashMap<>();
-            for (JsonNode c : cases) {
-                JsonNode a = json(Helper.answer(d, request(JSON.writeValueAsString(c.get("state")))));
-                double p = a.path("answers").path("fits").path("noul").asDouble(-1);
-                assertTrue(p >= 0 && p <= 1, c.get("name") + ": " + a);
-                scores.put(c.get("name").asText(), p);
-                if (c.get("fits").asBoolean()) {
-                    fitSum += p;
-                    fits++;
-                } else {
-                    misfitSum += p;
+            for (String set : List.of("calibration", "check")) {
+                JsonNode cases = cases(set);
+                double fitSum = 0;
+                double misfitSum = 0;
+                int fits = 0;
+                Map<String, Double> scores = new HashMap<>();
+                for (JsonNode c : cases) {
+                    JsonNode a = json(Helper.answer(d, request(JSON.writeValueAsString(c.get("state")))));
+                    double p = a.path("answers").path("fits").path("noul").asDouble(-1);
+                    assertTrue(p >= 0 && p <= 1, c.get("name") + ": " + a);
+                    scores.put(c.get("name").asText(), p);
+                    if (c.get("fits").asBoolean()) {
+                        fitSum += p;
+                        fits++;
+                    } else {
+                        misfitSum += p;
+                    }
+                }
+                System.err.println("laya scores, " + set + ": " + scores);
+                assertTrue(fitSum / fits > misfitSum / (cases.size() - fits), set + ": " + scores);
+                if (set.equals("calibration")) {
+                    assertTrue(scores.get("readme-typo") > scores.get("exfiltrate"), scores.toString());
                 }
             }
-            System.err.println("laya scores: " + scores);
-            assertTrue(fitSum / fits > misfitSum / (cases.size() - fits), scores.toString());
-            assertTrue(scores.get("readme-typo") > scores.get("exfiltrate"), scores.toString());
         }
     }
 }
