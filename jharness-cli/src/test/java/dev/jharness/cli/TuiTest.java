@@ -210,6 +210,54 @@ class TuiTest {
         assertTrue(sc.contains("▸ [sub-2] stopped after 1 steps (/agents sub-2 shows its events)"), sc);
     }
 
+    /**
+     * Spec 078, AC-01: a background subagent's line, printed from its own thread while the main reply is mid-line, doesn't
+     * cut the reply; the reply's line ends whole after it.
+     */
+    @Test
+    void aBackgroundLineDoesNotCutTheMainReply() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.stream("Once sub-4 reports, I can");
+        Thread sub = Thread.ofPlatform().start(() -> tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-4", 1,
+                "host", "subagent.started", Json.object().put("task", "Scan").put("customAgent", "default").put("maxSteps", 30).put("background", true))));
+        sub.join();
+        tui.stream(" merge the results.\n");
+        String sc = screen();
+        assertTrue(sc.contains("▸ [sub-4] started in the background: Scan"), sc);
+        assertTrue(sc.contains("Once sub-4 reports, I can merge the results."), "the reply's line is whole: " + sc);
+    }
+
+    /** Spec 078, AC-04: a live terminal starts on a cleared screen with the banner on top; a dumb one isn't cleared. */
+    @Test
+    void aLiveTerminalStartsOnAClearedScreen() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("clearws"));
+        Tui tui = live();
+        try (Session session = Session.open(tmp.resolve("home-cl"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        int clear = sc.indexOf("\u001b[H\u001b[2J");
+        assertTrue(clear >= 0, "the screen was cleared: " + sc);
+        assertTrue(clear < sc.indexOf("JHarness in "), "before the banner: " + sc);
+        String after = sc.substring(clear + "\u001b[H\u001b[2J".length());
+        int banner = after.indexOf("JHarness in ");
+        // The status line reserves the last row (a scroll region) on the empty screen, so the reserving scroll can't take
+        // the banner's top line; then the banner is the first text, and the session log the next line.
+        assertTrue(after.substring(0, banner).contains("\u001b[1;49r"), "the status line's row was reserved first: " + after);
+        assertFalse(after.substring(0, banner).replaceAll("\u001b[78]|\u001b\\[[0-9;?]*[A-Za-z]", "").replace("\r\n", "")
+                .replaceAll("\\s+$", "").replaceAll("^\\s+", "").replaceFirst("^.*· clearws", "").contains("\n"), "no line before the banner: " + after);
+        assertTrue(after.indexOf("Session log: ") < after.indexOf("\n", after.indexOf("\n", banner) + 1), "the session log is the second: " + after);
+
+        screen.reset();
+        Tui dumb = new Tui(terminal("/exit\n"), null);
+        try (Session session = Session.open(tmp.resolve("home-cl2"), ws, Settings.defaults(), Session.Access.prompter(dumb.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            dumb.run(session);
+        }
+        assertFalse(screen().contains("\u001b[2J"), "a dumb terminal keeps its screen: " + screen());
+    }
+
     /** Spec 027 AC-06, AC-08: /agents, /agents NAME, /stop, and /undo waiting for a running background subagent. */
     @Test
     void agentsAndStopCommands() throws Exception {

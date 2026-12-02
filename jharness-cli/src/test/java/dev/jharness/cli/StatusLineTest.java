@@ -42,6 +42,7 @@ class StatusLineTest {
         s.model = "claude-opus-5-5";
         s.contextWindow = 200_000;
         s.workspace = "shop";
+        s.clock = () -> 100_000;
         assertEquals("claude (claude-opus-5-5) · ~0% of 200K · main · ask · shop", s.line(UiSettings.STATUS_ITEMS));
         s.agent = "sub-2";
         assertTrue(s.line(UiSettings.STATUS_ITEMS).contains(" · sub-2 · ask"), "spec 067: the agent the prompt talks to");
@@ -59,8 +60,8 @@ class StatusLineTest {
         assertFalse(s.apply(event("main", 3, "model.delta", Json.object().put("text", "x"))), "streamed chunks never refresh");
         assertFalse(s.apply(event("sub-1", 1, "model.completed", Json.object().put("provider", "p").put("model", "m").put("stopReason", "s")
                 .put("inputTokens", 5))), "a subagent's count isn't the main context");
-        assertEquals("claude (claude-opus-5-5) · 41% of 200K · main · ask · 1 running, 1 held · cache 77K read · turn 3 · working · shop", s.line(UiSettings.STATUS_ITEMS));
-        assertEquals("turn 3 · working · 41% of 200K", s.line(List.of("turn", "context")));
+        assertEquals("claude (claude-opus-5-5) · 41% of 200K · main · ask · 1 running, 1 held · cache 77K read · turn 3 · working 0s · shop", s.line(UiSettings.STATUS_ITEMS));
+        assertEquals("turn 3 · working 0s · 41% of 200K", s.line(List.of("turn", "context")));
         s.plan = true;
         assertEquals("plan", s.line(List.of("mode")), "spec 071: the name, as for the other modes");
         assertTrue(s.apply(event("sub-1", 1, "subagent.completed", Json.object().put("stopReason", "done").put("steps", 1).put("durationMs", 5))));
@@ -81,6 +82,71 @@ class StatusLineTest {
         assertEquals("1.5K", StatusState.kilo(1_500));
         assertEquals("33K", StatusState.kilo(32_768));
         assertEquals("1M", StatusState.kilo(1_000_000));
+    }
+
+    /** Spec 078, AC-03: from a request to its first chunk the line says the model is being waited for, then working, with seconds. */
+    @Test
+    void waitingAndWorkingCountSeconds() {
+        StatusState s = new StatusState();
+        long[] now = {50_000};
+        s.clock = () -> now[0];
+        List<String> turn = List.of("turn");
+        assertEquals("", s.line(turn), "nothing before the first turn");
+        assertFalse(s.apply(event("main", 7, "model.request", Json.object().put("provider", "anthropic").put("model", "m"))), "no turn runs");
+        assertTrue(s.apply(event("main", 7, "turn.started", Json.object().put("prompt", "go"))));
+        assertEquals("turn 7 · working 0s", s.line(turn));
+        now[0] += 2_000;
+        assertTrue(s.apply(event("main", 7, "model.request", Json.object().put("provider", "anthropic").put("model", "m"))));
+        now[0] += 4_500;
+        assertEquals("turn 7 · waiting for the model 4s", s.line(turn));
+        JsonNode snap = s.snapshot(turn);
+        assertTrue(snap.get("waiting").asBoolean());
+        assertEquals(6, snap.get("busySeconds").asInt());
+        assertFalse(s.apply(event("sub-1", 1, "model.delta", Json.object().put("text", "x"))), "a subagent's chunk doesn't end the main wait");
+        assertTrue(s.apply(event("main", 7, "model.thinking_delta", Json.object().put("text", "hm"))), "the first chunk ends the wait");
+        assertFalse(s.apply(event("main", 7, "model.delta", Json.object().put("text", "x"))), "later chunks never refresh");
+        assertEquals("turn 7 · working 6s", s.line(turn));
+        assertTrue(s.apply(event("main", 7, "model.request", Json.object().put("provider", "anthropic").put("model", "m"))));
+        now[0] += 60_000;
+        assertTrue(s.apply(event("main", 7, "model.completed", Json.object().put("provider", "p").put("model", "m").put("stopReason", "end_turn"))));
+        assertEquals("turn 7 · working 1m 06s", s.line(turn), "a reply with no chunks ends the wait too");
+        assertTrue(s.apply(event("main", 7, "turn.completed", Json.object().put("stopReason", "done").put("steps", 1))));
+        assertEquals("turn 7", s.line(turn));
+        assertFalse(s.snapshot(turn).get("waiting").asBoolean());
+        assertEquals(0, s.snapshot(turn).get("busySeconds").asInt());
+        assertEquals("59s", StatusState.elapsed(59));
+        assertEquals("1h 01m", StatusState.elapsed(3_700));
+    }
+
+    /** Spec 078, AC-03: renders and paints happen one at a time, so the last line painted shows the latest values. */
+    @Test
+    void theLastPaintShowsTheLatestValues() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home-p"));
+        Path ws = Files.createDirectories(tmp.resolve("shop-p"));
+        List<String> painted = new CopyOnWriteArrayList<>();
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns));
+                StatusLine line = new StatusLine(session, List.of("turn"), null, text -> {
+                    // A slow terminal widens the window in which an older render could paint last.
+                    try {
+                        Thread.sleep(2);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    painted.add(text);
+                }, n -> { })) {
+            for (int i = 1; i <= 20; i++) {
+                int turn = i;
+                Thread a = Thread.ofPlatform().start(line::refreshNow);
+                Thread b = Thread.ofPlatform().start(() -> {
+                    line.onEvent(event("main", turn, "turn.started", Json.object().put("prompt", "p")));
+                    line.refreshNow();
+                });
+                a.join();
+                b.join();
+                assertTrue(painted.getLast().startsWith("turn " + turn + " · working"), "round " + turn + ": " + painted);
+            }
+        }
     }
 
     private StatusScript script(String js) throws Exception {

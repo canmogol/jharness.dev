@@ -31,6 +31,8 @@ final class StatusLine implements AutoCloseable {
         t.setDaemon(true);
         return t;
     });
+    /** Spec 078: one paint at a time, each from a render made under it, so an older line never paints over a newer one. */
+    private final Object paintLock = new Object();
     private boolean scheduled;
     private long lastDraw;
     private String lastFailure;
@@ -69,6 +71,12 @@ final class StatusLine implements AutoCloseable {
         var a = ready.putArray("items");
         items.forEach(a::add);
         session.bus().publish(Origin.main(0), "statusline.ready", ready);
+        // Spec 078: while a main turn runs, the seconds it has taken are redrawn each second.
+        timer.scheduleAtFixedRate(() -> {
+            if (state.busy()) {
+                request();
+            }
+        }, 1, 1, TimeUnit.SECONDS);
     }
 
     /** From the TUI's event handler: updates the values and asks for a refresh when they changed. */
@@ -98,7 +106,7 @@ final class StatusLine implements AutoCloseable {
         }
         if (!closed) {
             try {
-                painter.accept(render());
+                paint();
             } catch (RuntimeException e) {
                 // As in refresh().
             }
@@ -114,9 +122,17 @@ final class StatusLine implements AutoCloseable {
             return;
         }
         try {
-            painter.accept(render());
+            paint();
         } catch (RuntimeException e) {
             // A failed draw must never end the session; the next refresh draws again.
+        }
+    }
+
+    private void paint() {
+        synchronized (paintLock) {
+            if (!closed) {
+                painter.accept(render());
+            }
         }
     }
 

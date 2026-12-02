@@ -57,6 +57,11 @@ class TuiEscapeTest {
     }
 
     private void assertNoRawPayload(String sc) {
+        // Spec 078: JHarness's own clear before the banner is allowed; any other is a payload's.
+        int clear = sc.indexOf("\u001b[H\u001b[2J");
+        if (clear >= 0 && clear < sc.indexOf("JHarness in ")) {
+            sc = sc.substring(0, clear) + sc.substring(clear + 7);
+        }
         assertFalse(sc.contains("\u001b]0;pwned"), "title change reached the terminal: " + sc);
         assertFalse(sc.contains("\u001b[2J"), "screen clear reached the terminal: " + sc);
         assertFalse(sc.contains("\u009b"), "C1 CSI reached the terminal");

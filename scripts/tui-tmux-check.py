@@ -9,7 +9,8 @@ screen as tmux draws it. Run it after any change to the terminal UI and before e
 says how. For each size it starts jharness in a detached tmux session (its own server, no user config) with a
 recorded reply that has Markdown, then:
 
-  1. answers the trust question with "n", and checks that the prompt starts on the row above the status line (spec 058);
+  1. answers the trust question with "n", and checks that the prompt starts on the row above the status line (spec 058),
+     on a cleared screen with the banner and the session log on top (spec 078);
   2. sends a prompt and waits for the reply;
   3. checks the reply's styles in `capture-pane -e`: bold, a coloured code line and list bullets; the code block's
      fences are a numbered line and a closing line, with nothing before the code (spec 068), and `/copy 1` copies it;
@@ -118,6 +119,14 @@ def check_size(args, w, h, tmp):
             return ["no banner after the trust answer"]
         time.sleep(0.5)
         start = rows(capture(False), h)
+        # Spec 078: the screen was cleared at start, so the banner is the top line and the session log follows it
+        # (after the banner's wrapped rows on a narrow window).
+        if not start[0].startswith("JHarness in "):
+            save(args.out, "start", w, h)
+            fails.append("the banner isn't the top line: row 1 is %r" % start[0])
+        elif not any(r.startswith("Session log: ") for r in start[1:4]):
+            save(args.out, "start", w, h)
+            fails.append("the session log doesn't follow the banner")
         if start[h - 2].rstrip() != ">":
             save(args.out, "start", w, h)
             fails.append("the prompt doesn't start at the bottom: row %d is %r" % (h - 1, start[h - 2]))

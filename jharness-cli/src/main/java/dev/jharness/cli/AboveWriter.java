@@ -14,6 +14,9 @@ import org.jline.reader.LineReader;
  *
  * <p>Spec 067: while a question is shown, {@link #hold()} keeps every other thread's text back, so nothing lands between
  * the question and its answer line; {@link #release()} prints it.
+ *
+ * <p>Spec 078: while the prompt reads, text goes above it even when no main turn runs, so nothing lands on the input
+ * line; and {@link #endLines()} ends every thread's partial line when a turn ends, not only the caller's.
  */
 final class AboveWriter extends Writer {
 
@@ -37,6 +40,11 @@ final class AboveWriter extends Writer {
         return above;
     }
 
+    /** Spec 078: whether whole lines go above the prompt: during a main turn, or whenever the prompt reads. */
+    private boolean lines() {
+        return above || reader != null && reader.isReading();
+    }
+
     private StringBuilder mine() {
         return partials.computeIfAbsent(Thread.currentThread(), t -> new StringBuilder());
     }
@@ -55,7 +63,7 @@ final class AboveWriter extends Writer {
                 p.append(buf, off, len);
                 return;
             }
-            if (!above) {
+            if (!lines()) {
                 if (!p.isEmpty()) {
                     direct.write(p.toString());
                     p.setLength(0);
@@ -99,7 +107,7 @@ final class AboveWriter extends Writer {
                     }
                     continue;
                 }
-                if (above) {
+                if (lines()) {
                     emitLines(p);
                     if (!e.getKey().isAlive() && !p.isEmpty()) {
                         reader.printAbove(p.toString());
@@ -125,13 +133,44 @@ final class AboveWriter extends Writer {
             line = p.toString();
             p.setLength(0);
         }
-        if (above) {
+        if (lines()) {
             reader.printAbove(line);
         } else {
             direct.write(line);
             direct.write(System.lineSeparator());
             direct.flush();
         }
+    }
+
+    /**
+     * Spec 078: ends every thread's partial line, so a turn's last words show above the prompt before output goes straight
+     * to the terminal again; a thread's text kept back by {@link #hold()} still waits for its release.
+     */
+    void endLines() throws IOException {
+        if (waits()) {
+            return;
+        }
+        for (var e : partials.entrySet()) {
+            StringBuilder p = e.getValue();
+            String line;
+            synchronized (p) {
+                if (!e.getKey().isAlive()) {
+                    partials.remove(e.getKey(), p);
+                }
+                if (p.isEmpty()) {
+                    continue;
+                }
+                line = p.toString();
+                p.setLength(0);
+            }
+            if (lines()) {
+                reader.printAbove(line);
+            } else {
+                direct.write(line);
+                direct.write(System.lineSeparator());
+            }
+        }
+        direct.flush();
     }
 
     @Override
@@ -141,7 +180,7 @@ final class AboveWriter extends Writer {
             if (waits()) {
                 return;
             }
-            if (!above && !p.isEmpty()) {
+            if (!lines() && !p.isEmpty()) {
                 direct.write(p.toString());
                 p.setLength(0);
             }
