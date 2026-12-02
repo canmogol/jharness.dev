@@ -2289,6 +2289,14 @@ final class Tui {
                     raw.println(styler.error("▸ that question was denied"));
                 }
             }
+            case "loop.nudged" -> {
+                // Spec 083: the reply's code didn't run; the model is asked once to send it in a js block.
+                if (steps) {
+                    out.println();
+                    raw.println(styler.dim(TerminalSafe.escape("▸ " + who + "that code didn't run (" + e.body().path("reason").asText()
+                            + "); asking for it in a js block")));
+                }
+            }
             case "loop.code" -> {
                 if (steps) {
                     out.println();

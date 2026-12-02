@@ -97,6 +97,7 @@ public final class EventTypes {
         HOST.put("turn.started", List.of("prompt"));
         HOST.put("turn.completed", List.of("steps", "stopReason"));
         HOST.put("loop.code", List.of("step", "lines"));
+        HOST.put("loop.nudged", List.of("reason"));
         HOST.put("loop.result", List.of("step", "status"));
         HOST.put("network.allowed", List.of("host", "port", "reason"));
         HOST.put("network.blocked", List.of("host", "port", "reason"));

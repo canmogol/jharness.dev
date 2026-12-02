@@ -25,6 +25,10 @@ import dev.jharness.sandbox.RunResult;
 public final class AgentLoop {
 
     static final String RESULT_PREFIX = "Result of your code:\n";
+    /** Spec 083: the correction for code that didn't run because it wasn't in a js block. */
+    static final String UNRUN_PREFIX = "Your last reply had code that didn't run (";
+    static final String UNRUN_NOTE = "). Only a fenced block marked js runs:\n\n```js\n// your code\n```\n\n"
+            + "If you meant to run it, send it again in one js block. If you meant to finish, reply again without code.";
     /** Longest error text put on {@code loop.result} (spec 009 AC-03). */
     static final int ERROR_CHARS = 2000;
 
@@ -490,6 +494,7 @@ public final class AgentLoop {
         conversation.add(ChatMessage.user(before.isEmpty() ? text : before + "\n\n" + text));
         int steps = 0;
         int continued = 0;
+        boolean nudged = false;
         stepsNow = 0;
         if (interrupted) {
             return end(new TurnResult("", "interrupted", 0, null));
@@ -527,6 +532,14 @@ public final class AgentLoop {
             }
             Optional<JsBlocks.Found> code = JsBlocks.find(last);
             if (code.isEmpty()) {
+                // Spec 083: code that didn't run because it wasn't in a js block gets one correction a turn.
+                String unrun = nudged ? null : JsBlocks.unrun(last);
+                if (unrun != null && !interrupted) {
+                    nudged = true;
+                    bus.publish(turns.get(), "loop.nudged", Json.object().put("reason", unrun));
+                    conversation.add(ChatMessage.user(UNRUN_PREFIX + unrun + UNRUN_NOTE));
+                    continue;
+                }
                 StopHook h = stopHook;
                 String more = h != null && continued < MAX_CONTINUES ? h.onStop(turns.agent(), turns.current(), last, steps, continued) : null;
                 if (more != null && !interrupted) {

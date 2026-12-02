@@ -209,6 +209,15 @@ class TuiTest {
         assertTrue(sc.contains("▸ [sub-2] continued in the background: scan again"), sc);
     }
 
+    /** Spec 083, AC-03: a correction for code that didn't run shows as a dim line. */
+    @Test
+    void nudgedLine() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "loop.nudged",
+                Json.object().put("reason", "code outside a code block")));
+        assertTrue(screen().contains("▸ that code didn't run (code outside a code block); asking for it in a js block"), screen());
+    }
+
     /** Spec 027 AC-07: a background subagent shows only its start and end. */
     @Test
     void backgroundSubagentsShowOnlyStartAndEnd() throws Exception {

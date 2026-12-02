@@ -125,6 +125,7 @@ Last updated: 2026-12-02
 | D-112 | Functions the model writes: `NAME.js` in `~/.jharness/functions/` or a trusted project's `.jharness/functions/`, in every block of every agent as `fn.NAME`, run on first use; `api.functions`, `saveFunction`, `deleteFunction`; a project save is decided like a write, a user save always asks; commands stay the user's; also `api.stat`, `api.moveFile`, request objects for file methods, `{functions\|commands, errors}` lists | Accepted |
 | D-113 | Agents the model writes and follow-ups for subagents: `api.customAgents`, `saveAgent`, `deleteAgent` (always asked, tools only narrow); `api.messageAgent` continues an idle subagent in its own conversation, the way it started; `api.agents` says which are idle | Accepted |
 | D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
+| D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
 
 ---
 
@@ -2042,6 +2043,22 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-116 — Code that didn't run
+
+**Decision.** Spec 083.
+
+- **Detection.** A reply with no `js` block is checked for code that meant to run: a fenced block of another label or none whose body calls `api.NAME(`, or a line outside any block that starts like code calling the api (`const x = api.…(`, `api.…(`, `await api.…(`, `JSON.parse(api.…(`). Prose and inline code that name a call don't count.
+- **Correction.** Such a reply gets one message a turn: the code didn't run, why, the form that runs, and "send it again, or reply without code if you meant to finish". It isn't a step. A second miss in the turn ends it.
+- **Events.** `loop.nudged` (`reason`); the TUI shows a dim line.
+
+**Why.** "The TUI showed the following": Sonnet answered "Can you read this file?" with `const r = api.readFile(…)` as plain text and an empty code block, so nothing ran and the turn ended; asked "What happened?", it said it had left out the js fence (user, 2026-12-02). Every model can miss a fence now and then; one correction costs one request.
+
+**Rejected.** Running an unlabelled or `ts` block anyway (it might be an example, not a step). Correcting more than once a turn (a model that keeps missing could loop).
+
+**Source.** User report, 2026-12-02; recommended options accepted while the user was away. Specifying 083-unrun-code. Follows D-002, D-007.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2173,6 +2190,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q123 | Can the model write custom agents, and reuse finished subagents? | Yes: `api.saveAgent`, `deleteAgent` and `customAgents`, always asked, with tools that only narrow; `api.messageAgent` gives an idle subagent a follow-up in its own conversation | The model always spawned fresh subagents and couldn't keep a role | D-113 |
 | Q124 | How should `/extensions` show long lists? | As a Markdown table per kind, the name in yellow, descriptions cut to fit | Long lines were hard to scan | D-114 |
 | Q125 | Should `!command` in the input run a shell command? | No: the constitution allows no command strings (Article IV), and a second terminal does the same | The user asked, then decided against it | D-114 |
+| Q127 | What happens when the model writes code without the js fence? | The loop sees code calling the api outside a js block and asks once for it in one; nothing runs on a guess | A reply's code was taken as the final answer and nothing ran | D-116 |
 
 ---
 

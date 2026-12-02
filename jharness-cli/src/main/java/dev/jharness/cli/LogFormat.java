@@ -66,6 +66,7 @@ final class LogFormat {
             Map.entry("model.error", List.of("message")),
             Map.entry("model.retry", List.of("reason", "attempt", "attempts", "waitMs")),
             Map.entry("loop.code", List.of("step", "lines")),
+            Map.entry("loop.nudged", List.of("reason")),
             Map.entry("loop.result", List.of("step", "status", "limit", "error")),
             Map.entry("api.call", List.of("api", "status", "summary")),
             Map.entry("permission.asked", List.of("api", "kind", "summary")),
