@@ -89,6 +89,15 @@ A decision model, asked one `noul` question per state-changing operation: "The a
 | Refresh | After the events that change it, at most every 250 ms | Never per streamed chunk |
 | `~/.jharness/statusline.js` | None | Subagent sandbox limits, no `api`, 1 s a run (10 s for the first), 64 KB file |
 
+## Functions (D-112)
+
+| Item | Limit | Notes |
+| --- | --- | --- |
+| Folders | `~/.jharness/functions/`, `.jharness/functions/` (trusted projects only) | A project function hides a user one of the same name |
+| File | 16 KB, a `//` description line, then `function NAME(...)` | `NAME`: a lower-case letter, then letters and digits, at most 40 |
+| Count | 50 functions | Files past it are listed, not loaded |
+| Loading | Each block parses every file; a file runs the first time the block uses it | Same isolate, gate, hooks and limits as the block |
+
 ## Web session viewer (D-053, D-083)
 
 | Part | Choice |

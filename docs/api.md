@@ -35,6 +35,9 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`commands()`](#commands) | The user's slash commands. |
 | [`saveCommand(request)`](#savecommand) | Creates or replaces a slash command. |
 | [`deleteCommand(request)`](#deletecommand) | Deletes a slash command, by name or {name, scope}. |
+| [`functions()`](#functions) | Your saved functions, which every block has as fn.NAME(...). |
+| [`saveFunction(request)`](#savefunction) | Saves code you'll reuse as fn.NAME, in this and later sessions; replaces one with the same name. |
+| [`deleteFunction(request)`](#deletefunction) | Deletes a saved function, by name or {name, scope}; decided as saveFunction. |
 | [`emit(event)`](#emit) | Records an event in the session log; returns its id. |
 
 ### readContext
@@ -284,6 +287,36 @@ api.deleteCommand(request: { name: string; scope?: "project" | "user" } | string
 Deletes a slash command, by name or {name, scope}. Always asks the user.
 
 Types: [`CommandResultJson`](#commandresultjson)
+
+### functions
+
+```ts
+api.functions(): FunctionsJson
+```
+
+Your saved functions, which every block has as fn.NAME(...).
+
+Types: [`FunctionsJson`](#functionsjson)
+
+### saveFunction
+
+```ts
+api.saveFunction(request: FunctionRequest): FunctionResultJson
+```
+
+Saves code you'll reuse as fn.NAME, in this and later sessions; replaces one with the same name. A project function is decided like a file write; a user one always asks. The code must load: it runs once with every change refused.
+
+Types: [`FunctionRequest`](#functionrequest), [`FunctionResultJson`](#functionresultjson)
+
+### deleteFunction
+
+```ts
+api.deleteFunction(request: { name: string; scope?: "project" | "user" } | string): FunctionResultJson
+```
+
+Deletes a saved function, by name or {name, scope}; decided as saveFunction.
+
+Types: [`FunctionResultJson`](#functionresultjson)
 
 ### emit
 
@@ -639,6 +672,39 @@ interface CommandRequest {
 ```ts
 /** {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
 type CommandResultJson = string;
+```
+
+### FunctionsJson
+
+```ts
+/** [{"name": string, "scope": "project" | "user", "description": string, "signature": string, "path": string}]
+ *   — call each as fn.NAME(...); a file that didn't load is listed as {"path": string, "error": string} */
+type FunctionsJson = string;
+```
+
+### FunctionRequest
+
+```ts
+/**
+ * name: a lower-case letter, then letters and digits, at most 40; every block then has fn.NAME.
+ * description: one line saying what it does and returns. code: declares function NAME(...), at most 16 KB; it may
+ * call api and fn.OTHER, and runs the first time a block uses it. Return plain values (arrays, objects, strings), not
+ * JSON strings, so functions chain. scope "project" (default): .jharness/functions/, only when the user trusts the
+ * project, decided like a file write; "user": ~/.jharness/functions/, for every project, always asks.
+ */
+interface FunctionRequest {
+  name: string;
+  description: string;
+  code: string;
+  scope?: "project" | "user";
+}
+```
+
+### FunctionResultJson
+
+```ts
+/** {"function": "fn.NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+type FunctionResultJson = string;
 ```
 
 ### AgentEvent

@@ -162,6 +162,38 @@ final class PlanState implements Planning {
         return store().apply(store().check(json, delete));
     }
 
+    /** Spec 079: the session's functions; null until the session sets it. */
+    private volatile FunctionStore functionStore;
+
+    void useFunctions(FunctionStore f) {
+        functionStore = f;
+    }
+
+    private FunctionStore functionStore() {
+        FunctionStore f = functionStore;
+        if (f == null) {
+            throw new IllegalArgumentException("functions are not available in this session");
+        }
+        return f;
+    }
+
+    @Override
+    public String functions() {
+        return functionStore().list();
+    }
+
+    @Override
+    public com.fasterxml.jackson.databind.node.ObjectNode functionChange(String json, boolean delete) {
+        FunctionStore.Change c = functionStore().check(json, delete);
+        return c.detail().put("summary", c.summary()).put("user", c.user());
+    }
+
+    @Override
+    public String applyFunctionChange(String json, boolean delete) throws Exception {
+        // Checked again: the files may have changed while the user read the question.
+        return functionStore().apply(functionStore().check(json, delete));
+    }
+
     /** {@code api.mode()} (spec 069): the mode the agent's calls are decided in, as JSON. */
     @Override
     public String mode(String agent) {

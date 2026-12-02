@@ -37,4 +37,24 @@ public interface Planning {
     default String applyCommandChange(String json, boolean delete) throws Exception {
         throw new IllegalArgumentException("commands can't be changed in this session");
     }
+
+    /** Spec 079: the saved functions, and files that didn't load, as a JSON array. */
+    default String functions() {
+        throw new IllegalArgumentException("functions is not available in this session");
+    }
+
+    /**
+     * Spec 079: checks a save ({@code delete} false) or delete request, before the gate; throws for a bad one.
+     *
+     * @return the question's {@code summary}, {@code user} (true: always asks) and the detail: {@code path}, {@code name},
+     *     {@code scope}, {@code text}, and for a project function {@code diff}
+     */
+    default ObjectNode functionChange(String json, boolean delete) {
+        throw new IllegalArgumentException("functions can't be changed in this session");
+    }
+
+    /** Spec 079: makes a change {@link #functionChange} checked, after the gate's yes; returns the result as JSON. */
+    default String applyFunctionChange(String json, boolean delete) throws Exception {
+        throw new IllegalArgumentException("functions can't be changed in this session");
+    }
 }

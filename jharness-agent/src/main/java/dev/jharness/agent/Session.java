@@ -76,6 +76,8 @@ public final class Session implements AutoCloseable {
      */
     static volatile java.util.function.Function<Path, Optional<Executable>> modelHelperLocator = Executables::modelHelper;
     private volatile CommandRunner commands;
+    /** Spec 079: the functions the model writes. */
+    private FunctionLibrary functions;
     private SubagentRunner subagents;
     private Path home;
     private boolean trusted;
@@ -301,12 +303,16 @@ public final class Session implements AutoCloseable {
         ApiServices services = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, subagents,
                 hooks.any() ? hooks : null, plans, mcp);
         AgentIsolate isolate = new IsolateManager(settings.sandbox(), bus, turns).create("main", "main");
+        // Spec 079: the saved functions, in every block of every agent as fn.
+        FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted());
+        isolate.useFunctions(functions::sources);
+        subagents.useFunctions(functions);
         RunResult ctx = isolate.run("api.readContext()", services);
         String contextJson = ctx.ok() ? ctx.value() : null;
         String projectMd = SystemPrompt.readMemory(ws.root().resolve("JHARNESS.md"));
         String userMd = SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md"));
         String toolsText = SystemPrompt.tools(builds.list()) + (mcp == null ? "" : SystemPrompt.mcp(dev.jharness.events.Json.write(mcp.list(null))));
-        String system = SystemPrompt.build(contextJson, projectMd, userMd, agent) + toolsText;
+        String system = SystemPrompt.build(contextJson, projectMd, userMd, agent) + toolsText + functions.prompt();
         if (agent != null && agent.helpers() != null) {
             isolate.useHelpers(agent.helpers());
         }
@@ -374,9 +380,31 @@ public final class Session implements AutoCloseable {
         s.startMode = mode.wire();
         subagents.useEngine(engine);
         plans.useCommands(new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
+        plans.useFunctions(new FunctionStore(home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
+        s.functions = functions;
         s.proxy = proxy;
         s.sessionDir = sessionDir;
         return s;
+    }
+
+    /**
+     * Spec 079: runs a function's code once, as loading it would, with every change refused and no hook, and returns
+     * {@code typeof NAME}.
+     */
+    private static FunctionStore.Checker checker(Settings settings, EventBus bus, TurnCounter turns, ApiServices full) {
+        return (name, code) -> {
+            ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
+                    ? dev.jharness.security.Decision.deny("a function only loads to be checked; it changes nothing")
+                    : full.gate().decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
+            try (AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, TurnCounter.following("function-" + name, turns))
+                    .create("function-" + name, "subagent")) {
+                RunResult r = iso.run("(function () {\n" + code + "\n;return typeof " + name + ";\n})()", quiet);
+                if (!r.ok()) {
+                    throw new IllegalArgumentException(r.error() != null ? r.error() : r.status());
+                }
+                return r.value();
+            }
+        };
     }
 
     /** The reviewer's bearer token (spec 038); a named secret that isn't set stops start-up. */
@@ -563,6 +591,11 @@ public final class Session implements AutoCloseable {
             commands = CommandRunner.load(home, workspace.root(), trusted, settings, bus, turns, services);
         }
         return commands;
+    }
+
+    /** Spec 079: the saved functions, for {@code /extensions functions}. */
+    public FunctionLibrary functions() {
+        return functions;
     }
 
     /** Spec 069: after {@code api.saveCommand} or {@code api.deleteCommand}, the next use reads the files again. */

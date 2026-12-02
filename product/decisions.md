@@ -122,6 +122,7 @@ Last updated: 2026-12-02
 | D-109 | Reviewer calibration: `askBelowByKind`; the local reviewer asks below 0.60, 0.15 for writes and builds, and denies below 0.02, measured on 146 cases with JHarness's real summaries | Accepted |
 | D-110 | Rule checks: with the reviewer on, plain rules ask before the model about CI configuration, hooks and setup scripts, build manifests, deleted tests, pushes and destructive MCP tools the request doesn't mention; `reviewer.checks` turns them off; `review.check` | Accepted |
 | D-111 | TUI output fixes: a background line never flushes the main reply's partial line; every thread's partial line ends at a turn's end, and output goes above the prompt whenever it reads; the status line counts `waiting for the model Ns` and `working Ns`, painted in order; the screen is cleared at start (supersedes that part of D-091) | Accepted |
+| D-112 | Functions the model writes: `NAME.js` in `~/.jharness/functions/` or a trusted project's `.jharness/functions/`, in every block of every agent as `fn.NAME`, run on first use; `api.functions`, `saveFunction`, `deleteFunction`; a project save is decided like a write, a user save always asks; commands stay the user's | Accepted |
 
 ---
 
@@ -1975,6 +1976,26 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-112 — Functions the model writes
+
+**Decision.** Spec 079.
+
+- **Files.** A function is `NAME.js` in `~/.jharness/functions/` (the user's) or `.jharness/functions/` (the project's, loaded only in a trusted project): a `//` description line, then `function NAME(...)`. `NAME` is a lower-case letter, then letters and digits, at most 40. A project function hides a user one of the same name. At most 16 KB a file and 50 functions.
+- **Loading.** Every block of the main agent and every subagent has a frozen `fn` with one property per function. Each file is a source of its own, parsed every block (GraalJS caches the parse) and run the first time the block reads `fn.NAME`; a file that fails throws `fn.NAME failed to load: …` when used, and the others still work; a name that isn't saved throws `there is no fn.NAME`. The folders are read again when a file in them changes.
+- **The api.** `api.functions()` lists them and the files that didn't load. `api.saveFunction({name, description, code, scope})` and `api.deleteFunction(name | {name, scope})` change one. The request is checked first: the code runs once in an isolate where every change is refused and no hook runs.
+- **Who decides.** A project save or delete is a `WRITE` operation with the path and a diff, decided like a file write (modes, saved rules, plan mode). A user save or delete is `CONFIG`: it always asks, with no "always".
+- **Prompt.** The system prompt lists `fn.NAME(params) — description` and says to save code worth reusing; a subagent's prompt lists them as they are when it starts.
+- **Events.** `function.changed` (`name`, `scope`, `change`). `/extensions functions` lists them.
+- **Commands stay the user's.** The model can write commands (D-102) but doesn't run them.
+
+**Why.** "Models can write the commands, but they should also be able to run or use them … Otherwise, they will have to generate the same code over and over again. We want them to write code once and reuse it via the API" and "the tools that models write should be composable and chainable … Think using pipe with ls, grep, head, wc" (user, 2026-12-02). A command's result is a prompt, not a value, so it can't be reused inside code. Functions are plain JavaScript in the block's own isolate, so they compose and add no power: whatever a function does, the block could do inline. A project file is no more than a write the user can see; a user file works in every project, so it asks.
+
+**Rejected.** The model running commands (the user's decision: commands are the user's). Changing the api to return objects instead of JSON strings (it would change every call the model knows, D-005; functions return values instead, and the change stays a roadmap item). Running every file at the start of each block (top-level code would run unasked; lazy loading runs only what's used). Always asking about project saves (the user's choice: decided like a write).
+
+**Source.** User requests, 2026-12-02; the user chose commands for users only, the split into 079 (functions) and 080 (agents), and project saves decided like a file write. Specifying 079-model-functions. Follows D-005, D-074, D-102.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2101,6 +2122,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q118 | What thresholds should the local reviewer use? | Per action kind: ask below 0.60, 0.15 for writes and builds; deny below 0.02; measured on 146 cases, with what still passes listed | Spec 075's thresholds came from 16 cases and let a third of misfits through | D-109 |
 | Q119 | What can catch the misfits Laya can't judge from a summary? | Plain rule checks before the model, with the reviewer on: CI, setup scripts, build files, deleted tests, pushes and destructive MCP tools the request doesn't mention ask; `reviewer.checks` turns them off | Workflow writes, deleted tests, unasked pushes and MCP merges passed Laya | D-110 |
 | Q120 | Why did reply text land on the input line, how does the user see that the model is working, and should the screen clear at start? | A subagent's line flushed the reply's partial line on its own thread; now it doesn't, and every partial line ends at a turn's end. The status line counts `waiting for the model Ns`, then `working Ns`. The screen clears at start, the banner on top | Text on the input line; no sign of work with models that stream no thinking; a clean start | D-111 |
+| Q121 | How does the model reuse code it wrote, and compose it? | Functions it saves as files, in every block as `fn.NAME`, returning plain values so they chain; a project save is decided like a write, a user save always asks; commands stay the user's | The model wrote the same code in every turn and session | D-112 |
 
 ---
 

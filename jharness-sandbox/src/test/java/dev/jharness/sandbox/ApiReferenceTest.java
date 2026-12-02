@@ -30,7 +30,7 @@ class ApiReferenceTest {
     @Test
     void everyMethodAndTypeIsRead() {
         ApiReference.Parsed p = ApiReference.parse(AgentIsolate.apiDeclaration());
-        assertEquals(26, p.methods().size(), p.methods().toString());
+        assertEquals(29, p.methods().size(), p.methods().toString());
         for (ApiReference.Method m : p.methods()) {
             assertFalse(m.doc().isBlank(), m.name() + " has no comment in api.d.ts");
         }

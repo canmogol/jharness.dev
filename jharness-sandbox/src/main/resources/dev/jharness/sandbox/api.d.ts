@@ -213,6 +213,27 @@ interface CommandRequest {
 /** {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
 type CommandResultJson = string;
 
+/** [{"name": string, "scope": "project" | "user", "description": string, "signature": string, "path": string}]
+ *   — call each as fn.NAME(...); a file that didn't load is listed as {"path": string, "error": string} */
+type FunctionsJson = string;
+
+/**
+ * name: a lower-case letter, then letters and digits, at most 40; every block then has fn.NAME.
+ * description: one line saying what it does and returns. code: declares function NAME(...), at most 16 KB; it may
+ * call api and fn.OTHER, and runs the first time a block uses it. Return plain values (arrays, objects, strings), not
+ * JSON strings, so functions chain. scope "project" (default): .jharness/functions/, only when the user trusts the
+ * project, decided like a file write; "user": ~/.jharness/functions/, for every project, always asks.
+ */
+interface FunctionRequest {
+  name: string;
+  description: string;
+  code: string;
+  scope?: "project" | "user";
+}
+
+/** {"function": "fn.NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+type FunctionResultJson = string;
+
 /** type must start with "agent." or "custom."; at most 64 KB */
 interface AgentEvent {
   type: string;
@@ -309,6 +330,15 @@ declare const api: {
   saveCommand(request: CommandRequest): CommandResultJson;
   /** Deletes a slash command, by name or {name, scope}. Always asks the user. */
   deleteCommand(request: { name: string; scope?: "project" | "user" } | string): CommandResultJson;
+  /** Your saved functions, which every block has as fn.NAME(...). */
+  functions(): FunctionsJson;
+  /**
+   * Saves code you'll reuse as fn.NAME, in this and later sessions; replaces one with the same name. A project function
+   * is decided like a file write; a user one always asks. The code must load: it runs once with every change refused.
+   */
+  saveFunction(request: FunctionRequest): FunctionResultJson;
+  /** Deletes a saved function, by name or {name, scope}; decided as saveFunction. */
+  deleteFunction(request: { name: string; scope?: "project" | "user" } | string): FunctionResultJson;
   /** Records an event in the session log; returns its id. */
   emit(event: AgentEvent | string): string;
 };

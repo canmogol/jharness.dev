@@ -887,6 +887,43 @@ public final class HostApi {
         return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete));
     }
 
+    @HostAccess.Export
+    public String functions() {
+        if (s.planning() == null) {
+            return reject("functions", new IllegalArgumentException("functions is not available in this session"));
+        }
+        return call("functions", Operation.Kind.READ, "list functions", Json.object(), () -> s.planning().functions());
+    }
+
+    /** {@code api.saveFunction(request)} (spec 079): a project function is decided like a write; a user one always asks. */
+    @HostAccess.Export
+    public String saveFunction(String json) {
+        return changeFunction("saveFunction", json, false);
+    }
+
+    /** {@code api.deleteFunction(request)} (spec 079): as {@link #saveFunction}. */
+    @HostAccess.Export
+    public String deleteFunction(String json) {
+        return changeFunction("deleteFunction", json, true);
+    }
+
+    private String changeFunction(String api, String json, boolean delete) {
+        if (s.planning() == null) {
+            return reject(api, new IllegalArgumentException(api + " is not available in this session"));
+        }
+        ObjectNode change;
+        try {
+            // The code is loaded once to check it; outside this run's clock.
+            change = outsideRunClock(() -> s.planning().functionChange(json, delete));
+        } catch (RuntimeException e) {
+            return reject(api, e);
+        }
+        String summary = change.remove("summary").asText();
+        boolean user = change.remove("user").asBoolean();
+        return call(api, user ? Operation.Kind.CONFIG : Operation.Kind.WRITE, summary, change,
+                () -> s.planning().applyFunctionChange(json, delete));
+    }
+
     /** {@code api.proposePlan(text)} (spec 036): in plan mode, asks the user to approve the plan. */
     @HostAccess.Export
     public String proposePlan(String text) {

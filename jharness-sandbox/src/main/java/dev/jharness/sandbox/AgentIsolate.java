@@ -62,6 +62,9 @@ public final class AgentIsolate implements AutoCloseable {
                 commands: () => call('commands', []),
                 saveCommand: (q) => call('saveCommand', [s(q)]),
                 deleteCommand: (q) => call('deleteCommand', [s(typeof q === 'string' ? {name: q} : q)]),
+                functions: () => call('functions', []),
+                saveFunction: (q) => call('saveFunction', [s(q)]),
+                deleteFunction: (q) => call('deleteFunction', [s(typeof q === 'string' ? {name: q} : q)]),
                 http: (q) => call('http', [s(typeof q === 'string' ? {url: q} : q)]),
                 fetch: (q) => call('fetch', [s(typeof q === 'string' ? {url: q} : q)]),
                 emit: (e) => call('emit', [s(e)]),
@@ -76,6 +79,47 @@ public final class AgentIsolate implements AutoCloseable {
               return [api, text];
             })
             """;
+
+    /**
+     * Spec 079: the registry behind {@code fn}. Each function's file is a source of its own that evaluates to a maker; the
+     * maker runs (and the file's code with it) the first time a block reads {@code fn.NAME}. A file that didn't parse is
+     * kept as its error, thrown when used.
+     */
+    private static final String FN_REGISTRY = """
+            (function () {
+              const makers = {}, made = {}, failed = {};
+              const fail = (k) => new Error('fn.' + k + ' failed to load: ' + failed[k]);
+              return {
+                define: (k, make) => { makers[k] = make; },
+                broken: (k, why) => { makers[k] = null; failed[k] = String(why); },
+                seal: () => {
+                  const o = {};
+                  for (const k of Object.keys(makers)) {
+                    Object.defineProperty(o, k, { enumerable: true, get() {
+                      if (failed[k] !== undefined) throw fail(k);
+                      if (!(k in made)) {
+                        let f;
+                        try { f = makers[k](); } catch (e) { failed[k] = (e && e.message) || String(e); throw fail(k); }
+                        if (typeof f !== 'function') { failed[k] = 'it declares no function ' + k; throw fail(k); }
+                        made[k] = f;
+                      }
+                      return made[k];
+                    } });
+                  }
+                  // A name that isn't saved says so, instead of "fn.x is not a function".
+                  return new Proxy(Object.freeze(o), { get(t, k) {
+                    if (typeof k === 'string' && !(k in t) && k !== 'toJSON' && k !== 'then' && k !== 'constructor') {
+                      throw new Error('there is no fn.' + k + '; api.functions() lists the saved ones');
+                    }
+                    return Reflect.get(t, k);
+                  } });
+                },
+              };
+            })
+            """;
+
+    /** Spec 079: one saved function, by name, with its file's text. */
+    public record FunctionSource(String name, String code) {}
 
     /** The text of {@code api.d.ts}, for the system prompt. */
     public static String apiDeclaration() {
@@ -105,6 +149,8 @@ public final class AgentIsolate implements AutoCloseable {
     private volatile Context current;
     /** A custom agent's helpers.js, run before every block (spec 025), or null. */
     private volatile String helpers;
+    /** Spec 079: the saved functions, read at the start of every block. */
+    private volatile Supplier<java.util.List<FunctionSource>> functions = java.util.List::of;
 
     AgentIsolate(String agent, SandboxSettings.Profile profile, EventBus bus, Supplier<Origin> origin, Engine engine,
             boolean memoryProtection) {
@@ -124,6 +170,11 @@ public final class AgentIsolate implements AutoCloseable {
     /** Defines a custom agent's helper functions before every later block (spec 025). */
     public void useHelpers(String source) {
         this.helpers = source;
+    }
+
+    /** Spec 079: the functions every later block has as {@code fn}; read again at the start of each block. */
+    public void useFunctions(Supplier<java.util.List<FunctionSource>> source) {
+        this.functions = source == null ? java.util.List::of : source;
     }
 
     public boolean memoryProtection() {
@@ -245,6 +296,7 @@ public final class AgentIsolate implements AutoCloseable {
             Value pair = ctx.eval(Source.newBuilder("js", SHIM, "jharness-api.js").buildLiteral()).execute(new HostApi(services, clock));
             ctx.getBindings("js").putMember("api", pair.getArrayElement(0));
             Value text = pair.getArrayElement(1);
+            ctx.getBindings("js").putMember("fn", functions(ctx));
             String h = helpers;
             if (h != null) {
                 try {
@@ -267,6 +319,29 @@ public final class AgentIsolate implements AutoCloseable {
                 // Already closed by the watchdog.
             }
         }
+    }
+
+    /** Spec 079: {@code fn}, with a maker per function; a file that doesn't parse becomes its error. */
+    private Value functions(Context ctx) {
+        Value reg = ctx.eval(Source.newBuilder("js", FN_REGISTRY, "jharness-fn.js").buildLiteral()).execute();
+        java.util.List<FunctionSource> list;
+        try {
+            list = functions.get();
+        } catch (RuntimeException e) {
+            list = java.util.List.of();
+        }
+        for (FunctionSource f : list) {
+            String js = "(() => {\n" + f.code() + "\n;return typeof " + f.name() + " === 'function' ? " + f.name() + " : undefined;\n})";
+            try {
+                reg.getMember("define").execute(f.name(), ctx.eval(Source.newBuilder("js", js, "fn/" + f.name() + ".js").buildLiteral()));
+            } catch (PolyglotException e) {
+                if (e.isResourceExhausted() || e.isCancelled() || e.isInternalError()) {
+                    throw e;
+                }
+                reg.getMember("broken").execute(f.name(), e.getMessage() == null ? "it doesn't parse" : e.getMessage());
+            }
+        }
+        return reg.getMember("seal").execute();
     }
 
     private static RunResult fromPolyglot(PolyglotException e, Capture out, long t0, String cpuLimit) {

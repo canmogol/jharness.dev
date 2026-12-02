@@ -997,7 +997,7 @@ class TuiTest {
             assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
             assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
             assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
-            assertEquals(List.of("agents", "commands", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
+            assertEquals(List.of("agents", "commands", "functions", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }
@@ -1186,6 +1186,27 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("· agent reviewer ·"), sc);
         assertTrue(sc.contains("  default  the built-in agent") && sc.contains("* reviewer  (user) reviews"), sc);
+    }
+
+    /** Spec 079, AC-06: /extensions functions lists the agent's functions and the files that didn't load. */
+    @Test
+    void extensionsListsFunctions() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-fn"));
+        Path home = tmp.resolve("home-fn");
+        Path d = Files.createDirectories(home.resolve(".jharness/functions"));
+        Files.writeString(d.resolve("files.js"), "// The files that match a glob.\nfunction files(glob) { return []; }\n");
+        Files.writeString(d.resolve("bad.js"), "function bad() {}\n");
+        Tui tui = new Tui(terminal("/extensions functions\n/extensions nope\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Functions (the agent's code calls fn.NAME):"), sc);
+        assertTrue(sc.contains("  fn.files(glob) — The files that match a glob.  (~/.jharness/functions/files.js)"), sc);
+        assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
+        assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|hooks|mcp]"), sc);
+        assertFalse(sc.contains("Hooks:"), "one kind only: " + sc);
     }
 
     @Test
