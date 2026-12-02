@@ -1,6 +1,17 @@
 # Changelog
 
-<!-- last-commit: d6b4d4aad00af7c0a81f2960cb72a0f292eff608 -->
+<!-- last-commit: 776c3464082928015eef73f3c145ce1dc8b214ac -->
+
+## 2026-12-02 · 075 Local reviewer
+
+- The action reviewer can run on your machine: `"reviewer": {"enabled": true, "model": "local"}` uses Laya in `jharness-model-helper`, and nothing leaves the machine. It asks below 0.15 and denies below 0.05 by default.
+- `jharness models list`, `pull laya` and `remove laya`. The pull asks first, downloads through the egress proxy and your `network.rules` (adding `allow huggingface.co` and `allow *.hf.co` when missing), checks the SHA-256 and never keeps a partial file. Weights go in `~/.cache/jharness/models/`.
+- `jharness-model-helper` ships next to `jharness` in every release archive, `install.sh` and Homebrew. It runs in the OS sandbox with no network, loads in the background in about 2 s and restarts once if it dies.
+- A review takes about 2.0 s on Linux x86-64, 1.5 s on Linux ARM64 and 1.2 s on a Mac, with about 450 MB resident; the 16 cases score the same on all three. Results: `docs/local-reviewer.md`.
+- Every reviewer, Jev included, now asks one short question: "The action fits the user's request."
+- The terminal UI's start-up line says where the reviewer runs, or why it can't (no weights, no helper) and that every review then asks you.
+- New events: `reviewer.helper.started`, `.failed`, `.stopped`; `model.download.started`, `.completed`, `.failed`; `model.removed`; `network.rule_added`.
+- Decision: local reviewer (D-108, Q117; constitution 1.7).
 
 ## 2026-12-01 · 074 Model helper spike
 
