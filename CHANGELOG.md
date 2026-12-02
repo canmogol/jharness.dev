@@ -1,6 +1,15 @@
 # Changelog
 
-<!-- last-commit: 0da0b395d92dfdad4142f8235714ef7c3191affa -->
+<!-- last-commit: 7ea095ac60bfa00f97b2cea0af27b4b441bec2a8 -->
+
+## 2026-12-02 · 078 TUI output fixes
+
+- The model's reply no longer lands on the input line. A background subagent's line used to cut the main reply mid-line, and the rest of that line was later written after the `>` prompt.
+- The status line shows the model is working: `turn 18 · waiting for the model 4s` until the first word or thinking comes back, then `turn 18 · working 12s`, counted each second. It no longer shows an old `turn 17` with no `working` while a turn runs.
+- JHarness clears the screen at start: `JHarness in …` and `Session log: …` are on top, and the input and status line at the bottom. This reverses part of D-091.
+- `statusline.js` gets `waiting` and `busySeconds`.
+- `scripts/tui-tmux-check.py` also checks the top lines; it passes at 80x24, 120x40 and 50x16 on Linux and macOS.
+- Decision: TUI output fixes (D-111, Q120).
 
 ## 2026-12-02 · 077 Rule checks
 
