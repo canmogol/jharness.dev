@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 ---
 
@@ -127,6 +127,7 @@ Last updated: 2026-12-02
 | D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
 | D-115 | Mounts without a restart: `/mount`, `/unmount` change the session's read-only mounts at once and save them (project when trusted, else the session; `--user`); `api.requestMount` always asks the user; `/`, home and `~/.jharness` refused | Accepted |
 | D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
+| D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 
 ---
 
@@ -2075,6 +2076,18 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User report, 2026-12-02; recommended options accepted while the user was away. Specifying 083-unrun-code. Follows D-002, D-007.
 
+
+---
+
+## D-118 — The context window follows /model
+
+**Decision.** Spec 085. `session.model_changed` carries `contextWindow`, the window the loop counts against after the switch, and the status line's context item uses it at once. An event without it (older logs) keeps the last window.
+
+**Why.** "I start jharness with the default model qwen3.5-9b-mlx, I switch to the model sonnet, the status bar updates the model name, but it doesn't update the context length info, it still shows 144k" (user, 2026-12-03). The status line read the window at start and at the end of each turn; the switch event had only the profile, provider and model.
+
+**Rejected.** Reading the window from the session at every redraw (the status line is built from events, so `jharness log` and status scripts see the same values).
+
+**Source.** User report, 2026-12-03. Specifying 085-model-switch-context. Follows D-032, D-080, D-099.
 ---
 
 ## Questions and answers
@@ -2210,6 +2223,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q125 | Should `!command` in the input run a shell command? | No: the constitution allows no command strings (Article IV), and a second terminal does the same | The user asked, then decided against it | D-114 |
 | Q126 | Can mounts change without editing settings and restarting? | Yes: `/mount` and `/unmount` change them at once and save them; the model can only ask with `api.requestMount`, every time | Adding a mount meant a manual edit and a restart | D-115 |
 | Q127 | What happens when the model writes code without the js fence? | The loop sees code calling the api outside a js block and asks once for it in one; nothing runs on a guess | A reply's code was taken as the final answer and nothing ran | D-116 |
+| Q129 | Why did the status line keep the old context size after `/model`? | The switch event didn't carry the window; it does now, and the line follows it at once | The line showed 144K for a 200K model until the next turn | D-118 |
 
 ---
 
