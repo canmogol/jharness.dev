@@ -1,6 +1,20 @@
 # Changelog
 
-<!-- last-commit: 8e80cabc744974578d3d2fe7c93c3a1a9e22be15 -->
+<!-- last-commit: 0dc0a44697443ac64b593f64e36489a9148cc210 -->
+
+## 2026-12-02 · 081 Extension tables
+
+- `/extensions` prints each kind as a Markdown table: name, description and where. The name or signature is yellow, and long descriptions are cut with "…" so each row stays one line. Files that didn't load are listed below in red.
+- `/extensions KIND NAME` shows one extension whole: its name or signature, its whole description, its path, and each file as a numbered code block `/copy N` copies. An MCP server shows its tools. Tab completes the names; `fn.show` and `/c-hi` work too.
+- Decision: extension tables; `!command` in the input won't run shell commands (D-114, Q124, Q125).
+
+## 2026-12-02 · 080 Agents the model writes, and continuing subagents
+
+- The agent can write custom agents: `api.saveAgent({name, description, prompt, helpers, model, tools, maxSteps, mode, scope})`, `api.deleteAgent` and `api.customAgents()`. Every change asks you and shows the files, with no "always". A saved agent can't use more `api` methods than the agent that saved it, and works at once with `api.spawnAgent({agent})`.
+- Instead of spawning a new subagent, the agent can give an idle one a follow-up: `api.messageAgent({agent: "sub-2", message})`. It goes on in its own conversation, keeping what it read, in the foreground or background, as it started. `api.agents()` says which subagents are idle, and the terminal shows `▸ [sub-2] continued: …`.
+- A file write under `.jharness/agents/`, `commands/` or `functions/` is still refused; the error now names the call to use.
+- New events: `agent.changed`, `subagent.continued`.
+- Decision: agents the model writes, and follow-ups (D-113, Q123; changes D-102).
 
 ## 2026-12-02 · 079 Functions the model writes
 
