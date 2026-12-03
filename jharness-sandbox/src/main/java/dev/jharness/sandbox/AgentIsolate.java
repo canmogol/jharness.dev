@@ -81,6 +81,7 @@ public final class AgentIsolate implements AutoCloseable {
                 commands: () => call('commands', []),
                 saveCommand: (q) => call('saveCommand', [s(q)]),
                 deleteCommand: (q) => call('deleteCommand', [s(typeof q === 'string' ? {name: q} : q)]),
+                requestMount: (q) => call('requestMount', [s(q)]),
                 customAgents: () => call('customAgents', []),
                 saveAgent: (q) => call('saveAgent', [s(q)]),
                 deleteAgent: (q) => call('deleteAgent', [s(typeof q === 'string' ? {name: q} : q)]),

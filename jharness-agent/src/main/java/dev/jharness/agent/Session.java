@@ -78,6 +78,8 @@ public final class Session implements AutoCloseable {
     private volatile CommandRunner commands;
     /** Spec 079: the functions the model writes. */
     private FunctionLibrary functions;
+    /** Spec 082: the session's read-only mounts. */
+    private MountStore mounts;
     private SubagentRunner subagents;
     private Path home;
     private boolean trusted;
@@ -390,6 +392,10 @@ public final class Session implements AutoCloseable {
                 return false;
             }
         }, who -> who.equals("main") ? (mainAgent == null ? null : mainAgent.tools()) : subagents.tools(who), bus, turns));
+        // Spec 082: mounts the user or, after a yes, the model adds during the session.
+        MountStore mountStore = new MountStore(home, ws.root(), access.trusted(), files, bus, turns, plans::addNote);
+        plans.useMounts(mountStore);
+        s.mounts = mountStore;
         plans.useFunctions(new FunctionStore(home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
         s.functions = functions;
         s.proxy = proxy;
@@ -601,6 +607,11 @@ public final class Session implements AutoCloseable {
             commands = CommandRunner.load(home, workspace.root(), trusted, settings, bus, turns, services);
         }
         return commands;
+    }
+
+    /** Spec 082: {@code /mount} and {@code /unmount}. */
+    public MountStore mounts() {
+        return mounts;
     }
 
     /** Spec 079: the saved functions, for {@code /extensions functions}. */

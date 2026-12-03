@@ -38,6 +38,20 @@ public interface Planning {
         throw new IllegalArgumentException("commands can't be changed in this session");
     }
 
+    /**
+     * Spec 082: checks {@code api.requestMount}, before the gate; throws for a bad one.
+     *
+     * @return the question's {@code summary} and its detail: {@code path}, {@code scope}, {@code text} (the reason)
+     */
+    default ObjectNode mountRequest(String json) {
+        throw new IllegalArgumentException("requestMount is not available in this session");
+    }
+
+    /** Spec 082: adds the mount {@link #mountRequest} checked, after the user's yes; returns the result as JSON. */
+    default String applyMount(String json) throws Exception {
+        throw new IllegalArgumentException("requestMount is not available in this session");
+    }
+
     /** Spec 080: the custom agents, and folders that didn't load, as JSON. */
     default String customAgents() {
         throw new IllegalArgumentException("customAgents is not available in this session");

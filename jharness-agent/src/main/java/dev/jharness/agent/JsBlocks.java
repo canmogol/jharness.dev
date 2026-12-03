@@ -22,6 +22,49 @@ public final class JsBlocks {
         return find(reply).map(Found::code);
     }
 
+    /** Spec 083: a line that starts like code calling the api, such as {@code const r = api.readFile(...)}. */
+    private static final Pattern CODE_LINE = Pattern.compile(
+            "^[ \\t]*(?:(?:const|let|var)[ \\t]+[\\w$\\[\\]{}, ]+=[ \\t]*.*\\bapi\\.\\w+\\(|(?:await[ \\t]+)?api\\.\\w+\\(|JSON\\.parse\\([ \\t]*api\\.\\w+\\()");
+    private static final Pattern API_CALL = Pattern.compile("\\bapi\\.\\w+\\(");
+
+    /**
+     * Spec 083: why a reply with no {@code js} block looks like it meant to run code, or null when it doesn't. Two cases: a
+     * fenced block with another label or none that calls the api, and lines outside any block that start like code calling
+     * the api. Prose that only names a call doesn't count.
+     */
+    public static String unrun(String reply) {
+        if (reply == null || find(reply).isPresent()) {
+            return null;
+        }
+        StringBuilder outside = new StringBuilder();
+        Matcher m = OPEN.matcher(reply);
+        int from = 0;
+        while (from < reply.length() && m.find(from)) {
+            outside.append(reply, from, m.start());
+            String fence = m.group(1);
+            String info = m.group(2);
+            int bodyStart = Math.min(reply.length(), m.end() + 1);
+            Pattern close = Pattern.compile("(?m)^[ \\t]{0,3}" + Pattern.quote(String.valueOf(fence.charAt(0))) + "{" + fence.length() + ",}[ \\t]*$");
+            Matcher c = close.matcher(reply);
+            int bodyEnd = c.find(bodyStart) ? c.start() : reply.length();
+            int next = bodyEnd == reply.length() ? reply.length() : c.end();
+            String body = reply.substring(bodyStart, Math.max(bodyStart, bodyEnd));
+            if (API_CALL.matcher(body).find()) {
+                return info.isEmpty() ? "a code block with no js label" : "a code block marked " + info + ", not js";
+            }
+            from = next;
+        }
+        if (from < reply.length()) {
+            outside.append(reply.substring(from));
+        }
+        for (String line : outside.toString().split("\n")) {
+            if (CODE_LINE.matcher(line).find()) {
+                return "code outside a code block";
+            }
+        }
+        return null;
+    }
+
     public static Optional<Found> find(String reply) {
         if (reply == null) {
             return Optional.empty();

@@ -119,15 +119,79 @@ final class PlanState implements Planning {
         };
     }
 
-    /** Before the next message: the plan-mode note while plan mode is on, else the note of a mode change, once. */
+    /** Spec 082: other notes for the main agent's next message, such as a mount the user added; each is sent once. */
+    private final java.util.concurrent.ConcurrentLinkedQueue<String> extra = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    void addNote(String text) {
+        extra.add(text);
+    }
+
+    /** Before the next message: the plan-mode note while plan mode is on, else the note of a mode change, once; then other notes. */
     String note() {
+        String base;
         if (planMode()) {
             changed = "";
-            return NOTE;
+            base = NOTE;
+        } else {
+            base = changed;
+            changed = "";
         }
-        String c = changed;
-        changed = "";
-        return c;
+        StringBuilder b = new StringBuilder(base);
+        String n;
+        while ((n = extra.poll()) != null) {
+            b.append(b.isEmpty() ? "" : "\n").append(n);
+        }
+        return b.toString();
+    }
+
+    /** Spec 082: the session's mounts; null until the session sets it. */
+    private volatile MountStore mountStore;
+
+    void useMounts(MountStore m) {
+        mountStore = m;
+    }
+
+    @Override
+    public com.fasterxml.jackson.databind.node.ObjectNode mountRequest(String json) {
+        MountStore m = mountStore;
+        if (m == null) {
+            throw new IllegalArgumentException("requestMount is not available in this session");
+        }
+        com.fasterxml.jackson.databind.JsonNode q;
+        try {
+            q = Json.parse(json);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("expected an object such as {path: \"/abs/folder\", reason: \"…\"}");
+        }
+        if (!q.isObject()) {
+            throw new IllegalArgumentException("expected an object such as {path: \"/abs/folder\", reason: \"…\"}");
+        }
+        for (var it = q.fieldNames(); it.hasNext();) {
+            String k = it.next();
+            if (!k.equals("path") && !k.equals("reason")) {
+                throw new IllegalArgumentException("unknown field \"" + k + "\" (takes: path, reason)");
+            }
+        }
+        String reason = q.path("reason").asText("").strip();
+        if (reason.isEmpty() || reason.length() > 500) {
+            throw new IllegalArgumentException("\"reason\" says why you need the folder, in 1 to 500 characters");
+        }
+        java.nio.file.Path real = m.check(q.path("path").asText(""));
+        if (m.list().stream().anyMatch(x -> x.path().equals(real))) {
+            throw new IllegalArgumentException(real + " is already mounted; read its files by their absolute path");
+        }
+        MountStore.Scope scope = m.defaultScope();
+        String where = scope == MountStore.Scope.PROJECT ? "saved in .jharness/settings.json" : "for this session";
+        return Json.object().put("path", real.toString()).put("scope", scope.wire()).put("text", "Reason: " + reason)
+                .put("summary", "mount " + real + " read-only (" + where + ")");
+    }
+
+    @Override
+    public String applyMount(String json) throws Exception {
+        MountStore m = mountStore;
+        var d = mountRequest(json);
+        return Json.write(Json.object().put("path", d.get("path").asText()).put("scope", d.get("scope").asText())
+                .put("result", m.add(java.nio.file.Path.of(d.get("path").asText()), m.defaultScope(), "agent")));
     }
 
     /** Spec 069: the session's slash commands, for {@code api.commands} and its siblings; null until the session sets it. */

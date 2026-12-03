@@ -92,6 +92,36 @@ class AgentLoopTest {
                 && e.body().has("error")));
     }
 
+    /** Spec 083: code outside a js block gets one correction, then runs when sent again; a second miss ends the turn. */
+    @Test
+    void codeThatDidntRunGetsOneCorrection() throws Exception {
+        open("{}", "const r = api.readFile('src/App.java');\nr.length\n```\n```", "```js\napi.readFile('src/App.java').length\n```", "It has 47 characters.",
+                "api.readFile('src/App.java')", "api.readFile('src/App.java') again", "spare");
+        TurnResult r = session.loop().turn("How long is App.java?", d -> {});
+        assertEquals("done", r.stopReason());
+        assertEquals(1, r.steps(), "the correction isn't a step");
+        assertEquals("It has 47 characters.", r.reply());
+        String fed = lastUserMessage(1);
+        assertTrue(fed.startsWith(AgentLoop.UNRUN_PREFIX + "code outside a code block)"), fed);
+        List<Event> nudged = events.stream().filter(e -> e.type().equals("loop.nudged")).toList();
+        assertEquals(1, nudged.size());
+        assertEquals("code outside a code block", nudged.getFirst().body().get("reason").asText());
+
+        TurnResult again = session.loop().turn("And now?", d -> {});
+        assertEquals("done", again.stopReason(), "once a turn: the second miss ends it");
+        assertEquals("api.readFile('src/App.java') again", again.reply());
+        assertEquals(2, events.stream().filter(e -> e.type().equals("loop.nudged")).count(), "a new turn may correct once");
+        assertEquals(1, replay.remaining());
+    }
+
+    @Test
+    void proseAboutCodeEndsTheTurn() throws Exception {
+        open("{}", "I read it with api.readFile and it returns 41.");
+        TurnResult r = session.loop().turn("go", d -> {});
+        assertEquals("done", r.stopReason());
+        assertTrue(events.stream().noneMatch(e -> e.type().equals("loop.nudged")));
+    }
+
     @Test
     void stopsAtMaxSteps() throws Exception {
         open("{\"agent\":{\"maxSteps\":2}}", "```js\n1\n```", "```js\n2\n```", "```js\n3\n```");

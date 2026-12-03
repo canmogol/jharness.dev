@@ -47,4 +47,21 @@ class JsBlocksTest {
         assertEquals(Optional.of("api.grep({pattern: 'x'})"), JsBlocks.first("```js\napi.grep({pattern: 'x'})\n"));
         assertEquals(Optional.of(""), JsBlocks.first("```js\n```"));
     }
+
+    /** Spec 083: code that would have run in a js block, and replies that only talk about code. */
+    @Test
+    void unrunCode() {
+        String user = "const r = api.readFile(\"/w/README.md\");\nr.length > 6000 ? r.slice(0, 6000) : r;\n```\n```";
+        assertEquals("code outside a code block", JsBlocks.unrun(user), "the reply from the report");
+        assertEquals("code outside a code block", JsBlocks.unrun("Let me look.\napi.listFiles({glob: \"*.md\"})"));
+        assertEquals("code outside a code block", JsBlocks.unrun("JSON.parse(api.grep({pattern: \"TODO\"})).matches"));
+        assertEquals("a code block with no js label", JsBlocks.unrun("```\napi.readFile('a.txt')\n```"));
+        assertEquals("a code block marked ts, not js", JsBlocks.unrun("```ts\nconst x: string = api.readFile('a.txt');\n```"));
+        assertNull(JsBlocks.unrun("```js\napi.readFile('a.txt')\n```"), "it runs");
+        assertNull(JsBlocks.unrun("I read it with api.readFile and changed two lines."), "prose");
+        assertNull(JsBlocks.unrun("Use `api.readFile(path)` to read a file."), "inline code in prose");
+        assertNull(JsBlocks.unrun("```json\n{\"a\": 1}\n```\nDone."), "a block without api calls");
+        assertNull(JsBlocks.unrun("All done: a.txt says new."));
+        assertNull(JsBlocks.unrun(null));
+    }
 }

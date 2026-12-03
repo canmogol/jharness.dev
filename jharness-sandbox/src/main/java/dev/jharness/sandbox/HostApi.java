@@ -973,6 +973,22 @@ public final class HostApi {
         return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete));
     }
 
+    /** {@code api.requestMount(request)} (spec 082): asks the user to make a folder readable, always. */
+    @HostAccess.Export
+    public String requestMount(String json) {
+        if (s.planning() == null) {
+            return reject("requestMount", new IllegalArgumentException("requestMount is not available in this session"));
+        }
+        ObjectNode change;
+        try {
+            change = s.planning().mountRequest(json);
+        } catch (RuntimeException e) {
+            return reject("requestMount", e);
+        }
+        String summary = change.remove("summary").asText();
+        return call("requestMount", Operation.Kind.CONFIG, summary, change, () -> s.planning().applyMount(json));
+    }
+
     /** {@code api.customAgents()} (spec 080). */
     @HostAccess.Export
     public String customAgents() {

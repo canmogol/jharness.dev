@@ -80,6 +80,7 @@ public final class EventTypes {
         HOST.put("command.changed", List.of("name", "scope", "kind", "change"));
         HOST.put("agent.changed", List.of("name", "scope", "change"));
         HOST.put("subagent.continued", List.of("message", "background"));
+        HOST.put("files.mount_changed", List.of("path", "scope", "change", "by"));
         HOST.put("function.changed", List.of("name", "scope", "change"));
         HOST.put("plan.proposed", List.of("plan"));
         HOST.put("plan.decided", List.of("approved"));
@@ -97,6 +98,7 @@ public final class EventTypes {
         HOST.put("turn.started", List.of("prompt"));
         HOST.put("turn.completed", List.of("steps", "stopReason"));
         HOST.put("loop.code", List.of("step", "lines"));
+        HOST.put("loop.nudged", List.of("reason"));
         HOST.put("loop.result", List.of("step", "status"));
         HOST.put("network.allowed", List.of("host", "port", "reason"));
         HOST.put("network.blocked", List.of("host", "port", "reason"));

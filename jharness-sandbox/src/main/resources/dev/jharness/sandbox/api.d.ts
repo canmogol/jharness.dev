@@ -380,6 +380,12 @@ declare const api: {
    * related work. Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
    */
   messageAgent(request: MessageRequest): SpawnResultJson;
+  /**
+   * Asks the user to make a folder outside the workspace readable (read-only), for this session or saved in the project.
+   * Always asks; use it when a read fails with "outside the workspace" and the task needs that folder. Then read its files
+   * by their absolute path.
+   */
+  requestMount(request: { path: string; reason: string }): string;
   /** The custom agents spawnAgent({agent}) can start, and folders that didn't load. */
   customAgents(): CustomAgentsJson;
   /** Creates or replaces a custom agent; always asks the user. spawnAgent({agent}) can use it at once. */

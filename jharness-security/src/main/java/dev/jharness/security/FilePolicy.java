@@ -16,7 +16,8 @@ public final class FilePolicy {
     public record Target(Path path, String display, String relative, boolean mounted) {}
 
     private final Workspace workspace;
-    private final List<Workspace> mounts;
+    /** Spec 082: replaced whole when the user adds or removes a mount during the session. */
+    private volatile List<Workspace> mounts;
     private final DenyList deny;
 
     public FilePolicy(Workspace workspace, List<Path> mounts, List<String> extraDeny) {
@@ -39,6 +40,25 @@ public final class FilePolicy {
 
     public List<Path> mounts() {
         return mounts.stream().map(Workspace::root).toList();
+    }
+
+    /** Spec 082: adds a read-only mount (a real, absolute folder) for the rest of the session; false if it is one already. */
+    public synchronized boolean addMount(Path real) {
+        if (mounts().contains(real)) {
+            return false;
+        }
+        List<Workspace> m = new ArrayList<>(mounts);
+        m.add(new Workspace(real));
+        mounts = List.copyOf(m);
+        return true;
+    }
+
+    /** Spec 082: removes a mount for the rest of the session; false if it isn't one. */
+    public synchronized boolean removeMount(Path real) {
+        List<Workspace> m = new ArrayList<>(mounts);
+        boolean removed = m.removeIf(w -> w.root().equals(real));
+        mounts = List.copyOf(m);
+        return removed;
     }
 
     public DenyList denyList() {
@@ -68,16 +88,66 @@ public final class FilePolicy {
     /** A path the agent may read: in the workspace or a mount, and not denied. */
     public Target read(String path) {
         Optional<Workspace> mount = mountFor(path);
+        if (mount.isEmpty()) {
+            // Spec 082: mounts are kept as real paths; a path through a link (macOS's /var is /private/var) still finds its mount.
+            String r = realForm(path);
+            if (r != null) {
+                mount = mountFor(r);
+                if (mount.isPresent()) {
+                    path = r;
+                }
+            }
+        }
         if (mount.isPresent()) {
             Path real = mount.get().resolve(path);
             String rel = mount.get().relative(real);
             check(rel, path);
             return new Target(real, real.toString(), rel, true);
         }
-        Path real = workspace.resolve(path);
+        Path real;
+        try {
+            real = workspace.resolve(path);
+        } catch (Workspace.PathException e) {
+            // Spec 082: a read of an absolute path outside says how to get the folder mounted.
+            boolean absolute;
+            try {
+                absolute = path != null && Path.of(path).isAbsolute();
+            } catch (RuntimeException bad) {
+                absolute = false;
+            }
+            if (absolute && String.valueOf(e.getMessage()).endsWith("is outside the workspace")) {
+                throw new Workspace.PathException(e.getMessage() + " and every mount; if the task needs that folder, "
+                        + "api.requestMount({path, reason}) asks the user to mount it read-only");
+            }
+            throw e;
+        }
         String rel = workspace.relative(real);
         check(rel, path);
         return new Target(real, rel, rel, false);
+    }
+
+    /**
+     * Spec 082: an absolute path with its longest existing part made real, or null when that changes nothing (or the path
+     * isn't absolute). The mount's own checks still apply to the result.
+     */
+    static String realForm(String path) {
+        try {
+            Path p = Path.of(path).normalize();
+            if (!p.isAbsolute()) {
+                return null;
+            }
+            Path existing = p;
+            while (existing != null && !java.nio.file.Files.exists(existing)) {
+                existing = existing.getParent();
+            }
+            if (existing == null) {
+                return null;
+            }
+            Path real = existing.toRealPath().resolve(existing.relativize(p)).normalize();
+            return real.equals(p) ? null : real.toString();
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** A path the agent may write: in the workspace, not denied, not under {@code .jharness/}. */
