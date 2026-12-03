@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 ---
 
@@ -127,6 +127,7 @@ Last updated: 2026-12-02
 | D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
 | D-115 | Mounts without a restart: `/mount`, `/unmount` change the session's read-only mounts at once and save them (project when trusted, else the session; `--user`); `api.requestMount` always asks the user; `/`, home and `~/.jharness` refused | Accepted |
 | D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
+| D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted |
 
 ---
 
@@ -2075,6 +2076,22 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User report, 2026-12-02; recommended options accepted while the user was away. Specifying 083-unrun-code. Follows D-002, D-007.
 
+
+---
+
+## D-117 — Questions that wait for Enter, and CI runs once
+
+**Decision.** Spec 084.
+
+- **Wake.** When the main agent's question should take the prompt (D-100, spec 067), the asking turn keeps trying until the question has the prompt, was denied, or the user moved to a subagent's chat. Each prompt read is ended once. Before, it waited at most 500 ms for the prompt to read.
+- **Tests.** In the live TUI tests, a wait in the typed keys that gives up fails the test and names the step, instead of typing the rest into the wrong place.
+- **CI.** `ci.yml` runs on pull requests, pushes to `master` and by hand. A push to a feature branch doesn't start its own run.
+
+**Why.** `TuiLiveTest.aMainQuestionShowsAtOnceAndTheTypingComesBack` timed out twice on the macOS runner (3 vCPU): the stack showed the question asked only after the test's keys had waited 20 s and typed the answer into the prompt. A user on a busy machine would have seen the same: no question until Enter. The macOS job was also cancelled before starting in most pairs of runs; GitHub said it had no macOS arm64 runner for it within 15 minutes, and each change queued two macOS jobs for the same commit (user, 2026-12-03).
+
+**Rejected.** A longer fixed wait (still a guess). Moving to `macos-15` (we test on `macos-26`; the pool sizes aren't published). Re-running jobs GitHub never started, automatically (more moving parts; kept for later if cancellations continue).
+
+**Source.** User request, 2026-12-03; recommended options accepted while the user was away. Specifying 084-question-wake. Follows D-088, D-100.
 ---
 
 ## Questions and answers
@@ -2210,6 +2227,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q125 | Should `!command` in the input run a shell command? | No: the constitution allows no command strings (Article IV), and a second terminal does the same | The user asked, then decided against it | D-114 |
 | Q126 | Can mounts change without editing settings and restarting? | Yes: `/mount` and `/unmount` change them at once and save them; the model can only ask with `api.requestMount`, every time | Adding a mount meant a manual edit and a restart | D-115 |
 | Q127 | What happens when the model writes code without the js fence? | The loop sees code calling the api outside a js block and asks once for it in one; nothing runs on a guess | A reply's code was taken as the final answer and nothing ran | D-116 |
+| Q128 | Why did a live TUI test time out on macOS, and why were macOS CI jobs cancelled? | The question gave up waking the prompt after 500 ms, so on a slow runner it waited for Enter; it now keeps trying. GitHub had no macOS runner within 15 minutes for one of two runs of the same commit; CI now runs once per change | A flaky test and red runs with no logs | D-117 |
 
 ---
 

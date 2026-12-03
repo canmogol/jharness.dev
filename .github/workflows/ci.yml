@@ -1,9 +1,11 @@
 # Host modules (specs/002-host-foundations): JVM tests and the native smoke binary on every target.
 name: ci
 
+# Spec 084: a feature branch runs once, through its pull request; a push to it alone would queue a second macOS job
+# for the same commit, and GitHub's macOS arm64 runners are scarce (jobs it can't place are cancelled after 15 minutes).
 on:
   push:
-    branches: [master, "[0-9][0-9][0-9]-*"]
+    branches: [master]
     paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]
   pull_request:
     paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]

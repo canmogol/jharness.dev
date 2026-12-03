@@ -1219,23 +1219,33 @@ final class Tui {
     /** Spec 067: a main-agent question is waiting to take the prompt. */
     private volatile boolean answerNow;
 
-    /** Spec 067: ends the prompt's read so the loop asks the main agent's question; the loop asks it next otherwise. */
-    private void wakeForQuestion() {
-        for (int i = 0; i < 50 && promptThread != null && !reader.isReading(); i++) {
+    /**
+     * Spec 067: ends the prompt's read so the loop asks the main agent's question. Spec 084: it keeps trying until the
+     * question took the prompt, was denied, or the user moved to a subagent's chat, so a prompt that starts reading late (a
+     * slow or busy machine) is still woken. It runs on the asking turn's thread, which would wait for the answer anyway.
+     */
+    void wakeForQuestion() {
+        boolean woke = false;
+        while (answerNow && talking == null && prompter().waitingToAsk()) {
+            if (reader.isReading() && promptThread != null) {
+                if (!woke) {
+                    try {
+                        reader.callWidget("jharness-ask");
+                        woke = true;
+                    } catch (IllegalStateException e) {
+                        // The prompt just ended; the loop asks next.
+                    }
+                }
+            } else {
+                // Between reads: the loop asks before the next read, or the next read is woken in turn.
+                woke = false;
+            }
             try {
                 Thread.sleep(10);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
-        }
-        if (promptThread == null || !reader.isReading()) {
-            return;
-        }
-        try {
-            reader.callWidget("jharness-ask");
-        } catch (IllegalStateException e) {
-            // The prompt just ended; the loop asks next.
         }
     }
 
@@ -1269,6 +1279,9 @@ final class Tui {
         return styler.dim("─".repeat(width)) + "\n" + p;
     }
 
+    /** For tests (spec 084): runs just before the prompt starts reading, to hold a read back as a slow machine would. */
+    volatile Runnable beforeRead;
+
     /** The {@code > } prompt, with modified keys reported only while it reads (spec 014 AC-01). */
     private String readPrompt() {
         promptThread = Thread.currentThread();
@@ -1289,6 +1302,10 @@ final class Tui {
         try {
             if (tr != null && live) {
                 tr.promptOnResize = this::promptText;
+            }
+            Runnable before = beforeRead;
+            if (before != null) {
+                before.run();
             }
             String typed = restoreBuffer;
             restoreBuffer = null;
