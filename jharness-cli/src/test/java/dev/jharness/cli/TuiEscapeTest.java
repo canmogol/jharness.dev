@@ -79,9 +79,11 @@ class TuiEscapeTest {
         for (boolean color : List.of(true, false)) {
             screen.reset();
             Path ws = Files.createDirectories(tmp.resolve("ws-" + color + "-\u001b[2J"));
-            // On a live xterm the question waits as a notice until /answer main (spec 055).
+            // On a live xterm the main agent's question takes the prompt at once (spec 067). Spec 084: wait for it on the screen;
+            // it is held only for a moment, which a poll for the hold can miss.
             Tui[] h = new Tui[1];
-            Terminal t = color ? xterm(new Keys("go\r", Keys.held(() -> h[0]), "/answer main\r", Keys.pause(300), "y\r", Keys.settled(() -> h[0]),
+            java.util.function.BooleanSupplier asked = () -> screen().contains("Allow writeFile");
+            Terminal t = color ? xterm(new Keys("go\r", asked, Keys.pause(300), "y\r", Keys.settled(() -> h[0]),
                     "/events all\r", "go again\r", Keys.settled(() -> h[0]), "/exit\r"))
                     : dumb("go\ny\n/events all\ngo again\n/exit\n");
             Tui tui = h[0] = new Tui(t, null, java.util.Map.of());

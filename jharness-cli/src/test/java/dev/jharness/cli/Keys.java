@@ -55,11 +55,6 @@ final class Keys extends InputStream {
         };
     }
 
-    /** True once the TUI holds a main-agent question. */
-    static BooleanSupplier held(Supplier<Tui> tui) {
-        return () -> tui.get() != null && tui.get().prompter().holding();
-    }
-
     /** True after a pause, for keys meant for a prompt that is about to read. */
     static BooleanSupplier pause(long ms) {
         long[] first = {0};
