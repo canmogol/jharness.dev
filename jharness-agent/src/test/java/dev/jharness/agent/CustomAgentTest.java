@@ -97,7 +97,7 @@ class CustomAgentTest {
                 false));
         assertEquals("Reads.", d.description());
         assertEquals("m", d.model());
-        assertEquals(Set.of("readContext", "readFile"), d.tools(), "readContext is always allowed");
+        assertEquals(Set.of("readContext", "help", "readFile"), d.tools(), "readContext and help (spec 086) are always allowed");
         assertEquals(5, d.maxSteps());
         assertTrue(d.plan());
         assertEquals("Be brief.", d.prompt());
@@ -156,7 +156,7 @@ class CustomAgentTest {
         List<ChatRequest> reqs = replay[0].requests();
         String system = reqs.getFirst().system();
         assertTrue(system.contains("# You are the agent \"reviewer\"") && system.contains("Review the changes in the working tree"), system);
-        assertTrue(system.contains("You may use only these api methods: git, grep, listFiles, readContext, readFile."), system);
+        assertTrue(system.contains("You may use only these api methods: git, grep, help, listFiles, readContext, readFile."), system);
         assertTrue(system.contains("plan mode") && system.contains("function changedFiles()"), system);
         String afterHelpers = reqs.get(1).messages().getLast().content();
         assertTrue(afterHelpers.contains("Result: App.java,") && afterHelpers.contains("-class App { int add(int a, int b) { return a + b; } }")

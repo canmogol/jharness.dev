@@ -49,7 +49,9 @@ class GuideTest {
     void theAgentGetsIt() {
         String prompt = SystemPrompt.build("{}");
         assertTrue(prompt.contains("# JHarness itself"), prompt);
-        assertTrue(prompt.contains(GUIDE), "the system prompt carries the guide");
-        assertFalse(prompt.contains("{{GUIDE}}"));
+        // Spec 086: the guide is behind api.help("jharness"), not in every prompt.
+        assertFalse(prompt.contains(GUIDE), "the guide stays out of the system prompt");
+        assertTrue(prompt.contains("api.help(\"jharness\")"), prompt);
+        assertTrue(dev.jharness.sandbox.ApiDocs.shipped().help("jharness", GUIDE).endsWith(GUIDE));
     }
 }

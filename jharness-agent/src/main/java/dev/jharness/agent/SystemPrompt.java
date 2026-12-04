@@ -6,7 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.sandbox.ApiDocs;
 
 /** Builds the system prompt from {@code system-prompt.md}, {@code api.d.ts}, the examples and the workspace context (D-007). */
 public final class SystemPrompt {
@@ -38,9 +38,9 @@ public final class SystemPrompt {
             memory.append("\n# Project instructions (JHARNESS.md)\n\n").append(cut(projectMd)).append('\n');
         }
         return resource("system-prompt.md")
-                .replace("{{API}}", AgentIsolate.apiDeclaration().strip())
+                // Spec 086: the rarely used types and the user's guide are behind api.help.
+                .replace("{{API}}", ApiDocs.shipped().prompt().strip())
                 .replace("{{EXAMPLES}}", resource("examples.md").strip())
-                .replace("{{GUIDE}}", guide())
                 .replace("{{CONTEXT}}", contextJson == null ? "{}" : contextJson)
                 + memory + agent(agent);
     }

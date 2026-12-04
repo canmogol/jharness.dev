@@ -160,6 +160,12 @@
           "parameterTypes": []
         },
         {
+          "name": "help",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
           "name": "saveFunction",
           "parameterTypes": [
             "java.lang.String"

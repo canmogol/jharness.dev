@@ -25,7 +25,7 @@ A custom agent is a folder with up to three files. Start one with `jharness --ag
 
 | File | Holds |
 | --- | --- |
-| `agent.json` | `description` (required), and optionally `model` (a profile name), `tools` (the `api` methods it may call; `readContext` is always allowed), `maxSteps` and `mode` (`plan`, `ask`, `accept-edits` or `auto`; `"plan": true` means `"mode": "plan"`). The mode only makes things stricter: the agent runs in the stricter of it and your mode, and as the session's agent it can't be changed |
+| `agent.json` | `description` (required), and optionally `model` (a profile name), `tools` (the `api` methods it may call; `readContext` and `help` are always allowed), `maxSteps` and `mode` (`plan`, `ask`, `accept-edits` or `auto`; `"plan": true` means `"mode": "plan"`). The mode only makes things stricter: the agent runs in the stricter of it and your mode, and as the session's agent it can't be changed |
 | `prompt.md` | Instructions added to the system prompt |
 | `helpers.js` | Functions defined before every block the agent runs |
 

@@ -79,7 +79,7 @@ class AgentsTest {
             assertEquals("save the agent reviewer (.jharness/agents/reviewer/)", q.summary());
             String shown = q.detail().path("text").asText();
             assertTrue(shown.contains("agent.json:") && shown.contains("\"maxSteps\" : 5") && shown.contains("prompt.md:\nBe strict."), shown);
-            assertTrue(resultOf(2).contains("reviewer project grep+readContext+readFile 5 true"), resultOf(2));
+            assertTrue(resultOf(2).contains("reviewer project grep+help+readContext+readFile 5 true"), resultOf(2));
             assertTrue(resultOf(3).contains("Looked."), resultOf(3));
             ChatRequest sub = subs.get("sub-1").requests().getFirst();
             assertTrue(sub.system().contains("Be strict.") && sub.system().contains("Reviews changes."), "the saved agent ran at once");

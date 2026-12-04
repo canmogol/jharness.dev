@@ -290,6 +290,12 @@ final class PlanState implements Planning {
         return functionStore().apply(functionStore().check(json, delete));
     }
 
+    /** Spec 086: the guide the system prompt no longer carries. */
+    @Override
+    public String guide() {
+        return SystemPrompt.guide();
+    }
+
     /** {@code api.mode()} (spec 069): the mode the agent's calls are decided in, as JSON. */
     @Override
     public String mode(String agent) {
