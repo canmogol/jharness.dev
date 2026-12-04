@@ -597,8 +597,9 @@ public final class Session implements AutoCloseable {
         loop.useProvider(provider);
         profile = p.name();
         subagents.profile(p.name());
+        // Spec 085: the new model's context window, so the status line shows it at once rather than after the next turn.
         bus.publish(turns.get(), "session.model_changed", Json.object().put("profile", p.name())
-                .put("provider", provider.provider()).put("model", provider.model()));
+                .put("provider", provider.provider()).put("model", provider.model()).put("contextWindow", loop.context().window()));
     }
 
     /** The slash commands (spec 035), loaded on first use; the user types them as {@code /c-NAME} (spec 069). */

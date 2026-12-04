@@ -128,6 +128,7 @@ Last updated: 2026-12-03
 | D-115 | Mounts without a restart: `/mount`, `/unmount` change the session's read-only mounts at once and save them (project when trusted, else the session; `--user`); `api.requestMount` always asks the user; `/`, home and `~/.jharness` refused | Accepted |
 | D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
 | D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted |
+| D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 
 ---
 
@@ -2092,6 +2093,18 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** A longer fixed wait (still a guess). Moving to `macos-15` (we test on `macos-26`; the pool sizes aren't published). Re-running jobs GitHub never started, automatically (more moving parts; kept for later if cancellations continue).
 
 **Source.** User request, 2026-12-03; recommended options accepted while the user was away. Specifying 084-question-wake. Follows D-088, D-100.
+
+---
+
+## D-118 — The context window follows /model
+
+**Decision.** Spec 085. `session.model_changed` carries `contextWindow`, the window the loop counts against after the switch, and the status line's context item uses it at once. An event without it (older logs) keeps the last window.
+
+**Why.** "I start jharness with the default model qwen3.5-9b-mlx, I switch to the model sonnet, the status bar updates the model name, but it doesn't update the context length info, it still shows 144k" (user, 2026-12-03). The status line read the window at start and at the end of each turn; the switch event had only the profile, provider and model.
+
+**Rejected.** Reading the window from the session at every redraw (the status line is built from events, so `jharness log` and status scripts see the same values).
+
+**Source.** User report, 2026-12-03. Specifying 085-model-switch-context. Follows D-032, D-080, D-099.
 ---
 
 ## Questions and answers
@@ -2228,6 +2241,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q126 | Can mounts change without editing settings and restarting? | Yes: `/mount` and `/unmount` change them at once and save them; the model can only ask with `api.requestMount`, every time | Adding a mount meant a manual edit and a restart | D-115 |
 | Q127 | What happens when the model writes code without the js fence? | The loop sees code calling the api outside a js block and asks once for it in one; nothing runs on a guess | A reply's code was taken as the final answer and nothing ran | D-116 |
 | Q128 | Why did a live TUI test time out on macOS, and why were macOS CI jobs cancelled? | The question gave up waking the prompt after 500 ms, so on a slow runner it waited for Enter; it now keeps trying. GitHub had no macOS runner within 15 minutes for one of two runs of the same commit; CI now runs once per change | A flaky test and red runs with no logs | D-117 |
+| Q129 | Why did the status line keep the old context size after `/model`? | The switch event didn't carry the window; it does now, and the line follows it at once | The line showed 144K for a 200K model until the next turn | D-118 |
 
 ---
 

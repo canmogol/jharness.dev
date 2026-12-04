@@ -131,6 +131,8 @@ final class StatusState {
                 profile = b.path("profile").asText(profile);
                 provider = b.path("provider").asText(provider);
                 model = b.path("model").asText(model);
+                // Spec 085: the context item follows the new model's window.
+                contextWindow = b.path("contextWindow").asInt(contextWindow);
             }
             case "permission.mode" -> {
                 mode = b.path("mode").asText(mode);

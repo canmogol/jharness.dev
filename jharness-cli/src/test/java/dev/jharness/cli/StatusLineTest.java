@@ -85,6 +85,24 @@ class StatusLineTest {
     }
 
     /** Spec 080: a background subagent given a follow-up counts as running again; a foreground one doesn't show. */
+    /** Spec 085: /model changes the context item at once, to the new model's window. */
+    @Test
+    void aModelSwitchShowsTheNewWindow() {
+        StatusState s = new StatusState();
+        s.profile = "qwen";
+        s.model = "qwen3.5-9b";
+        s.contextWindow = 144_000;
+        s.contextTokens = 16_000;
+        s.workspace = "shop";
+        s.clock = () -> 100_000;
+        assertEquals("qwen (qwen3.5-9b) · ~11% of 144K · main · ask · shop", s.line(UiSettings.STATUS_ITEMS));
+        assertTrue(s.apply(event("main", 3, "session.model_changed", Json.object().put("profile", "sonnet").put("provider", "anthropic")
+                .put("model", "claude-sonnet-5-5").put("contextWindow", 200_000))));
+        assertEquals("sonnet (claude-sonnet-5-5) · ~8% of 200K · main · ask · shop", s.line(UiSettings.STATUS_ITEMS));
+        assertTrue(s.apply(event("main", 4, "session.model_changed", Json.object().put("profile", "old").put("provider", "p").put("model", "m"))));
+        assertTrue(s.line(UiSettings.STATUS_ITEMS).contains("of 200K"), "an event without a window keeps the last one");
+    }
+
     @Test
     void aContinuedSubagentRunsAgain() {
         StatusState s = new StatusState();

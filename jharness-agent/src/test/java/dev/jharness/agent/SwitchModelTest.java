@@ -38,6 +38,8 @@ class SwitchModelTest {
             assertEquals(2, session.loop().conversation().size(), "conversation kept");
             var e = events.stream().filter(x -> x.type().equals("session.model_changed")).findFirst().orElseThrow();
             assertEquals("b", e.body().get("profile").asText());
+            // Spec 085: the new model's window, as the loop now counts it.
+            assertEquals(session.loop().context().window(), e.body().get("contextWindow").asInt());
             ConfigException bad = assertThrows(ConfigException.class, () -> session.switchModel("c"));
             assertTrue(bad.getMessage().contains("a, b"), bad.getMessage());
             TurnResult r = session.loop().turn("again", d -> {});
