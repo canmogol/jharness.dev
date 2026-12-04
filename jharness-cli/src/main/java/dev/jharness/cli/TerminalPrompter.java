@@ -125,6 +125,13 @@ final class TerminalPrompter implements Prompter {
         }
     }
 
+    /** Spec 084: whether a held question still waits to be asked: neither let go nor denied. */
+    boolean waitingToAsk() {
+        synchronized (held) {
+            return held.stream().anyMatch(t -> !t.go && !t.cancelled);
+        }
+    }
+
     /**
      * {@code /answer main} (spec 055): lets the oldest held question ask now, on its own thread, and returns once it was
      * answered or denied.

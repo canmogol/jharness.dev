@@ -29,6 +29,15 @@ class TuiLiveTest {
     Path tmp;
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
     final Tui[] tui = new Tui[1];
+    Keys input;
+
+    /** Spec 084: a wait in the typed keys that gave up fails the test, naming the step. */
+    @org.junit.jupiter.api.AfterEach
+    void keysRanThrough() {
+        if (input != null) {
+            input.check();
+        }
+    }
 
     /** A turn that takes about 1.5 s, then its reply. */
     static final String SLOW = "```js\nconst t = Date.now(); while (Date.now() - t < 1500) {}\n'slept'\n```";
@@ -39,7 +48,7 @@ class TuiLiveTest {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         try {
-            Terminal t = new ExternalTerminal(null, "test", "xterm-256color", new Keys(keys), screen, StandardCharsets.UTF_8,
+            Terminal t = new ExternalTerminal(null, "test", "xterm-256color", input = new Keys(keys), screen, StandardCharsets.UTF_8,
                     Terminal.SignalHandler.SIG_DFL, false, raw, new org.jline.terminal.Size(200, 50));
             tui[0] = new Tui(t, null, java.util.Map.of());
             return tui[0];
@@ -79,9 +88,9 @@ class TuiLiveTest {
     /** AC-01, AC-02: a message typed during a turn is queued and goes next; the prompt read it while the turn ran. */
     @Test
     void aMessageDuringATurnIsQueued() throws Exception {
-        live("first\r", running(), "second\r", "third\r", shows("Third done."), settled(), "/exit\r");
+        live("first\r", running(), "second\r", "third\r", shows("Second and third done."), settled(), "/exit\r");
         Path log;
-        try (Session s = open("queue", "{}", SLOW, "First done.", "Second and third done.", "Third done.")) {
+        try (Session s = open("queue", "{}", SLOW, "First done.", "Second and third done.")) {
             log = s.logPath();
             tui[0].run(s);
         }
@@ -138,6 +147,38 @@ class TuiLiveTest {
         assertTrue(tui[0].historyLines().contains("write it"), tui[0].historyLines().toString());
         var events = SessionLog.read(log);
         assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("question.wait_ended") && e.get("outcome").asText().equals("asked")));
+    }
+
+    /**
+     * Spec 084: a prompt that starts reading late, as on a slow or busy machine, is still woken for the main agent's
+     * question. Before, the question tried for 500 ms and then waited for the user's next Enter.
+     */
+    @Test
+    void aQuestionWakesAPromptThatStartsLate() throws Exception {
+        live("write it\r", shows("Allow writeFile"), Keys.pause(300), "y\r", shows("Written."), settled(), "/exit\r");
+        int[] reads = {0};
+        tui[0].beforeRead = () -> {
+            if (++reads[0] != 2) {
+                return;
+            }
+            // The read after "write it": the loop has passed its check, the question is held, and the read starts 1 s later.
+            long end = System.nanoTime() + 10_000_000_000L;
+            try {
+                while (!tui[0].prompter().holding() && System.nanoTime() < end) {
+                    Thread.sleep(10);
+                }
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Path ws;
+        try (Session s = open("late", "{}", "```js\napi.writeFile('a.txt', 'new')\n```", "Written.")) {
+            ws = s.workspace().root();
+            tui[0].run(s);
+        }
+        assertTrue(screen().contains("The main agent asks:"), screen());
+        assertEquals("new", Files.readString(ws.resolve("a.txt")));
     }
 
     /** Spec 067: n at the question denies it; the turn goes on without the change. */

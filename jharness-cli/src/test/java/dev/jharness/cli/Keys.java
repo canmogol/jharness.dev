@@ -10,12 +10,19 @@ import java.util.function.Supplier;
 /**
  * Typed input for a live TUI test (spec 055): strings are keys; a {@link BooleanSupplier} between them holds the rest
  * back until it is true, so a key comes after the turn it is meant for. The end of the script is the end of input.
+ * Spec 084: a wait that is still false after 20 s ends the input there, and {@link #check()} says which one it was, so a
+ * slow test fails at the step that stalled instead of typing the rest into the wrong place.
  */
 final class Keys extends InputStream {
 
     private final Deque<Object> script = new ArrayDeque<>();
     private byte[] current = new byte[0];
     private int pos;
+    /** The keys typed before the wait that gave up; see {@link #check()}. */
+    private volatile String expired;
+    private String last = "(the start)";
+    private int waits;
+    static final long WAIT_NS = 20_000_000_000L;
 
     Keys(Object... parts) {
         for (Object p : parts) {
@@ -64,6 +71,13 @@ final class Keys extends InputStream {
         };
     }
 
+    /** Spec 084: fails if a wait gave up, naming it. */
+    void check() {
+        if (expired != null) {
+            throw new AssertionError("The typed keys stopped: " + expired);
+        }
+    }
+
     @Override
     public synchronized int read() {
         byte[] one = new byte[1];
@@ -78,8 +92,15 @@ final class Keys extends InputStream {
                 return -1;
             }
             if (next instanceof BooleanSupplier wait) {
-                long end = System.nanoTime() + 20_000_000_000L;
-                while (!wait.getAsBoolean() && System.nanoTime() < end) {
+                waits++;
+                long end = System.nanoTime() + WAIT_NS;
+                while (!wait.getAsBoolean()) {
+                    if (System.nanoTime() >= end) {
+                        expired = "wait " + waits + " (after " + last.replace("\r", "\\r") + ") was still false after 20 s";
+                        System.err.println("Keys: " + expired);
+                        script.clear();
+                        return -1;
+                    }
                     try {
                         Thread.sleep(20);
                     } catch (InterruptedException e) {
@@ -89,6 +110,7 @@ final class Keys extends InputStream {
                 }
                 continue;
             }
+            last = "\"" + next + "\"";
             current = ((String) next).getBytes(StandardCharsets.UTF_8);
             pos = 0;
         }
