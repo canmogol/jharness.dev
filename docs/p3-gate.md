@@ -10,7 +10,7 @@ Status: **passed** · Run: 2026-11-24 · Evidence: `scripts/p3-gate.sh` in the n
 | --- | --- | --- | --- |
 | linux-amd64 | A local machine | 13 pass | Pass |
 | macos-aarch64 | A local machine (macOS 14.3) | 13 pass | Pass |
-| linux-amd64, linux-aarch64, macos-aarch64 | CI, the `P3 gate` step | Runs on every push | Runs on every push |
+| linux-amd64, linux-aarch64, macos-aarch64 | CI, the `P3 gate` step | Runs on every pull request and push to `master` | Runs on every pull request and push to `master` |
 
 The gate uses recorded model replies (`--replay`), so it checks the examples and JHarness, not a model's choices. A live model run of the examples belongs to the v0.1 release checks, like the Claude run in the P1 gate (D-045).
 
