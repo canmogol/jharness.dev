@@ -1,6 +1,34 @@
 # Changelog
 
-<!-- last-commit: 0dc0a44697443ac64b593f64e36489a9148cc210 -->
+<!-- last-commit: 4cf6303292ea05007fd04a00e226c78d0d468788 -->
+
+## 2026-12-04 · 085 The context window follows /model
+
+- After `/model NAME`, the status line shows the new model's context window at once: switching from a 144K local model to Sonnet shows `of 200K` before the next turn. `session.model_changed` carries `contextWindow`, and `jharness log` shows it.
+- Decision: the context window follows /model (D-118, Q129).
+
+## 2026-12-04 · 084 Questions that wait for Enter, and CI runs once
+
+- When the main agent asks while you're on the main chat, the question now takes the prompt however late the prompt starts reading. Before, it tried for 500 ms; on a slow or busy machine the question then stayed hidden until you pressed Enter.
+- CI runs on pull requests, pushes to `master` and by hand, no longer on every push to a feature branch. Each change queued two macOS jobs, and GitHub often had no macOS runner for one of them within 15 minutes.
+- The live TUI tests fail at the step that stalls, instead of typing the rest of their keys into the wrong place. That showed two waits that had been passing by luck; both now wait for what they mean.
+- Decision: questions that wait for Enter, and CI runs once (D-117, Q128).
+
+## 2026-12-03 · 083 Code that didn't run
+
+- When a reply has no `js` block but has code calling the `api`, outside any block or in a block with another label or none, the agent asks the model once to send it again in a `js` block instead of ending the turn. Prose that only names a call doesn't count.
+- At most once a turn, and it isn't a step. The terminal shows `▸ that code didn't run (code outside a code block); asking for it in a js block`. New event: `loop.nudged`.
+- Decision: code that didn't run (D-116, Q127).
+
+## 2026-12-03 · 082 Mounts without a restart
+
+- `/mount PATH` makes a folder readable at once. It's saved in the project's `.jharness/settings.json` when the project is trusted, and otherwise lasts this session; `--user` saves it in `~/.jharness/settings.json` and `--session` keeps it for now only. The settings file keeps its other settings.
+- `/mount` lists the mounts and where each is saved; `/unmount PATH` removes one now and from the settings that list it. Tab completes them.
+- `/`, your home folder or a folder holding it, folders inside the workspace and `~/.jharness` can't be mounted. The deny list applies inside mounts as before.
+- The agent can only ask: `api.requestMount({path, reason})` always asks you, in every mode, and shows the reason. A read outside the workspace and every mount now names it. The agent is told about mounts you add or remove.
+- A read through a link to a mounted folder finds the mount (macOS's `/var` is `/private/var`), for mounts from settings too.
+- New event: `files.mount_changed`.
+- Decision: mounts without a restart (D-115, Q126).
 
 ## 2026-12-02 · 081 Extension tables
 
