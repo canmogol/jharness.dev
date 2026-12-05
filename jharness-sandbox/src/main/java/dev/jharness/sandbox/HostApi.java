@@ -733,6 +733,12 @@ public final class HostApi {
             if (background) {
                 detail.put("background", true);
                 summary = summary + ", in the background";
+                // Spec 093: an operation that serves a port says where the user can open it.
+                String serving = s.builds().serving(tool, a);
+                if (serving != null) {
+                    detail.put("serving", serving);
+                    summary = summary + ", " + serving;
+                }
             }
         } catch (RuntimeException e) {
             return reject("tool", e);

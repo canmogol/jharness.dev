@@ -64,8 +64,11 @@ public final class ChildSandbox {
      *     it: loopback there is private to the sandbox anyway
      * @param semaphores whether the child may open POSIX named semaphores; on macOS only the model helper gets this,
      *     since a native image's signal dispatcher needs one there (spec 075, D-108). Linux ignores it
+     * @param serves a port the child serves on that the user's computer may connect to (spec 093, D-126), or 0. On macOS
+     *     the child may listen on it; on Linux the bridge connects {@code serveSocket} to it inside the sandbox
+     * @param serveSocket where the bridge listens for those connections (Linux); its folder is bound into this run only
      */
-    public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores) {
+    public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket) {
 
         public static final Grants NONE = new Grants(List.of(), false, false);
 
@@ -73,11 +76,23 @@ public final class ChildSandbox {
             this(writable, network, loopback, false);
         }
 
+        public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores) {
+            this(writable, network, loopback, semaphores, 0, null);
+        }
+
         public Grants {
             writable = List.copyOf(writable);
             if (loopback && !network) {
                 throw new IllegalArgumentException("loopback needs network");
             }
+            if (serves != 0 && (serves < 1024 || serves > 65535)) {
+                throw new IllegalArgumentException("serves must be a port from 1024 to 65535");
+            }
+        }
+
+        /** The same grants, serving {@code port} through {@code socket}. */
+        public Grants serving(int port, Path socket) {
+            return new Grants(writable, network, loopback, semaphores, port, socket);
         }
 
         public Grants(List<Path> writable, boolean network) {
@@ -250,7 +265,8 @@ public final class ChildSandbox {
         if (g.network() && route == null) {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
         }
-        Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback(), g.semaphores());
+        Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback(), g.semaphores(),
+                g.serves(), g.serveSocket());
         List<String> out = new ArrayList<>();
         switch (mechanism) {
             case SEATBELT -> {
@@ -262,12 +278,16 @@ public final class ChildSandbox {
             case BUBBLEWRAP -> {
                 out.addAll(bubblewrapArgs(policy, cwd, real, route));
                 out.add("--");
-                if (real.network()) {
+                if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
                         throw new OperationException("this run needs the network, but there is no proxy bridge");
                     }
                     out.addAll(bridge);
-                    out.addAll(List.of(route.socket().toString(), Integer.toString(route.port()), "--"));
+                    out.addAll(real.network() ? List.of(route.socket().toString(), Integer.toString(route.port())) : List.of("-", "0"));
+                    if (real.serves() != 0) {
+                        out.addAll(List.of(ProxyBridge.SERVE, real.serveSocket().toString(), Integer.toString(real.serves())));
+                    }
+                    out.add("--");
                 }
             }
             case NONE -> throw new OperationException(reason);
@@ -310,6 +330,12 @@ public final class ChildSandbox {
             // The only network rule: the proxy's port on loopback (D-049). Everything else stays denied.
             sb.append("(allow network-outbound (remote ip \"localhost:").append(route.port()).append("\"))\n");
         }
+        if (g.serves() != 0) {
+            // Spec 093, D-126: the server may listen on its one port and accept connections there. Seatbelt can't tell a
+            // loopback address from all addresses, so a server listening on all of them is reachable from the network too.
+            sb.append("(allow network-bind (local ip \"localhost:").append(g.serves()).append("\"))\n");
+            sb.append("(allow network-inbound (local ip \"localhost:").append(g.serves()).append("\"))\n");
+        }
         if (g.semaphores()) {
             // Spec 075: the model helper's native image opens a named semaphore for its signal dispatcher (macOS has no
             // unnamed ones). Nothing else: no network, no extra files.
@@ -346,6 +372,11 @@ public final class ChildSandbox {
         }
         if (g.network()) {
             a.addAll(List.of("--bind", route.socket().toString(), route.socket().toString()));
+        }
+        if (g.serves() != 0) {
+            // Spec 093: the folder where the bridge listens for the host's connections, private to this run.
+            String dir = g.serveSocket().getParent().toString();
+            a.addAll(List.of("--bind", dir, dir));
         }
         for (Path h : p.hidden()) {
             if (Files.isDirectory(h)) {

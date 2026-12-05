@@ -671,6 +671,16 @@ class TuiTest {
         assertEquals(List.of("stop"), Tui.argChoices("/processes", List.of(), null));
     }
 
+    /** Spec 093 AC-05: the start line says where to open a served port. */
+    @Test
+    void aServedPortShowsItsUrl() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        var body = Json.object().put("executable", "mvn").put("process", "p1").put("background", true).put("serves", 8080);
+        body.putArray("args").add("spring-boot:run");
+        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "process.started", body));
+        assertTrue(screen().contains("▸ started p1 in the background: mvn spring-boot:run · open http://localhost:8080"), screen());
+    }
+
     /** Spec 091: /todos adds, finishes and removes items, numbered, for main or a named agent. */
     @Test
     void todosChangeTheList() throws Exception {

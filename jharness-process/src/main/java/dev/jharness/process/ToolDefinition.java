@@ -106,6 +106,7 @@ public final class ToolDefinition {
     static final String PROXY_SETTINGS = "proxySettings";
     static final int MAX_PATTERN = 500;
     static final int MAX_ARG = 1000;
+    static final int MIN_PORT = 1024;
 
     private static final Set<String> KEYS = Set.of("description", "executable", "wrapper", "proxy", "javaHome", "env", "writable",
             "loopback", "args", "offline", "operations", "fields", "conflicts", "disabled");
@@ -130,6 +131,7 @@ public final class ToolDefinition {
     private final List<String> offlineArgs;
     private final Map<String, String> offlineEnv;
     private final Map<String, List<String>> operations;
+    private final Map<String, Integer> serves;
     private final Map<String, Field> fields;
     private final List<List<String>> conflicts;
 
@@ -151,6 +153,7 @@ public final class ToolDefinition {
         this.offlineArgs = List.copyOf(b.offlineArgs);
         this.offlineEnv = Collections.unmodifiableMap(b.offlineEnv);
         this.operations = Collections.unmodifiableMap(b.operations);
+        this.serves = Collections.unmodifiableMap(b.serves);
         this.fields = Collections.unmodifiableMap(b.fields);
         this.conflicts = List.copyOf(b.conflicts);
     }
@@ -173,6 +176,7 @@ public final class ToolDefinition {
         List<String> offlineArgs = new ArrayList<>();
         Map<String, String> offlineEnv = new LinkedHashMap<>();
         Map<String, List<String>> operations = new LinkedHashMap<>();
+        Map<String, Integer> serves = new LinkedHashMap<>();
         Map<String, Field> fields = new LinkedHashMap<>();
         List<List<String>> conflicts = new ArrayList<>();
     }
@@ -351,9 +355,18 @@ public final class ToolDefinition {
             }
             for (var k = e.getValue().fieldNames(); k.hasNext(); ) {
                 String key = k.next();
-                if (!key.equals("args")) {
-                    throw new DefinitionException(at + "." + key + " is not a known key (known: args)");
+                if (!key.equals("args") && !key.equals("serves")) {
+                    throw new DefinitionException(at + "." + key + " is not a known key (known: args, serves)");
                 }
+            }
+            JsonNode sv = e.getValue().get("serves");
+            if (sv != null) {
+                // Spec 093, D-126: the port a server started by this operation listens on, reachable from the user's computer.
+                userOnly(source, "serves", at);
+                if (!sv.isInt() || sv.asInt() < MIN_PORT || sv.asInt() > 65535) {
+                    throw new DefinitionException(at + ".serves must be a port from " + MIN_PORT + " to 65535, such as 8080");
+                }
+                b.serves.put(op, sv.asInt());
             }
             List<String> template = strings(e.getValue().get("args"), at + ".args");
             if (template.isEmpty()) {
@@ -708,6 +721,10 @@ public final class ToolDefinition {
                 g.forEach(a::add);
             }
         }
+        if (!serves.isEmpty()) {
+            var sv = o.putObject("serves");
+            serves.forEach(sv::put);
+        }
         return o;
     }
 
@@ -758,6 +775,11 @@ public final class ToolDefinition {
     /** Writable folders relative to the home. */
     public List<String> writable() {
         return writable;
+    }
+
+    /** Spec 093: the port {@code op} serves when it runs in the background, or null. */
+    public Integer serves(String op) {
+        return serves.get(op);
     }
 
     public boolean loopback() {

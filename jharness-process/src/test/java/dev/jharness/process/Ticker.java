@@ -15,6 +15,18 @@ public final class Ticker {
                 System.out.flush();
                 Thread.sleep(30_000);
             }
+            case "listen" -> {
+                // Spec 093: a server on the port in JHARNESS_TEST_PORT, inside the sandbox, as a dev server listens.
+                try (var server = new java.net.ServerSocket(Integer.parseInt(args[1]))) {
+                    System.out.println("listening");
+                    System.out.flush();
+                    while (true) {
+                        try (var c = server.accept()) {
+                            c.getOutputStream().write("hello from the sandbox\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    }
+                }
+            }
             case "fail" -> {
                 System.out.println("broken");
                 System.exit(3);

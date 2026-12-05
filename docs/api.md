@@ -185,7 +185,7 @@ Types: [`GitRequest`](#gitrequest), [`GitResultJson`](#gitresultjson)
 api.tool(name: string, request: ToolRequest | string): BuildResultJson | ProcessJson
 ```
 
-Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}). Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so they need a trusted project and approval. They run in an OS sandbox: they can write only to the workspace and their own folders, and reach the network only through the user's network rules. A non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true, waitFor: "Watching"}) returns a ProcessJson at once, or once the output contains waitFor (or it ended, or timeoutMs passed). It runs until it ends, you stop it, or the session ends; you're told when it ends by itself. A server it starts is reachable only inside its sandbox, not by you or api.http.
+Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}). Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so they need a trusted project and approval. They run in an OS sandbox: they can write only to the workspace and their own folders, and reach the network only through the user's network rules. A non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true, waitFor: "Watching"}) returns a ProcessJson at once, or once the output contains waitFor (or it ended, or timeoutMs passed). It runs until it ends, you stop it, or the session ends; you're told when it ends by itself. An operation whose api.tools() entry lists it under serves, such as maven's spring-boot:run on 8080, is reachable by the user at the result's url; tell them it. You and api.http can't reach a server; tests you run reach it inside their sandbox.
 
 Types: [`ToolRequest`](#toolrequest), [`BuildResultJson`](#buildresultjson), [`ProcessJson`](#processjson)
 
@@ -557,8 +557,9 @@ type BuildResultJson = string;
 
 ```ts
 /** {"id": string, "tool": string, "op": string, "agent": string, "status": "running" | "exited" | "stopped",
- *   "exitCode": number | null, "durationMs": number, "outputChars": number, "output": string, "matched"?: boolean}
- *   — output is the latest part; matched says whether waitFor was seen */
+ *   "exitCode": number | null, "durationMs": number, "outputChars": number, "output": string, "matched"?: boolean,
+ *   "serves"?: number, "url"?: string}
+ *   — output is the latest part; matched says whether waitFor was seen; url is where the user opens a server it serves */
 type ProcessJson = string;
 ```
 

@@ -1,0 +1,112 @@
+package dev.jharness.process;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.SocketChannel;
+import java.nio.file.Path;
+
+/**
+ * Spec 093 (D-126), Linux: lets the user's computer reach a server in the sandbox. Listens on {@code 127.0.0.1:port} only and
+ * pipes each connection to the Unix socket where {@link ProxyBridge} listens inside the sandbox; the bridge connects it to
+ * the server. It opens no outbound connection: the only thing it connects to is that socket. On macOS the server listens
+ * itself, and {@link #checkFree} only says whether the port is taken.
+ */
+public final class PortForward implements AutoCloseable {
+
+    private final ServerSocket server;
+    private final Path socket;
+
+    private PortForward(ServerSocket server, Path socket) {
+        this.server = server;
+        this.socket = socket;
+    }
+
+    /** Listens on {@code 127.0.0.1:port}; throws when the port is in use. */
+    public static PortForward open(int port, Path socket) {
+        ServerSocket s;
+        try {
+            s = new ServerSocket(port, 50, InetAddress.getByAddress(new byte[] {127, 0, 0, 1}));
+        } catch (IOException e) {
+            throw inUse(port, e);
+        }
+        PortForward f = new PortForward(s, socket);
+        Thread.ofVirtual().name("port-forward-" + port).start(f::accept);
+        return f;
+    }
+
+    /** macOS: whether another program already listens on {@code port}; throws if so. */
+    public static void checkFree(int port) {
+        try (ServerSocket s = new ServerSocket(port)) {
+            s.setReuseAddress(true);
+        } catch (IOException e) {
+            throw inUse(port, e);
+        }
+    }
+
+    private static OperationException inUse(int port, IOException e) {
+        return new OperationException("port " + port + " on this computer is in use, so the server can't be reached there ("
+                + e.getMessage() + "); stop what uses it, or stop the background process that serves it");
+    }
+
+    public int port() {
+        return server.getLocalPort();
+    }
+
+    private void accept() {
+        while (true) {
+            Socket c;
+            try {
+                c = server.accept();
+            } catch (IOException e) {
+                return;
+            }
+            Thread.ofVirtual().start(() -> forward(c));
+        }
+    }
+
+    private void forward(Socket client) {
+        try (client; SocketChannel up = connect()) {
+            if (up != null) {
+                ProxyBridge.pipe(up, client);
+            }
+        } catch (IOException e) {
+            // either side closed
+        }
+    }
+
+    /** The bridge's socket; right after the start it may not listen yet, so this tries for up to 2 seconds. */
+    private SocketChannel connect() throws IOException {
+        long end = System.nanoTime() + 2_000_000_000L;
+        while (true) {
+            SocketChannel ch = SocketChannel.open(StandardProtocolFamily.UNIX);
+            try {
+                ch.connect(UnixDomainSocketAddress.of(socket));
+                return ch;
+            } catch (IOException e) {
+                ch.close();
+                if (System.nanoTime() > end) {
+                    return null;
+                }
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+    }
+
+    @Override
+    public void close() {
+        try {
+            server.close();
+        } catch (IOException e) {
+            // already closed
+        }
+    }
+}

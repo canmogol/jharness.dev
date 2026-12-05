@@ -107,6 +107,33 @@ class ChildSandboxTest {
         assertTrue(String.join(" ", b).contains("--bind " + route.socket() + " " + route.socket()), b.toString());
     }
 
+    /** Spec 093 AC-03, AC-04: a served port adds only that port on macOS, and on Linux a private folder and the bridge. */
+    @Test
+    void aServedPortOpensOnlyThatPort() {
+        var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
+        Path sock = tmp.resolve("serve-1/s");
+        var g = new ChildSandbox.Grants(List.of(), true).serving(8080, sock);
+        String p = ChildSandbox.seatbeltProfile(policy(), g, route);
+        assertTrue(p.contains("(allow network-bind (local ip \"localhost:8080\"))"), p);
+        assertTrue(p.contains("(allow network-inbound (local ip \"localhost:8080\"))"), p);
+        assertEquals(1, p.split("network-outbound", -1).length - 1, "outbound still only to the proxy: " + p);
+        assertFalse(p.contains("localhost:*"), p);
+        String none = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(), false).serving(9000, sock), route);
+        assertTrue(none.contains("localhost:9000") && !none.contains("network-outbound"), "a server with no network: " + none);
+        List<String> b = ChildSandbox.bubblewrapArgs(policy(), ws, g, route);
+        assertTrue(b.contains("--unshare-all") && !b.contains("--share-net"), b.toString());
+        assertTrue(String.join(" ", b).contains("--bind " + sock.getParent() + " " + sock.getParent()), b.toString());
+        assertThrows(IllegalArgumentException.class, () -> new ChildSandbox.Grants(List.of(), false).serving(80, sock));
+        ChildSandbox s = sandbox();
+        if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            ChildSandbox withBridge = s.withProxy(route, List.of("bridge"));
+            String w = String.join(" ", withBridge.wrap(List.of("server"), ws, g));
+            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --serve " + sock + " 8080 -- server"), w);
+            String n = String.join(" ", withBridge.wrap(List.of("server"), ws, new ChildSandbox.Grants(List.of(), false).serving(8080, sock)));
+            assertTrue(n.endsWith("-- bridge - 0 --serve " + sock + " 8080 -- server"), "no proxy, still the bridge: " + n);
+        }
+    }
+
     @Test
     void gradleAloneGetsLoopback() {
         var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");

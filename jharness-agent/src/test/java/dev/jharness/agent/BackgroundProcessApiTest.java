@@ -28,6 +28,17 @@ class BackgroundProcessApiTest {
     static final String TICKER = """
             public class Ticker {
                 public static void main(String[] args) throws Exception {
+                    if (args[0].equals("listen")) {
+                        try (var server = new java.net.ServerSocket(Integer.parseInt(args[1]))) {
+                            System.out.println("listening");
+                            System.out.flush();
+                            while (true) {
+                                try (var c = server.accept()) {
+                                    c.getOutputStream().write("hi\\n".getBytes());
+                                }
+                            }
+                        }
+                    }
                     if (args[0].equals("fail")) {
                         System.out.println("broken");
                         System.exit(3);
@@ -99,6 +110,39 @@ class BackgroundProcessApiTest {
                 && e.get("exitCode").asInt() == 3), "the end is logged");
         assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("permission.decided") && e.path("summary").asText().contains("in the background"))
                 || events.stream().anyMatch(e -> e.toString().contains("in the background")), "asked like a tool run, saying it keeps running");
+    }
+
+    /** Spec 093 AC-02: the question names the URL, and the server answers there. */
+    @Test
+    void aServerTheUserCanOpen() throws Exception {
+        Path ws = workspace();
+        assumeTrue(Executables.resolve("java", tmp).isPresent(), "java is not on PATH");
+        int port;
+        try (var free = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            port = free.getLocalPort();
+        }
+        // serves is for the user's own definitions only.
+        Path tools = Files.createDirectories(tmp.resolve("home/.jharness/tools"));
+        Files.writeString(tools.resolve("web.json"), """
+                {"description": "a web server", "executable": "java", "proxy": "none",
+                 "operations": {"run": {"args": ["SRC", "listen", "PORT"], "serves": PORT}}}
+                """.replace("SRC", ws.toRealPath().resolve("Ticker.java").toString()).replace("PORT", Integer.toString(port)));
+        Path log;
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()).trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(
+                        js("const p = JSON.parse(api.tool('web', {op: 'run', background: true, waitFor: 'listening', timeoutMs: 60000}));\n"
+                                + "[p.status, p.matched, p.serves, p.url].join(' ')"), "done"), bus, turns))) {
+            s.loop().turn("go", d -> {});
+            assumeTrue(!resultOf(1).contains("no OS sandbox"), resultOf(1));
+            assertTrue(resultOf(1).contains("running true " + port + " http://localhost:" + port), resultOf(1));
+            try (var c = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port)) {
+                c.setSoTimeout(5000);
+                assertEquals("hi\n", new String(c.getInputStream().readAllBytes()));
+            }
+            log = s.logPath();
+        }
+        assertTrue(SessionLog.read(log).stream().anyMatch(e -> e.toString().contains("in the background, serving http://localhost:" + port)),
+                "the question names the URL");
     }
 
     @Test

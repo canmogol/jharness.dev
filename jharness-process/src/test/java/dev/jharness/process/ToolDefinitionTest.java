@@ -148,6 +148,22 @@ class ToolDefinitionTest {
         assertNotNull(parse(base + "\"wrapper\":{\"file\":\"gow\"},\"writable\":[\"~/go/pkg/mod\"],\"loopback\":\"macos\"}", Source.USER));
     }
 
+    /** Spec 093 AC-01: an operation's port, from the user's own files only. */
+    @Test
+    void anOperationMayServeAPort() throws Exception {
+        String ops = "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"run\":{\"args\":[\"run\"],\"serves\":SERVES},\"x\":{\"args\":[\"x\"]}}}";
+        ToolDefinition d = parse(ops.replace("SERVES", "8080"), Source.USER);
+        assertEquals(8080, d.serves("run"));
+        assertNull(d.serves("x"));
+        assertEquals("{\"run\":8080}", d.describe().get("serves").toString());
+        assertTrue(error(ops.replace("SERVES", "8080"), Source.PROJECT).contains("operations.run: a project's tool can't set \"serves\""));
+        for (String bad : List.of("80", "70000", "\"8080\"", "8080.5")) {
+            assertTrue(error(ops.replace("SERVES", bad), Source.USER).contains("operations.run.serves must be a port from 1024 to 65535"), bad);
+        }
+        assertEquals(8080, ToolDefinitions.defaults().tools().get("maven").serves("spring-boot:run"), "the shipped Maven serves Spring Boot");
+        assertNull(parse(GO, Source.USER).describe().get("serves"));
+    }
+
     @Test
     void theShippedDefaultsAreSeededOnceAndThenTheFolderIsTheUsers() throws Exception {
         List<Path> written = ToolDefinitions.seed(home);

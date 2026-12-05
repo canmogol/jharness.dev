@@ -6,6 +6,7 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -288,10 +289,12 @@ public final class ProcessRunner {
         private volatile Integer exitCode;
         private final Thread reader;
         private final java.util.concurrent.CompletableFuture<Void> ended;
+        private final int serves;
 
-        Background(Process process, String id, String name, int keepChars, List<String> secrets, Origin by,
+        Background(Process process, String id, String name, int keepChars, List<String> secrets, Origin by, int serves, Served served,
                 java.util.function.Consumer<Background> onExit) {
             this.process = process;
+            this.serves = serves;
             this.id = id;
             this.name = name;
             this.keepChars = keepChars;
@@ -307,6 +310,9 @@ public final class ProcessRunner {
                     Thread.currentThread().interrupt();
                 }
                 exitCode = stopped ? -1 : process.exitValue();
+                if (served != null) {
+                    served.close();
+                }
                 // Under the agent that started it, whichever turn is running now.
                 bus.publish(by, "process.completed", Json.object().put("executable", name).put("process", id)
                         .put("exitCode", exitCode).put("durationMs", durationMs()).put("timedOut", false).put("stopped", stopped)
@@ -381,6 +387,11 @@ public final class ProcessRunner {
             return stopped;
         }
 
+        /** The port it serves on the user's computer (spec 093), or 0. */
+        public int serves() {
+            return serves;
+        }
+
         public long durationMs() {
             return (System.nanoTime() - t0) / 1_000_000;
         }
@@ -441,10 +452,21 @@ public final class ProcessRunner {
         List<String> argv = new ArrayList<>(args.size() + 1);
         argv.add(exe.path().toString());
         argv.addAll(args);
-        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants))
-                .directory(cwd.toFile())
-                .redirectErrorStream(true)
-                .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
+        // Spec 093: a served port is checked, and on Linux listened on, before anything starts.
+        Served served = serve(grants);
+        ChildSandbox.Grants g = served == null ? grants : served.grants();
+        ProcessBuilder pb;
+        try {
+            pb = new ProcessBuilder(sandbox.wrap(argv, cwd, g))
+                    .directory(cwd.toFile())
+                    .redirectErrorStream(true)
+                    .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
+        } catch (RuntimeException ex) {
+            if (served != null) {
+                served.close();
+            }
+            throw ex;
+        }
         Map<String, String> e = pb.environment();
         e.clear();
         e.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
@@ -459,6 +481,9 @@ public final class ProcessRunner {
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback()).put("process", id).put("background", true);
+        if (grants.serves() != 0) {
+            started.put("serves", grants.serves());
+        }
         var argsJson = started.putArray("args");
         args.forEach(argsJson::add);
         Origin by = origin.get();
@@ -467,11 +492,58 @@ public final class ProcessRunner {
         try {
             p = pb.start();
         } catch (IOException ex) {
+            if (served != null) {
+                served.close();
+            }
             throw new UncheckedIOException("cannot start " + exe.name() + ": " + ex.getMessage(), ex);
         }
         ChildSandbox.ProxyRoute route = sandbox.route();
         List<String> hidden = route == null ? List.of() : List.of(route.password());
-        return new Background(p, id, exe.name(), keepChars, hidden, by, onExit);
+        return new Background(p, id, exe.name(), keepChars, hidden, by, grants.serves(), served, onExit);
+    }
+
+    /** Spec 093: a served port's grants, and on Linux the listener and the socket's folder, closed when the process ends. */
+    record Served(ChildSandbox.Grants grants, PortForward forward, Path dir) {
+
+        void close() {
+            if (forward != null) {
+                forward.close();
+            }
+            if (dir != null) {
+                try (var files = Files.list(dir)) {
+                    for (Path f : files.toList()) {
+                        Files.deleteIfExists(f);
+                    }
+                    Files.deleteIfExists(dir);
+                } catch (IOException e) {
+                    // the session's folder goes at its end anyway
+                }
+            }
+        }
+    }
+
+    private Served serve(ChildSandbox.Grants grants) {
+        int port = grants.serves();
+        if (port == 0) {
+            return null;
+        }
+        if (sandbox.mechanism() != ChildSandbox.Mechanism.BUBBLEWRAP) {
+            PortForward.checkFree(port);
+            return new Served(grants, null, null);
+        }
+        Path dir;
+        try {
+            dir = Files.createTempDirectory(sandbox.policy().tmp().getParent(), "serve-");
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot create a folder for the served port: " + e.getMessage(), e);
+        }
+        Path sock = dir.resolve("s");
+        try {
+            return new Served(grants.serving(port, sock), PortForward.open(port, sock), dir);
+        } catch (RuntimeException e) {
+            new Served(grants, null, dir).close();
+            throw e;
+        }
     }
 
     /** Runs of a process whose proxy connection the sandbox refused, first run included (spec 019, D-057). */

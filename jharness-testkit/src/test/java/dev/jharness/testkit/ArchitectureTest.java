@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
  * one exception is {@code ProxyBridge} (spec 013, D-049): it runs inside the Linux sandbox, starts the
  * argv {@code ProcessRunner} gave it and connects only to the egress proxy's Unix socket. The web viewer's
  * {@code SessionViewer} may listen on the loopback address (spec 048, D-053, D-083); it opens no outbound connection.
+ * {@code PortForward} (spec 093, D-126) listens on the loopback address for a server in the sandbox and connects only to
+ * the bridge's Unix socket.
  * Scans the main sources of every product module; test code and this testkit are not product code.
  */
 class ArchitectureTest {
@@ -38,7 +40,8 @@ class ArchitectureTest {
                     List.of("jharness-net/src/main/java/dev/jharness/net/http/HttpClients.java")),
             new Rule("socket", Pattern.compile("new\\s+(Server)?Socket\\s*\\(|(Server)?SocketChannel\\s*\\.\\s*open|new\\s+DatagramSocket|HttpServer\\s*\\.\\s*create"),
                     List.of("jharness-net/src/main/java/dev/jharness/net/EgressProxy.java", BRIDGE,
-                            "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java")));
+                            "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java",
+                            "jharness-process/src/main/java/dev/jharness/process/PortForward.java")));
 
     static Path root() {
         Path p = Path.of("").toAbsolutePath();
@@ -85,7 +88,8 @@ class ArchitectureTest {
         assertEquals("jharness-net/src/main/java/dev/jharness/net/EgressProxy.java", RULES.get(2).allowedFile());
         assertNotEquals("jharness-llm/src/main/java/dev/jharness/llm/OpenAiCompatibleProvider.java", RULES.get(2).allowedFile());
         assertEquals(List.of("jharness-net/src/main/java/dev/jharness/net/EgressProxy.java", BRIDGE,
-                "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java"), RULES.get(2).allowedFiles(), "the viewer listens on loopback (D-083)");
+                "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java", "jharness-process/src/main/java/dev/jharness/process/PortForward.java"),
+                RULES.get(2).allowedFiles(), "the viewer and the port forward listen on loopback (D-083, D-126)");
         assertTrue(RULES.get(2).pattern().matcher("HttpServer.create(addr, 0)").find());
         assertEquals(List.of(), RULES.get(1).allowedFiles().stream().filter(f -> f.equals(BRIDGE)).toList());
     }

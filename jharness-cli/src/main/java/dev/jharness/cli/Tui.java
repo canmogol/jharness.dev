@@ -1866,7 +1866,8 @@ final class Tui {
             out.println("No background processes. The agent starts one with api.tool(NAME, {op, background: true}).");
         } else {
             int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
-            Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(), p.summary(), p.agent(),
+            Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(),
+                    p.summary() + (p.process().serves() != 0 && p.process().alive() ? " · " + dev.jharness.process.BuildOperations.url(p.process().serves()) : ""), p.agent(),
                     p.status() + (p.status().equals("exited") ? " (" + p.process().exitCode() + ")" : ""),
                     duration(p.process().durationMs()))).toList(), width, styler.color()).forEach(raw::println);
         }
@@ -2524,7 +2525,9 @@ final class Tui {
                 if (steps && e.body().path("background").asBoolean(false)) {
                     out.println();
                     raw.println(styler.step(TerminalSafe.escape("▸ " + who + "started " + e.body().path("process").asText() + " in the background: "
-                            + e.body().path("executable").asText() + " " + String.join(" ", e.body().path("args").valueStream().map(com.fasterxml.jackson.databind.JsonNode::asText).toList()))));
+                            + e.body().path("executable").asText() + " " + String.join(" ", e.body().path("args").valueStream().map(com.fasterxml.jackson.databind.JsonNode::asText).toList())
+                            // Spec 093: where the user opens a server it serves.
+                            + (e.body().has("serves") ? " · open " + dev.jharness.process.BuildOperations.url(e.body().path("serves").asInt()) : ""))));
                 }
             }
             case "process.completed" -> {
