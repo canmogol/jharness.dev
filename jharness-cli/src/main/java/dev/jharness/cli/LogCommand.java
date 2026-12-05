@@ -23,14 +23,14 @@ import picocli.CommandLine.ParentCommand;
 
 /** {@code jharness log [SESSION]} (spec 021): lists sessions, or prints one as a timeline. Exit codes: 0, 2 bad argument. */
 @Command(name = "log", mixinStandardHelpOptions = true,
-        description = {"List this folder's sessions, or show one session's events.",
-                "SESSION is an id, a unique prefix of one, \"last\", or a path to a .jsonl log."})
+        description = {"List this folder's sessions, or show one session's events."})
 final class LogCommand implements Callable<Integer> {
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show (default: list sessions).")
+    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show: an id, a unique prefix of one, \"last\", or the path of a session's log"
+            + " file. Without it, the sessions are listed.")
     String session;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")

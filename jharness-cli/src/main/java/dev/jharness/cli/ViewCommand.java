@@ -28,15 +28,16 @@ import picocli.CommandLine.ParentCommand;
  * {@code jharness log SESSION} does (spec 052) unless {@code --quiet}.
  */
 @Command(name = "view", mixinStandardHelpOptions = true,
-        description = {"Show a session in the browser, read-only, on 127.0.0.1; it follows a running session's log and prints"
-                + " each event here too (--quiet prints only the address).",
-                "SESSION is an id, a unique prefix of one, \"last\" (the default), or a path to a .jsonl log. Ctrl-C stops it."})
+        description = {"Show a session in the browser, read-only, on 127.0.0.1.",
+                "It follows a running session's log and prints each event here too; --quiet prints only the address.",
+                "Ctrl-C stops it."})
 final class ViewCommand implements Callable<Integer> {
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show (default: last).")
+    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show: an id, a unique prefix of one, \"last\" (the default), or the path of a"
+            + " session's log file.")
     String session;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
