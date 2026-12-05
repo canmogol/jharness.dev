@@ -134,6 +134,7 @@ Last updated: 2026-12-05
 | D-121 | `/extensions`: a blank line and a heading per kind, every table as wide as the terminal, and a Model column for custom agents | Accepted |
 | D-122 | Tab after `/mount` offers folders (the project's neighbours, `~/`, `/`, then each one's subfolders); Tab offers only what starts with the typed text | Accepted |
 | D-124 | The user can show and change any agent's todo list (`/todos [AGENT] add|done|remove`); the agent is told with its next result or turn | Accepted |
+| D-125 | Background processes: `api.tool(name, {op, background: true})` keeps a tool operation running, asked and sandboxed as a run; changes D-029 | Accepted |
 
 ---
 
@@ -471,6 +472,8 @@ All defaults and maximums are configurable in the `timeouts` section of `setting
 **Why.** Background processes complicate the OS sandbox, cleanup on cancel and session resume. Revisit after v0.1.
 
 **Source.** User decision on 2026-11-17.
+
+**Note (D-125, spec 092).** Changed after v0.0.2 at the user's request: `api.tool(name, {op, background: true})` keeps a tool operation running; it stops with the session, and a server stays inside its sandbox.
 
 ## D-030 — P0 go/no-go thresholds
 
@@ -2192,6 +2195,22 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** User question; the user accepted the recommended changes, 2026-12-05. Specifying 091-user-todos. Follows D-075.
 ---
 
+## D-125 — Background processes
+
+**Decision.** Spec 092. Changes D-029.
+
+- **Start.** `api.tool(name, {op, ..., background: true, waitFor})`: the same checks, question (with "in the background"), sandbox and proxy route as a run; it returns at once, or once the output shows `waitFor`.
+- **Follow.** `api.processes()`, `api.processOutput({id, from})` and `api.stopProcess(id)`; the starting agent is told when one ends by itself; the user has `/processes`.
+- **Bounds.** `processes.max` (4) running at once, `processes.outputChars` (200,000) kept for each; all stop when the session ends; none survive `--resume`.
+- **No listener for the host.** A server started this way is reachable only inside its sandbox. Reaching one from the browser or `api.http` would need a way around the proxy (Article V) and is left for a later decision.
+
+**Why.** D-029 left long-lived processes for after v0.1 because of the sandbox, cleanup and resume; the user asked for them (2026-12-05). The sandbox and proxy route are a run's, cleanup is the session's end and `stopProcess`, and resume starts without them.
+
+**Rejected.** Background git or MCP calls (they finish). A shell command in the background (Article IV). Opening loopback to the host for dev servers (Article V, D-050).
+
+**Source.** User, 2026-12-05 ("Do the Long-running background processes"). Specifying 092-background-processes. Follows D-028, D-050, D-067; changes D-029.
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2332,6 +2351,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q132 | Can `/extensions` read more easily? | Yes: a blank line and a heading per kind, tables as wide as the terminal, and each custom agent's model | Tables of different widths ran together, and the agents didn't say which model they use | D-121 |
 | Q133 | Can Tab help type a folder for `/mount`, and why did `/.` list every command? | Tab offers folders next to the project, in `~/` and in `/`, going on into each; `/.` came from JLine's typo matching, now off | A mount needed a whole absolute path typed by hand; `/.` showed an unexplained list | D-122 |
 | Q135 | Can the user change any agent's todo list? | Yes: `/todos [AGENT] add TEXT`, `done N`, `remove N`, and the agent is told with its next result or turn | Only the model could change a list, and a silent edit would be overwritten by its next update | D-124 |
+| Q136 | Can the agent keep a process running, such as a watch mode? | Yes: `api.tool(name, {op, background: true})`, asked and sandboxed as a run, followed with `api.processOutput` and stopped with `api.stopProcess` or `/processes`; a server stays inside its sandbox | D-029 allowed only processes that end within their timeout | D-125 |
 
 ---
 

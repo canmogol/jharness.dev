@@ -215,6 +215,22 @@
           "parameterTypes": [
             "java.lang.String"
           ]
+        },
+        {
+          "name": "processes",
+          "parameterTypes": []
+        },
+        {
+          "name": "processOutput",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "stopProcess",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
         }
       ]
     }

@@ -43,6 +43,11 @@ public final class ProcessRunner {
         this.sandbox = java.util.Objects.requireNonNull(sandbox, "sandbox");
     }
 
+    /** The characters of output returned to the model (timeouts.outputChars). */
+    public int outputChars() {
+        return outputChars;
+    }
+
     public ChildSandbox sandbox() {
         return sandbox;
     }
@@ -261,6 +266,212 @@ public final class ProcessRunner {
         } catch (IOException ex) {
             throw new UncheckedIOException("cannot start " + exe.name() + ": " + ex.getMessage(), ex);
         }
+    }
+
+    /**
+     * Spec 092: a child that keeps running in the background, such as a dev server. Its stdout and stderr go into one buffer
+     * that keeps the latest {@code keepChars} characters, with secrets replaced as they arrive; stdin is empty. When it ends,
+     * by itself or by {@link #stop()}, {@code process.completed} carries its id as {@code process}, and {@code onExit} runs.
+     */
+    public final class Background {
+        private final Process process;
+        private final String id;
+        private final String name;
+        private final int keepChars;
+        private final List<String> secrets;
+        private final int hold;
+        private final StringBuilder out = new StringBuilder();
+        private final StringBuilder pending = new StringBuilder();
+        private final long t0 = System.nanoTime();
+        private long dropped;
+        private volatile boolean stopped;
+        private volatile Integer exitCode;
+        private final Thread reader;
+        private final java.util.concurrent.CompletableFuture<Void> ended;
+
+        Background(Process process, String id, String name, int keepChars, List<String> secrets, Origin by,
+                java.util.function.Consumer<Background> onExit) {
+            this.process = process;
+            this.id = id;
+            this.name = name;
+            this.keepChars = keepChars;
+            this.secrets = secrets.stream().filter(x -> x != null && !x.isEmpty()).distinct()
+                    .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
+            // A secret split across two reads is replaced once whole: at most this many characters wait for the next read.
+            this.hold = this.secrets.isEmpty() ? 0 : this.secrets.getFirst().length() - 1;
+            this.reader = Thread.ofPlatform().daemon().name("process-" + id).start(this::drain);
+            this.ended = process.onExit().thenRun(() -> {
+                try {
+                    reader.join(Duration.ofSeconds(5));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                exitCode = stopped ? -1 : process.exitValue();
+                // Under the agent that started it, whichever turn is running now.
+                bus.publish(by, "process.completed", Json.object().put("executable", name).put("process", id)
+                        .put("exitCode", exitCode).put("durationMs", durationMs()).put("timedOut", false).put("stopped", stopped)
+                        .put("output", tail(FULL_OUTPUT_CHARS)).put("outputTruncated", total() > FULL_OUTPUT_CHARS));
+                if (onExit != null) {
+                    onExit.accept(this);
+                }
+            });
+        }
+
+        private void drain() {
+            char[] buf = new char[8192];
+            try (Reader r = new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)) {
+                int n;
+                while ((n = r.read(buf)) > 0) {
+                    append(new String(buf, 0, n), false);
+                }
+            } catch (IOException ignored) {
+                // The stream closes when the process ends.
+            }
+            append("", true);
+        }
+
+        private synchronized void append(String text, boolean end) {
+            pending.append(text);
+            String p = pending.toString();
+            for (String x : secrets) {
+                p = p.replace(x, "***");
+            }
+            int keep = end ? 0 : heldBack(p);
+            out.append(p, 0, p.length() - keep);
+            pending.setLength(0);
+            pending.append(p, p.length() - keep, p.length());
+            if (out.length() > keepChars + keepChars / 2) {
+                int cut = out.length() - keepChars;
+                out.delete(0, cut);
+                dropped += cut;
+            }
+        }
+
+        /** The longest end of {@code p} that a secret starts with: it waits for the next read, in case the secret goes on there. */
+        private int heldBack(String p) {
+            for (int k = Math.min(hold, p.length()); k > 0; k--) {
+                String end = p.substring(p.length() - k);
+                for (String x : secrets) {
+                    if (x.startsWith(end)) {
+                        return k;
+                    }
+                }
+            }
+            return 0;
+        }
+
+        public String id() {
+            return id;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        public boolean alive() {
+            return process.isAlive();
+        }
+
+        /** The exit code once it ended (-1 when stopped), else null. */
+        public Integer exitCode() {
+            return exitCode;
+        }
+
+        public boolean stopped() {
+            return stopped;
+        }
+
+        public long durationMs() {
+            return (System.nanoTime() - t0) / 1_000_000;
+        }
+
+        /** Every character it printed so far, including those no longer kept. */
+        public synchronized long total() {
+            return dropped + out.length();
+        }
+
+        /** The offset of the first character still kept. */
+        public synchronized long first() {
+            return dropped;
+        }
+
+        /** Up to {@code max} characters from offset {@code from}, or from the first one kept if that is later. */
+        public synchronized String read(long from, int max) {
+            long start = Math.max(from, dropped);
+            int a = (int) Math.min(out.length(), start - dropped);
+            int b = (int) Math.min(out.length(), (long) a + max);
+            return out.substring(a, b);
+        }
+
+        /** The last {@code max} characters. */
+        public synchronized String tail(int max) {
+            return out.substring(Math.max(0, out.length() - max));
+        }
+
+        /** Stops it and every process it started; returns once it ended. */
+        public void stop() {
+            if (process.isAlive()) {
+                stopped = true;
+                killTree(process);
+            }
+            ended.join();
+        }
+    }
+
+    /**
+     * Spec 092: starts {@code exe} in the OS sandbox in the background, as {@link #run} would run it, and returns at once.
+     *
+     * @param keepChars characters of output kept, the latest
+     * @param onExit runs once when it ended, by itself or stopped; may be null
+     */
+    public Background startBackground(String id, Executable exe, List<String> args, Path cwd, Map<String, String> env,
+            ChildSandbox.Grants grants, int keepChars, java.util.function.Consumer<Background> onExit) {
+        if (!sandbox.available()) {
+            throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
+        }
+        checkArgs(args);
+        checkEnv(env);
+        try {
+            exe.verify();
+        } catch (OperationException ex) {
+            bus.publish(origin.get(), "process.refused", Json.object().put("executable", exe.name())
+                    .put("path", exe.path().toString()).put("reason", ex.getMessage()));
+            throw ex;
+        }
+        List<String> argv = new ArrayList<>(args.size() + 1);
+        argv.add(exe.path().toString());
+        argv.addAll(args);
+        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants))
+                .directory(cwd.toFile())
+                .redirectErrorStream(true)
+                .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
+        Map<String, String> e = pb.environment();
+        e.clear();
+        e.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+        String home = System.getProperty("user.home");
+        if (home != null) {
+            e.put("HOME", home);
+        }
+        e.put("LANG", "C.UTF-8");
+        e.put("LC_ALL", "C.UTF-8");
+        e.putAll(env);
+        e.putAll(sandbox.env());
+        var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
+                .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
+                .put("loopback", grants.loopback()).put("process", id).put("background", true);
+        var argsJson = started.putArray("args");
+        args.forEach(argsJson::add);
+        Origin by = origin.get();
+        bus.publish(by, "process.started", started);
+        Process p;
+        try {
+            p = pb.start();
+        } catch (IOException ex) {
+            throw new UncheckedIOException("cannot start " + exe.name() + ": " + ex.getMessage(), ex);
+        }
+        ChildSandbox.ProxyRoute route = sandbox.route();
+        List<String> hidden = route == null ? List.of() : List.of(route.password());
+        return new Background(p, id, exe.name(), keepChars, hidden, by, onExit);
     }
 
     /** Runs of a process whose proxy connection the sandbox refused, first run included (spec 019, D-057). */
