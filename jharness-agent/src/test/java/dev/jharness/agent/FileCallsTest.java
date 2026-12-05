@@ -135,4 +135,28 @@ class FileCallsTest {
             assertFalse(Files.exists(ws.resolve("b.txt")));
         }
     }
+
+    /** Spec 090: options after a request object are merged, never dropped; other request objects take nothing more. */
+    @Test
+    void nothingAfterARequestObjectIsDropped() throws Exception {
+        try (Session s = open("{\"permissions\":{\"mode\":\"accept-edits\"}}",
+                js("api.writeFile('a.txt', 'one\\ntwo\\n');\n"
+                        + "[JSON.parse(api.readBytes({path: 'a.txt'}, {encoding: 'hex', length: 2})).content, api.readFile({path: 'a.txt'}, {fromLine: 2, lines: 1})].join(' ')"),
+                js("const r = [];\n"
+                        + "for (const f of [() => api.readBytes({path: 'a.txt', length: 1}, {length: 2}), () => api.readBytes({path: 'a.txt'}, {path: 'b.txt'}),\n"
+                        + "    () => api.readFile({path: 'a.txt'}, 'fromLine'), () => api.writeFile({path: 'a.txt', content: 'x'}, 'y'),\n"
+                        + "    () => api.editFile({path: 'a.txt', oldText: 'one', newText: 'ONE'}, 'two'), () => api.moveFile({from: 'a.txt', to: 'c.txt'}, 'd.txt')]) {\n"
+                        + "  try { r.push(f()); } catch (e) { r.push(e.message); }\n}\nr.join('\\n')"),
+                "done")) {
+            s.loop().turn("go", d -> {});
+            assertTrue(resultOf(1).contains("6f6e two"), "the options counted: " + resultOf(1));
+            String r = resultOf(2);
+            assertTrue(r.contains("readBytes: \"length\" is given twice") && r.contains("readBytes: \"path\" is given twice")
+                    && r.contains("readFile: the second argument must be an options object")
+                    && r.contains("writeFile takes its request object alone") && r.contains("editFile takes its request object alone")
+                    && r.contains("moveFile takes its request object alone"), r);
+            assertEquals("one\ntwo\n", Files.readString(ws.resolve("a.txt")), "nothing changed");
+            assertFalse(Files.exists(ws.resolve("c.txt")));
+        }
+    }
 }
