@@ -1,0 +1,175 @@
+package dev.jharness.process;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import dev.jharness.config.Timeouts;
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.process.ToolDefinition.Source;
+import dev.jharness.security.Workspace;
+
+/** Spec 092: background processes, in the real OS sandbox. */
+class BackgroundProcessesTest {
+
+    /** The folder of the test classes, which is all {@link Ticker} needs. */
+    static String classes() {
+        try {
+            return Path.of(Ticker.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+        } catch (java.net.URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A tool whose operations print and keep running, end with an error, or print a lot: {@link Ticker} on this JVM. */
+    static String definition() {
+        String cp = Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(classes()));
+        String run = "\"-cp\", " + cp + ", \"dev.jharness.process.Ticker\", ";
+        return """
+                {
+                  "description": "A ticker for tests",
+                  "executable": "java",
+                  "proxy": "env",
+                  "operations": {
+                    "serve": {"args": [RUN"serve"]},
+                    "fail": {"args": [RUN"fail"]},
+                    "chatty": {"args": [RUN"chatty"]}
+                  },
+                  "fields": {}
+                }
+                """.replace("RUN", run);
+    }
+
+    @TempDir
+    Path tmp;
+    Path root;
+    TestProxy net;
+    BuildOperations ops;
+    final List<Event> events = new ArrayList<>();
+    final List<String> exited = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() throws Exception {
+        root = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        EventBus bus = new EventBus("s-bg");
+        bus.subscribe(e -> {
+            synchronized (events) {
+                events.add(e);
+            }
+        });
+        net = new TestProxy(root, bus, tmp);
+        assumeTrue(net.sandbox.available(), "no OS sandbox here: " + net.sandbox.reason());
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        ToolDefinition d = ToolDefinition.parse("ticker", definition(), Source.USER, "ticker.json", "h");
+        Path java = Path.of(ProcessHandle.current().info().command().orElseThrow());
+        ops = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("ticker", d)),
+                Map.of("ticker", new Executable("java", java)), Files.createDirectories(tmp.resolve("home")), null, false);
+        ops.useProcessLimits(2, 10_000);
+        ops.onProcessExit(p -> {
+            synchronized (exited) {
+                exited.add(p.id() + " " + p.process().exitCode());
+            }
+        });
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        if (ops != null) {
+            ops.close();
+        }
+        if (net != null) {
+            net.close();
+        }
+    }
+
+    private JsonNode start(String op, String waitFor) {
+        return Json.parse(ops.startBackground("ticker", Json.parseObject("{\"op\":\"" + op + "\"}"), "main", waitFor));
+    }
+
+    @Test
+    void itRunsOnWaitsForItsTextAndStops() throws Exception {
+        JsonNode p = start("serve", "ready");
+        assertEquals("p1", p.get("id").asText());
+        assertEquals("running", p.get("status").asText());
+        assertTrue(p.get("matched").asBoolean(), p.toString());
+        assertTrue(p.get("output").asText().contains("starting\nready on"), p.toString());
+        assertFalse(p.get("output").asText().contains(net.password()), "the proxy password is hidden: " + p);
+        assertTrue(p.get("output").asText().contains("***"), p.toString());
+
+        JsonNode list = Json.parse(ops.processesJson());
+        assertEquals(1, list.size());
+        assertEquals("serve", list.get(0).get("op").asText(), list.toString());
+        assertEquals("ticker", list.get(0).get("tool").asText());
+
+        JsonNode out = Json.parse(ops.processOutput("p1", 9L));
+        assertEquals(9, out.get("from").asInt());
+        assertTrue(out.get("output").asText().startsWith("ready"), out.toString());
+        assertEquals(out.get("outputChars").asLong(), out.get("next").asLong());
+
+        JsonNode stopped = Json.parse(ops.stopProcess("p1"));
+        assertEquals("stopped", stopped.get("status").asText());
+        assertEquals(-1, stopped.get("exitCode").asInt());
+        assertTrue(exited.isEmpty(), "a stopped process isn't reported as ended by itself: " + exited);
+        synchronized (events) {
+            assertTrue(events.stream().anyMatch(e -> e.type().equals("process.started") && e.body().path("background").asBoolean()
+                    && e.body().path("process").asText().equals("p1")), events.toString());
+            assertTrue(events.stream().anyMatch(e -> e.type().equals("process.completed") && e.body().path("process").asText().equals("p1")
+                    && e.body().path("stopped").asBoolean()), events.toString());
+        }
+    }
+
+    @Test
+    void anEndIsReportedAndWaitingStopsThere() throws Exception {
+        JsonNode p = start("fail", "never printed");
+        assertFalse(p.get("matched").asBoolean(), "it ended before the text: " + p);
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (exited.isEmpty() && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertEquals(List.of("p1 3"), exited);
+        JsonNode list = Json.parse(ops.processesJson());
+        assertEquals("exited", list.get(0).get("status").asText());
+        assertEquals(3, list.get(0).get("exitCode").asInt());
+        assertTrue(Json.parse(ops.processOutput("p1", null)).get("output").asText().contains("broken"));
+    }
+
+    @Test
+    void outputKeepsTheLatestAndSaysWhatWasSkipped() throws Exception {
+        start("chatty", "line 2999");
+        JsonNode all = Json.parse(ops.processOutput("p1", 0L));
+        assertTrue(all.get("skipped").asLong() > 0, "only the last 10,000 characters are kept: " + all.get("skipped"));
+        assertTrue(all.get("output").asText().length() <= 15_000);
+        JsonNode last = Json.parse(ops.processOutput("p1", null));
+        assertTrue(last.get("output").asText().endsWith("line 2999\n"), last.get("output").asText());
+        assertEquals("\"from\" must be from 0 to " + last.get("outputChars").asLong() + ", the characters printed so far",
+                assertThrows(OperationException.class, () -> ops.processOutput("p1", 1_000_000L)).getMessage());
+    }
+
+    @Test
+    void theLimitAndTheSessionsEnd() throws Exception {
+        start("serve", null);
+        start("serve", null);
+        assertTrue(assertThrows(OperationException.class, () -> start("serve", null)).getMessage()
+                .startsWith("2 background processes are running, the most allowed (processes.max)"));
+        assertEquals("no background process p9 (known: p1, p2)", assertThrows(OperationException.class, () -> ops.stopProcess("p9")).getMessage());
+        ops.close();
+        assertTrue(ops.started().stream().noneMatch(x -> x.process().alive()), "the session's end stops them");
+        assertEquals("the session is ending", assertThrows(OperationException.class, () -> start("serve", null)).getMessage());
+        ops.useProcessLimits(0, 10_000);
+    }
+}

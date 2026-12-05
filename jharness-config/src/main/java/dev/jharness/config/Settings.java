@@ -19,21 +19,22 @@ import dev.jharness.events.Json;
 /**
  * User settings from {@code ~/.jharness/settings.json}: {@code model}, {@code models}, {@code sandbox},
  * {@code timeouts}, {@code agent},
- * {@code permissions}, {@code files}, {@code ui}, {@code http}, {@code git}, {@code offline}, {@code mcp} and {@code reviewer}. Project and session layers come with the layered-settings feature. Unknown
+ * {@code permissions}, {@code files}, {@code ui}, {@code http}, {@code git}, {@code offline}, {@code mcp}, {@code reviewer} and
+ * {@code processes} (spec 092). Project and session layers come with the layered-settings feature. Unknown
  * keys and bad values throw {@link ConfigException}, which stops start-up.
  */
 public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent,
         PermissionSettings permissions, FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline,
-        McpSettings mcp, ReviewerSettings reviewer) {
+        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes) {
 
     /** The top-level keys; docs/user-guide.md names each one (spec 065, DocsTest). */
     public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
-            "mcp", "reviewer");
+            "mcp", "reviewer", "processes");
 
     public static Settings defaults() {
         return new Settings(ModelProfiles.empty(), SandboxSettings.defaults(), Timeouts.defaults(), AgentSettings.defaults(),
                 PermissionSettings.defaults(), FileSettings.defaults(), UiSettings.defaults(), HttpSettings.defaults(),
-                GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults());
+                GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults(), ProcessSettings.defaults());
     }
 
     public static Path userFile(Path home) {
@@ -75,7 +76,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
     static Settings parse(ObjectNode root, String source, boolean complete) throws ConfigException {
         for (Map.Entry<String, JsonNode> e : root.properties()) {
             if (!TOP.contains(e.getKey())) {
-                throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer)");
+                throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes)");
             }
         }
         JsonNode offline = root.get("offline");
@@ -94,7 +95,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 GitSettings.parse(root.get("git"), source),
                 offline != null && offline.asBoolean(),
                 McpSettings.parse(root.get("mcp"), source),
-                ReviewerSettings.parse(root.get("reviewer"), source));
+                ReviewerSettings.parse(root.get("reviewer"), source),
+                ProcessSettings.parse(root.get("processes"), source));
     }
 
     // --- Layers (D-043) ------------------------------------------------------------------------

@@ -229,6 +229,7 @@ public final class Session implements AutoCloseable {
         bus.publish(turns.get(), "tools.loaded", toolsEvent);
         BuildOperations builds = new BuildOperations(runner, ws, settings.timeouts(), access.trusted(), tools, BuildOperations.findOnPath(tools, ws.root()),
                 home, System.getenv("JAVA_HOME"), settings.offline());
+        builds.useProcessLimits(settings.processes().max(), settings.processes().outputChars());
         FilePolicy files = new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
         Search search = Search.create(ws, runner, settings.timeouts(), files.denyList());
         // Spec 069: a custom agent's mode only makes the session stricter.
@@ -334,6 +335,9 @@ public final class Session implements AutoCloseable {
             return String.join("\n\n", java.util.stream.Stream.of(plan, done, user).filter(x -> !x.isEmpty()).toList());
         });
         loop.useStepNotes(() -> plans.drainAgentNotes("main"));
+        // Spec 092: the agent that started a background process is told when it ends by itself.
+        builds.onProcessExit(p -> plans.addAgentNote(p.agent(), "[Background process " + p.id() + " (" + p.summary() + ") ended by itself with exit code "
+                + p.process().exitCode() + "; api.processOutput({id: \"" + p.id() + "\"}) shows its output.]"));
         subagents.holdQuestions(access.interactive());
         if (resume != null) {
             SessionState st = resume.state();
@@ -344,6 +348,7 @@ public final class Session implements AutoCloseable {
         }
         Session s = new Session(bus, log, isolate, loop, ws, turns, settings);
         s.toolUpdates = toolUpdates;
+        s.buildOps = builds;
         s.contextNotice = contextNotice;
         if (!toolUpdates.isEmpty()) {
             var ev = Json.object();
@@ -677,6 +682,34 @@ public final class Session implements AutoCloseable {
             throw new IllegalArgumentException("no agent " + agent + " in this session");
         }
         return plans.userTodo(agent, action, arg);
+    }
+
+    /** Spec 092: runs the session's tools; null in sessions without them. */
+    private volatile BuildOperations buildOps;
+
+    /** {@code /processes} (spec 092): the session's background processes, oldest first. */
+    public List<BuildOperations.Started> backgroundProcesses() {
+        BuildOperations b = buildOps;
+        return b == null ? List.of() : b.started();
+    }
+
+    /** {@code /processes stop ID}: stops one; throws for an unknown id. */
+    public void stopProcess(String id) {
+        BuildOperations b = buildOps;
+        if (b == null) {
+            throw new IllegalArgumentException("no background process " + id);
+        }
+        try {
+            b.stopProcess(id);
+        } catch (dev.jharness.process.OperationException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        }
+    }
+
+    /** {@code /processes stop all}: the ids it stopped. */
+    public List<String> stopProcesses() {
+        BuildOperations b = buildOps;
+        return b == null ? List.of() : b.stopAll();
     }
 
     /** {@code /todos}: an agent's todo list as {@code [status, text]} pairs. */
@@ -1085,6 +1118,11 @@ public final class Session implements AutoCloseable {
     @Override
     public void close() throws IOException {
         subagents.closeAll();
+        // Spec 092: background processes end with the session, before its proxy and temp folder go.
+        BuildOperations b = buildOps;
+        if (b != null) {
+            b.close();
+        }
         if (modelHelper != null) {
             modelHelper.close();
         }

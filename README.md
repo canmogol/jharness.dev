@@ -39,6 +39,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/switch NAME` | Talk to a subagent (`/switch main` goes back) |
 | `/thinking` | Show or hide the model's thinking |
 | `/todos` | Show or change an agent's todo list (`/todos sub-2`, `/todos add TEXT`, `done N`, `remove N`) |
+| `/processes` | List the background processes the agent started, or stop them (`/processes stop ID\|all`) |
 | `/undo` | Undo the last turn's file changes and remove it from the conversation |
 | `/unmount PATH` | Remove a read-only mount now and from the settings that hold it |
 | `/usage` | Show this session's tokens and cost, for each agent |

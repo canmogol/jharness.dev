@@ -655,6 +655,22 @@ class TuiTest {
         assertTrue(sc.contains("Approved, carrying it out."), sc);
     }
 
+    /** Spec 092: /processes lists the background processes and stops them; with none, it says how the agent starts one. */
+    @Test
+    void processesCommand() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws92"));
+        Tui tui = new Tui(terminal("/processes\n/processes stop p9\n/processes stop all\n/processes nope\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home92"), ws, "{}", tui)) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("No background processes. The agent starts one with api.tool(NAME, {op, background: true})."), sc);
+        assertTrue(sc.contains("/processes: no background process p9"), sc);
+        assertTrue(sc.contains("No background process is running."), sc);
+        assertTrue(sc.contains("Usage: /processes [stop ID|all]"), sc);
+        assertEquals(List.of("stop"), Tui.argChoices("/processes", List.of(), null));
+    }
+
     /** Spec 091: /todos adds, finishes and removes items, numbered, for main or a named agent. */
     @Test
     void todosChangeTheList() throws Exception {
@@ -930,7 +946,7 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/mount", "/network", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
+                "/mode", "/model", "/mount", "/network", "/processes", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
         assertTrue(Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view") && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"), Tui.HELP);

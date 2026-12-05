@@ -136,7 +136,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 
 ## After v0.1
 
-- Long-lived background processes (dev servers, watch modes)
+- [x] Long-lived background processes: watch modes and long builds; a server stays inside its sandbox (D-125, spec 092)
 - Windows
 - Extensions installed from a git URL
 - More build tools: pnpm, yarn, Python (uv, pip, pytest), Cargo, make, Docker

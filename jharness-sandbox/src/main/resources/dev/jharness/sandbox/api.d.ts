@@ -55,6 +55,19 @@ type GitResultJson = string;
 /** Same shape as GitResultJson. */
 type BuildResultJson = string;
 
+/** {"id": string, "tool": string, "op": string, "agent": string, "status": "running" | "exited" | "stopped",
+ *   "exitCode": number | null, "durationMs": number, "outputChars": number, "output": string, "matched"?: boolean}
+ *   — output is the latest part; matched says whether waitFor was seen */
+type ProcessJson = string;
+
+/** @help [{"id": string, "tool": string, "op": string, "agent": string, "status": "running" | "exited" | "stopped",
+ *    "exitCode": number | null, "durationMs": number, "outputChars": number}] */
+type ProcessesJson = string;
+
+/** @help ProcessJson's fields, with "from": number, "next": number and "skipped": number — output runs from "from" to
+ *   "next"; skipped counts the characters no longer kept before it */
+type ProcessOutputJson = string;
+
 /** {"status": number, "url": string, "headers": {[name: string]: string}, "contentType": string,
  *   "body": string, "bytes": number, "truncated": boolean, "binary": boolean}
  *   — status 4xx and 5xx are normal results; url is the final URL after redirects; header names are
@@ -352,11 +365,21 @@ declare const api: {
    * Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so
    * they need a trusted project and approval. They run in an OS sandbox: they can write only to the
    * workspace and their own folders, and reach the network only through the user's network rules. A
-   * non-zero exitCode is a normal result (for example failing tests), not an error.
+   * non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an
+   * operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true,
+   * waitFor: "Watching"}) returns a ProcessJson at once, or once the output contains waitFor (or it ended, or timeoutMs
+   * passed). It runs until it ends, you stop it, or the session ends; you're told when it ends by itself. A server it
+   * starts is reachable only inside its sandbox, not by you or api.http.
    */
-  tool(name: string, request: ToolRequest | string): BuildResultJson;
+  tool(name: string, request: ToolRequest | string): BuildResultJson | ProcessJson;
   /** The defined tools, their operations and fields, and whether each can run here. */
   tools(): ToolsJson;
+  /** The session's background processes, oldest first. */
+  processes(): ProcessesJson;
+  /** A background process's output: the latest, or from an offset (the last result's next) to follow it. */
+  processOutput(request: { id: string; from?: number } | string): ProcessOutputJson;
+  /** Stops a background process and every process it started. */
+  stopProcess(id: string | { id: string }): ProcessJson;
   /**
    * Calls a tool of one of the user's MCP servers, such as api.mcp({server: "github", tool: "search_issues",
    * input: {query: "bug"}}); it asks for approval. {list: true} (or {server, list: true}) returns the
