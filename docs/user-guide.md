@@ -79,7 +79,7 @@ Model profiles go in `~/.jharness/settings.json`. `model` names the default; `--
 
 ## The terminal UI
 
-Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does](../README.md#what-it-does) lists every command and option, and `/help` lists the commands.
+Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does](../README.md#what-it-does) lists every command and option; `jharness --help` and `jharness COMMAND --help` show them with their actions, and `/help` lists the commands in the terminal UI.
 
 - **Typing.** Enter sends; Shift+Enter, Alt+Enter or Ctrl-J starts a new line. `/` and Tab list the commands; after a command and a space, Tab lists its choices: event levels, profiles, subagent names, turns, `/network` subcommands and hosts. `/quit`, `/q` and Ctrl-D leave. Alt+Backspace (Option+Backspace on a Mac with Option as Meta) deletes a word and stops at `/`: on `/mode ask` it takes `ask`, then `mode`, then `/`, and a path goes one folder at a time. Ctrl-W deletes back to a space.
 - **Attaching files.** `@` and a path attaches a file or folder: `Why does @src/main/java/App.java fail?` Tab completes the path, and `@"a file.txt"` takes spaces. The contents, or the folder's listing, go with the prompt, and `▸ attached src/main/java/App.java (2,310 characters)` says so. The deny list applies. Big files are cut at 50,000 characters, and one prompt attaches at most a quarter of the context window.
@@ -211,7 +211,7 @@ allow localhost:8080
     "reviewer": {"enabled": true, "model": "local"}
     ```
 
-    - `jharness models pull` asks first and downloads through the egress proxy. It adds `allow huggingface.co` and `allow *.hf.co` to `~/.jharness/network.rules` if they're missing, and checks the SHA-256.
+    - `jharness models pull` asks first and downloads through the egress proxy. It adds `allow huggingface.co` and `allow *.hf.co` to `~/.jharness/network.rules` if they're missing, and checks the SHA-256. On a terminal its progress is one line that updates, `125 of 449 MB (27%)`; piped or logged, a line at each tenth.
     - The weights go to `~/.cache/jharness/models/`. `jharness models` lists them; `jharness models remove laya` deletes them.
     - `jharness-model-helper`, installed next to `jharness`, runs Laya on the CPU with no network, in the OS sandbox. It starts with the session and loads in about 2 s; a review then takes 1–2 s. A change made while it loads waits for it. Nothing leaves your machine.
   - **Hosted.** Jev on TypeSafe:

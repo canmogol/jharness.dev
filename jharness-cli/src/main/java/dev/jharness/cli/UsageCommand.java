@@ -28,14 +28,14 @@ import picocli.CommandLine.ParentCommand;
  */
 @Command(name = "usage", mixinStandardHelpOptions = true,
         description = {"Show the tokens and cost of this folder's recent sessions, or of one session by agent.",
-                "Costs come from the \"price\" of each model profile; requests without one show no cost.",
-                "SESSION is an id, a unique prefix of one, \"last\", or a path to a .jsonl log."})
+                "Costs come from the \"price\" of each model profile; requests without one show no cost."})
 final class UsageCommand implements Callable<Integer> {
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show by agent (default: list sessions).")
+    @Parameters(arity = "0..1", paramLabel = "SESSION", description = "The session to show by agent: an id, a unique prefix of one, \"last\", or the path of a"
+            + " session's log file. Without it, the sessions are listed.")
     String session;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
