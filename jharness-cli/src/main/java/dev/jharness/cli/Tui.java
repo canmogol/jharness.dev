@@ -155,6 +155,8 @@ final class Tui {
         r.setOpt(LineReader.Option.AUTO_LIST);
         r.setOpt(LineReader.Option.AUTO_MENU);
         r.unsetOpt(LineReader.Option.MENU_COMPLETE);
+        // Spec 089: Tab offers only what starts with the typed text. JLine's typo matching listed every command for "/.".
+        r.unsetOpt(LineReader.Option.COMPLETE_MATCHER_TYPO);
         // Spec 070: JLine's word characters without '/', so Alt+Backspace on "/mode ask" deletes "ask", then "mode", then "/",
         // and a path goes one folder at a time.
         r.setVariable(LineReader.WORDCHARS, WORDCHARS);
@@ -193,6 +195,14 @@ final class Tui {
             // A command's arguments (spec 041): its fixed choices, or names from the session.
             List<String> words = line.words();
             String cmd = ALIASES.getOrDefault(words.getFirst(), words.getFirst());
+            Session ms = current;
+            if (cmd.equals("/mount") && line.wordIndex() == 1 && ms != null) {
+                // Spec 089: folders, left open so Tab goes on into the one chosen.
+                for (String f : MountChoices.folders(line.word(), ms.workspace().root(), ms.home())) {
+                    out.add(new org.jline.reader.Candidate(f, f, null, null, null, null, false));
+                }
+                return;
+            }
             List<String> choices = argChoices(cmd, words.subList(1, line.wordIndex()), current);
             for (int i = 0; i < choices.size(); i++) {
                 String c = choices.get(i);
@@ -1908,7 +1918,8 @@ final class Tui {
             return;
         }
         var scope = store.defaultScope();
-        String path = arg;
+        // Spec 089: Tab completion writes a space in a folder's name as "\ ".
+        String path = arg.replace("\\ ", " ");
         if (path.endsWith(" --user")) {
             scope = dev.jharness.agent.MountStore.Scope.USER;
             path = path.substring(0, path.length() - 7).strip();

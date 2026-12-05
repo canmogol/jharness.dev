@@ -132,6 +132,7 @@ Last updated: 2026-12-05
 | D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
 | D-120 | Command help in sections with headings, actions one per line; a download's progress is one line redrawn in place on a terminal | Accepted |
 | D-121 | `/extensions`: a blank line and a heading per kind, every table as wide as the terminal, and a Model column for custom agents | Accepted |
+| D-122 | Tab after `/mount` offers folders (the project's neighbours, `~/`, `/`, then each one's subfolders); Tab offers only what starts with the typed text | Accepted |
 
 ---
 
@@ -2161,6 +2162,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** User, 2026-12-05. Specifying 088-extensions-tables. Follows D-113, D-114.
 ---
 
+## D-122 — Folders for /mount, and Tab that doesn't guess
+
+**Decision.** Spec 089.
+
+- **Folders.** Tab after `/mount ` offers the folders next to the project as absolute paths, then `~/` and `/`. After `~/…` or `/…` it offers that folder's subfolders, left open so Tab goes on. Hidden folders show once a dot is typed; the workspace and `~/.jharness`, which can't be mounted, never show.
+- **No guessing.** JLine's typo matching is off, so Tab offers only what starts with the typed text.
+
+**Why.** "When a user types /mount and presses tab twice, I think we should show them a list of folders" (user, 2026-12-05). And `/.` with Tab listed every command under "original" and "others", undocumented: JLine counted `/.` as one typo from `/a`.
+
+**Rejected.** Folders anywhere a path is typed: other commands take names, not paths, and `@` already completes workspace files.
+
+**Source.** User, 2026-12-05. Specifying 089-mount-completion. Follows D-115.
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2299,6 +2314,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q130 | Can the system prompt stop growing with every api method? | Rarely used types and the user's guide moved behind `api.help(name)`; the prompt is 27% shorter, and input tokens on the eval 31% fewer | Every session paid for the whole api reference, and local models read it before each first word | D-119 |
 | Q131 | Can command help list actions one per line, and can a download's progress update in place? | Yes: help in headed sections with an "Actions:" list, and the progress line redrawn on a terminal, a line per tenth elsewhere | `jharness models --help` ran its actions into one paragraph, and the download printed `0 of 449 MB  25 of 449 MB …` on one line | D-120 |
 | Q132 | Can `/extensions` read more easily? | Yes: a blank line and a heading per kind, tables as wide as the terminal, and each custom agent's model | Tables of different widths ran together, and the agents didn't say which model they use | D-121 |
+| Q133 | Can Tab help type a folder for `/mount`, and why did `/.` list every command? | Tab offers folders next to the project, in `~/` and in `/`, going on into each; `/.` came from JLine's typo matching, now off | A mount needed a whole absolute path typed by hand; `/.` showed an unexplained list | D-122 |
 
 ---
 
