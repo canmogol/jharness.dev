@@ -955,6 +955,36 @@ class TuiTest {
         assertTrue(screen().contains("README.md"), "Tab completed the path: " + screen());
     }
 
+    /** Spec 089: Tab after /mount offers folders: next to the workspace, then in ~/ or /, going on into the one chosen. */
+    @Test
+    void mountCompletesFolders() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("p89/ws"));
+        Files.createDirectories(tmp.resolve("p89/alpha"));
+        Files.createDirectories(tmp.resolve("p89/.hidden"));
+        Path home = tmp.resolve("home89");
+        Files.createDirectories(home.resolve("My Stuff/inner"));
+        Files.createDirectories(home.resolve(".jharness"));
+        Tui tui = new Tui(xterm("/mount ~/My\tin\t\r/.\t\u0015/exit\r"), null, java.util.Map.of());
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+            assertEquals(List.of(home.resolve("My Stuff/inner").toRealPath()),
+                    session.mounts().list().stream().map(m -> m.path()).toList(), "Tab wrote the path, and the space in it: " + screen());
+        }
+        String sc = screen();
+        assertFalse(sc.contains("/agents"), "/. matches no command; Tab doesn't guess: " + sc);
+
+        screen.reset();
+        Tui tui2 = new Tui(xterm("/mount \t\u0015/exit\r"), null, java.util.Map.of());
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui2.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui2.run(session);
+        }
+        sc = screen();
+        assertTrue(sc.contains(tmp.resolve("p89/alpha") + "/") && sc.contains("~/"), "the folders next to the workspace: " + sc);
+        assertFalse(sc.contains(".hidden") || sc.contains(ws + "/"), "no hidden folders, and not the workspace: " + sc);
+    }
+
     /** Spec 041 AC-01: /quit and /q leave like /exit; the help lists /exit alone. */
     @Test
     void quitAliases() throws Exception {

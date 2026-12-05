@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 ---
 
@@ -130,6 +130,7 @@ Last updated: 2026-12-04
 | D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted |
 | D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 | D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
+| D-122 | Tab after `/mount` offers folders (the project's neighbours, `~/`, `/`, then each one's subfolders); Tab offers only what starts with the typed text | Accepted |
 
 ---
 
@@ -2128,6 +2129,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** Suggested; the user accepted the recommended changes, 2026-12-04. Specifying 086-smaller-prompt. Follows D-005, D-007; changes D-096.
 ---
 
+## D-122 — Folders for /mount, and Tab that doesn't guess
+
+**Decision.** Spec 089.
+
+- **Folders.** Tab after `/mount ` offers the folders next to the project as absolute paths, then `~/` and `/`. After `~/…` or `/…` it offers that folder's subfolders, left open so Tab goes on. Hidden folders show once a dot is typed; the workspace and `~/.jharness`, which can't be mounted, never show.
+- **No guessing.** JLine's typo matching is off, so Tab offers only what starts with the typed text.
+
+**Why.** "When a user types /mount and presses tab twice, I think we should show them a list of folders" (user, 2026-12-05). And `/.` with Tab listed every command under "original" and "others", undocumented: JLine counted `/.` as one typo from `/a`.
+
+**Rejected.** Folders anywhere a path is typed: other commands take names, not paths, and `@` already completes workspace files.
+
+**Source.** User, 2026-12-05. Specifying 089-mount-completion. Follows D-115.
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2264,6 +2279,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q128 | Why did a live TUI test time out on macOS, and why were macOS CI jobs cancelled? | The question gave up waking the prompt after 500 ms, so on a slow runner it waited for Enter; it now keeps trying. GitHub had no macOS runner within 15 minutes for one of two runs of the same commit; CI now runs once per change | A flaky test and red runs with no logs | D-117 |
 | Q129 | Why did the status line keep the old context size after `/model`? | The switch event didn't carry the window; it does now, and the line follows it at once | The line showed 144K for a 200K model until the next turn | D-118 |
 | Q130 | Can the system prompt stop growing with every api method? | Rarely used types and the user's guide moved behind `api.help(name)`; the prompt is 27% shorter, and input tokens on the eval 31% fewer | Every session paid for the whole api reference, and local models read it before each first word | D-119 |
+| Q133 | Can Tab help type a folder for `/mount`, and why did `/.` list every command? | Tab offers folders next to the project, in `~/` and in `/`, going on into each; `/.` came from JLine's typo matching, now off | A mount needed a whole absolute path typed by hand; `/.` showed an unexplained list | D-122 |
 
 ---
 
