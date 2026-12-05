@@ -127,7 +127,8 @@ class TuiLiveTest {
      */
     @Test
     void aMainQuestionShowsAtOnceAndTheTypingComesBack() throws Exception {
-        live("write it\r", running(), "draft", shows("Allow writeFile"), Keys.pause(300), "y\r", shows("Written."), settled(),
+        // The answer is typed once the question reads it: its "[y] once" prompt is on the screen, not just the question.
+        live("write it\r", running(), "draft", shows("Allow writeFile"), shows("[y] once"), Keys.pause(300), "y\r", shows("Written."), settled(),
                 " two\r", shows("Second."), settled(), "/exit\r");
         Path ws;
         Path log;

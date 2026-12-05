@@ -55,18 +55,34 @@ public final class AgentIsolate implements AutoCloseable {
                 for (const k of Object.keys(v)) if (k !== 'path') c[k] = v[k];
                 return Object.keys(c).length ? s(c) : undefined;
               };
+              // Spec 090: a request object with options after it, as readBytes({path}, {encoding}), gets them merged; a field
+              // in both with different values is an error. Other request objects take no further arguments.
+              const merged = (name, v, o) => {
+                if (o === undefined || o === null) return v;
+                if (!obj(o)) throw new Error(name + ': the second argument must be an options object');
+                for (const k of Object.keys(o)) {
+                  if (k === 'path' || (k in v && v[k] !== o[k])) throw new Error(name + ': "' + k + '" is given twice; put it in one place');
+                }
+                return Object.assign({}, v, o);
+              };
+              const alone = (name, v, extra) => {
+                if (extra.some((x) => x !== undefined)) throw new Error(name + ' takes its request object alone; put every field in it');
+                return v;
+              };
               const api = Object.freeze({
                 readContext: () => call('readContext', []),
-                readFile: (path, opts) => obj(path) ? call('readFile', [t(path.path), part(path)]) : call('readFile', [t(path), s(opts)]),
-                readBytes: (path, opts) => obj(path) ? call('readBytes', [t(path.path), part(path)]) : call('readBytes', [t(path), s(opts)]),
-                writeFile: (path, content) => obj(path) ? call('writeFile', [t(only(path, ['path', 'content']).path), t(path.content)])
+                readFile: (path, opts) => obj(path) ? ((r) => call('readFile', [t(r.path), part(r)]))(merged('readFile', path, opts))
+                    : call('readFile', [t(path), s(opts)]),
+                readBytes: (path, opts) => obj(path) ? ((r) => call('readBytes', [t(r.path), part(r)]))(merged('readBytes', path, opts))
+                    : call('readBytes', [t(path), s(opts)]),
+                writeFile: (path, content) => obj(path) ? call('writeFile', [t(only(alone('writeFile', path, [content]), ['path', 'content']).path), t(path.content)])
                     : call('writeFile', [t(path), t(content)]),
                 editFile: (path, oldText, newText) => obj(path)
-                    ? call('editFile', [t(only(path, ['path', 'oldText', 'newText']).path), t(path.oldText), t(path.newText)])
+                    ? call('editFile', [t(only(alone('editFile', path, [oldText, newText]), ['path', 'oldText', 'newText']).path), t(path.oldText), t(path.newText)])
                     : call('editFile', [t(path), t(oldText), t(newText)]),
                 deleteFile: (path) => call('deleteFile', [t(obj(path) ? only(path, ['path']).path : path)]),
                 deleteFolder: (path) => call('deleteFolder', [t(obj(path) ? only(path, ['path']).path : path)]),
-                moveFile: (from, to) => obj(from) ? call('moveFile', [t(only(from, ['from', 'to']).from), t(from.to)])
+                moveFile: (from, to) => obj(from) ? call('moveFile', [t(only(alone('moveFile', from, [to]), ['from', 'to']).from), t(from.to)])
                     : call('moveFile', [t(from), t(to)]),
                 stat: (path) => call('stat', [t(obj(path) ? only(path, ['path']).path : path)]),
                 help: (name) => call('help', [t(obj(name) ? only(name, ['name']).name : name)]),

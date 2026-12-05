@@ -780,18 +780,24 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws70"));
         String del = "\u001b\u007f";
         // "/mode ask" less "ask" and "mode" is "/", and "mode plan" makes "/mode plan"; the path loses "App.java" and "main/".
-        Tui tui = new Tui(xterm("/mode ask" + del + del + "mode plan\r@src/main/App.java" + del + del + "x\r/mode ask" + del + del + del + "hello\r/exit\r"), null, java.util.Map.of());
+        Tui tui = new Tui(xterm("/mode ask" + del + del + "mode plan\r@src/main/App.java" + del + del + "x\r/exit\r"), null, java.util.Map.of());
         Path log;
-        try (Session session = replaySession(tmp.resolve("home70"), ws, "{}", tui, "ok", "ok")) {
+        try (Session session = replaySession(tmp.resolve("home70"), ws, "{}", tui, "ok")) {
             log = session.logPath();
             tui.run(session);
             assertTrue(session.planMode(), "/mode plan ran: " + screen());
         }
         assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
                 && e.get("prompt").asText().equals("@src/x")), "the path went back one folder at a time");
-        // The third message may queue behind the second turn, so the screen is checked, not the log.
-        String sc = screen();
-        assertTrue(sc.contains("hello") && !sc.contains("/hello") && !sc.contains("Unknown command"), "a third Alt+Backspace took the slash too: " + sc);
+        // In a session of its own: typed while a turn runs, the Esc of Alt+Backspace would stop the turn instead.
+        screen.reset();
+        Tui tui2 = new Tui(xterm("/mode ask" + del + del + del + "hello\r/exit\r"), null, java.util.Map.of());
+        try (Session session = replaySession(tmp.resolve("home70b"), ws, "{}", tui2, "ok")) {
+            log = session.logPath();
+            tui2.run(session);
+        }
+        assertTrue(dev.jharness.events.SessionLog.read(log).stream().anyMatch(e -> e.get("type").asText().equals("turn.started")
+                && e.get("prompt").asText().equals("hello")), "a third Alt+Backspace took the slash too: " + screen());
     }
 
     /** Spec 069 AC-03: Shift+Tab cycles the mode and keeps what is typed. */
