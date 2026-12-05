@@ -6,7 +6,8 @@ import java.util.List;
 /**
  * Spec 081: a Markdown table for the terminal, as {@code /extensions} prints it. The first column (the name or signature)
  * is yellow with colors on; the second (the description) is cut with "…" so the table fits the terminal; the others are
- * cut only when the table still doesn't fit. Cells are escaped, newlines become spaces and {@code |} is escaped.
+ * cut only when the table still doesn't fit. A narrower table's description is widened, so every table is as wide as the
+ * terminal (spec 088). Cells are escaped, newlines become spaces and {@code |} is escaped.
  */
 final class Table {
 
@@ -56,6 +57,10 @@ final class Table {
                 w[i] -= cut;
                 over -= cut;
             }
+        }
+        if (over < 0 && n > 1) {
+            // Spec 088: the description takes the room left, so every table is as wide as the terminal.
+            w[1] -= over;
         }
         List<String> out = new ArrayList<>();
         for (int r = 0; r < cells.size(); r++) {

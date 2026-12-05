@@ -6,17 +6,34 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-/** Spec 081: /extensions tables: Markdown, the name in yellow, the description cut to fit, cells escaped. */
+/** Spec 081: /extensions tables: Markdown, the name in yellow, the description cut or widened to fit (spec 088), cells escaped. */
 class TableTest {
 
     @Test
     void aMarkdownTable() {
         List<String> t = Table.render(List.of("Function", "Description", "File"),
-                List.of(List.of("fn.show(path, from, to)", "numbered lines of a file", ".jharness/functions/show.js")), 120, false);
+                List.of(List.of("fn.show(path, from, to)", "numbered lines of a file", ".jharness/functions/show.js")), 87, false);
         assertEquals(List.of(
-                "| Function                | Description              | File                        |",
-                "| ----------------------- | ------------------------ | --------------------------- |",
-                "| fn.show(path, from, to) | numbered lines of a file | .jharness/functions/show.js |"), t);
+                "| Function                | Description                | File                        |",
+                "| ----------------------- | -------------------------- | --------------------------- |",
+                "| fn.show(path, from, to) | numbered lines of a file   | .jharness/functions/show.js |"), t);
+    }
+
+    /** Spec 088: a narrow table's description is widened to the terminal's width, one column short. */
+    @Test
+    void everyTableIsAsWideAsTheTerminal() {
+        for (int width : new int[] {60, 100, 200}) {
+            List<String> hooks = Table.render(List.of("Hook", "Runs on", "Where"), List.of(List.of("audit", "preTool", "user")), width, false);
+            List<String> agents = Table.render(List.of("Agent", "Description", "Model", "Where"),
+                    List.of(List.of("default", "the built-in agent", "sonnet", "built in")), width, false);
+            for (String l : hooks) {
+                assertEquals(width - 1, l.length(), l);
+            }
+            for (String l : agents) {
+                assertEquals(width - 1, l.length(), l);
+            }
+            assertTrue(hooks.get(2).startsWith("| audit | preTool ") && hooks.get(2).endsWith(" | user  |"), hooks.get(2));
+        }
     }
 
     @Test

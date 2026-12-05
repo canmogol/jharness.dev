@@ -131,6 +131,7 @@ Last updated: 2026-12-05
 | D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 | D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
 | D-120 | Command help in sections with headings, actions one per line; a download's progress is one line redrawn in place on a terminal | Accepted |
+| D-121 | `/extensions`: a blank line and a heading per kind, every table as wide as the terminal, and a Model column for custom agents | Accepted |
 
 ---
 
@@ -2145,6 +2146,21 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** User, 2026-12-05. Specifying 087-command-help. Follows D-060, D-108.
 ---
 
+## D-121 — Readable /extensions
+
+**Decision.** Spec 088.
+
+- **Width.** Every table spans the terminal, one column short: the description takes the room the others leave, and is still cut with "…" when there isn't enough (D-114).
+- **Model.** The custom agents table has a Model column: the agent's own profile, or "the session's (NAME)" when it has none and runs on the session's.
+- **Headings.** Each kind starts after a blank line with its name as a heading, bold blue like Markdown headings, and how it is used after it, dim.
+
+**Why.** "Let's make the width of these tables the same with the width of the terminal", "add a model column", "add an empty line before" each kind (user, 2026-12-05). Tables of different widths, run together, were hard to scan.
+
+**Rejected.** Wrapping long descriptions over several lines: one row per line keeps the table scannable, and `/extensions KIND NAME` shows the whole text.
+
+**Source.** User, 2026-12-05. Specifying 088-extensions-tables. Follows D-113, D-114.
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2282,6 +2298,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q129 | Why did the status line keep the old context size after `/model`? | The switch event didn't carry the window; it does now, and the line follows it at once | The line showed 144K for a 200K model until the next turn | D-118 |
 | Q130 | Can the system prompt stop growing with every api method? | Rarely used types and the user's guide moved behind `api.help(name)`; the prompt is 27% shorter, and input tokens on the eval 31% fewer | Every session paid for the whole api reference, and local models read it before each first word | D-119 |
 | Q131 | Can command help list actions one per line, and can a download's progress update in place? | Yes: help in headed sections with an "Actions:" list, and the progress line redrawn on a terminal, a line per tenth elsewhere | `jharness models --help` ran its actions into one paragraph, and the download printed `0 of 449 MB  25 of 449 MB …` on one line | D-120 |
+| Q132 | Can `/extensions` read more easily? | Yes: a blank line and a heading per kind, tables as wide as the terminal, and each custom agent's model | Tables of different widths ran together, and the agents didn't say which model they use | D-121 |
 
 ---
 

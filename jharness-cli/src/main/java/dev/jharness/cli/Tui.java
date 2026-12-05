@@ -1788,19 +1788,22 @@ final class Tui {
         };
     }
 
-    /** Spec 081: each kind's title, table headers and what to do when there are none. */
-    private static final List<String[]> EXTENSION_KINDS = List.of(
-            new String[] {"agents", "Custom agents (start one with jharness --agent NAME, or /a-NAME TASK):", "Agent", "Description", "Where",
-                    "none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json, or ask the agent to write one"},
-            new String[] {"commands", "Commands (type /c-NAME):", "Command", "Description", "Where",
+    /** Spec 081: one kind of extension: its title, how it is used, its table's headers and what to do when there are none. */
+    private record ExtensionKind(String name, String title, String use, List<String> headers, String none) {}
+
+    private static final List<ExtensionKind> EXTENSION_KINDS = List.of(
+            new ExtensionKind("agents", "Custom agents", "start one with jharness --agent NAME, or /a-NAME TASK",
+                    List.of("Agent", "Description", "Model", "Where"),
+                    "none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json, or ask the agent to write one"),
+            new ExtensionKind("commands", "Commands", "type /c-NAME", List.of("Command", "Description", "Where"),
                     "none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
-                            + " or ask the agent to write one"},
-            new String[] {"functions", "Functions (the agent's code calls fn.NAME):", "Function", "Description", "File",
-                    "none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/"},
-            new String[] {"hooks", "Hooks:", "Hook", "Runs on", "Where",
-                    "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"},
-            new String[] {"mcp", "MCP servers:", "Server", "Tools", "Kind",
-                    "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"});
+                            + " or ask the agent to write one"),
+            new ExtensionKind("functions", "Functions", "the agent's code calls fn.NAME", List.of("Function", "Description", "File"),
+                    "none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/"),
+            new ExtensionKind("hooks", "Hooks", "run before and after each api call, and when a turn ends", List.of("Hook", "Runs on", "Where"),
+                    "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
+            new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
+                    "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"));
 
     /**
      * {@code /extensions [KIND [NAME]]} (spec 069): each kind as a table (spec 081), the name in yellow, then what didn't load
@@ -1809,7 +1812,7 @@ final class Tui {
     private void extensions(Session session, String arg) {
         String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
         String kind = a.length > 0 ? a[0] : "";
-        if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k[0].equals(kind))) {
+        if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k.name().equals(kind))) {
             out.println("Usage: /extensions [agents|commands|functions|hooks|mcp] [NAME]");
             return;
         }
@@ -1818,17 +1821,19 @@ final class Tui {
             return;
         }
         int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
-        for (String[] k : EXTENSION_KINDS) {
-            if (!kind.isEmpty() && !kind.equals(k[0])) {
+        for (ExtensionKind k : EXTENSION_KINDS) {
+            if (!kind.isEmpty() && !kind.equals(k.name())) {
                 continue;
             }
-            Session.Extensions x = session.extensions(k[0]);
-            out.println(k[1]);
+            Session.Extensions x = session.extensions(k.name());
+            // Spec 088: a blank line, then the kind as a heading and how it is used, dim.
+            out.println();
+            raw.println(styler.heading(k.title()) + styler.dim(" · " + k.use()));
             if (x.rows().isEmpty() && x.errors().isEmpty()) {
-                out.println("  " + k[5]);
+                raw.println(styler.dim("  " + k.none()));
             }
             if (!x.rows().isEmpty()) {
-                Table.render(List.of(k[2], k[3], k[4]), x.rows(), width, styler.color()).forEach(raw::println);
+                Table.render(k.headers(), x.rows(), width, styler.color()).forEach(raw::println);
             }
             x.errors().forEach(e -> raw.println(styler.error(TerminalSafe.escape("  " + e))));
         }
