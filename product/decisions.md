@@ -133,6 +133,7 @@ Last updated: 2026-12-05
 | D-120 | Command help in sections with headings, actions one per line; a download's progress is one line redrawn in place on a terminal | Accepted |
 | D-121 | `/extensions`: a blank line and a heading per kind, every table as wide as the terminal, and a Model column for custom agents | Accepted |
 | D-122 | Tab after `/mount` offers folders (the project's neighbours, `~/`, `/`, then each one's subfolders); Tab offers only what starts with the typed text | Accepted |
+| D-124 | The user can show and change any agent's todo list (`/todos [AGENT] add|done|remove`); the agent is told with its next result or turn | Accepted |
 
 ---
 
@@ -2176,6 +2177,21 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** User, 2026-12-05. Specifying 089-mount-completion. Follows D-115.
 ---
 
+## D-124 — Todo lists the user can change
+
+**Decision.** Spec 091.
+
+- **Any agent.** `/todos AGENT` shows main's or a subagent's list; `add TEXT`, `done N` and `remove N` change it.
+- **The agent is told.** A note with the change and the whole new list reaches that agent after its next code result, or before its next turn, once. Without it, the agent's next `api.todos` would replace the user's change, since it sends the whole list.
+- **`by`.** `todo.updated` says whether the agent or the user changed the list.
+
+**Why.** "Do you think it is a good idea to let users CRUD any agent's todos from anywhere?" (user, 2026-12-05). Seeing any list is cheap and useful; changing one silently would be undone by the agent's next update.
+
+**Rejected.** Silent edits (the agent overwrites them). Editing an item's text in place (remove and add do it in two commands).
+
+**Source.** User question; the user accepted the recommended changes, 2026-12-05. Specifying 091-user-todos. Follows D-075.
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2315,6 +2331,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q131 | Can command help list actions one per line, and can a download's progress update in place? | Yes: help in headed sections with an "Actions:" list, and the progress line redrawn on a terminal, a line per tenth elsewhere | `jharness models --help` ran its actions into one paragraph, and the download printed `0 of 449 MB  25 of 449 MB …` on one line | D-120 |
 | Q132 | Can `/extensions` read more easily? | Yes: a blank line and a heading per kind, tables as wide as the terminal, and each custom agent's model | Tables of different widths ran together, and the agents didn't say which model they use | D-121 |
 | Q133 | Can Tab help type a folder for `/mount`, and why did `/.` list every command? | Tab offers folders next to the project, in `~/` and in `/`, going on into each; `/.` came from JLine's typo matching, now off | A mount needed a whole absolute path typed by hand; `/.` showed an unexplained list | D-122 |
+| Q135 | Can the user change any agent's todo list? | Yes: `/todos [AGENT] add TEXT`, `done N`, `remove N`, and the agent is told with its next result or turn | Only the model could change a list, and a silent edit would be overwritten by its next update | D-124 |
 
 ---
 

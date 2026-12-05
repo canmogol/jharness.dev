@@ -74,7 +74,7 @@ public final class EventTypes {
         HOST.put("model.download.failed", List.of("model", "error"));
         HOST.put("model.removed", List.of("model", "path"));
         HOST.put("network.rule_added", List.of("file", "line", "reason"));
-        HOST.put("todo.updated", List.of("items"));
+        HOST.put("todo.updated", List.of("items", "by"));
         HOST.put("plan.mode", List.of("plan", "mode"));
         HOST.put("permission.mode", List.of("mode", "before", "by"));
         HOST.put("command.changed", List.of("name", "scope", "kind", "change"));

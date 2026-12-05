@@ -330,8 +330,10 @@ public final class Session implements AutoCloseable {
         loop.useNotes(() -> {
             String plan = plans.note();
             String done = subagents.drainFinished();
-            return plan.isEmpty() ? done : done.isEmpty() ? plan : plan + "\n\n" + done;
+            String user = plans.drainAgentNotes("main");
+            return String.join("\n\n", java.util.stream.Stream.of(plan, done, user).filter(x -> !x.isEmpty()).toList());
         });
+        loop.useStepNotes(() -> plans.drainAgentNotes("main"));
         subagents.holdQuestions(access.interactive());
         if (resume != null) {
             SessionState st = resume.state();
@@ -661,6 +663,20 @@ public final class Session implements AutoCloseable {
         int n = loop.clear();
         plans.clearTodos("main");
         return n;
+    }
+
+    /**
+     * Spec 091: {@code /todos AGENT add TEXT}, {@code done N} or {@code remove N}: changes the agent's todo list and tells the
+     * agent. The agent is {@code main} or a subagent of this session, running or finished.
+     *
+     * @return what changed
+     * @throws IllegalArgumentException for an unknown agent or a bad action
+     */
+    public String changeTodos(String agent, String action, String arg) {
+        if (!agent.equals("main") && subagents().stream().noneMatch(a -> a.name().equals(agent))) {
+            throw new IllegalArgumentException("no agent " + agent + " in this session");
+        }
+        return plans.userTodo(agent, action, arg);
     }
 
     /** {@code /todos}: an agent's todo list as {@code [status, text]} pairs. */
