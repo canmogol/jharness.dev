@@ -11,6 +11,7 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | Method | What it does |
 | --- | --- |
 | [`readContext()`](#readcontext) | Workspace root, OS, date, git branch and the top-level files. |
+| [`help(name)`](#help) | The full reference of a method or type: its description, its signature and every type it uses, as text, such as api.help("saveAgent"). |
 | [`readFile(path, part?)`](#readfile) | UTF-8 text of a file, up to 1 MB. |
 | [`readBytes(path, options?)`](#readbytes) | Any file's bytes, binary too: {offset, length} (at most 1 MB per call, default from 0) as base64 (the default), hex, or text in a charset such as "ISO-8859-1", "windows-1252" or "UTF-16LE". |
 | [`writeFile(path, content?)`](#writefile) | Creates or replaces a file in the workspace; creates missing folders. |
@@ -56,6 +57,14 @@ api.readContext(): ContextJson
 Workspace root, OS, date, git branch and the top-level files.
 
 Types: [`ContextJson`](#contextjson)
+
+### help
+
+```ts
+api.help(name: string | { name: string }): string
+```
+
+The full reference of a method or type: its description, its signature and every type it uses, as text, such as api.help("saveAgent"). The types listed under "Described by api.help" appear only here. api.help("jharness") lists the commands and options the user types, for when they ask how to do something in JHarness.
 
 ### readFile
 

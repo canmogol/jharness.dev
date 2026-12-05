@@ -21,16 +21,16 @@ type EditResultJson = string;
 /** Lines (fromLine is 1-based) or bytes of a text file; not both. */
 type ReadPart = { fromLine?: number; lines?: number } | { offset?: number; length?: number };
 
-/** encoding: "base64" (default), "hex", or a charset name */
+/** @help encoding: "base64" (default), "hex", or a charset name */
 type ReadBytesOptions = { offset?: number; length?: number; encoding?: string };
 
 /** readFile's path and part in one object: {path, fromLine, lines} or {path, offset, length}. */
 type ReadFileRequest = { path: string } & ReadPart;
 
-/** readBytes' path and options in one object. */
+/** @help readBytes' path and options in one object. */
 type ReadBytesRequest = { path: string } & ReadBytesOptions;
 
-/**
+/** @help
  * {"path": string, "size": number, "offset": number, "length": number, "nextOffset": number, "eof": boolean,
  *  "encoding": string, "content": string} — length is the bytes read; a charset's last cut character waits for the next call
  */
@@ -131,7 +131,7 @@ type GitRequest = Timed & (
  */
 type ToolRequest = Timed & { op: string; [field: string]: string | number | boolean | undefined };
 
-/** [{"name": string, "description": string, "source": "user" | "project", "available": boolean, "reason"?: string,
+/** @help [{"name": string, "description": string, "source": "user" | "project", "available": boolean, "reason"?: string,
  *    "operations": {[op: string]: string[]}, "fields": {[name: string]: {"type": "flag" | "string" | "enum" | "integer" | "folder",
  *    "pattern"?: string, "values"?: string[], "min"?: number, "max"?: number, "required"?: boolean, "default"?: unknown,
  *    "description"?: string}}, "conflicts"?: string[][]}]
@@ -174,11 +174,11 @@ interface MessageRequest {
   message: string;
 }
 
-/** {"agents": [{"name", "scope", "description", "model", "tools", "maxSteps", "mode", "path", "prompt": boolean,
+/** @help {"agents": [{"name", "scope", "description", "model", "tools", "maxSteps", "mode", "path", "prompt": boolean,
  *   "helpers": boolean}], "errors": [{"path", "error"}]} — null fields mean the session's; tools null means all */
 type CustomAgentsJson = string;
 
-/**
+/** @help
  * The whole agent (a field left out is removed): name (a-z, 0-9, "-") is its folder; prompt joins its system prompt;
  * helpers is JS run before its blocks; model from api.models(); tools never more than yours; maxSteps 1 to 500.
  * scope "project" (default, trusted projects): .jharness/agents/NAME/; "user": ~/.jharness/agents/NAME/.
@@ -195,13 +195,13 @@ interface AgentRequest {
   scope?: "project" | "user";
 }
 
-/** Without scope: the project's if it has one, else the user's. */
+/** @help Without scope: the project's if it has one, else the user's. */
 interface AgentRef {
   name: string;
   scope?: "project" | "user";
 }
 
-/** {"agent": string, "change": "saved" | "replaced" | "deleted", "path": string} */
+/** @help {"agent": string, "change": "saved" | "replaced" | "deleted", "path": string} */
 type AgentResultJson = string;
 
 /** {"current": string | null, "models": [{"name": string, "provider": string, "model": string, "notes"?: string}]}
@@ -217,7 +217,7 @@ interface McpRequest {
   list?: boolean;
 }
 
-/** A tool's result as JSON, or for list: [{"server", "transport", "available", "error"?, "tools": [{"name", "description", "inputSchema"}]}] */
+/** @help A tool's result as JSON, or for list: [{"server", "transport", "available", "error"?, "tools": [{"name", "description", "inputSchema"}]}] */
 type McpResultJson = string;
 
 interface TodoItem {
@@ -235,17 +235,17 @@ type PlanResultJson = string;
  *  file edits and file deletes without asking; plan refuses every change; auto runs changes without asking. */
 type ModeJson = string;
 
-/** {"commands": [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}],
+/** @help {"commands": [{"name": string, "command": string, "kind": "md" | "js", "source": "user" | "project", "description": string}],
  *   "errors": [{"path": string, "error": string}]} — command is what the user types, /c-NAME; errors are files that didn't load */
 type CommandsJson = string;
 
-/** A saved command by name. Without scope, the project's if it has one, else the user's. */
+/** @help A saved command by name. Without scope, the project's if it has one, else the user's. */
 interface CommandRef {
   name: string;
   scope?: "project" | "user";
 }
 
-/**
+/** @help
  * name: lower-case letters, digits and "-", starting with a letter; the user types /c-NAME.
  * text: the file's content. kind "md" (default): a prompt, where $ARGUMENTS becomes what the user types after the
  * command, with optional front matter (---, description: …, args: a, b, ---). kind "js": defines run(args), which may
@@ -260,14 +260,14 @@ interface CommandRequest {
   scope?: "project" | "user";
 }
 
-/** {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+/** @help {"command": "/c-NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
 type CommandResultJson = string;
 
-/** {"functions": [{"name": string, "scope": "project" | "user", "description": string, "signature": string, "path": string}],
+/** @help {"functions": [{"name": string, "scope": "project" | "user", "description": string, "signature": string, "path": string}],
  *   "errors": [{"path": string, "error": string}]} — call each as fn.NAME(...); errors are files that didn't load */
 type FunctionsJson = string;
 
-/** A saved function by name. Without scope, the project's if it has one, else the user's. */
+/** @help A saved function by name. Without scope, the project's if it has one, else the user's. */
 interface FunctionRef {
   name: string;
   scope?: "project" | "user";
@@ -280,7 +280,7 @@ type StatJson = string;
 /** {"from": string, "to": string, "bytes": number} */
 type MoveResultJson = string;
 
-/**
+/** @help
  * name: a lower-case letter, then letters and digits, at most 40; every block then has fn.NAME.
  * description: one line saying what it does and returns. code: declares function NAME(...), at most 16 KB; it may
  * call api and fn.OTHER, and runs the first time a block uses it. Return plain values (arrays, objects, strings), not
@@ -294,10 +294,10 @@ interface FunctionRequest {
   scope?: "project" | "user";
 }
 
-/** {"function": "fn.NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
+/** @help {"function": "fn.NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
 type FunctionResultJson = string;
 
-/** type must start with "agent." or "custom."; at most 64 KB */
+/** @help type must start with "agent." or "custom."; at most 64 KB */
 interface AgentEvent {
   type: string;
   [field: string]: unknown;
@@ -306,6 +306,12 @@ interface AgentEvent {
 declare const api: {
   /** Workspace root, OS, date, git branch and the top-level files. */
   readContext(): ContextJson;
+  /**
+   * The full reference of a method or type: its description, its signature and every type it uses, as text, such as
+   * api.help("saveAgent"). The types listed under "Described by api.help" appear only here. api.help("jharness") lists the
+   * commands and options the user types, for when they ask how to do something in JHarness.
+   */
+  help(name: string | { name: string }): string;
   /**
    * UTF-8 text of a file, up to 1 MB. For a larger file, read a part: {fromLine, lines} (1-based, whole lines; an empty
    * string past the end) or {offset, length} (bytes, cut to whole characters). At most 1 MB per call.

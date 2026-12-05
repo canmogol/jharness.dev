@@ -179,7 +179,7 @@ final class AgentStore {
                 throw new IllegalArgumentException("you may use only some api methods, so the agent must list its \"tools\", within yours: "
                         + String.join(", ", new TreeSet<>(mine)));
             }
-            List<String> wider = def.tools().stream().filter(t -> !t.equals("readContext") && !mine.contains(t)).sorted().toList();
+            List<String> wider = def.tools().stream().filter(t -> !t.equals("readContext") && !t.equals("help") && !mine.contains(t)).sorted().toList();
             if (!wider.isEmpty()) {
                 throw new IllegalArgumentException("an agent can't use api methods you can't: " + String.join(", ", wider));
             }

@@ -15,6 +15,11 @@ public interface Planning {
     String proposePlan(String agent, String plan);
 
     /** The permission mode the agent's calls are decided in, as {@code {"mode": M}}. */
+    /** Spec 086: the commands and options the user types, for {@code api.help("jharness")}; null when there is none. */
+    default String guide() {
+        return null;
+    }
+
     default String mode(String agent) {
         throw new IllegalArgumentException("mode is not available in this session");
     }

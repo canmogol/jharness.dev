@@ -374,6 +374,14 @@ public final class HostApi {
     /** The most files one {@code deleteFolder} may remove (spec 056), so undo stays complete and the question readable. */
     static final int MAX_DELETE_FILES = 1000;
 
+    /** {@code api.help(name)} (spec 086): a method or type in full, or the user's commands; a read that changes nothing. */
+    @HostAccess.Export
+    public String help(String name) {
+        String guide = s.planning() == null ? null : s.planning().guide();
+        String n = name == null ? "" : name.strip();
+        return call("help", Operation.Kind.READ, "help " + n, Json.object().put("name", n), () -> ApiDocs.shipped().help(n, guide));
+    }
+
     /** {@code api.stat(path)} (spec 079): whether a path exists, and its type, size and time; a read. */
     @HostAccess.Export
     public String stat(String path) {

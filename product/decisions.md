@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-03
+Last updated: 2026-12-04
 
 ---
 
@@ -129,6 +129,7 @@ Last updated: 2026-12-03
 | D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
 | D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted |
 | D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
+| D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
 
 ---
 
@@ -1693,6 +1694,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User request and choice, 2026-11-26: "Include the system-prompt part"; README placement recommended and accepted while the user was away. Specifying 063-capabilities-overview.
 
+**Note (D-119, spec 086).** The guide left the system prompt: the agent reads it with `api.help("jharness")` when the user asks how to do something in JHarness. `GuideTest` checks the prompt points there instead of carrying it.
+
 ---
 
 ## D-097 — /clear
@@ -2105,6 +2108,24 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** Reading the window from the session at every redraw (the status line is built from events, so `jharness log` and status scripts see the same values).
 
 **Source.** User report, 2026-12-03. Specifying 085-model-switch-context. Follows D-032, D-080, D-099.
+
+---
+
+## D-119 — A smaller system prompt
+
+**Decision.** Spec 086.
+
+- **Two forms.** `api.d.ts` stays the one source. A type whose doc comment starts with `@help` is left out of the system prompt, which names those types once. Every method stays in the prompt with its doc comment.
+- **`api.help(name)`.** A method or type in full, in a `ts` block, with every type it uses. `api.help("jharness")` is the guide to the user's commands, which leaves the prompt; "# JHarness itself" says to read it. A read every mode allows, and in every agent's tools like `readContext`.
+- **Left out.** The `readBytes` options and result, the tools list, custom agents, commands and functions (requests, refs, results, lists), the MCP result, and `AgentEvent`.
+
+**Why.** The prompt grew with every spec: 32,150 characters, about 14,500 tokens as Claude counts them, sent with every session and read in full by a local model before its first word. Now 23,345 characters, about 11,000 tokens. On the live eval (Sonnet 5.5, six tasks) input tokens fell from 321,229 to 220,714 (−31%). Asked for a file's bytes as hex, the model read `api.help("ReadBytesOptions")` after a wrong guess; asked how to resume a session, it read `api.help("jharness")` and answered with `--resume`.
+
+**Measured risk.** `rename-function` passed 7 of 8 runs on both master and this spec in a batch, but 0 of 4 in an earlier streak on this spec, each failure the model leaving out a block's opening fence twice in a turn (D-116 corrects it once). All runs: 11 of 12 on master, 7 of 12 here; not a clear difference, and worth watching in later evals.
+
+**Rejected.** Shorter method descriptions (already short, and the most used). Moving the examples (they teach the block format). Keeping the guide in the prompt (D-096's reason, that the model has to know to ask, is met by the one-line rule; the probe above).
+
+**Source.** Suggested; the user accepted the recommended changes, 2026-12-04. Specifying 086-smaller-prompt. Follows D-005, D-007; changes D-096.
 ---
 
 ## Questions and answers
@@ -2242,6 +2263,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q127 | What happens when the model writes code without the js fence? | The loop sees code calling the api outside a js block and asks once for it in one; nothing runs on a guess | A reply's code was taken as the final answer and nothing ran | D-116 |
 | Q128 | Why did a live TUI test time out on macOS, and why were macOS CI jobs cancelled? | The question gave up waking the prompt after 500 ms, so on a slow runner it waited for Enter; it now keeps trying. GitHub had no macOS runner within 15 minutes for one of two runs of the same commit; CI now runs once per change | A flaky test and red runs with no logs | D-117 |
 | Q129 | Why did the status line keep the old context size after `/model`? | The switch event didn't carry the window; it does now, and the line follows it at once | The line showed 144K for a 200K model until the next turn | D-118 |
+| Q130 | Can the system prompt stop growing with every api method? | Rarely used types and the user's guide moved behind `api.help(name)`; the prompt is 27% shorter, and input tokens on the eval 31% fewer | Every session paid for the whole api reference, and local models read it before each first word | D-119 |
 
 ---
 

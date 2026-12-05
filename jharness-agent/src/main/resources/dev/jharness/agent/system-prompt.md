@@ -38,9 +38,7 @@ Rules:
 
 # JHarness itself
 
-When the user asks how to do something in JHarness, point to the command below. You can't run these commands; the user types them.
-
-{{GUIDE}}
+When the user asks how to do something in JHarness (a slash command, a command-line option or a setting), read api.help("jharness") and point to what it lists. You can't run those commands; the user types them.
 
 # Workspace
 

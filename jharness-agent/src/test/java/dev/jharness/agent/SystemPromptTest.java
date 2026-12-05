@@ -17,6 +17,10 @@ class SystemPromptTest {
         assertTrue(p.contains("\"branch\":\"main\""), "context");
         assertFalse(p.contains("{{"), "unfilled slot");
         assertFalse(p.contains("Project instructions"));
+        // Spec 086: 32,150 characters before; the rare types and the guide are behind api.help.
+        assertTrue(p.length() < 25_000, "the system prompt grew: " + p.length());
+        assertFalse(p.contains("interface AgentRequest"), "help-only types stay out");
+        assertTrue(p.contains("help(name: string | { name: string }): string;"));
     }
 
     @Test

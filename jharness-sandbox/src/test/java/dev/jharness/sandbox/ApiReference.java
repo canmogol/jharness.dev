@@ -30,7 +30,8 @@ final class ApiReference {
     private ApiReference() {}
 
     static Parsed parse(String dts) {
-        String[] lines = dts.split("\n", -1);
+        // Spec 086: the @help tag only keeps a type out of the system prompt; the reference shows it as written.
+        String[] lines = dts.replace("/** @help\n", "/**\n").replace("/** @help ", "/** ").split("\n", -1);
         int i = 0;
         StringBuilder comment = new StringBuilder();
         String overview = null;

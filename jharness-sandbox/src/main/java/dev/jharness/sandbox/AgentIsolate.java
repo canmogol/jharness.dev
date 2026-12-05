@@ -69,6 +69,7 @@ public final class AgentIsolate implements AutoCloseable {
                 moveFile: (from, to) => obj(from) ? call('moveFile', [t(only(from, ['from', 'to']).from), t(from.to)])
                     : call('moveFile', [t(from), t(to)]),
                 stat: (path) => call('stat', [t(obj(path) ? only(path, ['path']).path : path)]),
+                help: (name) => call('help', [t(obj(name) ? only(name, ['name']).name : name)]),
                 listFiles: (q) => call('listFiles', [s(q)]),
                 grep: (q) => call('grep', [s(q)]),
                 git: (q) => call('git', [s(q)]),
