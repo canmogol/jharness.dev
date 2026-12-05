@@ -181,6 +181,11 @@ final class Styler {
         return paint(RED, text);
     }
 
+    /** Spec 088: a section's heading, as a Markdown heading is shown: bold blue. */
+    String heading(String text) {
+        return paint(BOLD + BLUE, text);
+    }
+
     String dim(String text) {
         return paint(DIM, text);
     }
