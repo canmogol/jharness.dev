@@ -133,6 +133,7 @@ Last updated: 2026-12-05
 | D-120 | Command help in sections with headings, actions one per line; a download's progress is one line redrawn in place on a terminal | Accepted |
 | D-121 | `/extensions`: a blank line and a heading per kind, every table as wide as the terminal, and a Model column for custom agents | Accepted |
 | D-122 | Tab after `/mount` offers folders (the project's neighbours, `~/`, `/`, then each one's subfolders); Tab offers only what starts with the typed text | Accepted |
+| D-123 | Options after a request object are merged (readFile, readBytes); other request objects take no further argument | Accepted |
 | D-124 | The user can show and change any agent's todo list (`/todos [AGENT] add|done|remove`); the agent is told with its next result or turn | Accepted |
 | D-125 | Background processes: `api.tool(name, {op, background: true})` keeps a tool operation running, asked and sandboxed as a run; changes D-029 | Accepted |
 
@@ -2180,6 +2181,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** User, 2026-12-05. Specifying 089-mount-completion. Follows D-115.
 ---
 
+## D-123 — Arguments that aren't dropped
+
+**Decision.** Spec 090.
+
+- **Merged.** `readFile({path}, part)` and `readBytes({path}, options)` merge the two objects. A field in both with different values, or `path` in the options, is an error.
+- **Alone.** `writeFile`, `editFile` and `moveFile` with a request object throw on any further argument.
+
+**Why.** The shim read only the request object and dropped the rest, so `readBytes({path}, {encoding: "hex"})` returned base64; the signature in `api.d.ts` allows that form, and the model wrote it (spec 086's probes).
+
+**Rejected.** Throwing on options after a request object: the signature allows them, and merging does what the code says.
+
+**Source.** Spec 086 follow-up; the user asked for the fix, 2026-12-05. Specifying 090-read-bytes-options. Follows spec 079, D-005.
+---
+
 ## D-124 — Todo lists the user can change
 
 **Decision.** Spec 091.
@@ -2350,6 +2365,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q131 | Can command help list actions one per line, and can a download's progress update in place? | Yes: help in headed sections with an "Actions:" list, and the progress line redrawn on a terminal, a line per tenth elsewhere | `jharness models --help` ran its actions into one paragraph, and the download printed `0 of 449 MB  25 of 449 MB …` on one line | D-120 |
 | Q132 | Can `/extensions` read more easily? | Yes: a blank line and a heading per kind, tables as wide as the terminal, and each custom agent's model | Tables of different widths ran together, and the agents didn't say which model they use | D-121 |
 | Q133 | Can Tab help type a folder for `/mount`, and why did `/.` list every command? | Tab offers folders next to the project, in `~/` and in `/`, going on into each; `/.` came from JLine's typo matching, now off | A mount needed a whole absolute path typed by hand; `/.` showed an unexplained list | D-122 |
+| Q134 | Why did `readBytes({path}, {encoding})` ignore the encoding? | The shim dropped arguments after a request object; options are now merged, and other methods throw instead of dropping | A read in the wrong encoding, and a write that could drop its content, without an error | D-123 |
 | Q135 | Can the user change any agent's todo list? | Yes: `/todos [AGENT] add TEXT`, `done N`, `remove N`, and the agent is told with its next result or turn | Only the model could change a list, and a silent edit would be overwritten by its next update | D-124 |
 | Q136 | Can the agent keep a process running, such as a watch mode? | Yes: `api.tool(name, {op, background: true})`, asked and sandboxed as a run, followed with `api.processOutput` and stopped with `api.stopProcess` or `/processes`; a server stays inside its sandbox | D-029 allowed only processes that end within their timeout | D-125 |
 

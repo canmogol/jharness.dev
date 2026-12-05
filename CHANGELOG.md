@@ -1,6 +1,25 @@
 # Changelog
 
-<!-- last-commit: eda317287d1947b6bae777a6fcaa2cec2f3773e4 -->
+<!-- last-commit: d5b18d9f7725f332fe7c1d9db3f4c948f653a26e -->
+
+## 2026-12-05 · 089 Folders for /mount, and Tab that doesn't guess
+
+- Tab after `/mount ` offers the folders next to the project, then `~/` and `/`; after `~/…` or `/…` it offers that folder's subfolders, and Tab again goes into the one chosen. Hidden folders show once you type a dot; the workspace and `~/.jharness` never show. A space in a folder's name works.
+- Tab offers only what starts with the typed text. Before, JLine's typo matching listed every command for `/.` under "original" and "others".
+- Decision: folders for /mount, and Tab that doesn't guess (D-122, Q133).
+
+## 2026-12-05 · 088 Readable /extensions
+
+- Every `/extensions` table is as wide as the terminal, as are `/extensions mcp NAME` and `/mount`.
+- Custom agents have a Model column: the agent's profile, or "the session's (NAME)".
+- Each kind starts after a blank line with a heading and how it is used, dim.
+- Decision: readable /extensions (D-121, Q132).
+
+## 2026-12-05 · 087 Clearer command help and download progress
+
+- `jharness models --help` and `jharness tools --help` list their actions one per line, with their arguments: `pull NAME`, `reset [NAME]`. Every command's help has a blank line and a heading before each section, and nothing wraps in the middle of a path.
+- `jharness models pull` shows its progress on one line that updates, `125 of 449 MB (27%)`; piped or logged, a line at each tenth. Before, the escaped output dropped the carriage return and the numbers ran on in one line.
+- Decision: clearer command help and download progress (D-120, Q131).
 
 ## 2026-12-05 · 086 A smaller system prompt
 
