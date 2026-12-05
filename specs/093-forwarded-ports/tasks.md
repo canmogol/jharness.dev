@@ -7,7 +7,7 @@ Spec: `spec.md` · Plan: `plan.md`
 - [x] T003 `ProxyBridge --serve`, `PortForward`, `ArchitectureTest` (AC-03)
 - [x] T004 `ProcessRunner` and `BuildOperations`: socket folder, listener life, `serves` and `url`; summary in `HostApi`; `BackgroundProcessesTest`, `BackgroundProcessApiTest` (AC-02, AC-03)
 - [x] T005 TUI start line and `/processes`; `TuiTest` (AC-05)
-- [ ] T006 Full build on Linux and macOS; constitution, D-126, Q137, roadmap, user guide, extensions, `api.d.ts`, `docs/api.md` (AC-06)
+- [x] T006 Full build on Linux and macOS; constitution, D-126, Q137, roadmap, user guide, extensions, `api.d.ts`, `docs/api.md` (AC-06)
 
 ## Traceability
 

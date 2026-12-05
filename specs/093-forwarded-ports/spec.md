@@ -1,6 +1,6 @@
 # Spec 093 — Dev servers you can open
 
-Status: In progress · Phase: After v0.1 · Created: 2026-12-05
+Status: Done · Phase: After v0.1 · Created: 2026-12-05
 
 ## Summary
 
