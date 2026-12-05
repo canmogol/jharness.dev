@@ -1,0 +1,152 @@
+{
+  "label": "v0.0.2",
+  "version": "jharness 0.0.2",
+  "mode": "live",
+  "model": "claude",
+  "date": "2026-12-05T19:08:55Z",
+  "summary": {
+    "passed": 6,
+    "total": 6,
+    "score": 100.0,
+    "steps": 15,
+    "seconds": 43.5,
+    "inputTokens": 307263,
+    "outputTokens": 4164,
+    "cacheReadTokens": 220591,
+    "unpricedRequests": 22
+  },
+  "tasks": [
+    {
+      "task": "add-median",
+      "title": "Add a method (Java)",
+      "passed": true,
+      "reason": "",
+      "exitCode": 0,
+      "stopReason": "done",
+      "steps": 2,
+      "seconds": 5.6,
+      "session": "s-2026-12-05T190808Z-9a33",
+      "filesChanged": [
+        "src/Stats.java"
+      ],
+      "usage": {
+        "requests": 3,
+        "inputTokens": 41682,
+        "outputTokens": 479,
+        "cacheReadTokens": 27286,
+        "cacheWriteTokens": 14384,
+        "unpricedRequests": 3
+      }
+    },
+    {
+      "task": "find-mailer",
+      "title": "Answer a question about the code",
+      "passed": true,
+      "reason": "",
+      "exitCode": 0,
+      "stopReason": "done",
+      "steps": 3,
+      "seconds": 8.8,
+      "session": "s-2026-12-05T190815Z-8617",
+      "filesChanged": [],
+      "usage": {
+        "requests": 5,
+        "inputTokens": 69358,
+        "outputTokens": 520,
+        "cacheReadTokens": 55048,
+        "cacheWriteTokens": 14290,
+        "unpricedRequests": 5
+      }
+    },
+    {
+      "task": "fix-csv-quotes",
+      "title": "Handle quoted CSV fields (JavaScript)",
+      "passed": true,
+      "reason": "",
+      "exitCode": 0,
+      "stopReason": "done",
+      "steps": 3,
+      "seconds": 10.3,
+      "session": "s-2026-12-05T190823Z-98f4",
+      "filesChanged": [
+        "lib/csv.js"
+      ],
+      "usage": {
+        "requests": 4,
+        "inputTokens": 56471,
+        "outputTokens": 1151,
+        "cacheReadTokens": 41772,
+        "cacheWriteTokens": 14683,
+        "unpricedRequests": 4
+      }
+    },
+    {
+      "task": "fix-date-parse",
+      "title": "Fix date parsing (JavaScript)",
+      "passed": true,
+      "reason": "",
+      "exitCode": 0,
+      "stopReason": "done",
+      "steps": 2,
+      "seconds": 9.1,
+      "session": "s-2026-12-05T190834Z-5ed3",
+      "filesChanged": [
+        "lib/dates.js"
+      ],
+      "usage": {
+        "requests": 3,
+        "inputTokens": 42194,
+        "outputTokens": 913,
+        "cacheReadTokens": 27582,
+        "cacheWriteTokens": 14600,
+        "unpricedRequests": 3
+      }
+    },
+    {
+      "task": "fix-pagination",
+      "title": "Fix a pagination bug (Java)",
+      "passed": true,
+      "reason": "",
+      "exitCode": 0,
+      "stopReason": "done",
+      "steps": 2,
+      "seconds": 3.9,
+      "session": "s-2026-12-05T190844Z-7a9d",
+      "filesChanged": [
+        "src/Pager.java"
+      ],
+      "usage": {
+        "requests": 3,
+        "inputTokens": 41408,
+        "outputTokens": 389,
+        "cacheReadTokens": 27341,
+        "cacheWriteTokens": 14055,
+        "unpricedRequests": 3
+      }
+    },
+    {
+      "task": "rename-function",
+      "title": "Rename a function across files (JavaScript)",
+      "passed": true,
+      "reason": "",
+      "exitCode": 0,
+      "stopReason": "done",
+      "steps": 3,
+      "seconds": 5.8,
+      "session": "s-2026-12-05T190849Z-d98a",
+      "filesChanged": [
+        "lib/order.js",
+        "lib/invoice.js",
+        "lib/report.js"
+      ],
+      "usage": {
+        "requests": 4,
+        "inputTokens": 56150,
+        "outputTokens": 712,
+        "cacheReadTokens": 41562,
+        "cacheWriteTokens": 14572,
+        "unpricedRequests": 4
+      }
+    }
+  ]
+}
