@@ -30,5 +30,5 @@ Spec: `spec.md`
 ## Checks
 
 - [x] `mvn install` on Linux
-- [ ] `mvn install` on macOS
+- [x] `mvn install` on macOS
 - [ ] CI on all targets
