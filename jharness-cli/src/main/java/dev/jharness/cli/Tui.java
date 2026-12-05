@@ -62,11 +62,14 @@ final class Tui {
               /network allow|deny X [--project]   add a rule (host, *.suffix, IP or CIDR, optional :port)
               /network remove X [--project]       remove the rules naming X
               /network reload re-read both rules files
+              /processes      list the background processes the agent started (dev servers, watch modes)
+              /processes stop ID|all   stop one of them, or all
               /rewind N       undo every turn after turn N (add --force to overwrite your own edits)
               /stop NAME|all  stop a running background subagent, or all of them
               /switch NAME    talk to a subagent: your messages and its questions go to it (/switch main goes back)
               /thinking       show or hide the model's thinking
-              /todos          show the agent's todo list
+              /todos [AGENT]  show an agent's todo list (default: the one you talk to)
+              /todos [AGENT] add TEXT|done N|remove N   change it; the agent is told
               /undo           undo the last turn's file changes and remove it from the conversation
               /unmount PATH   remove a read-only mount now and from the settings that hold it
               /usage          show this session's tokens and cost, for each agent
@@ -259,6 +262,30 @@ final class Tui {
             }
             case "/mode" -> {
                 return n == 0 ? MODES : List.of();
+            }
+            case "/processes" -> {
+                // Spec 092: stop, then the ids.
+                if (n == 0) {
+                    return List.of("stop");
+                }
+                if (n == 1 && before.getFirst().equals("stop") && s != null) {
+                    List<String> c = new java.util.ArrayList<>(s.backgroundProcesses().stream().filter(p -> p.process().alive()).map(p -> p.id()).toList());
+                    c.add("all");
+                    return c;
+                }
+                return List.of();
+            }
+            case "/todos" -> {
+                // Spec 091: an agent, then an action.
+                if (n == 0) {
+                    List<String> c = new java.util.ArrayList<>(List.of("main"));
+                    if (s != null) {
+                        s.subagents().forEach(a -> c.add(a.name()));
+                    }
+                    c.addAll(TODO_ACTIONS);
+                    return c;
+                }
+                return n == 1 && !TODO_ACTIONS.contains(before.getFirst()) ? TODO_ACTIONS : List.of();
             }
             case "/unmount" -> {
                 return n == 0 && s != null && s.mounts() != null ? s.mounts().list().stream().map(m -> m.path().toString()).toList() : List.of();
@@ -1586,14 +1613,8 @@ final class Tui {
                 }
             }
             case "/network" -> network(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/todos" -> {
-                String who = talking == null ? "main" : talking;
-                List<String[]> items = session.todos(who);
-                if (items.isEmpty()) {
-                    out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
-                }
-                todoLines(items).forEach(l -> raw.println(l));
-            }
+            case "/todos" -> todos(session, parts.length > 1 ? parts[1].strip() : "");
+            case "/processes" -> processes(session, parts.length > 1 ? parts[1].strip() : "");
             case "/copy" -> copy(parts.length > 1 ? parts[1].strip() : "");
             case "/thinking" -> {
                 showThinking = !showThinking;
@@ -1814,6 +1835,88 @@ final class Tui {
                     "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
             new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
                     "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"));
+
+    /** {@code /processes [stop ID|all]} (spec 092): the background processes as a table, or stops them. */
+    private void processes(Session session, String arg) {
+        if (arg.startsWith("stop")) {
+            String id = arg.substring(4).strip();
+            if (id.isEmpty()) {
+                out.println("Usage: /processes stop ID|all");
+            } else if (id.equals("all")) {
+                List<String> ids = session.stopProcesses();
+                out.println(ids.isEmpty() ? "No background process is running." : "Stopped " + String.join(", ", ids) + ".");
+            } else {
+                try {
+                    session.stopProcess(id);
+                    out.println("Stopped " + id + ".");
+                } catch (IllegalArgumentException e) {
+                    out.println("/processes: " + e.getMessage());
+                }
+            }
+            out.flush();
+            return;
+        }
+        if (!arg.isEmpty()) {
+            out.println("Usage: /processes [stop ID|all]");
+            out.flush();
+            return;
+        }
+        var list = session.backgroundProcesses();
+        if (list.isEmpty()) {
+            out.println("No background processes. The agent starts one with api.tool(NAME, {op, background: true}).");
+        } else {
+            int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
+            Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(), p.summary(), p.agent(),
+                    p.status() + (p.status().equals("exited") ? " (" + p.process().exitCode() + ")" : ""),
+                    duration(p.process().durationMs()))).toList(), width, styler.color()).forEach(raw::println);
+        }
+        out.flush();
+    }
+
+    private static String duration(long ms) {
+        long s = ms / 1000;
+        return s < 60 ? s + "s" : s < 3600 ? s / 60 + "m " + s % 60 + "s" : s / 3600 + "h " + s / 60 % 60 + "m";
+    }
+
+    static final List<String> TODO_ACTIONS = List.of("add", "done", "remove");
+
+    /**
+     * {@code /todos [AGENT] [add TEXT | done N | remove N]} (spec 091): shows an agent's todo list, by default the one the
+     * user talks to; with an action, changes it and tells the agent.
+     */
+    private void todos(Session session, String arg) {
+        String[] w = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
+        String who = talking == null ? "main" : talking;
+        String rest = arg;
+        if (w.length > 0 && !TODO_ACTIONS.contains(w[0])) {
+            who = w[0];
+            rest = w.length > 1 ? w[1] : "";
+        }
+        if (!rest.isEmpty()) {
+            String[] a = rest.split("\\s+", 2);
+            try {
+                String what = session.changeTodos(who, a[0], a.length > 1 ? a[1] : null);
+                out.println("Changed " + who + "'s todo list: " + what + ". " + (who.equals("main") ? "The agent" : who) + " is told.");
+            } catch (IllegalArgumentException e) {
+                out.println("/todos: " + e.getMessage() + ". Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+                out.flush();
+                return;
+            }
+        }
+        String who0 = who;
+        if (rest.isEmpty() && !who.equals("main") && session.subagents().stream().noneMatch(s -> s.name().equals(who0))) {
+            out.println("/todos: no agent " + who + " in this session. Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+            out.flush();
+            return;
+        }
+        List<String[]> items = session.todos(who);
+        if (items.isEmpty()) {
+            out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
+        }
+        int[] n = {1};
+        todoLines(items).forEach(l -> raw.println(String.format("%3d.", n[0]++) + l));
+        out.flush();
+    }
 
     /**
      * {@code /extensions [KIND [NAME]]} (spec 069): each kind as a table (spec 081), the name in yellow, then what didn't load
@@ -2414,6 +2517,24 @@ final class Tui {
                 if (e.body().has("error")) {
                     int line = e.body().path("line").asInt(0);
                     raw.println(styler.error("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()));
+                }
+            }
+            case "process.started" -> {
+                // Spec 092: a background process; foreground runs show as their step.
+                if (steps && e.body().path("background").asBoolean(false)) {
+                    out.println();
+                    raw.println(styler.step(TerminalSafe.escape("▸ " + who + "started " + e.body().path("process").asText() + " in the background: "
+                            + e.body().path("executable").asText() + " " + String.join(" ", e.body().path("args").valueStream().map(com.fasterxml.jackson.databind.JsonNode::asText).toList()))));
+                }
+            }
+            case "process.completed" -> {
+                if (e.body().has("process")) {
+                    String id = e.body().path("process").asText();
+                    out.println();
+                    String text = "▸ " + who + id + " (" + e.body().path("executable").asText() + ") "
+                            + (e.body().path("stopped").asBoolean(false) ? "stopped" : "ended with exit code " + e.body().path("exitCode").asInt());
+                    raw.println(e.body().path("stopped").asBoolean(false) || e.body().path("exitCode").asInt() == 0
+                            ? styler.step(TerminalSafe.escape(text)) : styler.error(TerminalSafe.escape(text)));
                 }
             }
             case "todo.updated" -> {

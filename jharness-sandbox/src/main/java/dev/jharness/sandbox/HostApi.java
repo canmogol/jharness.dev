@@ -701,6 +701,8 @@ public final class HostApi {
         ObjectNode a;
         ObjectNode detail;
         String summary;
+        boolean background;
+        String waitFor;
         String tool = name == null ? "" : name;
         try {
             if (s.builds() == null) {
@@ -710,14 +712,90 @@ public final class HostApi {
                 throw new IllegalArgumentException("api.tool needs a tool name first, such as api.tool(\"maven\", {op: \"test\"}); api.tools() lists them");
             }
             a = json != null && !json.startsWith("{") ? Json.object().put("op", json) : args(json);
+            // Spec 092: background and waitFor are the call's, not the tool's fields.
+            JsonNode bg = a.remove("background");
+            if (bg != null && !bg.isBoolean()) {
+                throw new IllegalArgumentException("\"background\" must be true or false");
+            }
+            background = bg != null && bg.asBoolean();
+            JsonNode w = a.remove("waitFor");
+            if (w != null && (!background || !w.isTextual() || w.asText().isEmpty() || w.asText().length() > 200)) {
+                throw new IllegalArgumentException(background ? "\"waitFor\" must be text of 1 to 200 characters that the output will contain"
+                        : "\"waitFor\" goes with background: true");
+            }
+            waitFor = w == null ? null : w.asText();
             s.builds().check(tool, a);
+            if (background) {
+                s.builds().checkRoom();
+            }
             detail = s.builds().detail(tool, a);
             summary = s.builds().summary(tool, a);
+            if (background) {
+                detail.put("background", true);
+                summary = summary + ", in the background";
+            }
         } catch (RuntimeException e) {
             return reject("tool", e);
         }
+        if (background) {
+            String agent = s.origin().get().agent();
+            String wf = waitFor;
+            return call("tool", Operation.Kind.BUILD, summary, detail,
+                    () -> outsideRunClock(() -> s.builds().startBackground(tool, a, agent, wf)));
+        }
         return call("tool", Operation.Kind.BUILD, summary, detail,
                 () -> s.builds().toJson(tool, outsideRunClock(() -> s.builds().run(tool, a))));
+    }
+
+    /** {@code api.processes()} (spec 092): the session's background processes. */
+    @HostAccess.Export
+    public String processes() {
+        return call("processes", Operation.Kind.READ, "list background processes", Json.object(),
+                () -> s.builds() == null ? "[]" : s.builds().processesJson());
+    }
+
+    /** {@code api.processOutput({id, from})} (spec 092): a background process's output, the latest or from an offset. */
+    @HostAccess.Export
+    public String processOutput(String json) {
+        String id;
+        Long from;
+        try {
+            if (s.builds() == null) {
+                throw new IllegalArgumentException("background processes are not available in this session");
+            }
+            ObjectNode a = json != null && !json.startsWith("{") ? Json.object().put("id", json) : args(json);
+            for (var it = a.fieldNames(); it.hasNext(); ) {
+                String f = it.next();
+                if (!f.equals("id") && !f.equals("from")) {
+                    throw new IllegalArgumentException("unknown field \"" + f + "\"; expected id, from");
+                }
+            }
+            id = optText(a, "id");
+            if (id == null || id.isBlank()) {
+                throw new IllegalArgumentException("processOutput needs a process id, such as api.processOutput({id: \"p1\"})");
+            }
+            JsonNode f = a.get("from");
+            if (f != null && !f.isNull() && (!f.isIntegralNumber() || f.asLong() < 0)) {
+                throw new IllegalArgumentException("\"from\" must be a whole number of characters, such as the last result's next");
+            }
+            from = f == null || f.isNull() ? null : f.asLong();
+        } catch (RuntimeException e) {
+            return reject("processOutput", e);
+        }
+        return call("processOutput", Operation.Kind.READ, "read the output of " + id, Json.object().put("id", id),
+                () -> s.builds().processOutput(id, from));
+    }
+
+    /** {@code api.stopProcess(id)} (spec 092): stops a background process and what it started. */
+    @HostAccess.Export
+    public String stopProcess(String id) {
+        if (s.builds() == null) {
+            return reject("stopProcess", new IllegalArgumentException("background processes are not available in this session"));
+        }
+        if (id == null || id.isBlank()) {
+            return reject("stopProcess", new IllegalArgumentException("stopProcess needs a process id, such as p1"));
+        }
+        return call("stopProcess", Operation.Kind.SESSION, "stop " + id, Json.object().put("id", id), () -> s.builds().stopProcess(id));
     }
 
     /** {@code api.tools()} (spec 028, D-067): the defined tools, their operations and fields, and whether each can run here. */

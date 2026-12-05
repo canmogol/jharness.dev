@@ -381,6 +381,17 @@ public final class BuildOperations {
     }
 
     public ProcessResult run(String tool, ObjectNode req) {
+        Prepared r = prepare(tool, req);
+        // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
+        // don't retry that themselves, so the whole approved run is repeated.
+        return runner.retryingProxyRefusals(r.exe().name(), CallTimeout.of(req, timeout, max),
+                x -> ProcessRunner.proxyRefused(x.full(), r.route().port()),
+                t -> runner.run(r.exe(), r.argv(), workspace.root(), t, r.env(), r.grants()));
+    }
+
+    private record Prepared(Executable exe, List<String> argv, Map<String, String> env, ChildSandbox.Grants grants, ChildSandbox.ProxyRoute route) {}
+
+    private Prepared prepare(String tool, ObjectNode req) {
         check(tool, req);
         ToolDefinition d = definition(tool);
         ChildSandbox sandbox = runner.sandbox();
@@ -400,12 +411,188 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        ChildSandbox.Grants grants = grants(d, caches);
-        // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
-        // don't retry that themselves, so the whole approved run is repeated.
-        return runner.retryingProxyRefusals(exe.name(), CallTimeout.of(req, timeout, max),
-                r -> ProcessRunner.proxyRefused(r.full(), route.port()),
-                t -> runner.run(exe, argv, workspace.root(), t, env, grants));
+        return new Prepared(exe, argv, env, grants(d, caches), route);
+    }
+
+    // --- Background processes (spec 092) -------------------------------------------------------
+
+    /** One background process: what started it and the running child. */
+    public record Started(String id, String tool, String op, String agent, String summary, ProcessRunner.Background process) {
+
+        public String status() {
+            return process.alive() ? "running" : process.stopped() ? "stopped" : "exited";
+        }
+    }
+
+    private final Map<String, Started> processes = new java.util.LinkedHashMap<>();
+    private int nextProcess = 1;
+    private int maxProcesses = 4;
+    private int keepChars = 200_000;
+    private volatile java.util.function.Consumer<Started> onProcessExit;
+    private volatile boolean closed;
+
+    /** The limits from the {@code processes} settings. */
+    public void useProcessLimits(int max, int outputChars) {
+        this.maxProcesses = max;
+        this.keepChars = outputChars;
+    }
+
+    /** Runs when a background process ends by itself, not when it is stopped. */
+    public void onProcessExit(java.util.function.Consumer<Started> c) {
+        onProcessExit = c;
+    }
+
+    /** Whether another background process may start now: below the limit of running ones. */
+    public synchronized void checkRoom() {
+        long running = processes.values().stream().filter(x -> x.process().alive()).count();
+        if (maxProcesses == 0) {
+            throw new OperationException("background processes are off (processes.max is 0)");
+        }
+        if (running >= maxProcesses) {
+            throw new OperationException(running + " background processes are running, the most allowed (processes.max); "
+                    + "stop one with api.stopProcess(id) first");
+        }
+    }
+
+    /**
+     * Starts an operation in the background ({@code api.tool(name, {op, background: true})}). With {@code waitFor}, waits until
+     * its output contains that text, it ends, or the timeout passes; it keeps running in every case but the second.
+     *
+     * @return the process as JSON, with the output so far
+     */
+    public String startBackground(String tool, ObjectNode req, String agent, String waitFor) {
+        if (closed) {
+            throw new OperationException("the session is ending");
+        }
+        checkRoom();
+        Duration wait = CallTimeout.of(req, timeout, max);
+        Prepared r = prepare(tool, req);
+        String id;
+        synchronized (this) {
+            id = "p" + nextProcess++;
+        }
+        String op = op(definition(tool), req);
+        String summary = summary(tool, req);
+        Started[] self = new Started[1];
+        ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), workspace.root(), r.env(), r.grants(), keepChars, x -> {
+            java.util.function.Consumer<Started> c = onProcessExit;
+            if (c != null && self[0] != null && !x.stopped()) {
+                c.accept(self[0]);
+            }
+        });
+        Started st = new Started(id, tool, op, agent, summary, b);
+        self[0] = st;
+        synchronized (this) {
+            processes.put(id, st);
+        }
+        boolean matched = false;
+        if (waitFor != null && !waitFor.isEmpty()) {
+            long end = System.nanoTime() + wait.toNanos();
+            long from = 0;
+            while (true) {
+                long total = b.total();
+                String seen = b.read(Math.max(0, from - waitFor.length() + 1), Integer.MAX_VALUE);
+                if (seen.contains(waitFor)) {
+                    matched = true;
+                    break;
+                }
+                from = total;
+                if (!b.alive() || System.nanoTime() > end) {
+                    break;
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        ObjectNode o = info(st);
+        if (waitFor != null && !waitFor.isEmpty()) {
+            o.put("matched", matched);
+        }
+        o.put("output", b.tail(runner.outputChars()));
+        return Json.write(o);
+    }
+
+    private static ObjectNode info(Started st) {
+        ProcessRunner.Background b = st.process();
+        ObjectNode o = Json.object().put("id", st.id()).put("tool", st.tool()).put("op", st.op()).put("agent", st.agent())
+                .put("status", st.status());
+        if (b.exitCode() != null && !b.alive()) {
+            o.put("exitCode", b.exitCode());
+        } else {
+            o.putNull("exitCode");
+        }
+        return o.put("durationMs", b.durationMs()).put("outputChars", b.total());
+    }
+
+    /** {@code api.processes()}: every background process of the session, oldest first. */
+    public synchronized String processesJson() {
+        var a = Json.array();
+        processes.values().forEach(st -> a.add(info(st)));
+        return Json.write(a);
+    }
+
+    /** The background processes, oldest first. */
+    public synchronized List<Started> started() {
+        return List.copyOf(processes.values());
+    }
+
+    private synchronized Started find(String id) {
+        Started st = processes.get(id == null ? "" : id.strip());
+        if (st == null) {
+            throw new OperationException("no background process " + id + (processes.isEmpty() ? "" : " (known: " + String.join(", ", processes.keySet()) + ")"));
+        }
+        return st;
+    }
+
+    /**
+     * {@code api.processOutput({id, from})}: without {@code from}, the last {@code max} characters; with it, up to {@code max}
+     * from that offset. {@code next} is where to go on; {@code skipped} counts characters no longer kept.
+     */
+    public String processOutput(String id, Long from) {
+        int max = runner.outputChars();
+        Started st = find(id);
+        ProcessRunner.Background b = st.process();
+        long total = b.total();
+        long first = b.first();
+        long start = from == null ? Math.max(first, total - max) : from;
+        if (start < 0 || start > total) {
+            throw new OperationException("\"from\" must be from 0 to " + total + ", the characters printed so far");
+        }
+        String text = b.read(start, max);
+        long begin = Math.max(start, first);
+        ObjectNode o = info(st);
+        o.put("from", begin).put("next", begin + text.length()).put("skipped", begin - start).put("output", text);
+        return Json.write(o);
+    }
+
+    /** {@code api.stopProcess(id)}: stops it and what it started. */
+    public String stopProcess(String id) {
+        Started st = find(id);
+        st.process().stop();
+        ObjectNode o = info(st);
+        return Json.write(o);
+    }
+
+    /** Stops every running background process; the session calls this when it ends. Returns their ids. */
+    public List<String> stopAll() {
+        List<String> ids = new ArrayList<>();
+        for (Started st : started()) {
+            if (st.process().alive()) {
+                st.process().stop();
+                ids.add(st.id());
+            }
+        }
+        return ids;
+    }
+
+    /** At the session's end: no new process starts, and the running ones stop. */
+    public void close() {
+        closed = true;
+        stopAll();
     }
 
     /** {@code loopback} (only in the user's own definitions, D-050) adds any loopback port; {@code proxy: none} gets no network. */

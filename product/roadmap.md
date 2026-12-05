@@ -136,7 +136,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 
 ## After v0.1
 
-- Long-lived background processes (dev servers, watch modes)
+- [x] Long-lived background processes: watch modes and long builds; a server stays inside its sandbox (D-125, spec 092)
 - Windows
 - Extensions installed from a git URL
 - More build tools: pnpm, yarn, Python (uv, pip, pytest), Cargo, make, Docker
@@ -158,6 +158,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Command help with an "Actions:" section and headings; a download's progress redrawn in place (D-120, spec 087)
 - [x] `/extensions` with headings, tables as wide as the terminal, and each custom agent's model (D-121, spec 088)
 - [x] Tab offers folders after `/mount`, and no longer guesses at typos (D-122, spec 089)
+- [x] `/todos` for any agent, with add, done and remove; the agent is told (D-124, spec 091)
 - Possibly: an api that returns objects instead of JSON strings, so calls chain without `JSON.parse` (D-005, D-112)
 - Richer summaries for the reviewer: paths for `git add`, `commit` and `restore`, the whole MCP input, and possibly a short diff, each measured on new cases (D-110)
 - Possibly: a GPU kernel for the local reviewer (Metal on macOS, CUDA or Vulkan on Linux), if a slower CPU misses the timeout; ModelJars 0.1.81 has none (D-108, spec 075 plan)

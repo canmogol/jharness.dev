@@ -1,0 +1,119 @@
+package dev.jharness.agent;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import dev.jharness.config.Settings;
+import dev.jharness.events.SessionLog;
+import dev.jharness.llm.ReplayProvider;
+import dev.jharness.process.Executables;
+import dev.jharness.security.PermissionGate;
+
+/** Spec 092: background processes through the agent's api, in a real session. */
+class BackgroundProcessApiTest {
+
+    @TempDir
+    Path tmp;
+    ReplayProvider replay;
+
+    static final String TICKER = """
+            public class Ticker {
+                public static void main(String[] args) throws Exception {
+                    if (args[0].equals("fail")) {
+                        System.out.println("broken");
+                        System.exit(3);
+                    }
+                    System.out.println("starting");
+                    System.out.flush();
+                    Thread.sleep(200);
+                    System.out.println("ready");
+                    System.out.flush();
+                    Thread.sleep(60_000);
+                }
+            }
+            """;
+
+    private Path workspace() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Files.writeString(ws.resolve("Ticker.java"), TICKER);
+        Files.createDirectories(ws.resolve(".jharness/tools"));
+        // Java's single-file launcher runs Ticker.java: a program that keeps running, as a dev server does.
+        String src = ws.toRealPath().resolve("Ticker.java").toString();
+        Files.writeString(ws.resolve(".jharness/tools/ticker.json"), """
+                {"description": "a ticker", "executable": "java", "proxy": "none",
+                 "operations": {"serve": {"args": ["SRC", "serve"]}, "fail": {"args": ["SRC", "fail"]}}}
+                """.replace("SRC", src));
+        return ws;
+    }
+
+    private String resultOf(int request) {
+        return replay.requests().get(request).messages().getLast().content();
+    }
+
+    private static String js(String code) {
+        return "```js\n" + code + "\n```";
+    }
+
+    @Test
+    void theAgentStartsReadsAndStopsAProcessAndIsToldWhenOneEnds() throws Exception {
+        Path ws = workspace();
+        assumeTrue(Executables.resolve("java", tmp).isPresent(), "java is not on PATH");
+        Path log;
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()).trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(
+                        js("const p = JSON.parse(api.tool('ticker', {op: 'serve', background: true, waitFor: 'ready', timeoutMs: 60000}));\n"
+                                + "[p.id, p.status, p.matched, p.output.trim()].join(' ')"),
+                        js("const l = JSON.parse(api.processes()); const o = JSON.parse(api.processOutput({id: 'p1', from: 0}));\n"
+                                + "[l.length, l[0].op, o.output.includes('ready'), o.next === o.outputChars, JSON.parse(api.stopProcess('p1')).status].join(' ')"),
+                        js("const out = [];\nfor (const f of [() => api.tool('ticker', {op: 'serve', waitFor: 'x'}), () => api.processOutput({id: 'p1', lines: 3}),\n"
+                                + "    () => api.processOutput('p9'), () => api.tool('ticker', {op: 'serve', background: 'yes'})]) {\n"
+                                + "  try { out.push(f()); } catch (e) { out.push(e.message); }\n}\nout.join('\\n')"),
+                        js("api.tool('ticker', {op: 'fail', background: true});\nconst t = Date.now(); while (Date.now() - t < 2000) {}\n'waited'"),
+                        js("'next'"),
+                        "done"), bus, turns))) {
+            assumeTrue(s.backgroundProcesses() != null);
+            s.loop().turn("go", d -> {});
+            assertTrue(s.backgroundProcesses().stream().noneMatch(p -> p.process().alive()));
+            log = s.logPath();
+        }
+        assumeTrue(!resultOf(1).contains("no OS sandbox"), resultOf(1));
+        assertTrue(resultOf(1).contains("p1 running true starting\nready"), resultOf(1));
+        assertTrue(resultOf(2).contains("1 serve true true stopped"), resultOf(2));
+        String bad = resultOf(3);
+        assertTrue(bad.contains("\"waitFor\" goes with background: true") && bad.contains("unknown field \"lines\"; expected id, from")
+                && bad.contains("no background process p9 (known: p1)") && bad.contains("\"background\" must be true or false"), bad);
+        String told = resultOf(4) + resultOf(5);
+        assertTrue(told.contains("[Background process p2 (ticker fail") && told.contains("ended by itself with exit code 3; "
+                + "api.processOutput({id: \"p2\"}) shows its output.]"), told);
+        List<JsonNode> events = SessionLog.read(log);
+        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("process.completed") && e.path("process").asText().equals("p2")
+                && e.get("exitCode").asInt() == 3), "the end is logged");
+        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("permission.decided") && e.path("summary").asText().contains("in the background"))
+                || events.stream().anyMatch(e -> e.toString().contains("in the background")), "asked like a tool run, saying it keeps running");
+    }
+
+    @Test
+    void theSessionsEndStopsThem() throws Exception {
+        Path ws = workspace();
+        assumeTrue(Executables.resolve("java", tmp).isPresent(), "java is not on PATH");
+        Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()).trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(
+                        js("JSON.parse(api.tool('ticker', {op: 'serve', background: true, waitFor: 'ready', timeoutMs: 60000})).status"), "done"), bus, turns));
+        s.loop().turn("go", d -> {});
+        assumeTrue(resultOf(1).contains("running"), resultOf(1));
+        var p = s.backgroundProcesses().getFirst();
+        assertTrue(p.process().alive());
+        s.close();
+        assertFalse(p.process().alive(), "closing the session stops it");
+        assertEquals("stopped", p.status());
+    }
+}

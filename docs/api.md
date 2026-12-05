@@ -25,6 +25,9 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`git(request)`](#git) | Runs a typed git operation. |
 | [`tool(name, request)`](#tool) | Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}). |
 | [`tools()`](#tools) | The defined tools, their operations and fields, and whether each can run here. |
+| [`processes()`](#processes) | The session's background processes, oldest first. |
+| [`processOutput(request)`](#processoutput) | A background process's output: the latest, or from an offset (the last result's next) to follow it. |
+| [`stopProcess(id)`](#stopprocess) | Stops a background process and every process it started. |
 | [`mcp(request)`](#mcp) | Calls a tool of one of the user's MCP servers, such as api.mcp({server: "github", tool: "search_issues", input: {query: "bug"}}); it asks for approval. |
 | [`http(request)`](#http) | Sends an HTTP request through the user's network rules; a string is a GET of that URL. |
 | [`fetch(request)`](#fetch) | Reads a web page as text; a string is the URL. |
@@ -179,12 +182,12 @@ Types: [`GitRequest`](#gitrequest), [`GitResultJson`](#gitresultjson)
 ### tool
 
 ```ts
-api.tool(name: string, request: ToolRequest | string): BuildResultJson
+api.tool(name: string, request: ToolRequest | string): BuildResultJson | ProcessJson
 ```
 
-Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}). Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so they need a trusted project and approval. They run in an OS sandbox: they can write only to the workspace and their own folders, and reach the network only through the user's network rules. A non-zero exitCode is a normal result (for example failing tests), not an error.
+Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}). Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so they need a trusted project and approval. They run in an OS sandbox: they can write only to the workspace and their own folders, and reach the network only through the user's network rules. A non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true, waitFor: "Watching"}) returns a ProcessJson at once, or once the output contains waitFor (or it ended, or timeoutMs passed). It runs until it ends, you stop it, or the session ends; you're told when it ends by itself. A server it starts is reachable only inside its sandbox, not by you or api.http.
 
-Types: [`ToolRequest`](#toolrequest), [`BuildResultJson`](#buildresultjson)
+Types: [`ToolRequest`](#toolrequest), [`BuildResultJson`](#buildresultjson), [`ProcessJson`](#processjson)
 
 ### tools
 
@@ -195,6 +198,36 @@ api.tools(): ToolsJson
 The defined tools, their operations and fields, and whether each can run here.
 
 Types: [`ToolsJson`](#toolsjson)
+
+### processes
+
+```ts
+api.processes(): ProcessesJson
+```
+
+The session's background processes, oldest first.
+
+Types: [`ProcessesJson`](#processesjson)
+
+### processOutput
+
+```ts
+api.processOutput(request: { id: string; from?: number } | string): ProcessOutputJson
+```
+
+A background process's output: the latest, or from an offset (the last result's next) to follow it.
+
+Types: [`ProcessOutputJson`](#processoutputjson)
+
+### stopProcess
+
+```ts
+api.stopProcess(id: string | { id: string }): ProcessJson
+```
+
+Stops a background process and every process it started.
+
+Types: [`ProcessJson`](#processjson)
 
 ### mcp
 
@@ -518,6 +551,31 @@ type GitResultJson = string;
 ```ts
 /** Same shape as GitResultJson. */
 type BuildResultJson = string;
+```
+
+### ProcessJson
+
+```ts
+/** {"id": string, "tool": string, "op": string, "agent": string, "status": "running" | "exited" | "stopped",
+ *   "exitCode": number | null, "durationMs": number, "outputChars": number, "output": string, "matched"?: boolean}
+ *   — output is the latest part; matched says whether waitFor was seen */
+type ProcessJson = string;
+```
+
+### ProcessesJson
+
+```ts
+/** [{"id": string, "tool": string, "op": string, "agent": string, "status": "running" | "exited" | "stopped",
+ *    "exitCode": number | null, "durationMs": number, "outputChars": number}] */
+type ProcessesJson = string;
+```
+
+### ProcessOutputJson
+
+```ts
+/** ProcessJson's fields, with "from": number, "next": number and "skipped": number — output runs from "from" to
+ *   "next"; skipped counts the characters no longer kept before it */
+type ProcessOutputJson = string;
 ```
 
 ### HttpResultJson

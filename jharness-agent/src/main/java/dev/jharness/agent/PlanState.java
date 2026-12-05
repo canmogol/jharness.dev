@@ -144,6 +144,77 @@ final class PlanState implements Planning {
         return b.toString();
     }
 
+    /** Spec 091: notes for one agent, such as a change the user made to its todo list; each is sent once. */
+    private final Map<String, java.util.concurrent.ConcurrentLinkedQueue<String>> agentNotes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    void addAgentNote(String agent, String text) {
+        agentNotes.computeIfAbsent(agent, a -> new java.util.concurrent.ConcurrentLinkedQueue<>()).add(text);
+    }
+
+    /** The agent's notes, joined, and forgotten; empty when there are none. */
+    String drainAgentNotes(String agent) {
+        var q = agentNotes.get(agent);
+        if (q == null) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder();
+        String n;
+        while ((n = q.poll()) != null) {
+            b.append(b.isEmpty() ? "" : "\n").append(n);
+        }
+        return b.toString();
+    }
+
+    /**
+     * Spec 091: the user changes an agent's todo list ({@code /todos AGENT add TEXT}, {@code done N}, {@code remove N}). The
+     * list changes at once, and the agent is told with its next code result, or at its next turn.
+     *
+     * @return what changed, for the user
+     */
+    String userTodo(String agent, String action, String arg) {
+        ArrayNode now = list(agent).deepCopy();
+        String what;
+        switch (action) {
+            case "add" -> {
+                if (arg == null || arg.isBlank()) {
+                    throw new IllegalArgumentException("add needs the todo's text");
+                }
+                ArrayNode next = now.deepCopy();
+                next.addObject().put("text", arg.strip()).put("status", "pending");
+                now = next;
+                what = "added \"" + arg.strip() + "\"";
+            }
+            case "done", "remove" -> {
+                int n;
+                try {
+                    n = Integer.parseInt(arg == null ? "" : arg.strip());
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException(action + " needs the item's number, 1 to " + now.size());
+                }
+                if (n < 1 || n > now.size()) {
+                    throw new IllegalArgumentException(now.isEmpty() ? agent + " has no todo list" : "no item " + n + "; the list has 1 to " + now.size());
+                }
+                String text = now.get(n - 1).path("text").asText();
+                if (action.equals("done")) {
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) now.get(n - 1)).put("status", "done");
+                    what = "marked " + n + " \"" + text + "\" done";
+                } else {
+                    now.remove(n - 1);
+                    what = "removed " + n + " \"" + text + "\"";
+                }
+            }
+            default -> throw new IllegalArgumentException("the actions are add TEXT, done N and remove N");
+        }
+        set(agent, now, "user");
+        StringBuilder note = new StringBuilder("[The user changed your todo list: " + what + ". Keep this change when you update the list. It is now:");
+        int i = 1;
+        for (JsonNode item : now) {
+            note.append("\n").append(i++).append(". [").append(item.path("status").asText()).append("] ").append(item.path("text").asText());
+        }
+        addAgentNote(agent, note.append("]").toString());
+        return what;
+    }
+
     /** Spec 082: the session's mounts; null until the session sets it. */
     private volatile MountStore mountStore;
 
@@ -336,11 +407,17 @@ final class PlanState implements Planning {
             }
             out.addObject().put("text", text.strip()).put("status", status);
         }
-        lists.put(agent, out);
-        var e = Json.object();
-        e.set("items", out.deepCopy());
-        bus.publish(new Origin(agent, 0), "todo.updated", e);
+        set(agent, out, "agent");
         return Json.write(out);
+    }
+
+    /** Stores the list and says who changed it: the agent, or the user (spec 091). */
+    private void set(String agent, ArrayNode items, String by) {
+        lists.put(agent, items);
+        var e = Json.object();
+        e.set("items", items.deepCopy());
+        e.put("by", by);
+        bus.publish(new Origin(agent, 0), "todo.updated", e);
     }
 
     /** {@code /clear} (spec 064): the agent's todo list belonged to the cleared conversation. */
@@ -348,6 +425,7 @@ final class PlanState implements Planning {
         if (lists.remove(agent) != null) {
             var e = Json.object();
             e.set("items", Json.array());
+            e.put("by", "user");
             bus.publish(new Origin(agent, 0), "todo.updated", e);
         }
     }

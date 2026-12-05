@@ -518,6 +518,11 @@ final class SubagentRunner implements Subagents {
             }
             AgentLoop loop = new AgentLoop(provider, isolate, services, bus, turns, system, run.maxSteps, parent.resultChars());
             loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
+            // Spec 091: the user's changes to this subagent's todo list reach it with its next result, or its next turn.
+            if (services.planning() instanceof PlanState ps) {
+                loop.useStepNotes(() -> ps.drainAgentNotes(run.name));
+                loop.useNotes(() -> ps.drainAgentNotes(run.name));
+            }
             if (services.hooks() instanceof AgentLoop.StopHook stop) {
                 loop.useStopHook(stop);
             }

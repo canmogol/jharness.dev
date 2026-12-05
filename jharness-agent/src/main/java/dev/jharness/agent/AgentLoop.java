@@ -147,6 +147,18 @@ public final class AgentLoop {
         notes = n;
     }
 
+    /** Spec 091: notes the user sends during a turn, added to the next code result; each is sent once. */
+    private java.util.function.Supplier<String> stepNotes = () -> "";
+
+    void useStepNotes(java.util.function.Supplier<String> n) {
+        stepNotes = n;
+    }
+
+    private String withStepNotes(String result) {
+        String n = stepNotes.get();
+        return n.isEmpty() ? result : result + "\n\n" + n;
+    }
+
     /** Spec 039: whether and when to compact by itself. */
     public void useCompaction(boolean auto, double at) {
         autoCompact = auto;
@@ -572,10 +584,10 @@ public final class AgentLoop {
             }
             bus.publish(turns.get(), "loop.result", result);
             if (interrupted) {
-                conversation.add(ChatMessage.user(RESULT_PREFIX + "The user stopped this code with Esc."));
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc.")));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            conversation.add(ChatMessage.user(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored)));
+            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored))));
         }
     }
 

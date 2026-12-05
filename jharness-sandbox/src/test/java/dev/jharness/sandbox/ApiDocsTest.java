@@ -17,7 +17,7 @@ class ApiDocsTest {
     @TempDir
     Path tmp;
 
-    static final List<String> HELP_ONLY = List.of("ReadBytesOptions", "ReadBytesRequest", "BytesJson", "ToolsJson", "CustomAgentsJson",
+    static final List<String> HELP_ONLY = List.of("ReadBytesOptions", "ReadBytesRequest", "BytesJson", "ProcessesJson", "ProcessOutputJson", "ToolsJson", "CustomAgentsJson",
             "AgentRequest", "AgentRef", "AgentResultJson", "McpResultJson", "CommandsJson", "CommandRef", "CommandRequest", "CommandResultJson",
             "FunctionsJson", "FunctionRef", "FunctionRequest", "FunctionResultJson", "AgentEvent");
 
@@ -37,7 +37,7 @@ class ApiDocsTest {
         }
         assertTrue(p.contains("interface SpawnRequest"), "the common types stay");
         assertTrue(p.length() < AgentIsolate.apiDeclaration().length() * 4 / 5, "at least a fifth shorter: " + p.length());
-        assertEquals(37, d.methods().size());
+        assertEquals(40, d.methods().size());
     }
 
     /** AC-02: a method comes with its doc, its signature and every type it uses, also the types those use. */
