@@ -155,6 +155,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] A question takes the prompt however late the prompt starts reading; CI runs once per change (D-117, spec 084)
 - [x] The status line's context size follows `/model` at once (D-118, spec 085)
 - [x] A smaller system prompt: rarely used types and the user's guide behind `api.help` (D-119, spec 086)
+- [x] Command help with an "Actions:" section and headings; a download's progress redrawn in place (D-120, spec 087)
 - Possibly: an api that returns objects instead of JSON strings, so calls chain without `JSON.parse` (D-005, D-112)
 - Richer summaries for the reviewer: paths for `git add`, `commit` and `restore`, the whole MCP input, and possibly a short diff, each measured on new cases (D-110)
 - Possibly: a GPU kernel for the local reviewer (Metal on macOS, CUDA or Vulkan on Linux), if a slower CPU misses the timeout; ModelJars 0.1.81 has none (D-108, spec 075 plan)
