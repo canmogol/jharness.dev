@@ -21,16 +21,25 @@ import picocli.CommandLine.ParentCommand;
  * {@code check} finds a broken file; 2 for a bad argument.
  */
 @Command(name = "tools", mixinStandardHelpOptions = true,
-        description = {"List, show, check or reset the tool definitions in ~/.jharness/tools/ and the project's .jharness/tools/.",
-                "list (default): each tool, where it comes from and whether it runs here.",
-                "show NAME: the definition in use. check: validate every file. reset [NAME]: write the shipped default again."})
-final class ToolsCommand implements Callable<Integer> {
+        description = {"List, show, check or reset the tool definitions.",
+                "They are kept in ~/.jharness/tools/ and in the project's .jharness/tools/."})
+final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
+
+    /** The help's actions (spec 087). */
+    static final List<String[]> ACTIONS = List.of(
+            new String[] {"list", "Each tool, where it comes from and whether it runs here. The default."},
+            new String[] {"show NAME", "The tool's definition in use."},
+            new String[] {"check", "Check every tool file and say what is wrong."},
+            new String[] {"reset [NAME]", "Write the shipped definition again: of NAME, or of every shipped tool."});
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..2", paramLabel = "ACTION", description = "list, show NAME, check or reset [NAME]")
-    List<String> action = List.of();
+    @Parameters(index = "0", arity = "0..1", paramLabel = "ACTION", description = "list, show, check or reset")
+    String verb = "list";
+
+    @Parameters(index = "1", arity = "0..1", paramLabel = "NAME", description = "The tool to show or reset.")
+    String arg;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
     Path cwd;
@@ -39,14 +48,17 @@ final class ToolsCommand implements Callable<Integer> {
     Path home;
 
     @Override
+    public List<String[]> actions() {
+        return ACTIONS;
+    }
+
+    @Override
     public Integer call() {
         PrintStream out = parent.out;
         PrintStream err = parent.err;
         Path h = home != null ? home : parent.home != null ? parent.home : Path.of(System.getProperty("user.home"));
         Path c = cwd != null ? cwd : parent.cwd;
         Path ws = (c != null ? c : Path.of("")).toAbsolutePath().normalize();
-        String verb = action.isEmpty() ? "list" : action.getFirst();
-        String arg = action.size() > 1 ? action.get(1) : null;
         List<Path> seeded = ToolDefinitions.seed(h);
         if (!seeded.isEmpty()) {
             out.println("Wrote the shipped tools to " + TerminalSafe.escape(ToolDefinitions.userFolder(h).toString()) + ".");
@@ -88,7 +100,7 @@ final class ToolsCommand implements Callable<Integer> {
                 return 0;
             }
             case "show" -> {
-                if (arg == null || action.size() > 2) {
+                if (arg == null) {
                     return usage(err);
                 }
                 ToolDefinitions t = ToolDefinitions.load(h, ws, trusted);
@@ -130,9 +142,6 @@ final class ToolsCommand implements Callable<Integer> {
                 return broken == 0 ? 0 : 1;
             }
             case "reset" -> {
-                if (action.size() > 2) {
-                    return usage(err);
-                }
                 List<String> names = arg == null ? ToolDefinitions.DEFAULTS : List.of(arg);
                 for (String n : names) {
                     if (!ToolDefinitions.DEFAULTS.contains(n)) {

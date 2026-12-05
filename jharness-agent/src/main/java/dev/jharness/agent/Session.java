@@ -678,14 +678,20 @@ public final class Session implements AutoCloseable {
     /** Spec 081: one kind of extension for {@code /extensions}: name, description and where, then what didn't load. */
     public record Extensions(List<List<String>> rows, List<String> errors) {}
 
-    /** Spec 081: the rows of {@code /extensions KIND}: agents, commands, functions, hooks or mcp. */
+    /**
+     * Spec 081: the rows of {@code /extensions KIND}: agents, commands, functions, hooks or mcp. Agents have four columns
+     * (name, description, model, where; spec 088), the others three.
+     */
     public Extensions extensions(String kind) {
         List<List<String>> rows = new java.util.ArrayList<>();
         List<String> errors = new java.util.ArrayList<>();
         switch (kind) {
             case "agents" -> {
                 String current = agent == null ? null : agent.name();
-                rows.add(List.of("default", "the built-in agent", current == null ? "built in, running now" : "built in"));
+                // Spec 088: the model each one runs on; one without its own runs on the session's.
+                String inherited = profile == null ? "the session's" : "the session's (" + profile + ")";
+                rows.add(List.of("default", "the built-in agent", profile == null ? "the session's" : profile,
+                        current == null ? "built in, running now" : "built in"));
                 for (AgentDefinition.Found f : AgentDefinition.find(home, workspace.root(), trusted)) {
                     if (f.ignored()) {
                         errors.add(f.name() + " (project): ignored, the project isn't trusted");
@@ -693,7 +699,8 @@ public final class Session implements AutoCloseable {
                     }
                     try {
                         AgentDefinition d = AgentDefinition.read(f);
-                        rows.add(List.of(d.name(), d.description(), f.source() + (d.name().equals(current) ? ", running now" : "")));
+                        rows.add(List.of(d.name(), d.description(), d.model() != null ? d.model() : inherited,
+                                f.source() + (d.name().equals(current) ? ", running now" : "")));
                     } catch (ConfigException e) {
                         errors.add(f.name() + " (" + f.source() + "): " + e.getMessage());
                     }

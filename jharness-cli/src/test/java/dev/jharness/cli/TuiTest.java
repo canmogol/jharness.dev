@@ -624,7 +624,7 @@ class TuiTest {
         assertEquals("Say hello to Bob.", replay[0].requests().getFirst().messages().getFirst().content());
         assertTrue(sc.contains("count: 3"), sc);
         assertTrue(sc.matches("(?s).*/c-greet +say hello to someone.*"), sc);
-        assertTrue(sc.contains("Commands (type /c-NAME):"), sc);
+        assertTrue(sc.contains("Commands · type /c-NAME"), sc);
         assertTrue(sc.contains("Your commands:"), sc);
         assertTrue(sc.contains("Unknown command /greet"), "without the prefix it isn't a command: " + sc);
         assertTrue(sc.contains("Unknown command /c-nope"), sc);
@@ -1231,6 +1231,8 @@ class TuiTest {
         Path home = tmp.resolve("home13");
         Path d = Files.createDirectories(home.resolve(".jharness/agents/reviewer"));
         Files.writeString(d.resolve("agent.json"), "{\"description\":\"reviews\"}");
+        Path t = Files.createDirectories(home.resolve(".jharness/agents/tester"));
+        Files.writeString(t.resolve("agent.json"), "{\"description\":\"runs the tests\", \"model\": \"fast\"}");
         Tui tui = new Tui(terminal("/extensions agents\n/exit\n"), null);
         var reviewer = dev.jharness.agent.AgentDefinition.resolve(home, ws, false, "reviewer");
         try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).agent(reviewer),
@@ -1239,7 +1241,12 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("· agent reviewer ·"), sc);
-        assertTrue(sc.contains("| default  | the built-in agent | built in") && sc.contains("| reviewer | reviews") && sc.contains("user, running now"), sc);
+        assertTrue(sc.matches("(?s).*\\| default  \\| the built-in agent +\\| the session's \\| built in .*"), sc);
+        assertTrue(sc.matches("(?s).*\\| reviewer \\| reviews +\\| the session's \\| user, running now \\|.*"), sc);
+        // Spec 088: the model column, and a blank line before the heading.
+        assertTrue(sc.matches("(?s).*\\| Agent    \\| Description +\\| Model +\\| Where +\\|.*"), sc);
+        assertTrue(sc.matches("(?s).*\\| tester   \\| runs the tests +\\| fast +\\| user +\\|.*"), sc);
+        assertTrue(sc.matches("(?s).*/extensions agents\r?\n\r?\nCustom agents · start one with jharness --agent NAME, or /a-NAME TASK\n\\| Agent .*"), sc);
     }
 
     /** Spec 079, AC-06: /extensions functions lists the agent's functions and the files that didn't load. */
@@ -1256,12 +1263,12 @@ class TuiTest {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Functions (the agent's code calls fn.NAME):"), sc);
-        assertTrue(sc.contains("| Function       | Description                  | File                           |"), sc);
-        assertTrue(sc.contains("| fn.files(glob) | The files that match a glob. | ~/.jharness/functions/files.js |"), sc);
+        assertTrue(sc.contains("Functions · the agent's code calls fn.NAME"), sc);
+        assertTrue(sc.matches("(?s).*\\| Function       \\| Description +\\| File                           \\|.*"), sc);
+        assertTrue(sc.matches("(?s).*\\| fn.files\\(glob\\) \\| The files that match a glob. +\\| ~/.jharness/functions/files.js \\|.*"), sc);
         assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
         assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|hooks|mcp]"), sc);
-        assertFalse(sc.contains("Hooks:"), "one kind only: " + sc);
+        assertFalse(sc.contains("Hooks ·"), "one kind only: " + sc);
     }
 
     /** Spec 081: /extensions KIND NAME shows one extension whole, each file as a code block /copy can take; Tab offers the names. */

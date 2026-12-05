@@ -35,16 +35,23 @@ import picocli.CommandLine.ParentCommand;
  * Exit codes: 0; 1 when a download fails; 2 for a bad argument or a refused question.
  */
 @Command(name = "models", mixinStandardHelpOptions = true,
-        description = {"List, download or remove the local models in ~/.cache/jharness/models/.",
-                "list (default): each model, its size and license, and whether it is downloaded.",
-                "pull NAME: download it, after asking (--yes skips the question). remove NAME: delete it."})
-final class ModelsCommand implements Callable<Integer> {
+        description = {"List, download or remove the local models.", "They are kept in ~/.cache/jharness/models/."})
+final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
+
+    /** The help's actions (spec 087). */
+    static final List<String[]> ACTIONS = List.of(
+            new String[] {"list", "Each model, its size and license, and whether it is downloaded. The default."},
+            new String[] {"pull NAME", "Download the model, after asking; --yes skips the question."},
+            new String[] {"remove NAME", "Delete the model."});
 
     @ParentCommand
     Main parent;
 
-    @Parameters(arity = "0..2", paramLabel = "ACTION", description = "list, pull NAME or remove NAME")
-    List<String> action = List.of();
+    @Parameters(index = "0", arity = "0..1", paramLabel = "ACTION", description = "list, pull or remove")
+    String verb = "list";
+
+    @Parameters(index = "1", arity = "0..1", paramLabel = "NAME", description = "The model to pull or remove.")
+    String name;
 
     @Option(names = "--yes", description = "Download without asking.")
     boolean yes;
@@ -56,13 +63,16 @@ final class ModelsCommand implements Callable<Integer> {
     String url;
 
     @Override
+    public List<String[]> actions() {
+        return ACTIONS;
+    }
+
+    @Override
     public Integer call() {
         PrintStream out = parent.out;
         PrintStream err = parent.err;
         Path h = home != null ? home : parent.home != null ? parent.home : Path.of(System.getProperty("user.home"));
         ModelStore store = new ModelStore(ModelStore.folder(h));
-        String verb = action.isEmpty() ? "list" : action.getFirst();
-        String name = action.size() > 1 ? action.get(1) : null;
         switch (verb) {
             case "list" -> {
                 if (name != null) {
@@ -132,6 +142,7 @@ final class ModelsCommand implements Callable<Integer> {
         String id = EventBus.newSessionId();
         EventBus bus = new EventBus(id);
         Origin o = Origin.main(0);
+        Progress progress = new Progress(parent.rawErr, onTerminal(), m.bytes());
         try (SessionLog log = SessionLog.open(h, java.nio.file.Files.createDirectories(store.folder()), id)) {
             bus.subscribe(log);
             bus.publish(o, "session.started", Json.object().put("workspace", store.folder().toString()));
@@ -144,16 +155,8 @@ final class ModelsCommand implements Callable<Integer> {
                     Prompter.none(), bus, () -> o, rulesPath);
             try {
                 HttpClients.useProxy(proxy.address(), proxy.credentials());
-                long[] shown = {-1};
-                Path p = store.pull(m, HttpClients.create(), bus, o, b -> {
-                    long mb = b / 1_000_000;
-                    if (mb / 25 != shown[0]) {
-                        shown[0] = mb / 25;
-                        err.print("\r  " + mb + " of " + m.bytes() / 1_000_000 + " MB");
-                        err.flush();
-                    }
-                });
-                err.println();
+                Path p = store.pull(m, HttpClients.create(), bus, o, progress::update);
+                progress.done();
                 out.println("Downloaded " + m.name() + " to " + p + ".");
                 out.println("Turn on the local reviewer in ~/.jharness/settings.json: \"reviewer\": {\"enabled\": true, \"model\": \"local\"}");
                 return 0;
@@ -162,7 +165,7 @@ final class ModelsCommand implements Callable<Integer> {
                 proxy.close();
             }
         } catch (IOException | ConfigException | RuntimeException e) {
-            err.println();
+            progress.done();
             err.println("jharness models: " + m.name() + " was not downloaded: " + e.getMessage());
             return 1;
         }
@@ -211,6 +214,15 @@ final class ModelsCommand implements Callable<Integer> {
         } catch (IOException e) {
             return null;
         }
+    }
+
+    /** Whether the progress line can redraw itself: a test's terminal, or the system's. */
+    private boolean onTerminal() {
+        if (parent.terminal != null) {
+            return true;
+        }
+        java.io.Console console = System.console();
+        return console != null && console.isTerminal();
     }
 
     private static LocalModel withUrl(LocalModel m, String url) {

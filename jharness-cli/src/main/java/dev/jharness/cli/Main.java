@@ -95,6 +95,8 @@ public final class Main implements Callable<Integer> {
     PrintStream err = System.err;
     /** Spec 073: standard output without escaping, for lines whose every part is already escaped (colored log lines). */
     PrintStream rawOut = System.out;
+    /** Spec 087: standard error without escaping, for a download's progress line, which redraws itself with a carriage return. */
+    PrintStream rawErr = System.err;
     /** Spec 073: whether {@code jharness log} and {@code jharness view} color their lines: a terminal, and no {@code NO_COLOR}. */
     boolean color;
     /** Tests set a terminal on streams; null means the system terminal. */
@@ -190,6 +192,7 @@ public final class Main implements Callable<Integer> {
         java.io.PrintStream rawOut = m.out;
         java.io.PrintStream rawErr = m.err;
         m.rawOut = rawOut;
+        m.rawErr = rawErr;
         m.color = helpAnsi(env, ansi).enabled();
         // Model text, file text and exception messages reach the terminal escaped (spec 022).
         m.out = TerminalSafe.stream(m.out);
@@ -204,6 +207,7 @@ public final class Main implements Callable<Integer> {
         cl.setOut(new java.io.PrintWriter(rawOut, true));
         cl.setErr(new java.io.PrintWriter(rawErr, true));
         cl.setColorScheme(CommandLine.Help.defaultColorScheme(helpAnsi(env, ansi)));
+        HelpLayout.apply(cl);
         cl.setParameterExceptionHandler((ex, a) -> {
             CommandLine c = ex.getCommandLine();
             java.io.PrintWriter w = c.getErr();

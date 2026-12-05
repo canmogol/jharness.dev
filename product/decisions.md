@@ -130,6 +130,8 @@ Last updated: 2026-12-05
 | D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted |
 | D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 | D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
+| D-120 | Command help in sections with headings, actions one per line; a download's progress is one line redrawn in place on a terminal | Accepted |
+| D-121 | `/extensions`: a blank line and a heading per kind, every table as wide as the terminal, and a Model column for custom agents | Accepted |
 | D-122 | Tab after `/mount` offers folders (the project's neighbours, `~/`, `/`, then each one's subfolders); Tab offers only what starts with the typed text | Accepted |
 
 ---
@@ -2129,6 +2131,37 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Source.** Suggested; the user accepted the recommended changes, 2026-12-04. Specifying 086-smaller-prompt. Follows D-005, D-007; changes D-096.
 ---
 
+## D-120 — Clearer command help and download progress
+
+**Decision.** Spec 087.
+
+- **Sections.** Every command's help: the usage, a blank line, the description, then "Arguments:", "Actions:", "Options:" and "Commands:", each after a blank line. A command's first description line is one short sentence, since `jharness --help` lists it.
+- **Actions.** A command whose first argument picks what it does (`models`, `tools`) lists its actions in place of the argument list, one per line, as picocli lists commands: `pull NAME` and what it does.
+- **No split words.** Help lines fit 80 columns, and texts are worded so picocli's wrapping never splits a path, file name or option; a test checks every word with a dot, slash or dash.
+- **Progress.** A download's progress goes to the unescaped standard error, since it is only numbers: one line redrawn in place on a terminal, a line per tenth elsewhere.
+
+**Why.** "The list, pull, and remove are the subcommands of models, but they are not very clear" and "Maybe we can update the progress value in place?" (user, 2026-12-05). The escaping stream turned the carriage return into nothing, so the progress ran on in one line.
+
+**Rejected.** Picocli subcommands for each action (`jharness models pull`'s own `--help`): more classes for three verbs, and `models` alone must still list. A progress bar: the numbers say the same in less width.
+
+**Source.** User, 2026-12-05. Specifying 087-command-help. Follows D-060, D-108.
+---
+
+## D-121 — Readable /extensions
+
+**Decision.** Spec 088.
+
+- **Width.** Every table spans the terminal, one column short: the description takes the room the others leave, and is still cut with "…" when there isn't enough (D-114).
+- **Model.** The custom agents table has a Model column: the agent's own profile, or "the session's (NAME)" when it has none and runs on the session's.
+- **Headings.** Each kind starts after a blank line with its name as a heading, bold blue like Markdown headings, and how it is used after it, dim.
+
+**Why.** "Let's make the width of these tables the same with the width of the terminal", "add a model column", "add an empty line before" each kind (user, 2026-12-05). Tables of different widths, run together, were hard to scan.
+
+**Rejected.** Wrapping long descriptions over several lines: one row per line keeps the table scannable, and `/extensions KIND NAME` shows the whole text.
+
+**Source.** User, 2026-12-05. Specifying 088-extensions-tables. Follows D-113, D-114.
+---
+
 ## D-122 — Folders for /mount, and Tab that doesn't guess
 
 **Decision.** Spec 089.
@@ -2279,6 +2312,8 @@ Questions raised during design, the answers given, and why each mattered.
 | Q128 | Why did a live TUI test time out on macOS, and why were macOS CI jobs cancelled? | The question gave up waking the prompt after 500 ms, so on a slow runner it waited for Enter; it now keeps trying. GitHub had no macOS runner within 15 minutes for one of two runs of the same commit; CI now runs once per change | A flaky test and red runs with no logs | D-117 |
 | Q129 | Why did the status line keep the old context size after `/model`? | The switch event didn't carry the window; it does now, and the line follows it at once | The line showed 144K for a 200K model until the next turn | D-118 |
 | Q130 | Can the system prompt stop growing with every api method? | Rarely used types and the user's guide moved behind `api.help(name)`; the prompt is 27% shorter, and input tokens on the eval 31% fewer | Every session paid for the whole api reference, and local models read it before each first word | D-119 |
+| Q131 | Can command help list actions one per line, and can a download's progress update in place? | Yes: help in headed sections with an "Actions:" list, and the progress line redrawn on a terminal, a line per tenth elsewhere | `jharness models --help` ran its actions into one paragraph, and the download printed `0 of 449 MB  25 of 449 MB …` on one line | D-120 |
+| Q132 | Can `/extensions` read more easily? | Yes: a blank line and a heading per kind, tables as wide as the terminal, and each custom agent's model | Tables of different widths ran together, and the agents didn't say which model they use | D-121 |
 | Q133 | Can Tab help type a folder for `/mount`, and why did `/.` list every command? | Tab offers folders next to the project, in `~/` and in `/`, going on into each; `/.` came from JLine's typo matching, now off | A mount needed a whole absolute path typed by hand; `/.` showed an unexplained list | D-122 |
 
 ---
