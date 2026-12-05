@@ -1,6 +1,17 @@
 # Changelog
 
-<!-- last-commit: 4cf6303292ea05007fd04a00e226c78d0d468788 -->
+<!-- last-commit: eda317287d1947b6bae777a6fcaa2cec2f3773e4 -->
+
+## 2026-12-05 · 086 A smaller system prompt
+
+- The system prompt is about a quarter shorter: 23,345 characters instead of 32,150, and the first cache write of a session drops from about 14.5K to 11.0K tokens. An eval run used 31% fewer input tokens.
+- 18 rarely used types (bytes, tools, agents, MCP, commands and functions results) and the guide to JHarness's commands and options leave the prompt. One comment in the prompt names them.
+- New `api.help(NAME)`: a method or type in full, with every type it uses; `api.help("jharness")` gives the commands, options and settings the user types. It only reads, is never asked about, and every agent may call it.
+- Decision: a smaller system prompt; the guide is read on demand instead of sent every turn, reversing part of D-096 (D-119, Q130).
+
+## 2026-12-05 · v0.0.2
+
+- v0.0.2, a second preview, is released with specs 063 to 085. `docs/releases/v0.0.2.md` lists what's new.
 
 ## 2026-12-04 · 085 The context window follows /model
 
