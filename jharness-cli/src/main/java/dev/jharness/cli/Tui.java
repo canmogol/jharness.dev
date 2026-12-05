@@ -66,7 +66,8 @@ final class Tui {
               /stop NAME|all  stop a running background subagent, or all of them
               /switch NAME    talk to a subagent: your messages and its questions go to it (/switch main goes back)
               /thinking       show or hide the model's thinking
-              /todos          show the agent's todo list
+              /todos [AGENT]  show an agent's todo list (default: the one you talk to)
+              /todos [AGENT] add TEXT|done N|remove N   change it; the agent is told
               /undo           undo the last turn's file changes and remove it from the conversation
               /unmount PATH   remove a read-only mount now and from the settings that hold it
               /usage          show this session's tokens and cost, for each agent
@@ -259,6 +260,18 @@ final class Tui {
             }
             case "/mode" -> {
                 return n == 0 ? MODES : List.of();
+            }
+            case "/todos" -> {
+                // Spec 091: an agent, then an action.
+                if (n == 0) {
+                    List<String> c = new java.util.ArrayList<>(List.of("main"));
+                    if (s != null) {
+                        s.subagents().forEach(a -> c.add(a.name()));
+                    }
+                    c.addAll(TODO_ACTIONS);
+                    return c;
+                }
+                return n == 1 && !TODO_ACTIONS.contains(before.getFirst()) ? TODO_ACTIONS : List.of();
             }
             case "/unmount" -> {
                 return n == 0 && s != null && s.mounts() != null ? s.mounts().list().stream().map(m -> m.path().toString()).toList() : List.of();
@@ -1586,14 +1599,7 @@ final class Tui {
                 }
             }
             case "/network" -> network(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/todos" -> {
-                String who = talking == null ? "main" : talking;
-                List<String[]> items = session.todos(who);
-                if (items.isEmpty()) {
-                    out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
-                }
-                todoLines(items).forEach(l -> raw.println(l));
-            }
+            case "/todos" -> todos(session, parts.length > 1 ? parts[1].strip() : "");
             case "/copy" -> copy(parts.length > 1 ? parts[1].strip() : "");
             case "/thinking" -> {
                 showThinking = !showThinking;
@@ -1814,6 +1820,46 @@ final class Tui {
                     "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
             new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
                     "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"));
+
+    static final List<String> TODO_ACTIONS = List.of("add", "done", "remove");
+
+    /**
+     * {@code /todos [AGENT] [add TEXT | done N | remove N]} (spec 091): shows an agent's todo list, by default the one the
+     * user talks to; with an action, changes it and tells the agent.
+     */
+    private void todos(Session session, String arg) {
+        String[] w = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
+        String who = talking == null ? "main" : talking;
+        String rest = arg;
+        if (w.length > 0 && !TODO_ACTIONS.contains(w[0])) {
+            who = w[0];
+            rest = w.length > 1 ? w[1] : "";
+        }
+        if (!rest.isEmpty()) {
+            String[] a = rest.split("\\s+", 2);
+            try {
+                String what = session.changeTodos(who, a[0], a.length > 1 ? a[1] : null);
+                out.println("Changed " + who + "'s todo list: " + what + ". " + (who.equals("main") ? "The agent" : who) + " is told.");
+            } catch (IllegalArgumentException e) {
+                out.println("/todos: " + e.getMessage() + ". Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+                out.flush();
+                return;
+            }
+        }
+        String who0 = who;
+        if (rest.isEmpty() && !who.equals("main") && session.subagents().stream().noneMatch(s -> s.name().equals(who0))) {
+            out.println("/todos: no agent " + who + " in this session. Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+            out.flush();
+            return;
+        }
+        List<String[]> items = session.todos(who);
+        if (items.isEmpty()) {
+            out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
+        }
+        int[] n = {1};
+        todoLines(items).forEach(l -> raw.println(String.format("%3d.", n[0]++) + l));
+        out.flush();
+    }
 
     /**
      * {@code /extensions [KIND [NAME]]} (spec 069): each kind as a table (spec 081), the name in yellow, then what didn't load
