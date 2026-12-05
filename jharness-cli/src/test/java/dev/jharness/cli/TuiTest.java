@@ -655,6 +655,23 @@ class TuiTest {
         assertTrue(sc.contains("Approved, carrying it out."), sc);
     }
 
+    /** Spec 091: /todos adds, finishes and removes items, numbered, for main or a named agent. */
+    @Test
+    void todosChangeTheList() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws91"));
+        Tui tui = new Tui(terminal("/todos add read the code\n/todos main add fix it\n/todos done 1\n/todos remove 9\n/todos sub-9\n/todos\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home91"), ws, "{}", tui)) {
+            tui.run(session);
+            assertEquals(List.of("done read the code", "pending fix it"), session.todos("main").stream().map(i -> i[0] + " " + i[1]).toList());
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Changed main's todo list: added \"read the code\". The agent is told."), sc);
+        assertTrue(sc.contains("Changed main's todo list: marked 1 \"read the code\" done."), sc);
+        assertTrue(sc.contains("/todos: no item 9; the list has 1 to 2. Usage: /todos [AGENT] [add TEXT | done N | remove N]"), sc);
+        assertTrue(sc.contains("/todos: no agent sub-9 in this session."), sc);
+        assertTrue(sc.matches("(?s).*  1\\.  ✓ read the code\\R  2\\.  ☐ fix it.*"), sc);
+    }
+
     /** Spec 020 AC-06. */
     @Test
     void modelRetriesShowAsSteps() throws Exception {
