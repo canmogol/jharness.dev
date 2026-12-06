@@ -1,7 +1,9 @@
 // JHarness read-only session viewer (spec 048). Text is only ever set with textContent: event text can't become markup.
 "use strict";
 (function () {
-  const token = new URLSearchParams(location.search).get("t") || "";
+  // The token the server put in this script's address: the one in the page's address, or, for a paired browser (spec 100),
+  // the control token, as its address has none.
+  const token = new URL(document.getElementById("js").src).searchParams.get("t") || "";
   const log = document.getElementById("log");
   const meta = document.getElementById("meta");
   const status = document.getElementById("status");

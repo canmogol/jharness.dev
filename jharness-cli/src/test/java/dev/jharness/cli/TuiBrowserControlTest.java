@@ -362,4 +362,59 @@ class TuiBrowserControlTest {
             assertTrue(sc.contains(n), n + " in " + sc);
         }
     }
+
+    /** Spec 100: with web.hosts, /view prints the remote links, a pairing link with its QR code and the tailscale command. */
+    @Test
+    void viewPrintsRemoteLinksAndPairs() throws Exception {
+        List<Integer> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        live("/view\r", shows("tailscale serve --bg"),
+                browser(() -> {
+                    String sc = screen();
+                    var m = java.util.regex.Pattern.compile("pair\\?c=([2-9A-Z]{4}-[2-9A-Z]{4})").matcher(sc);
+                    assertTrue(m.find(), sc);
+                    int port = tui[0].viewer().port();
+                    got.add(http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/pair?c=2222-2222")).build(),
+                            HttpResponse.BodyHandlers.ofString()).statusCode());
+                    got.add(http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/pair?c=" + m.group(1))).build(),
+                            HttpResponse.BodyHandlers.ofString()).statusCode());
+                }),
+                (BooleanSupplier) () -> got.size() == 2, shows("a browser paired through 127.0.0.1"), "/exit\r");
+        Path ws = Files.createDirectories(tmp.resolve("My Website"));
+        Path log;
+        try (Session s = Session.open(tmp.resolve("home-remote"), ws,
+                Settings.parse("{\"web\":{\"hosts\":[\"mac-mini.tail1a2b3.ts.net\"]}}", "t"),
+                Session.Access.prompter(tui[0].prompter()).trusted(true), (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            log = s.logPath();
+            tui[0].run(s);
+        }
+        assertEquals(List.of(403, 303), got);
+        String sc = screen();
+        int port = tui[0].viewer() == null ? -1 : tui[0].viewer().port();
+        assertTrue(sc.contains("Remote watch:   https://mac-mini.tail1a2b3.ts.net/my-website/?t="), "the path comes from the folder's name: " + sc);
+        assertTrue(sc.contains("Remote control: https://mac-mini.tail1a2b3.ts.net/my-website/?t="), sc);
+        assertTrue(sc.contains("Pair a phone or another computer") && sc.contains("https://mac-mini.tail1a2b3.ts.net/my-website/pair?c="), sc);
+        assertTrue(sc.contains("▀") || sc.contains("▄"), "a QR code in half blocks: " + sc);
+        assertTrue(sc.matches("(?s).*tailscale serve --bg --set-path /my-website http://127\\.0\\.0\\.1:[0-9]+.*"), sc);
+        assertTrue(sc.contains("set web.port"), "a random port is called out: " + sc);
+        assertTrue(sc.contains("▸ from the browser: a wrong pairing code from 127.0.0.1"), sc);
+        var acts = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("web.control"))
+                .map(e -> e.get("action").asText() + ":" + e.get("outcome").asText()).toList();
+        assertEquals(List.of("pair:refused", "pair:paired"), acts);
+    }
+
+    /** Spec 100: a fixed web.port that is taken says so, and the session goes on. */
+    @Test
+    void aTakenWebPortIsReported() throws Exception {
+        try (var taken = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            int port = taken.getLocalPort();
+            live("/view\r", shows("is in use"), "/exit\r");
+            try (Session s = Session.open(tmp.resolve("home-port"), Files.createDirectories(tmp.resolve("ws-port")),
+                    Settings.parse("{\"web\":{\"port\":" + port + "}}", "t"),
+                    Session.Access.prompter(tui[0].prompter()).trusted(true), (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+                tui[0].run(s);
+            }
+            assertTrue(screen().contains("port " + port + " (web.port) is in use"), screen());
+            assertNull(tui[0].viewer());
+        }
+    }
 }

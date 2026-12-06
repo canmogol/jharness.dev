@@ -1800,9 +1800,17 @@ final class Tui {
     private dev.jharness.web.SessionViewer viewer;
 
     private void view(Session session) {
+        var web = session.settings().web();
         if (viewer == null) {
+            // Spec 100: a fixed port keeps a tailscale serve mapping valid across runs; host names let other devices in.
+            dev.jharness.web.SessionViewer.Remote remote = web.remote()
+                    ? new dev.jharness.web.SessionViewer.Remote(web.hosts(), web.pathFor(folderName(session))) : null;
             try {
-                viewer = dev.jharness.web.SessionViewer.start(LiveFeed.of(session), 0, live ? new BrowserControl(session) : null);
+                viewer = dev.jharness.web.SessionViewer.start(LiveFeed.of(session), web.port(), live ? new BrowserControl(session) : null, remote);
+            } catch (java.net.BindException e) {
+                raw.println(styler.error("Can't start the viewer: port " + web.port() + " (web.port) is in use, maybe by another jharness."
+                        + " Give each project its own web.port in its .jharness/settings.json."));
+                return;
             } catch (IOException | RuntimeException e) {
                 raw.println(styler.error("Can't start the viewer: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
                 return;
@@ -1811,12 +1819,39 @@ final class Tui {
         // Spec 097: two links. The first only watches, so it can be shared; the second can also send messages, answer
         // questions, stop a turn and switch the mode.
         out.println("Watch:   " + viewer.url());
-        if (viewer.controlUrl() != null) {
-            out.println("Control: " + viewer.controlUrl());
-            out.println("On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does.");
-        } else {
+        if (viewer.controlUrl() == null) {
             out.println("Read-only, on this machine only; it stops when you quit.");
+            return;
         }
+        out.println("Control: " + viewer.controlUrl());
+        if (viewer.remote() == null) {
+            out.println("On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does.");
+            return;
+        }
+        // Spec 100: the same through Tailscale Serve, and a one-time code a phone scans to pair.
+        var remote = viewer.remote();
+        out.println("Remote watch:   " + viewer.remoteUrl());
+        out.println("Remote control: " + viewer.remoteControlUrl());
+        String code = viewer.newPairingCode();
+        String pair = viewer.pairUrl(code);
+        out.println("Pair a phone or another computer (once, within 10 minutes; /view makes a new code): " + pair);
+        out.flush();
+        // Its own colours, so it scans on a dark theme too; raw, as the escape codes are ours.
+        raw.print(dev.jharness.web.QrCode.of(pair).terminal(2, styler.color()));
+        raw.flush();
+        out.println("Tailscale serves it once you run, on this machine:");
+        out.println("  tailscale serve --bg --set-path " + remote.path() + " http://127.0.0.1:" + viewer.port());
+        if (web.port() == 0) {
+            out.println("The port changes each run: set web.port in .jharness/settings.json so that mapping keeps working.");
+        }
+        out.println("Only your tailnet reaches it, and it stops when you quit. Anyone with the control link or a paired browser can approve"
+                + " what the agent does.");
+    }
+
+    /** The workspace folder's name, for the default web path (spec 100). */
+    private static String folderName(Session session) {
+        java.nio.file.Path f = session.workspace().root().getFileName();
+        return f == null ? "jharness" : f.toString();
     }
 
     /** For tests (spec 097): the viewer {@code /view} started, or null. */
@@ -1867,6 +1902,15 @@ final class Tui {
 
         BrowserControl(Session session) {
             this.session = session;
+        }
+
+        /** Spec 100: a pairing try from a browser, noted in the terminal and logged. */
+        @Override
+        public void paired(String host, boolean ok, boolean voided) {
+            browserNote(ok ? "a browser paired through " + host + "; it can control this session until you quit"
+                    : voided ? "a wrong pairing code from " + host + "; that was the fifth, so the code is void (/view makes a new one)"
+                            : "a wrong pairing code from " + host);
+            logged("pair", ok ? "paired" : voided ? "voided" : "refused");
         }
 
         private void logged(String action, String outcome) {

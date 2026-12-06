@@ -18,7 +18,8 @@ JHarness is a terminal coding agent in one native executable. The model never ru
 12. [Sessions, logs and usage](#sessions-logs-and-usage)
 13. [Headless runs](#headless-runs)
 14. [Troubleshooting](#troubleshooting)
-15. [Settings reference](#settings-reference)
+15. [Remote access through Tailscale](#remote-access-through-tailscale)
+16. [Settings reference](#settings-reference)
 
 ## Install
 
@@ -282,7 +283,7 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
 
     `/copy`, `/mount`, `/network`, `/extensions`, `/follow`, `/view` and `/exit` stay in the terminal. The terminal notes each thing the browser does (`▸ from the browser: …`), a question is answered by whichever of the two answers first, and the log records `web.control`. Anyone with the control link can approve what the agent does, so keep it to yourself.
   - `jharness view` of a log, and `/view` on a terminal without raw keys, print the watch link only.
-  - It listens on `127.0.0.1` only and needs the token. From another machine, use an SSH port forward.
+  - It listens on `127.0.0.1` only and needs the token. From another device, use Tailscale (below) or an SSH port forward.
   - `jharness view` follows a running session until Ctrl-C and prints each event as `jharness log` does (`--quiet` prints only the address); `/view` stops when you quit.
 - **Usage.**
   - `/usage` shows this session's requests, tokens and cost for each agent.
@@ -334,6 +335,20 @@ jharness -p "/review src"                                      # slash commands 
 
 `jharness --debug` shows every event and the thinking, and prints stack traces on errors. To report a bug, attach the crash report or the output of `jharness log last --json` after reading it, since both can quote your files.
 
+## Remote access through Tailscale
+
+The browser view can be opened from your phone or another computer on your [tailnet](https://tailscale.com/kb/1136/tailnet) (spec 100). JHarness still listens on `127.0.0.1` only; Tailscale Serve brings the other devices to it over HTTPS.
+
+1. Turn on Serve and HTTPS for your tailnet in the Tailscale admin console, once.
+2. In `~/.jharness/settings.json`, name this machine: `"web": {"hosts": ["mac-mini.tail1a2b3.ts.net"]}` (`tailscale status` shows the name).
+3. In each project's `.jharness/settings.json`, give it its own port: `"web": {"port": 8765}`. Two projects on one machine need two ports. The path defaults to `/` and the folder's name; set `web.path` to choose it.
+4. Type `/view`. Besides the two local links, it prints:
+    - **Remote watch** and **Remote control**, such as `https://mac-mini.tail1a2b3.ts.net/my-website/?t=…`;
+    - **Pair a phone**: a link with a code such as `K7QM-2XPA`, and the same as a QR code. It works once, within 10 minutes; five wrong codes void it, and `/view` makes a new one. The phone gets a cookie for this session, so it opens the control page with no token in the address;
+    - the command to run once: `tailscale serve --bg --set-path /my-website http://127.0.0.1:8765`.
+
+Only devices on your tailnet reach it, and it stops when you quit. The terminal notes each pairing. A paired browser can do what the control link does, so pair only your own devices. `tailscale serve reset` removes the mapping.
+
 ## Settings reference
 
 Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/settings.json` is merged over it key by key, and `files.deny` lists are joined. Durations are written like `30s`, `10m` or `2h`; sizes like `256KB` or `512MB`.
@@ -348,6 +363,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `ui` | `events` (`none`, `steps`, `all`), `thinking` (`hide`, `show`), `statusLine` (true, false, or a list of `model`, `context`, `agent`, `mode`, `agents`, `cache`, `cost`, `turn`, `workspace`) | `steps`, `hide`, true |
 | `timeouts` | `process` and `processMax` (git and tools), `rg`, `http` and `httpMax`, `outputChars` (output returned to the model) | `2m`, `10m`, `60s`, `30s`, `2m`, 30,000 (at most 150,000) |
 | `processes` | `max` (background processes running at once; 0 turns them off), `outputChars` (output kept for each) | 4 (0–16), 200,000 (1,000–2,000,000) |
+| `web` | `port` (the browser view's port on `127.0.0.1`; 0 for any free one), `path` (where Tailscale serves it, such as `/my-website`), `hosts` (host names it answers besides `127.0.0.1`, such as `mac-mini.tail1a2b3.ts.net`; your settings only). See [Remote access](#remote-access-through-tailscale) | 0 (1024–65535), `/` and the folder's name, none |
 | `http` | `maxResponseBytes`, `maxChars`, `logHeaders`, `logBodies`, `redactSecrets` | 10 MiB (64 KiB–50 MiB), 200,000 (1,000–1,000,000), false, false, true |
 | `sandbox` | Limits for agent code per profile, `main` and `subagent`: `engine.MaxIsolateMemory`, `sandbox.MaxHeapMemory`, `sandbox.MaxCPUTime`, `sandbox.MaxASTDepth`, `sandbox.MaxOutputStreamSize`, `sandbox.MaxErrorStreamSize`, `wallClock`, `watchdog.engineCloseAfter`, `watchdog.failAfter`, `engine.MemoryProtection` | main 512MB, 256MB, 30s, 100, 256KB, 256KB, 15m, 10s, 30s, `off`; subagent memory 256MB and 128MB. A limit can be changed, never removed |
 | `git` | `credentials`: host to secret name. Your settings only | none |

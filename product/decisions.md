@@ -143,6 +143,7 @@ Last updated: 2026-12-06
 | D-130 | The viewer gets a control link next to the watch link: messages to the main agent, answers to questions, stop and mode (not auto, not commands), on `127.0.0.1` with a header token, `Origin` and JSON. Amends D-053 and D-083 | Accepted |
 | D-131 | The control link gets panels for agents, todos and background processes, a model list, and Last diff, Undo turn, Compact and Clear, through one `POST /control/act` with D-130's checks; undo is never forced; model, compact and clear wait for the turn | Accepted |
 | D-132 | The control link also talks to subagents, answers their held questions, runs `/c-` commands, rewinds (never forced) and turns on auto mode after a confirmation; the state never waits for a running turn. Amends D-130 and D-131 | Accepted |
+| D-133 | Remote access to the browser view through Tailscale Serve: the viewer stays on `127.0.0.1`, answers the host names in the user's `web.hosts` at their `https` origin, and pairs a device with a one-time code (QR) that gives a cookie for the control page. Amends D-083 | Accepted |
 
 ---
 
@@ -1422,7 +1423,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Decision.** D-053's viewer, as built (spec 048).
 
 - **Module and server.** `jharness-web` holds the server (`SessionViewer`, the JDK's `com.sun.net.httpserver`, which works in the native binary), the feed and a log tail. The architecture test allows its listening socket and no other; it opens no outbound connection, so Article V is unaffected.
-- **Where.** Bound to `127.0.0.1` on a free port (`--port` for `jharness view`). From another machine, an SSH port forward.
+- **Where.** Bound to `127.0.0.1` on a free port (`--port` for `jharness view`). From another machine, an SSH port forward, or Tailscale Serve (D-133: `web.port`, `web.hosts`, pairing).
 - **Access.** A 256-bit random token per viewer, in the address (`?t=`), compared in constant time, on every request, assets included. `Host` must be `127.0.0.1:PORT` or `localhost:PORT` (against DNS rebinding); an `Origin`, when sent, must be the same. Only `GET`; anything else is 405. At most 8 viewers at once.
 - **Headers.** A Content Security Policy that allows only the page's own script, style and event stream (`default-src 'none'`), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` (so the token doesn't leak), `nosniff`, `no-store`.
 - **Stream.** `/events` is Server-Sent Events of the same JSON lines as `--output stream-json` (D-082): what has happened so far, then each new event. A browser that falls 20,000 lines behind is disconnected; the backlog keeps the last 100,000 lines.
@@ -2354,6 +2355,24 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-133 — Remote access through Tailscale
+
+**Decision.** Spec 100. Amends D-083 (where the viewer is reached, and its Host check); the third step to a web UI equal to the TUI.
+
+- **Still loopback.** The viewer binds to `127.0.0.1` only. Tailscale Serve, which the user runs (`tailscale serve --bg --set-path PATH http://127.0.0.1:PORT`, printed by `/view`), brings their tailnet's devices to it over HTTPS. JHarness starts no Tailscale process. Not Funnel, not Cloudflare.
+- **Settings.** `web.port` (fixed, so the mapping survives restarts; one per project), `web.path` (by default `/` and the folder's name, so two projects share a host as `/a/` and `/b/`), `web.hosts` (the names it answers). Only the user's settings set `web.hosts`: a project could name a host it controls.
+- **Names and origins.** Tailscale keeps the browser's `Host` and `Origin`, so the viewer also accepts the listed names (`:443` or no port) and their `https://` origin. Everything else is refused as in D-083 and D-130.
+- **Pairing.** `/view` prints a one-time code (8 characters from 32, 40 bits), a link with it and the link as a QR code. It works once, for 10 minutes; 5 wrong tries void it; a new `/view` replaces it. The right code gives a cookie of its own (256 bits, named per port, `HttpOnly`, `SameSite=Strict`, `Secure` and the path on a remote name, 24 hours, at most 8). The cookie opens the page and the event stream as the control token does. Control requests still need the header token, which the page carries.
+- **Seen and logged.** The terminal notes each pairing try; each is `web.control` `pair`.
+
+**Why.** "Use Tailscale for Spec C. We won't use Cloudflare", and "I like the idea of generating a QR code or a short URL" (user, 2026-12-06), with paths such as `https://mac-mini.tail1a2b3.ts.net/my-website/` for two sessions on one machine. Tailscale gives HTTPS and keeps the session off the public internet; a scanned code saves typing a 43-character token on a phone.
+
+**Rejected.** Binding to the tailnet address (another listener, and no HTTPS). Funnel (public). The control token in a cookie that authorises control requests (a cookie rides along with forged requests). A short URL service (a third party would hold the link).
+
+**Source.** User, 2026-12-06 ("I think the Spec C design is OK"). Specifying 100-remote-view. Follows D-083, D-130.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2503,6 +2522,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q141 | Can the web UI do what the TUI does, and how is control kept safe? | Step by step: first a control link (messages, answers, stop, mode) beside a watch link, with a header token, `Origin` and JSON; then the other commands; then remote access over Tailscale | The viewer was read-only by decision | D-130 |
 | Q142 | Which TUI commands does the browser get next? | Panels for agents, todos and processes, the model list, and Last diff, Undo turn, Compact and Clear, through one action endpoint; subagent chat, `/rewind` and custom commands stay in the terminal | Spec A left the other commands for spec B | D-131 |
 | Q143 | Can the browser do what was still terminal-only: subagents, `/answer`, `/rewind`, `/c-` commands, auto mode? | Yes: held subagent questions answered in the page, a "to" list, a Commands panel, rewind and auto after a confirmation; terminal and setup commands stay in the terminal | Spec 098 left them out | D-132 |
+| Q144 | How is the browser view reached from a phone? | Tailscale Serve to the loopback viewer at a per-project path, with the host names in the user's settings and a one-time QR pairing code that gives a cookie for the control page | SSH port forwards were the only way | D-133 |
 
 ---
 
