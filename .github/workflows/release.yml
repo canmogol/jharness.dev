@@ -23,7 +23,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - id: v
         name: The tag matches the pom, and the release notes exist
-        run: echo "version=$(scripts/release-version.sh "$GITHUB_REF_NAME")" >> "$GITHUB_OUTPUT"
+        # An assignment, so a refused tag fails the step (bash -e); inside echo its exit status was lost.
+        run: |
+          version=$(scripts/release-version.sh "$GITHUB_REF_NAME")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
     name: build (${{ matrix.target }})
