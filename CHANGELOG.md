@@ -1,6 +1,17 @@
 # Changelog
 
-<!-- last-commit: c09e2d3f38ff0845e63cad20504f763923ca1ff6 -->
+<!-- last-commit: 85a63d114859e7434a6e4309f9c887e6a1801a6c -->
+
+## 2026-12-06 · v0.0.3
+
+- v0.0.3, a third preview, is released with specs 086 to 095. `docs/releases/v0.0.3.md` lists what's new. Its eval with Claude Sonnet 5.5 scored 6 of 6 in 14 steps (`docs/evals.md`).
+- The release workflow stops a tag that doesn't match the pom's version or has no release notes before it builds. Before, the check passed and the builds ran.
+
+## 2026-12-06 · 095 The same subagent names for /todos and /answer
+
+- Tab after `/todos` and `/answer` offers subagents by the names spec 094 gave them: the custom agent's name when it's unique, else `sub-N`.
+- `/todos code-reviewer` shows that subagent's list, as `/follow code-reviewer` does.
+- Decision: the same subagent names for /todos and /answer (D-128, Q139).
 
 ## 2026-12-06 · 094 One name per subagent in Tab
 
