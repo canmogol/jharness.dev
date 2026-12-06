@@ -799,6 +799,17 @@ class TuiTest {
         assertEquals("sub-1", Tui.subagentFor(List.of(reviewer), "code-reviewer", x -> {}), "the offered name still finds it");
     }
 
+    /** Spec 095: /answer and /todos offer the same names, and /todos takes a custom agent's name. */
+    @Test
+    void answerAndTodosOfferTheSameNames() {
+        var reviewer = new Session.Subagent("sub-1", "t", "code-reviewer", "m", true, "waiting", 1, 5, true, "ask");
+        var jack1 = new Session.Subagent("sub-2", "t", "jack", "m", true, "waiting", 1, 5, true, "ask");
+        var jack2 = new Session.Subagent("sub-3", "t", "jack", "m", true, "running", 1, 5, true, "ask");
+        var all = List.of(reviewer, jack1, jack2);
+        assertEquals(List.of("sub-2", "code-reviewer"), Tui.offered(all, List.of("sub-2", "sub-1")), "held, oldest first");
+        assertEquals(List.of("sub-9"), Tui.offered(all, List.of("sub-9")), "an unknown name stays");
+    }
+
     /** Spec 072: a custom agent's name means its subagent; two running at once must be named by sub-N. */
     @Test
     void anAgentsNameMeansItsSubagent() {
