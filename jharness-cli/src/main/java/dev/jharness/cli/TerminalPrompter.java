@@ -365,7 +365,10 @@ final class TerminalPrompter implements Prompter {
         String review = op.detail().path("review").path("reason").asText("");
         if (!review.isEmpty()) {
             // Spec 038: the reviewer turned an allow into this question; say why.
-            out.println(styler.dim("Reviewer: " + review));
+            // The style through raw, the reviewer model's words escaped (they could carry escape codes of their own).
+            out.flush();
+            raw.println(styler.dim("Reviewer: " + TerminalSafe.escape(review)));
+            raw.flush();
         }
         boolean config = op.kind() == Operation.Kind.CONFIG;
         if (config) {
