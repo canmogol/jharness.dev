@@ -86,6 +86,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-02 | 0.1.0-SNAPSHOT (spec 081) | Linux x86-64 | Not run: no viewer change | Same as macOS |
 | 2026-12-06 | 0.0.3 (release) | macOS 27.2.1 arm64 | Not run: the viewer didn't change since v0.0.2 | 80x24, 120x40 and 50x16 pass; the row of waiting questions passes |
 | 2026-12-06 | 0.0.3 (release) | Linux x86-64 | Not run: the viewer didn't change since v0.0.2 | Same as macOS |
+| 2026-12-06 | 0.1.0-SNAPSHOT (spec 097) | macOS 27.2.1 arm64 | The control link in Chromium and Playwright's WebKit: a message, the question with its diff, Once, the mode; no console errors or refused requests; the watch link shows no controls | Not run: no TUI layout change |
+| 2026-12-06 | 0.1.0-SNAPSHOT (spec 097) | Linux x86-64 | The same in Chromium, Firefox and WebKit. WebKit's screenshot injects a `<style>` the CSP blocks, as on 2026-11-26 | Not run: no TUI layout change |
 
 Notes:
 

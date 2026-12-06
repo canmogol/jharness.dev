@@ -208,6 +208,96 @@
     }
   }
 
+  // Spec 097: the control link adds a footer that sends messages, answers questions, stops a turn and switches the mode.
+  // Every request carries the control token in a header; the page never builds markup from the answers either.
+  const control = document.body.dataset.control === "1";
+  let refreshSoon = null;
+  if (control) {
+    document.getElementById("note").textContent = "Control link: this page can message the agent and answer its questions. Share the watch link instead.";
+    const panel = document.getElementById("control");
+    const questions = document.getElementById("questions");
+    const message = document.getElementById("message");
+    const sendBtn = document.getElementById("sendBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const modeSel = document.getElementById("mode");
+    const busyEl = document.getElementById("busy");
+    const ctlMsg = document.getElementById("ctlMsg");
+    panel.classList.remove("hidden");
+    document.body.classList.add("with-control");
+    let shown = "";
+
+    const say = (text, bad) => { ctlMsg.textContent = text || ""; ctlMsg.className = "status" + (bad ? " bad" : ""); };
+
+    function post(path, body) {
+      return fetch("control/" + path, {
+        method: "POST", cache: "no-store", credentials: "omit",
+        headers: { "Content-Type": "application/json", "X-JHarness-Token": token },
+        body: JSON.stringify(body || {})
+      }).then(r => r.json().catch(() => ({ ok: false, message: "HTTP " + r.status })))
+        .catch(() => ({ ok: false, message: "the session isn't reachable" }))
+        .then(res => { say(res.message, !res.ok); refresh(); return res; });
+    }
+
+    function question(q) {
+      const card = el("div", "question");
+      card.appendChild(el("div", "q-title", "Allow " + q.api + ": " + q.summary + "?"));
+      if (q.review) card.appendChild(el("div", "step ask", "Reviewer: " + q.review));
+      if (q.text) card.appendChild(el("pre", "", q.text));
+      if (q.diff) card.appendChild(diff(q.diff));
+      const row = el("div", "row");
+      const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always for this project", n: "No" };
+      for (const c of q.choices) {
+        const b = el("button", c === "n" ? "deny" : "", labels[c]);
+        b.type = "button";
+        b.onclick = () => { b.disabled = true; post("answer", { id: q.id, choice: c }); };
+        row.appendChild(b);
+      }
+      if (q.asking) row.appendChild(el("span", "status", "also asked in the terminal"));
+      card.appendChild(row);
+      return card;
+    }
+
+    function render(st) {
+      if (!st) return;
+      const key = JSON.stringify(st.questions.map(q => q.id));
+      if (key !== shown) {
+        shown = key;
+        questions.replaceChildren(...st.questions.map(question));
+      }
+      stopBtn.disabled = !st.busy;
+      busyEl.textContent = st.busy ? "working" + (st.queued ? ", " + st.queued + " queued" : "") : "idle";
+      const modes = st.modes.includes(st.mode) ? st.modes : st.modes.concat([st.mode]);
+      if (modeSel.options.length !== modes.length || modeSel.value !== st.mode) {
+        modeSel.replaceChildren(...modes.map(m => {
+          const o = el("option", "", st.modes.includes(m) ? m : m + " (set in the terminal)");
+          o.value = m;
+          o.disabled = !st.modes.includes(m);
+          return o;
+        }));
+        modeSel.value = st.mode;
+      }
+    }
+
+    function refresh() {
+      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token } })
+        .then(r => (r.ok ? r.json() : null)).then(render).catch(() => {});
+    }
+    refreshSoon = () => { if (!refreshSoon.t) refreshSoon.t = setTimeout(() => { refreshSoon.t = null; refresh(); }, 150); };
+
+    function send() {
+      const text = message.value.trim();
+      if (!text) return;
+      sendBtn.disabled = true;
+      post("send", { text }).then(res => { sendBtn.disabled = false; if (res.ok) message.value = ""; });
+    }
+    sendBtn.onclick = send;
+    message.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
+    stopBtn.onclick = () => post("stop");
+    modeSel.onchange = () => post("mode", { mode: modeSel.value });
+    refresh();
+    setInterval(refresh, 2000);
+  }
+
   const source = new EventSource("events?t=" + encodeURIComponent(token));
   source.onopen = () => { status.textContent = "live"; status.className = "status live"; };
   source.onerror = () => { status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
@@ -215,5 +305,6 @@
     let ev;
     try { ev = JSON.parse(m.data); } catch (e) { return; }
     show(ev);
+    if (refreshSoon) refreshSoon();
   };
 })();

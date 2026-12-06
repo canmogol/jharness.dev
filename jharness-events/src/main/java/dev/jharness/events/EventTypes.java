@@ -57,6 +57,7 @@ public final class EventTypes {
         HOST.put("subagent.wait_ended", List.of("outcome"));
         HOST.put("question.waiting", List.of("api", "summary"));
         HOST.put("question.wait_ended", List.of("api", "outcome"));
+        HOST.put("web.control", List.of("action", "outcome"));
         HOST.put("mcp.connected", List.of("server", "transport", "tools"));
         HOST.put("mcp.called", List.of("server", "tool", "isError"));
         HOST.put("context.compacted", List.of("by", "tokensBefore", "tokensAfter", "messagesBefore", "messagesAfter"));

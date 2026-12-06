@@ -271,7 +271,9 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
 - **The browser view.**
   - `jharness view [ID]`, or `/view` for the running session, prints an address such as `http://127.0.0.1:49731/?t=…`.
   - The page shows each turn's prompt, the streamed reply as Markdown, steps, approvals, diffs, subagents and, on request, the thinking and every event.
-  - It is read-only, listens on `127.0.0.1` only and needs the token. From another machine, use an SSH port forward.
+  - `/view` prints two links. **Watch** only shows the session; share it for a demo. **Control** also sends messages to the main agent (queued while a turn runs), answers its questions (once, always or no, with the diff), stops the running turn and switches between `ask`, `accept-edits` and `plan`. `auto` and slash commands stay in the terminal. The terminal notes each thing the browser does (`▸ from the browser: …`), a question is answered by whichever of the two answers first, and the log records `web.control`. Anyone with the control link can approve what the agent does, so keep it to yourself.
+  - `jharness view` of a log, and `/view` on a terminal without raw keys, print the watch link only.
+  - It listens on `127.0.0.1` only and needs the token. From another machine, use an SSH port forward.
   - `jharness view` follows a running session until Ctrl-C and prints each event as `jharness log` does (`--quiet` prints only the address); `/view` stops when you quit.
 - **Usage.**
   - `/usage` shows this session's requests, tokens and cost for each agent.

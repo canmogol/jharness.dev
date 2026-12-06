@@ -175,6 +175,132 @@ class SessionViewerTest {
         assertFalse(html.contains("<script>") || html.contains("onclick") || html.contains("http"), "no inline script or outside resource");
     }
 
+    /** Spec 097: a Control that records what it was asked. */
+    static final class Recorder implements Control {
+        final List<String> calls = new ArrayList<>();
+
+        @Override
+        public String state() {
+            return "{\"busy\":false,\"mode\":\"ask\",\"modes\":[\"ask\"],\"queued\":0,\"questions\":[]}";
+        }
+
+        @Override
+        public String send(String text) {
+            if (text.equals("busy")) {
+                throw new IllegalStateException("The session is ending.");
+            }
+            if (text.isBlank()) {
+                throw new IllegalArgumentException("Write a message first.");
+            }
+            calls.add("send " + text);
+            return "Sent.";
+        }
+
+        @Override
+        public String stop() {
+            calls.add("stop");
+            return "Stopping.";
+        }
+
+        @Override
+        public String answer(long id, String choice) {
+            calls.add("answer " + id + " " + choice);
+            return "Answered.";
+        }
+
+        @Override
+        public String mode(String mode) {
+            calls.add("mode " + mode);
+            return "The mode is " + mode + ".";
+        }
+    }
+
+    private HttpResponse<String> post(String path, String token, String origin, String type, String body) throws Exception {
+        var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + path)).timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) {
+            b.header("X-JHarness-Token", token);
+        }
+        if (origin != null) {
+            b.header("Origin", origin);
+        }
+        if (type != null) {
+            b.header("Content-Type", type);
+        }
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** Spec 097 AC-01: two links; the page shows controls only with the control token, and the watch link stays read-only. */
+    @Test
+    void theControlLinkIsSeparateFromTheWatchLink() throws Exception {
+        viewer = SessionViewer.start(new EventFeed(), 0);
+        assertNull(viewer.controlUrl(), "no Control, no control link");
+        assertEquals(404, http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/state"))
+                .header("X-JHarness-Token", viewer.token()).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+        viewer.close();
+
+        Recorder r = new Recorder();
+        viewer = SessionViewer.start(new EventFeed(), 0, r);
+        String w = viewer.token();
+        String c = viewer.controlToken();
+        assertNotEquals(w, c);
+        assertTrue(viewer.controlUrl().endsWith("/?t=" + c), viewer.controlUrl());
+        assertTrue(get("/?t=" + w).body().contains("data-control=\"\""), "the watch link is read-only");
+        String page = get("/?t=" + c).body();
+        assertTrue(page.contains("data-control=\"1\""), page);
+        assertTrue(page.contains("app.js?t=" + c), "its assets load with the token it was opened with");
+        assertEquals(200, get("/app.js?t=" + c).statusCode());
+        assertNull(viewer.refused("GET", "127.0.0.1:" + viewer.port(), null, URI.create("/events?t=" + c)), "the control link watches too");
+        String origin = "http://127.0.0.1:" + viewer.port();
+        var ok = post("/control/send", c, origin, "application/json", "{\"text\":\"fix the test\"}");
+        assertEquals(200, ok.statusCode(), ok.body());
+        assertEquals("{\"ok\":true,\"message\":\"Sent.\"}", ok.body());
+        assertEquals(200, post("/control/answer", c, origin, "application/json", "{\"id\":3,\"choice\":\"y\"}").statusCode());
+        assertEquals(200, post("/control/stop", c, origin, "application/json; charset=utf-8", "{}").statusCode());
+        assertEquals(200, post("/control/mode", c, "http://localhost:" + viewer.port(), "application/json", "{\"mode\":\"plan\"}").statusCode());
+        assertEquals(List.of("send fix the test", "answer 3 y", "stop", "mode plan"), r.calls);
+        var st = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/state")).header("X-JHarness-Token", c).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, st.statusCode());
+        assertTrue(st.body().contains("\"questions\":[]"), st.body());
+    }
+
+    /** Spec 097 AC-02: a control request needs the control token in the header, the viewer's Origin and a JSON body. */
+    @Test
+    void controlRequestsAreRefusedWithoutEveryCheck() throws Exception {
+        Recorder r = new Recorder();
+        viewer = SessionViewer.start(new EventFeed(), 0, r);
+        String w = viewer.token();
+        String c = viewer.controlToken();
+        String origin = "http://127.0.0.1:" + viewer.port();
+        String body = "{\"text\":\"x\"}";
+        assertEquals(403, post("/control/send", null, origin, "application/json", body).statusCode(), "no token");
+        assertEquals(403, post("/control/send", w, origin, "application/json", body).statusCode(), "the watch token can't control");
+        assertEquals(403, post("/control/send", c.substring(1) + "x", origin, "application/json", body).statusCode(), "wrong token");
+        assertEquals(403, post("/control/send?t=" + c, null, origin, "application/json", body).statusCode(), "not in the address");
+        assertEquals(403, post("/control/send", c, null, "application/json", body).statusCode(), "a POST needs its Origin");
+        assertEquals(403, post("/control/send", c, "http://evil.example", "application/json", body).statusCode(), "another site");
+        assertEquals(403, post("/control/send", c, "null", "application/json", body).statusCode(), "a sandboxed page");
+        assertEquals(415, post("/control/send", c, origin, "text/plain", body).statusCode(), "a form can't send JSON");
+        assertEquals(415, post("/control/send", c, origin, null, body).statusCode());
+        assertEquals(405, post("/control/state", c, origin, "application/json", "{}").statusCode());
+        assertEquals(405, post("/control/exec", c, origin, "application/json", "{}").statusCode(), "only the four actions");
+        assertEquals(405, post("/?t=" + c, c, origin, "application/json", "{}").statusCode(), "the page is GET only");
+        assertEquals(405, http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/send"))
+                .header("X-JHarness-Token", c).build(), HttpResponse.BodyHandlers.ofString()).statusCode(), "sending needs POST");
+        assertEquals(403, get("/control/state?t=" + c).statusCode(), "state needs the header too");
+        assertEquals(413, post("/control/send", c, origin, "application/json", "{\"text\":\"" + "x".repeat(SessionViewer.MAX_BODY) + "\"}").statusCode());
+        assertEquals(400, post("/control/send", c, origin, "application/json", "[1]").statusCode());
+        assertEquals(400, post("/control/send", c, origin, "application/json", "{\"text\":1}").statusCode());
+        assertEquals(400, post("/control/answer", c, origin, "application/json", "{\"id\":\"x\",\"choice\":\"y\"}").statusCode());
+        var bad = post("/control/send", c, origin, "application/json", "{\"text\":\" \"}");
+        assertEquals(400, bad.statusCode());
+        assertEquals("{\"ok\":false,\"message\":\"Write a message first.\"}", bad.body());
+        assertEquals(409, post("/control/send", c, origin, "application/json", "{\"text\":\"busy\"}").statusCode());
+        assertEquals(List.of(), r.calls, "nothing refused reached the session");
+        assertEquals("403 wrong Host", viewer.refused("POST", "evil.example:" + viewer.port(), origin, URI.create("/control/send"), c, "application/json"));
+    }
+
     @Test
     void theBacklogIsCapped() {
         EventFeed feed = new EventFeed();

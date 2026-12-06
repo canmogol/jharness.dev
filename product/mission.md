@@ -50,7 +50,7 @@ Interactive TUI and headless mode (a read-only web session viewer if ready, D-05
 
 ## Not in v0.1
 
-Windows; long-lived background processes such as dev servers; IDE plugins; a GUI that drives the agent (the web viewer only shows sessions); a multi-user server; remote or cloud execution; isolate languages other than JS; build tools beyond git, Maven, Gradle and npm; extension installs from a registry.
+Windows; long-lived background processes such as dev servers; IDE plugins; a GUI that drives the agent (after v0.1, the web viewer's control link drives a running session: D-130); a multi-user server; remote or cloud execution; isolate languages other than JS; build tools beyond git, Maven, Gradle and npm; extension installs from a registry.
 
 ## Success measures (proposed, to confirm)
 

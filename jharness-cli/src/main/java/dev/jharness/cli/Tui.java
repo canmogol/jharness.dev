@@ -73,7 +73,7 @@ final class Tui {
               /undo           undo the last turn's file changes and remove it from the conversation
               /unmount PATH   remove a read-only mount now and from the settings that hold it
               /usage          show this session's tokens and cost, for each agent
-              /view           show this session in the browser, read-only (prints the address)
+              /view           show this session in the browser: a watch link and a control link
             Keys:
               @PATH           attach a file or folder to the prompt (Tab completes the path)
               Shift+Enter, Alt+Enter, Ctrl-J  new line; Enter sends
@@ -675,6 +675,15 @@ final class Tui {
             }
         };
         mainHeld = prompter()::holding;
+        // Spec 097: the browser answered the question the terminal asks now; its read ends and takes that answer.
+        reader.getWidgets().put("jharness-web-answer", () -> {
+            Thread t = webAnswerThread;
+            if (t != null) {
+                t.interrupt();
+            }
+            return true;
+        });
+        prompter().wake = this::wakeAsking;
         reader.getWidgets().put("jharness-ask", () -> {
             Thread t = promptThread;
             if (t != null) {
@@ -908,6 +917,19 @@ final class Tui {
             if (status != null) {
                 status.update(statusLines);
                 terminal.flush();
+            }
+        }
+    }
+
+    /** Spec 097: a dim line above the prompt saying what the browser did, from its thread. */
+    private void browserNote(String text) {
+        String line = styler.dim(TerminalSafe.escape("▸ from the browser: " + text));
+        if (reader.isReading()) {
+            reader.printAbove(line);
+        } else {
+            synchronized (this) {
+                raw.println(line);
+                raw.flush();
             }
         }
     }
@@ -1749,14 +1771,175 @@ final class Tui {
     private void view(Session session) {
         if (viewer == null) {
             try {
-                viewer = dev.jharness.web.SessionViewer.start(LiveFeed.of(session), 0);
+                viewer = dev.jharness.web.SessionViewer.start(LiveFeed.of(session), 0, live ? new BrowserControl(session) : null);
             } catch (IOException | RuntimeException e) {
                 raw.println(styler.error("Can't start the viewer: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
                 return;
             }
         }
-        out.println("Open " + viewer.url());
-        out.println("Read-only, on this machine only; it stops when you quit.");
+        // Spec 097: two links. The first only watches, so it can be shared; the second can also send messages, answer
+        // questions, stop a turn and switch the mode.
+        out.println("Watch:   " + viewer.url());
+        if (viewer.controlUrl() != null) {
+            out.println("Control: " + viewer.controlUrl());
+            out.println("On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does.");
+        } else {
+            out.println("Read-only, on this machine only; it stops when you quit.");
+        }
+    }
+
+    /** For tests (spec 097): the viewer {@code /view} started, or null. */
+    dev.jharness.web.SessionViewer viewer() {
+        return viewer;
+    }
+
+    /** Spec 097: the thread whose question read the browser ends. */
+    private volatile Thread webAnswerThread;
+
+    /** Ends the terminal's read of the question asked on {@code t}, so it takes the browser's answer. */
+    private void wakeAsking(Thread t) {
+        webAnswerThread = t;
+        for (int i = 0; i < 200; i++) {
+            if (reader.isReading()) {
+                try {
+                    reader.callWidget("jharness-web-answer");
+                    return;
+                } catch (IllegalStateException e) {
+                    // The read just ended; try again.
+                }
+            }
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        t.interrupt();
+    }
+
+    /** The modes the browser may choose (spec 097): not auto, which the terminal confirms first. */
+    static final List<String> BROWSER_MODES = List.of("ask", "accept-edits", "plan");
+    /** The longest message the browser may send. */
+    static final int BROWSER_MAX_MESSAGE = 100_000;
+
+    /**
+     * Spec 097 (D-130): what the control link may do. Messages go to the main agent, as on the prompt with no /switch;
+     * each action is logged as {@code web.control} and noted in the terminal.
+     */
+    final class BrowserControl implements dev.jharness.web.Control {
+        private final Session session;
+
+        BrowserControl(Session session) {
+            this.session = session;
+        }
+
+        private void logged(String action, String outcome) {
+            session.publish("web.control", dev.jharness.events.Json.object().put("action", action).put("outcome", outcome));
+        }
+
+        @Override
+        public String state() {
+            var o = dev.jharness.events.Json.object();
+            synchronized (turns) {
+                o.put("busy", busy).put("queued", queued.size());
+            }
+            o.put("mode", session.permissionMode());
+            var m = o.putArray("modes");
+            BROWSER_MODES.forEach(m::add);
+            var qs = o.putArray("questions");
+            for (TerminalPrompter.Waiting w : prompter().waiting()) {
+                var d = w.op().detail();
+                var q = qs.addObject().put("id", w.id()).put("api", w.op().api()).put("summary", w.op().summary())
+                        .put("kind", w.op().kind().name().toLowerCase(java.util.Locale.ROOT)).put("asking", w.asking());
+                String diff = d.path("diff").asText("");
+                q.put("diff", diff.length() > 200_000 ? diff.substring(0, 200_000) + "\n…" : diff);
+                q.put("review", d.path("review").path("reason").asText(""));
+                String text = d.path("text").asText(d.path("plan").asText(""));
+                q.put("text", text.length() > 200_000 ? text.substring(0, 200_000) + "\n…" : text);
+                var c = q.putArray("choices");
+                w.choices().forEach(c::add);
+            }
+            return dev.jharness.events.Json.write(o);
+        }
+
+        @Override
+        public String send(String text) {
+            String t = text.strip();
+            if (t.isEmpty()) {
+                throw new IllegalArgumentException("Write a message first.");
+            }
+            if (t.length() > BROWSER_MAX_MESSAGE) {
+                throw new IllegalArgumentException("The message is longer than " + BROWSER_MAX_MESSAGE + " characters.");
+            }
+            if (t.startsWith("/")) {
+                throw new IllegalArgumentException("Commands are typed in the terminal for now; the browser sends messages to the agent.");
+            }
+            synchronized (turns) {
+                if (stopping) {
+                    throw new IllegalStateException("The session is ending.");
+                }
+                if (busy) {
+                    queued.add(t);
+                    browserNote("queued: " + cut(t, 80));
+                    logged("send", "queued");
+                    return "Queued: it goes to the main agent when this turn ends.";
+                }
+                autoRun = 0;
+                autoCapped = false;
+                browserNote(cut(t, 200));
+                logged("send", "started");
+                startWorker(session, t);
+            }
+            return "Sent to the main agent.";
+        }
+
+        @Override
+        public String stop() {
+            TerminalPrompter p = prompter();
+            synchronized (turns) {
+                if (!busy) {
+                    throw new IllegalStateException("No turn is running.");
+                }
+                queued.clear();
+            }
+            browserNote("stop the turn");
+            logged("stop", "stopped");
+            p.cancelHeld();
+            session.loop().interrupt();
+            return "Stopping the turn.";
+        }
+
+        @Override
+        public String answer(long id, String choice) {
+            dev.jharness.security.Prompter.Answer a = switch (choice.strip().toLowerCase(java.util.Locale.ROOT)) {
+                case "y", "yes" -> dev.jharness.security.Prompter.Answer.ONCE;
+                case "a", "always" -> dev.jharness.security.Prompter.Answer.ALWAYS;
+                case "n", "no" -> dev.jharness.security.Prompter.Answer.DENY;
+                default -> throw new IllegalArgumentException("Answer y, a or n.");
+            };
+            prompter().answer(id, a);
+            logged("answer", a.name().toLowerCase(java.util.Locale.ROOT));
+            return "Answered.";
+        }
+
+        @Override
+        public String mode(String mode) {
+            if (!BROWSER_MODES.contains(mode)) {
+                throw new IllegalArgumentException(mode.equals("auto") ? "Auto mode is turned on in the terminal only (/mode auto)."
+                        : "The mode is one of " + String.join(", ", BROWSER_MODES) + ".");
+            }
+            if (!session.mode(mode, "user")) {
+                return "The mode is already " + mode + ".";
+            }
+            browserNote("mode " + mode);
+            logged("mode", mode);
+            StatusLine sl = statusLine;
+            if (sl != null) {
+                sl.refreshNow();
+            }
+            return "The mode is " + mode + ".";
+        }
     }
 
     /** {@code /usage} (spec 049): this session's log added up, so a resumed session counts its earlier runs too. */
