@@ -26,4 +26,13 @@ public interface Control {
 
     /** Switches the permission mode; {@code auto} is the terminal's only. */
     String mode(String mode);
+
+    /**
+     * Spec 098 (D-131): one of the panel actions, such as {@code agent.stop} or {@code todo}, with its fields in {@code args}.
+     *
+     * @throws IllegalArgumentException for an unknown action or a bad field
+     */
+    default String act(String action, com.fasterxml.jackson.databind.JsonNode args) {
+        throw new IllegalArgumentException("unknown action " + action);
+    }
 }

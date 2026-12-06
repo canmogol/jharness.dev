@@ -22,12 +22,32 @@
 <main id="log"></main>
 <p class="note" id="note">Read-only: this page shows the session and can't change it.</p>
 <footer id="control" class="control hidden">
+  <div class="panels">
+    <details id="pAgents"><summary>Agents <span id="nAgents" class="status"></span></summary>
+      <div id="agents"></div>
+      <div class="row"><select id="startAgent"></select><input id="startTask" placeholder="Task for this custom agent"><button id="startBtn" type="button">Start</button></div>
+    </details>
+    <details id="pTodos"><summary>Todos <span id="nTodos" class="status"></span></summary>
+      <div id="todos"></div>
+      <div class="row"><select id="todoAgent"></select><input id="todoText" placeholder="A new item"><button id="todoBtn" type="button">Add</button></div>
+    </details>
+    <details id="pProcs"><summary>Processes <span id="nProcs" class="status"></span></summary>
+      <div id="procs"></div>
+      <div class="row"><button id="procsStop" type="button">Stop all</button></div>
+    </details>
+  </div>
+  <pre id="diffOut" class="diff hidden"></pre>
   <div id="questions"></div>
   <textarea id="message" rows="2" placeholder="Message the main agent (Ctrl+Enter sends)"></textarea>
   <div class="row">
     <button id="sendBtn" type="button">Send</button>
     <button id="stopBtn" type="button" disabled>Stop turn</button>
     <label>Mode <select id="mode"></select></label>
+    <label>Model <select id="model"></select></label>
+    <button id="diffBtn" type="button">Last diff</button>
+    <button id="undoBtn" type="button">Undo turn</button>
+    <button id="compactBtn" type="button">Compact</button>
+    <button id="clearBtn" type="button">Clear</button>
     <span id="busy" class="status"></span>
     <span id="ctlMsg" class="status"></span>
   </div>

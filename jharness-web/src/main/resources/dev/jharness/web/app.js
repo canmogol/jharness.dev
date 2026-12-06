@@ -228,14 +228,14 @@
 
     const say = (text, bad) => { ctlMsg.textContent = text || ""; ctlMsg.className = "status" + (bad ? " bad" : ""); };
 
-    function post(path, body) {
+    function post(path, body, quiet) {
       return fetch("control/" + path, {
         method: "POST", cache: "no-store", credentials: "omit",
         headers: { "Content-Type": "application/json", "X-JHarness-Token": token },
         body: JSON.stringify(body || {})
       }).then(r => r.json().catch(() => ({ ok: false, message: "HTTP " + r.status })))
         .catch(() => ({ ok: false, message: "the session isn't reachable" }))
-        .then(res => { say(res.message, !res.ok); refresh(); return res; });
+        .then(res => { if (!quiet || !res.ok) say(res.message, !res.ok); refresh(); return res; });
     }
 
     function question(q) {
@@ -259,6 +259,7 @@
 
     function render(st) {
       if (!st) return;
+      panels(st);
       const key = JSON.stringify(st.questions.map(q => q.id));
       if (key !== shown) {
         shown = key;
@@ -277,6 +278,100 @@
         modeSel.value = st.mode;
       }
     }
+
+    // Spec 098: the panels. Each list is rebuilt only when its data changed, so open sections and typing survive the polling.
+    const modelSel = document.getElementById("model");
+    const last = {};
+    const changed = (k, v) => { const j = JSON.stringify(v); if (last[k] === j) return false; last[k] = j; return true; };
+    const act = (action, fields) => post("act", Object.assign({ action }, fields));
+    const button = (text, onclick, cls) => { const b = el("button", cls || "", text); b.type = "button"; b.onclick = onclick; return b; };
+    function options(sel, values, current) {
+      const keep = current === undefined ? sel.value : current;
+      sel.replaceChildren(...values.map(v => { const o = el("option", "", v); o.value = v; return o; }));
+      if (values.includes(keep)) sel.value = keep;
+    }
+    const opened = new Set();
+
+    function panels(st) {
+      if (changed("models", [st.models, st.model])) options(modelSel, st.models, st.model);
+      if (changed("agents", st.agents)) {
+        const running = st.agents.filter(a => a.status === "running" || a.status === "waiting").length;
+        document.getElementById("nAgents").textContent = st.agents.length ? st.agents.length + (running ? ", " + running + " running" : "") : "";
+        document.getElementById("agents").replaceChildren(...st.agents.map(a => {
+          const row = el("div", "item");
+          row.appendChild(el("span", "who", a.name));
+          row.appendChild(el("span", "", (a.customAgent !== "default" ? a.customAgent + " · " : "") + a.status + " · " + a.steps + " steps · " + a.task));
+          row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
+          if (a.status === "running" || a.status === "waiting") row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
+          return row;
+        }));
+        options(document.getElementById("todoAgent"), ["main"].concat(st.agents.map(a => a.name)));
+      }
+      if (changed("customAgents", st.customAgents)) {
+        options(document.getElementById("startAgent"), st.customAgents.map(c => c.name));
+        document.getElementById("startBtn").disabled = !st.customAgents.length;
+      }
+      if (changed("todos", st.todos)) {
+        let n = 0;
+        document.getElementById("todos").replaceChildren(...Object.entries(st.todos).map(([agent, items]) => {
+          const box = el("div", "todo-list");
+          box.appendChild(el("div", "who", agent));
+          items.forEach((t, i) => {
+            n++;
+            const row = el("div", "item" + (t.status === "done" ? " done" : ""));
+            row.appendChild(el("span", "", (t.status === "done" ? "✓ " : t.status === "in_progress" ? "▸ " : "☐ ") + (i + 1) + ". " + t.text));
+            if (t.status !== "done") row.appendChild(button("Done", () => act("todo", { agent, change: "done", value: String(i + 1) })));
+            row.appendChild(button("Remove", () => act("todo", { agent, change: "remove", value: String(i + 1) }), "deny"));
+            box.appendChild(row);
+          });
+          return box;
+        }));
+        document.getElementById("nTodos").textContent = n ? String(n) : "";
+      }
+      if (changed("procs", st.processes)) {
+        const alive = st.processes.filter(p => p.status === "running").length;
+        document.getElementById("nProcs").textContent = st.processes.length ? st.processes.length + (alive ? ", " + alive + " running" : "") : "";
+        document.getElementById("procsStop").disabled = !alive;
+        document.getElementById("procs").replaceChildren(...st.processes.map(p => {
+          const d = el("details", "proc");
+          d.open = opened.has(p.id);
+          d.ontoggle = () => { if (d.open) opened.add(p.id); else opened.delete(p.id); };
+          const sum = el("summary", "", p.id + " · " + p.tool + " " + p.op + " · " + p.status + " · " + p.agent);
+          d.appendChild(sum);
+          const row = el("div", "row");
+          if (p.url) {
+            const a = el("a", "", p.url);
+            a.href = p.url;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            row.appendChild(a);
+          }
+          if (p.status === "running") row.appendChild(button("Stop", () => act("process.stop", { id: p.id }), "deny"));
+          d.appendChild(row);
+          d.appendChild(el("pre", "", p.output || "(no output yet)"));
+          return d;
+        }));
+      }
+    }
+    modelSel.onchange = () => act("model", { name: modelSel.value });
+    const diffOut = document.getElementById("diffOut");
+    document.getElementById("diffBtn").onclick = () => post("act", { action: "diff" }, true).then(r => {
+      if (!r.ok) return;
+      const open = diffOut.classList.toggle("hidden") === false;
+      diffOut.textContent = open ? r.message : "";
+    });
+    document.getElementById("undoBtn").onclick = () => { if (confirm("Undo the last turn's file changes?")) act("undo", {}); };
+    document.getElementById("compactBtn").onclick = () => { if (confirm("Compact the main agent's conversation into a summary?")) act("compact", {}); };
+    document.getElementById("clearBtn").onclick = () => { if (confirm("Clear the main agent's conversation? Your files stay as they are.")) act("clear", {}); };
+    document.getElementById("procsStop").onclick = () => act("process.stop", { id: "all" });
+    document.getElementById("startBtn").onclick = () => {
+      const task = document.getElementById("startTask");
+      act("agent.start", { agent: document.getElementById("startAgent").value, task: task.value }).then(r => { if (r.ok) task.value = ""; });
+    };
+    document.getElementById("todoBtn").onclick = () => {
+      const text = document.getElementById("todoText");
+      act("todo", { agent: document.getElementById("todoAgent").value, change: "add", value: text.value }).then(r => { if (r.ok) text.value = ""; });
+    };
 
     function refresh() {
       fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token } })
