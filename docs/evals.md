@@ -41,4 +41,5 @@ One row per release and model, from a live run with `--label` and `--out`; the r
 
 | Release | Date | Model | Score | Steps | Tokens | Cost | Results |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| v0.0.3 | 2026-12-06 | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | 6/6 | 14 | 226,074 (152,257 read from the cache) | — (the profile had no price) | [v0.0.3-claude.json](../evals/results/v0.0.3-claude.json) |
 | v0.0.2 | 2026-12-05 | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | 6/6 | 15 | 311,427 (220,591 read from the cache) | — (the profile had no price) | [v0.0.2-claude.json](../evals/results/v0.0.2-claude.json) |
