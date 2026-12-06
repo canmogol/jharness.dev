@@ -1,6 +1,44 @@
 # Changelog
 
-<!-- last-commit: d5b18d9f7725f332fe7c1d9db3f4c948f653a26e -->
+<!-- last-commit: c09e2d3f38ff0845e63cad20504f763923ca1ff6 -->
+
+## 2026-12-06 · 094 One name per subagent in Tab
+
+- Tab after `/follow`, `/agents`, `/stop` and `/switch` offers each subagent once: its custom agent's name when no other subagent ran as it, else `sub-N`. Before, `/a-code-reviewer` then `/follow` + Tab showed both `sub-1` and `code-reviewer`. Typing `sub-N` still works.
+- Decision: one name per subagent in Tab (D-127, Q138).
+
+## 2026-12-06 · Building the model helper from source
+
+- The README's build steps also build `jharness-model-helper` and copy it next to `jharness`. Without it, the action reviewer asks you about every review.
+- The message says how to fix it: reinstall JHarness, or build the helper and copy it there.
+
+## 2026-12-05 · 093 Dev servers you can open
+
+- An operation in your own tool definitions can declare `"serves": PORT`. Started in the background, its server is reachable at `http://localhost:PORT`; the shipped Maven definition has `spring-boot:run` on 8080. The approval question, the start line and `/processes` show the URL.
+- Linux: the sandbox keeps its private network, and JHarness forwards `127.0.0.1:PORT` into it, so only your computer can connect. macOS: the server may listen on that one port; one listening on all addresses can be reached from your network too, and the question says so.
+- Fix: a subagent finishing while you typed no longer drops the text you had typed.
+- Decision: dev servers the user can open; amends constitution Article V (D-126, Q137).
+
+## 2026-12-05 · 092 Background processes
+
+- `api.tool(name, {op, ..., background: true})` starts a tool operation that keeps running, asked and sandboxed like any tool run, for a watch mode or a long build. The agent reads its output, stops it, and is told when it ends by itself.
+- `/processes` lists them and `/processes stop ID|all` stops them; all stop when the session ends.
+- Decision: background processes (D-125).
+
+## 2026-12-05 · 091 Todo lists the user can change
+
+- `/todos AGENT` shows any agent's todo list, and `/todos [AGENT] add TEXT`, `done N` and `remove N` change it. The agent is told what changed with its next code result, or at its next turn.
+- Decision: todo lists the user can change (D-124).
+
+## 2026-12-05 · 090 Arguments that aren't dropped
+
+- `api.readBytes({path}, {encoding: "hex"})` and `api.readFile` merge options given after a request object; before, they were dropped. `writeFile`, `editFile` and `moveFile` throw instead of dropping an argument.
+- Decision: arguments that aren't dropped (D-123).
+
+## 2026-12-05 · Tests and evals
+
+- Two TUI tests that raced on macOS CI wait for the right prompt. Tests only.
+- `docs/evals.md` records the v0.0.2 eval with Claude Sonnet 5.5: 6 of 6 in 15 steps.
 
 ## 2026-12-05 · 089 Folders for /mount, and Tab that doesn't guess
 
