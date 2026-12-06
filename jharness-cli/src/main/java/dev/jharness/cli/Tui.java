@@ -328,13 +328,20 @@ final class Tui {
     }
 
     private static List<String> subagentNames(Session s) {
-        if (s == null) {
-            return List.of();
-        }
-        var names = new java.util.ArrayList<String>(s.subagents().stream().map(Session.Subagent::name).toList());
-        // Spec 072: the custom agents they run as, which name them too.
-        s.subagents().stream().map(Session.Subagent::customAgent).filter(a -> !a.equals("default")).distinct().forEach(names::add);
-        return List.copyOf(names);
+        return s == null ? List.of() : subagentChoices(s.subagents());
+    }
+
+    /**
+     * Spec 094: one name per subagent, in order. A subagent that ran as a custom agent no other subagent ran as goes by that
+     * agent's name; the others go by {@code sub-N}. Every {@code sub-N} is still accepted when typed.
+     */
+    static List<String> subagentChoices(List<Session.Subagent> all) {
+        var counts = all.stream().collect(java.util.stream.Collectors.groupingBy(Session.Subagent::customAgent, java.util.stream.Collectors.counting()));
+        return all.stream().map(a -> ownName(a.customAgent()) && counts.get(a.customAgent()) == 1 ? a.customAgent() : a.name()).toList();
+    }
+
+    private static boolean ownName(String agent) {
+        return !agent.equals("default") && !agent.equals("main") && !agent.equals("all") && !agent.matches("sub-\\d+");
     }
 
     /**

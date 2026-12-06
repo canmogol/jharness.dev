@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ---
 
@@ -137,6 +137,7 @@ Last updated: 2026-12-05
 | D-124 | The user can show and change any agent's todo list (`/todos [AGENT] add|done|remove`); the agent is told with its next result or turn | Accepted |
 | D-125 | Background processes: `api.tool(name, {op, background: true})` keeps a tool operation running, asked and sandboxed as a run; changes D-029 | Accepted |
 | D-126 | An operation may serve a port (`"serves"`, user's files only); in the background the user reaches it at `http://localhost:PORT` (Linux: a loopback forward into the sandbox; macOS: bind on that port). Amends Article V | Accepted |
+| D-127 | Tab after `/follow`, `/agents`, `/stop` and `/switch` offers one name per subagent: its custom agent's name when no other subagent ran as it, else `sub-N` | Accepted |
 
 ---
 
@@ -1851,7 +1852,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 - **Start.** `/a-NAME TASK` starts the custom agent NAME on TASK as a background subagent, always in the background so the prompt stays free. Its prompt, tools, model and mode apply; the running limit (`agent.subagentsRunning`) applies, the model's per-turn limit doesn't. `subagent.started` records `by: user`.
 - **Reply.** When it finishes, its reply shows to the user, as `/follow` would show it. It is never given to the main agent, and no main turn starts for it.
-- **Names.** `/follow`, `/switch`, `/stop`, `/answer` and `/agents` take a custom agent's name: the subagent running as it, else the latest one that ran as it. With two or more running, the command lists their `sub-N` names and asks for one.
+- **Names.** `/follow`, `/switch`, `/stop`, `/answer` and `/agents` take a custom agent's name: the subagent running as it, else the latest one that ran as it. With two or more running, the command lists their `sub-N` names and asks for one. (D-127: Tab offers one of the two names per subagent.)
 - **Discovery.** `/a-` and Tab list the custom agents with their descriptions; `/help` lists them under "Your agents".
 - **Colors.** `/agents NAME` shows its event lines with the time and turn dim and the agent cyan; `jharness log` stays plain.
 
@@ -2244,6 +2245,23 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** `--share-net` on Linux (the whole network, past the proxy). Any loopback port, as Gradle has on macOS (more than needed). A port chosen per call by the agent (the user's file sets it). Letting the agent reach the server through `api.http` (the proxy would need to allow loopback).
 
 **Source.** User, 2026-12-05 ("Let's do that", after the recommendation). Specifying 093-forwarded-ports. Follows D-049, D-050, D-066, D-125.
+
+---
+
+## D-127 — One name per subagent in Tab
+
+**Decision.** Spec 094.
+
+- **One name.** Tab after `/follow`, `/agents`, `/stop` and `/switch` offers each subagent once, in start order. It is the custom agent's name when exactly one subagent ran as that agent; otherwise `sub-N`.
+- **sub-N.** A subagent with no custom agent, or whose custom agent is named `main`, `all` or `sub-N`, is offered as `sub-N`.
+- **Typing.** Names typed by hand resolve as in D-105; `sub-N` always works.
+
+**Why.** "when I type `/follow` and press tab twice, it shows `sub-1` and `code-reviewer`. I expected that it shows only code-reviewer" (user, 2026-12-05). Two names for one subagent read as two subagents.
+
+**Rejected.** Custom names only (two `jack`s would share one name that can't pick between them). `sub-N` only (loses the name the user started it by).
+
+**Source.** User, 2026-12-06 ("Do the /follow Tab choices"). Specifying 094-subagent-names. Amends the discovery side of D-105.
+
 ---
 
 ## Questions and answers
@@ -2389,6 +2407,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q135 | Can the user change any agent's todo list? | Yes: `/todos [AGENT] add TEXT`, `done N`, `remove N`, and the agent is told with its next result or turn | Only the model could change a list, and a silent edit would be overwritten by its next update | D-124 |
 | Q136 | Can the agent keep a process running, such as a watch mode? | Yes: `api.tool(name, {op, background: true})`, asked and sandboxed as a run, followed with `api.processOutput` and stopped with `api.stopProcess` or `/processes`; a server stays inside its sandbox | D-029 allowed only processes that end within their timeout | D-125 |
 | Q137 | Can the user open a server the agent started, such as `mvn spring-boot:run`? | Yes, when its operation declares `serves` in the user's own tool file: `http://localhost:PORT`. On macOS a server listening on all addresses is reachable from the network too | Background servers were reachable only inside the sandbox | D-126 |
+| Q138 | Why does Tab show both `sub-1` and `code-reviewer` for one subagent? | It offered every `sub-N` and every custom agent name. Now one name per subagent: the custom name when it's unique, else `sub-N` | Two names for one subagent read as two | D-127 |
 
 ---
 

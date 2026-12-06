@@ -784,6 +784,21 @@ class TuiTest {
         assertTrue(sc.contains("Your agents (/a-NAME TASK starts one in the background):") && sc.matches("(?s).*/a-jack +checks things.*"), sc);
     }
 
+    /** Spec 094: Tab offers one name per subagent: its custom agent's when no other subagent ran as it, else sub-N. */
+    @Test
+    void tabOffersOneNamePerSubagent() {
+        var reviewer = new Session.Subagent("sub-1", "t", "code-reviewer", "m", true, "running", 1, 5, true, "ask");
+        assertEquals(List.of("code-reviewer"), Tui.subagentChoices(List.of(reviewer)), "not sub-1 too");
+        var jack1 = new Session.Subagent("sub-2", "t", "jack", "m", true, "done", 1, 5, true, "ask");
+        var jack2 = new Session.Subagent("sub-3", "t", "jack", "m", true, "running", 1, 5, true, "ask");
+        var plain = new Session.Subagent("sub-4", "t", "default", "m", true, "running", 1, 5, true, "ask");
+        var odd = new Session.Subagent("sub-5", "t", "all", "m", true, "running", 1, 5, true, "ask");
+        assertEquals(List.of("code-reviewer", "sub-2", "sub-3", "sub-4", "sub-5"),
+                Tui.subagentChoices(List.of(reviewer, jack1, jack2, plain, odd)), "two jacks, a plain subagent, a name that means something else");
+        assertEquals(List.of(), Tui.subagentChoices(List.of()));
+        assertEquals("sub-1", Tui.subagentFor(List.of(reviewer), "code-reviewer", x -> {}), "the offered name still finds it");
+    }
+
     /** Spec 072: a custom agent's name means its subagent; two running at once must be named by sub-N. */
     @Test
     void anAgentsNameMeansItsSubagent() {
