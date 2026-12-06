@@ -310,7 +310,7 @@ jharness -p "/review src"                                      # slash commands 
 | A build can't download dependencies | The proxy asked and was denied, or `default deny` is set: add the hosts from `examples/network.rules`, or answer "always" |
 | A build fails writing a cache folder | The tool may write only the workspace and its own folders; the result's `hint` names them. Add the folder to the tool's `writable` in your own copy, or point the build at an allowed one |
 | `jharness tools` says `not found on PATH` | Install the tool; JHarness looks it up on `PATH` |
-| "Action reviewer: Laya is not downloaded" or "jharness-model-helper is not installed", and every change asks | Run `jharness models pull laya`, or reinstall JHarness so the helper sits next to `jharness` |
+| "Action reviewer: Laya is not downloaded" or "jharness-model-helper is not installed", and every change asks | Run `jharness models pull laya`, or reinstall JHarness so the helper sits next to `jharness`. Built from source: build `jharness-model-helper` too and copy it next to `jharness` (README) |
 | `jharness models pull` fails with HTTP 403 | The proxy refused a host: check that `~/.jharness/network.rules` allows `huggingface.co` and `*.hf.co`, with no `deny` line for them |
 | A project's tools, hooks or commands don't load | The project isn't trusted. The answer is in `~/.jharness/trusted.json`: remove the folder's entry and start `jharness` there to be asked again |
 | Shift+Enter sends the message | Map it to Alt+Enter (see [The terminal UI](#the-terminal-ui)) or use Ctrl-J |
