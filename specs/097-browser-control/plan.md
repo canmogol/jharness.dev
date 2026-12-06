@@ -29,6 +29,6 @@ Spec: `spec.md`
 ## Checks
 
 - [x] `mvn install` on Linux
-- [x] `mvn install` on macOS (before the hand-off fix; to run again)
-- [x] Control page in a real browser (Chromium) on Linux: watch link read-only, message, answer, mode, stop; also Firefox
+- [x] `mvn install` on macOS
+- [x] Control page in real browsers: Chromium, Firefox and WebKit on Linux; Chromium and WebKit on macOS (watch link read-only, message, answer with the diff, mode)
 - [ ] CI on all targets
