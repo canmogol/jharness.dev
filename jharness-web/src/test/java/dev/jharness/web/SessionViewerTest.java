@@ -213,6 +213,15 @@ class SessionViewerTest {
             calls.add("mode " + mode);
             return "The mode is " + mode + ".";
         }
+
+        @Override
+        public String act(String action, com.fasterxml.jackson.databind.JsonNode args) {
+            if (!action.equals("todo")) {
+                return Control.super.act(action, args);
+            }
+            calls.add("act " + action + " " + args.path("value").asText());
+            return "Changed.";
+        }
     }
 
     private HttpResponse<String> post(String path, String token, String origin, String type, String body) throws Exception {
@@ -258,7 +267,13 @@ class SessionViewerTest {
         assertEquals(200, post("/control/answer", c, origin, "application/json", "{\"id\":3,\"choice\":\"y\"}").statusCode());
         assertEquals(200, post("/control/stop", c, origin, "application/json; charset=utf-8", "{}").statusCode());
         assertEquals(200, post("/control/mode", c, "http://localhost:" + viewer.port(), "application/json", "{\"mode\":\"plan\"}").statusCode());
-        assertEquals(List.of("send fix the test", "answer 3 y", "stop", "mode plan"), r.calls);
+        assertEquals(200, post("/control/act", c, origin, "application/json", "{\"action\":\"todo\",\"value\":\"x\"}").statusCode());
+        var unknown = post("/control/act", c, origin, "application/json", "{\"action\":\"rm\"}");
+        assertEquals(400, unknown.statusCode());
+        assertEquals("{\"ok\":false,\"message\":\"unknown action rm\"}", unknown.body());
+        assertEquals(400, post("/control/act", c, origin, "application/json", "{}").statusCode(), "no action");
+        assertEquals(403, post("/control/act", viewer.token(), origin, "application/json", "{\"action\":\"todo\"}").statusCode(), "the watch token");
+        assertEquals(List.of("send fix the test", "answer 3 y", "stop", "mode plan", "act todo x"), r.calls);
         var st = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/control/state")).header("X-JHarness-Token", c).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, st.statusCode());

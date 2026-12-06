@@ -88,6 +88,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-06 | 0.0.3 (release) | Linux x86-64 | Not run: the viewer didn't change since v0.0.2 | Same as macOS |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 097) | macOS 27.2.1 arm64 | The control link in Chromium and Playwright's WebKit: a message, the question with its diff, Once, the mode; no console errors or refused requests; the watch link shows no controls | Not run: no TUI layout change |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 097) | Linux x86-64 | The same in Chromium, Firefox and WebKit. WebKit's screenshot injects a `<style>` the CSP blocks, as on 2026-11-26 | Not run: no TUI layout change |
+| 2026-12-06 | 0.1.0-SNAPSHOT (spec 098) | macOS 27.2.1 arm64 | The control link's panels in Chromium and Playwright's WebKit: Last diff, a todo added and marked done, Compact with its confirmation, empty panels, no Start row or Model list without agents or profiles; the 097 steps again | Not run: no TUI layout change |
+| 2026-12-06 | 0.1.0-SNAPSHOT (spec 098) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
 
 Notes:
 

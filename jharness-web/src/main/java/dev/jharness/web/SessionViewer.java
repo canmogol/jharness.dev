@@ -47,7 +47,8 @@ public final class SessionViewer implements AutoCloseable {
             "/app.css", new String[] {"app.css", "text/css; charset=utf-8"});
 
     /** Spec 097: what the control link may post. */
-    static final java.util.Set<String> CONTROL_POSTS = java.util.Set.of("/control/send", "/control/stop", "/control/answer", "/control/mode");
+    static final java.util.Set<String> CONTROL_POSTS = java.util.Set.of("/control/send", "/control/stop", "/control/answer", "/control/mode",
+            "/control/act");
     static final String CONTROL_STATE = "/control/state";
     /** The header that carries the control token on control requests. */
     static final String TOKEN_HEADER = "X-JHarness-Token";
@@ -271,6 +272,7 @@ public final class SessionViewer implements AutoCloseable {
                     }
                     yield control.answer(req.path("id").asLong(), text(req, "choice"));
                 }
+                case "/control/act" -> control.act(text(req, "action"), req);
                 default -> control.mode(text(req, "mode"));
             };
             reply(x, 200, said);

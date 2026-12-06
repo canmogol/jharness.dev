@@ -141,6 +141,7 @@ Last updated: 2026-12-06
 | D-128 | `/todos` and `/answer` offer subagents by the names of D-127, and `/todos` takes a custom agent's name as `/follow` does | Accepted |
 | D-129 | `"serves"` may name an integer field whose min–max are the ports allowed; the agent picks one. Shipped: Spring Boot and Quarkus (Maven, Gradle) on 8080–8099, `npm run dev` on 5173–5199, `npm start` on 3000 | Accepted |
 | D-130 | The viewer gets a control link next to the watch link: messages to the main agent, answers to questions, stop and mode (not auto, not commands), on `127.0.0.1` with a header token, `Origin` and JSON. Amends D-053 and D-083 | Accepted |
+| D-131 | The control link gets panels for agents, todos and background processes, a model list, and Last diff, Undo turn, Compact and Clear, through one `POST /control/act` with D-130's checks; undo is never forced; model, compact and clear wait for the turn | Accepted |
 
 ---
 
@@ -2316,6 +2317,23 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-131 — Panels and commands in the browser
+
+**Decision.** Spec 098. Extends D-130; the second step to a web UI equal to the TUI.
+
+- **Panels.** The control footer has Agents (start a custom agent on a task, stop one or all, show one in the timeline), Todos (each agent's list; add, done, remove), Processes (status, the last 4,000 characters of output, the server's address, stop one or all) and a Model list.
+- **Commands.** Last diff, Undo turn, Compact and Clear. Undo is never forced: an undo over files changed since is the terminal's to decide. Model, Compact and Clear wait until the main agent's turn ends. Compact runs on the TUI's worker like a turn, so messages queue behind it and Stop ends it. Undo, Compact and Clear ask for a confirmation in the page.
+- **One endpoint.** `POST /control/act` with an `action` and its fields, behind the same header token, `Origin`, JSON and size checks as D-130. Each action calls the same session method as its command, is noted in the terminal as that command, and logs `web.control`.
+- **Still in the terminal.** Talking to a subagent, `/answer`, `/rewind`, custom `/c-` commands, auto mode.
+
+**Why.** "Let's talk about making the WebUI functionally equal to TUI" and "Do the Spec A, and when it is finished, Do the Spec B" (user, 2026-12-06). Panels cover what the terminal's `/agents`, `/todos`, `/processes`, `/model`, `/diff`, `/undo`, `/compact` and `/clear` show and do; the user asked for Compact too.
+
+**Rejected.** A browser endpoint per command (more paths for the same checks). Typing slash commands in the browser (the terminal's parser and its questions don't fit a request). Forced undo from the browser.
+
+**Source.** User, 2026-12-06. Specifying 098-browser-panels. Follows D-130.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2463,6 +2481,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q139 | Should `/todos` and `/answer` name subagents as the other commands do? | Yes: the same Tab names, and `/todos` takes a custom agent's name | They were the last commands offering `sub-N` only | D-128 |
 | Q140 | Which other operations should serve a port, and how is the port chosen? | Spring Boot and Quarkus on Maven and Gradle, `npm run dev` and `npm start`; `serves` may name an integer field whose range the agent picks from | Different projects and two servers need different ports | D-129 |
 | Q141 | Can the web UI do what the TUI does, and how is control kept safe? | Step by step: first a control link (messages, answers, stop, mode) beside a watch link, with a header token, `Origin` and JSON; then the other commands; then remote access over Tailscale | The viewer was read-only by decision | D-130 |
+| Q142 | Which TUI commands does the browser get next? | Panels for agents, todos and processes, the model list, and Last diff, Undo turn, Compact and Clear, through one action endpoint; subagent chat, `/rewind` and custom commands stay in the terminal | Spec A left the other commands for spec B | D-131 |
 
 ---
 

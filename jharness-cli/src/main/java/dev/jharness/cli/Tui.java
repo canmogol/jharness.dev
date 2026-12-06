@@ -73,7 +73,7 @@ final class Tui {
               /undo           undo the last turn's file changes and remove it from the conversation
               /unmount PATH   remove a read-only mount now and from the settings that hold it
               /usage          show this session's tokens and cost, for each agent
-              /view           show this session in the browser: a watch link and a control link
+              /view           show this session in the browser: a watch link, and a control link with panels
             Keys:
               @PATH           attach a file or folder to the prompt (Tab completes the path)
               Shift+Enter, Alt+Enter, Ctrl-J  new line; Enter sends
@@ -1077,6 +1077,37 @@ final class Tui {
     }
 
     /**
+     * Spec 098: {@code /compact} from the browser runs on the worker like a turn, so messages queue behind it and Esc and
+     * {@code /exit} work as they do for a turn; then the queued messages run.
+     */
+    private void startCompact(Session session) {
+        busy = true;
+        above.above(true);
+        prompter().hold = true;
+        worker = Thread.ofPlatform().daemon().name("main-turn").start(() -> {
+            String next = null;
+            try {
+                out.println("Compacting…");
+                out.flush();
+                out.println(session.loop().compact());
+                out.flush();
+            } catch (RuntimeException e) {
+                raw.println(styler.error(TerminalSafe.escape("[error: " + e + "]")));
+            }
+            synchronized (turns) {
+                if (!stopping && !queued.isEmpty()) {
+                    next = String.join("\n\n", queued);
+                    queued.clear();
+                } else {
+                    finishWork();
+                    return;
+                }
+            }
+            work(session, next);
+        });
+    }
+
+    /**
      * The worker (spec 055): runs a turn, then the queued messages as the next one, then automatic turns while replies are
      * pending (spec 054), until there is nothing to do.
      */
@@ -1820,6 +1851,8 @@ final class Tui {
 
     /** The modes the browser may choose (spec 097): not auto, which the terminal confirms first. */
     static final List<String> BROWSER_MODES = List.of("ask", "accept-edits", "plan");
+    /** Spec 098: how much of a background process's output the panel shows. */
+    static final int PANEL_OUTPUT = 4_000;
     /** The longest message the browser may send. */
     static final int BROWSER_MAX_MESSAGE = 100_000;
 
@@ -1847,6 +1880,7 @@ final class Tui {
             o.put("mode", session.permissionMode());
             var m = o.putArray("modes");
             BROWSER_MODES.forEach(m::add);
+            panels(o);
             var qs = o.putArray("questions");
             for (TerminalPrompter.Waiting w : prompter().waiting()) {
                 var d = w.op().detail();
@@ -1861,6 +1895,174 @@ final class Tui {
                 w.choices().forEach(c::add);
             }
             return dev.jharness.events.Json.write(o);
+        }
+
+        /** Spec 098: the model, agents, todos and background processes the panels show. */
+        private void panels(com.fasterxml.jackson.databind.node.ObjectNode o) {
+            o.put("model", session.profile());
+            var ms = o.putArray("models");
+            session.models().all().keySet().forEach(ms::add);
+            var ca = o.putArray("customAgents");
+            session.customAgents().forEach((name, desc) -> ca.addObject().put("name", name).put("description", desc));
+            var ag = o.putArray("agents");
+            var td = o.putObject("todos");
+            todoJson(td, "main");
+            for (Session.Subagent a : session.subagents()) {
+                ag.addObject().put("name", a.name()).put("customAgent", a.customAgent()).put("task", cut(a.task(), 300))
+                        .put("status", a.status()).put("steps", a.steps()).put("durationMs", a.durationMs()).put("model", a.model());
+                todoJson(td, a.name());
+            }
+            var ps = o.putArray("processes");
+            for (var p : session.backgroundProcesses()) {
+                var b = p.process();
+                var x = ps.addObject().put("id", p.id()).put("tool", p.tool()).put("op", p.op()).put("agent", p.agent())
+                        .put("summary", p.summary()).put("status", p.status()).put("output", b.tail(PANEL_OUTPUT));
+                if (b.serves() != 0 && b.alive()) {
+                    x.put("url", dev.jharness.process.BuildOperations.url(b.serves()));
+                }
+            }
+        }
+
+        private void todoJson(com.fasterxml.jackson.databind.node.ObjectNode td, String agent) {
+            List<String[]> items = session.todos(agent);
+            if (!items.isEmpty()) {
+                var a = td.putArray(agent);
+                items.forEach(i -> a.addObject().put("status", i[0]).put("text", i[1]));
+            }
+        }
+
+        private String field(com.fasterxml.jackson.databind.JsonNode args, String key) {
+            var v = args.path(key);
+            if (!v.isTextual() || v.asText().isBlank()) {
+                throw new IllegalArgumentException("\"" + key + "\" must be text");
+            }
+            return v.asText().strip();
+        }
+
+        /** Spec 098 (D-131): the panels' actions, each the same as its command in the terminal. */
+        @Override
+        public String act(String action, com.fasterxml.jackson.databind.JsonNode args) {
+            String said = switch (action) {
+                case "agent.start" -> {
+                    String agent = field(args, "agent");
+                    String task = field(args, "task");
+                    if (task.length() > BROWSER_MAX_MESSAGE) {
+                        throw new IllegalArgumentException("The task is longer than " + BROWSER_MAX_MESSAGE + " characters.");
+                    }
+                    String name;
+                    try {
+                        name = session.startAgent(agent, task);
+                    } catch (IllegalArgumentException e) {
+                        throw e;
+                    } catch (Exception e) {
+                        throw new IllegalStateException(String.valueOf(e.getMessage()));
+                    }
+                    browserNote("/a-" + agent + " " + cut(task, 80) + " (" + name + ")");
+                    yield "Started " + agent + " as " + name + ".";
+                }
+                case "agent.stop" -> {
+                    String name = field(args, "name");
+                    if (name.equals("all")) {
+                        List<String> stopped = session.stopSubagents();
+                        if (stopped.isEmpty()) {
+                            throw new IllegalStateException("No subagent is running.");
+                        }
+                        browserNote("/stop all");
+                        yield "Stopped " + String.join(", ", stopped) + ".";
+                    }
+                    if (!session.stopSubagent(name)) {
+                        throw new IllegalStateException(name + " isn't running.");
+                    }
+                    browserNote("/stop " + name);
+                    yield "Stopped " + name + ".";
+                }
+                case "todo" -> {
+                    String agent = field(args, "agent");
+                    String what = field(args, "change");
+                    if (!TODO_ACTIONS.contains(what)) {
+                        throw new IllegalArgumentException("\"change\" is add, done or remove");
+                    }
+                    String changed = session.changeTodos(agent, what, field(args, "value"));
+                    browserNote("/todos " + agent + " " + what + " " + cut(args.path("value").asText(), 80));
+                    yield "Changed " + agent + "'s todo list: " + changed + ".";
+                }
+                case "process.stop" -> {
+                    String id = field(args, "id");
+                    if (id.equals("all")) {
+                        List<String> stopped = session.stopProcesses();
+                        if (stopped.isEmpty()) {
+                            throw new IllegalStateException("No background process is running.");
+                        }
+                        browserNote("/processes stop all");
+                        yield "Stopped " + String.join(", ", stopped) + ".";
+                    }
+                    session.stopProcess(id);
+                    browserNote("/processes stop " + id);
+                    yield "Stopped " + id + ".";
+                }
+                case "model" -> {
+                    String name = field(args, "name");
+                    synchronized (turns) {
+                        if (busy) {
+                            throw new IllegalStateException("The model changes once the main agent's turn ends.");
+                        }
+                    }
+                    try {
+                        session.switchModel(name);
+                    } catch (dev.jharness.config.ConfigException e) {
+                        throw new IllegalArgumentException(e.getMessage());
+                    }
+                    browserNote("/model " + name);
+                    StatusLine sl = statusLine;
+                    if (sl != null) {
+                        sl.refreshNow();
+                    }
+                    yield "Model: " + session.profile() + ".";
+                }
+                case "diff" -> {
+                    // Read-only: the reply carries the diff, and nothing is noted in the terminal.
+                    String d = session.loop().lastTurnDiff();
+                    yield d.isEmpty() ? "No file changes in the last turn." : d.length() > 200_000 ? d.substring(0, 200_000) + "\n…" : d;
+                }
+                case "compact" -> {
+                    synchronized (turns) {
+                        if (stopping) {
+                            throw new IllegalStateException("The session is ending.");
+                        }
+                        if (busy) {
+                            throw new IllegalStateException("/compact waits until the main agent's turn ends.");
+                        }
+                        List<String> running = session.runningSubagents();
+                        if (!running.isEmpty()) {
+                            throw new IllegalStateException("/compact waits for the background subagents to end: " + String.join(", ", running) + ".");
+                        }
+                        browserNote("/compact");
+                        startCompact(session);
+                    }
+                    yield "Compacting: the terminal and the timeline show the result; messages queue until it ends.";
+                }
+                case "clear", "undo" -> {
+                    synchronized (turns) {
+                        if (busy) {
+                            throw new IllegalStateException("/" + action + " waits until the main agent's turn ends.");
+                        }
+                    }
+                    String said2;
+                    if (action.equals("clear")) {
+                        int n = session.clear();
+                        said2 = n == 0 ? "The conversation is already empty."
+                                : "Cleared " + n + (n == 1 ? " message" : " messages") + " from the conversation; your files are unchanged.";
+                    } else {
+                        // Never forced from the browser: an undo over files changed since is the terminal's to decide.
+                        said2 = session.loop().undo(false).message();
+                    }
+                    browserNote("/" + action + " — " + said2);
+                    yield said2;
+                }
+                default -> throw new IllegalArgumentException("unknown action " + action);
+            };
+            logged(action, "done");
+            return said;
         }
 
         @Override

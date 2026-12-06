@@ -43,10 +43,11 @@ class TuiBrowserControlTest {
 
     @org.junit.jupiter.api.AfterEach
     void keysRanThrough() {
+        // A failed browser step first: it is why the keys stopped.
+        assertNull(failed, () -> "a browser request failed: " + failed);
         if (input != null) {
             input.check();
         }
-        assertNull(failed, () -> "a browser request failed: " + failed);
     }
 
     static final String UNTIL_STOPPED = "```js\nconst t = Date.now(); while (Date.now() - t < 20000) {}\n'slept'\n```";
@@ -115,7 +116,7 @@ class TuiBrowserControlTest {
 
     /** The first waiting question's number, once one waits. */
     private long question() throws Exception {
-        long end = System.nanoTime() + 20_000_000_000L;
+        long end = System.nanoTime() + 10_000_000_000L;
         while (System.nanoTime() < end) {
             JsonNode q = state().path("questions");
             if (!q.isEmpty()) {
@@ -195,5 +196,85 @@ class TuiBrowserControlTest {
         assertTrue(sc.contains("▸ from the browser: stop the turn"), sc);
         assertTrue(sc.contains("▸ from the browser: mode plan"), sc);
         assertFalse(sc.contains("Never."), "stopping dropped the queued message: " + sc);
+    }
+
+    private JsonNode act(String json) throws Exception {
+        return Json.parse(post("act", json).body());
+    }
+
+    /** Spec 098 AC-02 to AC-05: the panels start a custom agent, change a todo list, and refuse what can't be done. */
+    @Test
+    void thePanelsStartAnAgentAndChangeTodos() throws Exception {
+        Path a = Files.createDirectories(tmp.resolve("home-panels/.jharness/agents/jack"));
+        Files.writeString(a.resolve("agent.json"), "{\"description\":\"checks things\"}");
+        List<JsonNode> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        live("/view\r", shows("Control: "),
+                browser(() -> {
+                    JsonNode st = state();
+                    assertEquals("jack", st.path("customAgents").get(0).path("name").asText(), st.toString());
+                    assertEquals("checks things", st.path("customAgents").get(0).path("description").asText());
+                    got.add(act("{\"action\":\"agent.start\",\"agent\":\"jack\",\"task\":\"check the build\"}"));
+                    long end = System.nanoTime() + 10_000_000_000L;
+                    while (System.nanoTime() < end && !state().path("agents").path(0).path("status").asText().equals("done")) {
+                        Thread.sleep(50);
+                    }
+                    got.add(state().path("agents").get(0));
+                    got.add(act("{\"action\":\"todo\",\"agent\":\"main\",\"change\":\"add\",\"value\":\"first item\"}"));
+                    got.add(act("{\"action\":\"todo\",\"agent\":\"main\",\"change\":\"add\",\"value\":\"second item\"}"));
+                    got.add(act("{\"action\":\"todo\",\"agent\":\"main\",\"change\":\"done\",\"value\":\"1\"}"));
+                    got.add(act("{\"action\":\"todo\",\"agent\":\"main\",\"change\":\"remove\",\"value\":\"2\"}"));
+                    got.add(state().path("todos"));
+                    got.add(act("{\"action\":\"todo\",\"agent\":\"sub-9\",\"change\":\"add\",\"value\":\"x\"}"));
+                    got.add(act("{\"action\":\"todo\",\"agent\":\"main\",\"change\":\"rename\",\"value\":\"x\"}"));
+                    got.add(act("{\"action\":\"agent.stop\",\"name\":\"all\"}"));
+                    got.add(act("{\"action\":\"process.stop\",\"id\":\"all\"}"));
+                    got.add(act("{\"action\":\"model\",\"name\":\"nope\"}"));
+                    got.add(act("{\"action\":\"rm\"}"));
+                    got.add(act("{\"action\":\"agent.start\",\"agent\":\"nobody\",\"task\":\"x\"}"));
+                    got.add(act("{\"action\":\"process.stop\",\"id\":\"p-9\"}"));
+                    got.add(act("{\"action\":\"diff\"}"));
+                    got.add(act("{\"action\":\"undo\"}"));
+                    got.add(act("{\"action\":\"clear\"}"));
+                    got.add(act("{\"action\":\"compact\"}"));
+                    long end2 = System.nanoTime() + 10_000_000_000L;
+                    while (System.nanoTime() < end2 && state().path("busy").asBoolean()) {
+                        Thread.sleep(50);
+                    }
+                    got.add(state());
+                }),
+                (BooleanSupplier) () -> got.size() >= 20, "/exit\r");
+        Path log;
+        try (Session s = open("panels", "Checked everything.")) {
+            log = s.logPath();
+            tui[0].run(s);
+        }
+        assertEquals("{\"ok\":true,\"message\":\"Started jack as sub-1.\"}", got.get(0).toString());
+        assertEquals("sub-1", got.get(1).path("name").asText(), got.get(1).toString());
+        assertEquals("jack", got.get(1).path("customAgent").asText());
+        assertEquals("check the build", got.get(1).path("task").asText());
+        for (int i = 2; i <= 5; i++) {
+            assertTrue(got.get(i).path("ok").asBoolean(), got.get(i).toString());
+        }
+        assertEquals("{\"main\":[{\"status\":\"done\",\"text\":\"first item\"}]}", got.get(6).toString());
+        assertEquals("{\"ok\":false,\"message\":\"no agent sub-9 in this session\"}", got.get(7).toString());
+        assertEquals("{\"ok\":false,\"message\":\"\\\"change\\\" is add, done or remove\"}", got.get(8).toString());
+        assertEquals("{\"ok\":false,\"message\":\"No subagent is running.\"}", got.get(9).toString());
+        assertEquals("{\"ok\":false,\"message\":\"No background process is running.\"}", got.get(10).toString());
+        assertFalse(got.get(11).path("ok").asBoolean(), got.get(11).toString());
+        assertEquals("{\"ok\":false,\"message\":\"unknown action rm\"}", got.get(12).toString());
+        assertFalse(got.get(13).path("ok").asBoolean(), got.get(13).toString());
+        assertEquals("{\"ok\":false,\"message\":\"no background process p-9\"}", got.get(14).toString());
+        assertEquals("{\"ok\":true,\"message\":\"No file changes in the last turn.\"}", got.get(15).toString());
+        assertTrue(got.get(16).has("ok"), got.get(16).toString());
+        assertTrue(got.get(17).path("ok").asBoolean(), got.get(17).toString());
+        assertTrue(got.get(18).path("ok").asBoolean(), got.get(18).toString());
+        assertFalse(got.get(19).path("busy").asBoolean(), "the compact ended: " + got.get(19));
+        assertEquals(20, got.size());
+        String sc = screen();
+        assertTrue(sc.contains("▸ from the browser: /a-jack check the build (sub-1)"), sc);
+        assertTrue(sc.contains("▸ from the browser: /todos main add first item"), sc);
+        assertTrue(sc.contains("▸ from the browser: /compact") && sc.contains("Compacting…"), sc);
+        var acts = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("web.control")).map(e -> e.get("action").asText()).toList();
+        assertEquals(List.of("agent.start", "todo", "todo", "todo", "todo", "diff", "undo", "clear", "compact"), acts, "only what was done is logged");
     }
 }
