@@ -300,7 +300,7 @@ class ReviewerSessionTest {
     void withoutTheHelperEveryReviewAsks() throws Exception {
         fakeWeights();
         String line = runLocal(null, Prompter.Answer.DENY, js("try { api.writeFile('a.txt', 'x'); 'written' } catch (e) { e.message }"), "done");
-        assertEquals("Action reviewer: jharness-model-helper is not installed next to jharness (reinstall JHarness), so every review asks you", line);
+        assertEquals("Action reviewer: jharness-model-helper is not installed next to jharness (reinstall JHarness, or build it and copy it there: see the README), so every review asks you", line);
         assertEquals(1, asked.size());
     }
 }

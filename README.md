@@ -158,9 +158,18 @@ or `brew install canmogol/jharness/jharness`. JHarness needs bubblewrap on Linux
 Needs Oracle GraalVM 25 (Java 25) and Maven, and bubblewrap on Linux (see the [user guide](docs/user-guide.md#install)).
 
 ```
-mvn install                                          # build and test on the JVM
-mvn -Pnative -pl jharness-cli package -DskipTests    # native binary: jharness-cli/target/jharness
+mvn install                                                    # build and test on the JVM
+mvn -Pnative -pl jharness-cli package -DskipTests              # native binary: jharness-cli/target/jharness
+mvn -Pnative -pl jharness-model-helper package -DskipTests     # the local reviewer's helper
 ```
+
+The local reviewer runs Laya in `jharness-model-helper`, which JHarness looks for only in the folder of the `jharness` it runs. Put the two side by side, in a folder only you can write:
+
+```
+cp jharness-cli/target/jharness jharness-model-helper/target/jharness-model-helper ~/.local/bin/
+```
+
+Without the helper, the reviewer is off and every review asks you.
 
 After changing `api.d.ts`, run `scripts/api-reference.sh` to regenerate `docs/api.md`; after changing the agent's `guide.md`, run `scripts/sync-guide.py`. Tests fail until you do.
 

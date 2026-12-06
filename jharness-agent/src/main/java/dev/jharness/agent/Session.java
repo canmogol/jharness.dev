@@ -255,7 +255,7 @@ public final class Session implements AutoCloseable {
                 if (!store.present(laya)) {
                     reviewerMissing = "Laya is not downloaded (run jharness models pull laya)";
                 } else if (helperExe.isEmpty()) {
-                    reviewerMissing = Executables.MODEL_HELPER + " is not installed next to jharness (reinstall JHarness)";
+                    reviewerMissing = Executables.MODEL_HELPER + " is not installed next to jharness (reinstall JHarness, or build it and copy it there: see the README)";
                 } else {
                     modelHelper = dev.jharness.process.ModelHelper.of(runner, helperExe.get(), store.path(laya),
                             dev.jharness.net.models.ModelStore.kernelCache(home), store.folder(), bus, turns);
