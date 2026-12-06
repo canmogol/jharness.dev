@@ -31,16 +31,23 @@
       <div id="todos"></div>
       <div class="row"><select id="todoAgent"></select><input id="todoText" placeholder="A new item"><button id="todoBtn" type="button">Add</button></div>
     </details>
+    <details id="pCmds"><summary>Commands <span id="nCmds" class="status"></span></summary>
+      <div id="cmdRow" class="row"><select id="cmdName"></select><input id="cmdArgs" placeholder="Arguments"><button id="cmdBtn" type="button">Run</button></div>
+      <div id="cmdNone" class="dim">No /c- commands. Add Markdown files to ~/.jharness/commands or the project's .jharness/commands.</div>
+      <div id="rewindRow" class="row"><select id="rewindTo"></select><button id="rewindBtn" type="button" class="deny">Rewind</button></div>
+    </details>
     <details id="pProcs"><summary>Processes <span id="nProcs" class="status"></span></summary>
       <div id="procs"></div>
       <div class="row"><button id="procsStop" type="button">Stop all</button></div>
     </details>
   </div>
   <pre id="diffOut" class="diff hidden"></pre>
+  <pre id="cmdOut" class="hidden"></pre>
   <div id="questions"></div>
   <textarea id="message" rows="2" placeholder="Message the main agent (Ctrl+Enter sends)"></textarea>
   <div class="row">
     <button id="sendBtn" type="button">Send</button>
+    <label id="toLabel" class="hidden">to <select id="to"></select></label>
     <button id="stopBtn" type="button" disabled>Stop turn</button>
     <label>Mode <select id="mode"></select></label>
     <label id="modelLabel">Model <select id="model"></select></label>
