@@ -138,6 +138,7 @@ Last updated: 2026-12-06
 | D-125 | Background processes: `api.tool(name, {op, background: true})` keeps a tool operation running, asked and sandboxed as a run; changes D-029 | Accepted |
 | D-126 | An operation may serve a port (`"serves"`, user's files only); in the background the user reaches it at `http://localhost:PORT` (Linux: a loopback forward into the sandbox; macOS: bind on that port). Amends Article V | Accepted |
 | D-127 | Tab after `/follow`, `/agents`, `/stop` and `/switch` offers one name per subagent: its custom agent's name when no other subagent ran as it, else `sub-N` | Accepted |
+| D-128 | `/todos` and `/answer` offer subagents by the names of D-127, and `/todos` takes a custom agent's name as `/follow` does | Accepted |
 
 ---
 
@@ -2201,7 +2202,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** Spec 091.
 
-- **Any agent.** `/todos AGENT` shows main's or a subagent's list; `add TEXT`, `done N` and `remove N` change it.
+- **Any agent.** `/todos AGENT` shows main's or a subagent's list; `add TEXT`, `done N` and `remove N` change it. (D-128: AGENT may be a custom agent's name.)
 - **The agent is told.** A note with the change and the whole new list reaches that agent after its next code result, or before its next turn, once. Without it, the agent's next `api.todos` would replace the user's change, since it sends the whole list.
 - **`by`.** `todo.updated` says whether the agent or the user changed the list.
 
@@ -2254,13 +2255,28 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 - **One name.** Tab after `/follow`, `/agents`, `/stop` and `/switch` offers each subagent once, in start order. It is the custom agent's name when exactly one subagent ran as that agent; otherwise `sub-N`.
 - **sub-N.** A subagent with no custom agent, or whose custom agent is named `main`, `all` or `sub-N`, is offered as `sub-N`.
-- **Typing.** Names typed by hand resolve as in D-105; `sub-N` always works.
+- **Typing.** Names typed by hand resolve as in D-105; `sub-N` always works. (D-128: `/todos` and `/answer` offer the same names.)
 
 **Why.** "when I type `/follow` and press tab twice, it shows `sub-1` and `code-reviewer`. I expected that it shows only code-reviewer" (user, 2026-12-05). Two names for one subagent read as two subagents.
 
 **Rejected.** Custom names only (two `jack`s would share one name that can't pick between them). `sub-N` only (loses the name the user started it by).
 
 **Source.** User, 2026-12-06 ("Do the /follow Tab choices"). Specifying 094-subagent-names. Amends the discovery side of D-105.
+
+---
+
+## D-128 — The same subagent names for /todos and /answer
+
+**Decision.** Spec 095.
+
+- **Tab.** `/todos` offers `main`, the subagents by D-127's names, then the actions. `/answer` offers the subagents holding a question by the same names, oldest first.
+- **Typing.** `/todos NAME` takes a custom agent's name as D-105 describes for `/follow`; with two running, it lists their `sub-N` names.
+
+**Why.** After D-127, these two were the only commands still offering `sub-N` only, and `/todos` didn't take the name the others did.
+
+**Rejected.** Leaving them (one command offering different names than its neighbours).
+
+**Source.** User, 2026-12-06 ("Continue with the next items", after the suggestion). Specifying 095-todos-answer-names. Follows D-105, D-124, D-127.
 
 ---
 
@@ -2408,6 +2424,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q136 | Can the agent keep a process running, such as a watch mode? | Yes: `api.tool(name, {op, background: true})`, asked and sandboxed as a run, followed with `api.processOutput` and stopped with `api.stopProcess` or `/processes`; a server stays inside its sandbox | D-029 allowed only processes that end within their timeout | D-125 |
 | Q137 | Can the user open a server the agent started, such as `mvn spring-boot:run`? | Yes, when its operation declares `serves` in the user's own tool file: `http://localhost:PORT`. On macOS a server listening on all addresses is reachable from the network too | Background servers were reachable only inside the sandbox | D-126 |
 | Q138 | Why does Tab show both `sub-1` and `code-reviewer` for one subagent? | It offered every `sub-N` and every custom agent name. Now one name per subagent: the custom name when it's unique, else `sub-N` | Two names for one subagent read as two | D-127 |
+| Q139 | Should `/todos` and `/answer` name subagents as the other commands do? | Yes: the same Tab names, and `/todos` takes a custom agent's name | They were the last commands offering `sub-N` only | D-128 |
 
 ---
 

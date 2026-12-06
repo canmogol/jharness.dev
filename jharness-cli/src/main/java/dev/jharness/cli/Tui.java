@@ -252,7 +252,9 @@ final class Tui {
                 if (n > 0 || s == null) {
                     return List.of();
                 }
-                return mainHeld.getAsBoolean() ? plus(List.of("main"), s.heldSubagents()) : s.heldSubagents();
+                // Spec 095: by the name Tab offers elsewhere.
+                List<String> held = offered(s.subagents(), s.heldSubagents());
+                return mainHeld.getAsBoolean() ? plus(List.of("main"), held) : held;
             }
             case "/stop" -> {
                 return n == 0 ? plus(subagentNames(s), "all") : List.of();
@@ -280,7 +282,7 @@ final class Tui {
                 if (n == 0) {
                     List<String> c = new java.util.ArrayList<>(List.of("main"));
                     if (s != null) {
-                        s.subagents().forEach(a -> c.add(a.name()));
+                        c.addAll(subagentChoices(s.subagents()));
                     }
                     c.addAll(TODO_ACTIONS);
                     return c;
@@ -338,6 +340,16 @@ final class Tui {
     static List<String> subagentChoices(List<Session.Subagent> all) {
         var counts = all.stream().collect(java.util.stream.Collectors.groupingBy(Session.Subagent::customAgent, java.util.stream.Collectors.counting()));
         return all.stream().map(a -> ownName(a.customAgent()) && counts.get(a.customAgent()) == 1 ? a.customAgent() : a.name()).toList();
+    }
+
+    /** Spec 095: the names Tab offers for these subagents ({@code sub-N}), in the given order. */
+    static List<String> offered(List<Session.Subagent> all, List<String> names) {
+        List<String> choices = subagentChoices(all);
+        var byName = new java.util.HashMap<String, String>();
+        for (int i = 0; i < all.size(); i++) {
+            byName.put(all.get(i).name(), choices.get(i));
+        }
+        return names.stream().map(n -> byName.getOrDefault(n, n)).toList();
     }
 
     private static boolean ownName(String agent) {
@@ -1910,7 +1922,12 @@ final class Tui {
         String who = talking == null ? "main" : talking;
         String rest = arg;
         if (w.length > 0 && !TODO_ACTIONS.contains(w[0])) {
-            who = w[0];
+            // Spec 095: a custom agent's name means its subagent, as for /follow.
+            who = subagentFor(session, w[0]);
+            if (who == null) {
+                out.flush();
+                return;
+            }
             rest = w.length > 1 ? w[1] : "";
         }
         if (!rest.isEmpty()) {
