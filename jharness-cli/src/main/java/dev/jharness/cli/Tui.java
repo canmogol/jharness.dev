@@ -667,6 +667,7 @@ final class Tui {
         reader.getWidgets().put("jharness-deliver", () -> {
             Thread t = promptThread;
             if (t != null && talking == null && reader.getBuffer().length() == 0 && autoRun < session.settings().agent().autoTurns()) {
+                delivering = true;
                 t.interrupt();
             }
             return true;
@@ -920,9 +921,16 @@ final class Tui {
         }
     }
 
+    /** Set when a finished subagent woke the prompt (spec 054), so the interrupt isn't Ctrl+C. */
+    private volatile boolean delivering;
+
     private void loop(Session session) {
+        boolean keepTyping = false;
         while (true) {
-            if (live) {
+            if (keepTyping) {
+                // The user had begun a message when the wake came: it brings the replies along, as spec 054 says.
+                keepTyping = false;
+            } else if (live) {
                 maybeAutoTurn(session);
             } else if (talking == null && session.deliveryPending() && autoTurn(session)) {
                 continue;
@@ -940,6 +948,10 @@ final class Tui {
             } catch (UserInterruptException e) {
                 if (answerNow) {
                     takeQuestion(session, e.getPartialLine());
+                } else if (delivering && e.getPartialLine() != null && !e.getPartialLine().isEmpty()) {
+                    // Keys typed after the wake was sent but before it arrived stay in the prompt.
+                    restoreBuffer = e.getPartialLine();
+                    keepTyping = true;
                 }
                 continue;
             } catch (EndOfFileException e) {
@@ -947,6 +959,7 @@ final class Tui {
             } finally {
                 // A finished subagent may have woken the prompt (spec 054); the wake is spent either way.
                 promptThread = null;
+                delivering = false;
                 Thread.interrupted();
             }
             String t = line.strip();
@@ -1866,7 +1879,8 @@ final class Tui {
             out.println("No background processes. The agent starts one with api.tool(NAME, {op, background: true}).");
         } else {
             int width = terminal.getWidth() > 1 ? terminal.getWidth() : 100;
-            Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(), p.summary(), p.agent(),
+            Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(),
+                    p.summary() + (p.process().serves() != 0 && p.process().alive() ? " · " + dev.jharness.process.BuildOperations.url(p.process().serves()) : ""), p.agent(),
                     p.status() + (p.status().equals("exited") ? " (" + p.process().exitCode() + ")" : ""),
                     duration(p.process().durationMs()))).toList(), width, styler.color()).forEach(raw::println);
         }
@@ -2524,7 +2538,9 @@ final class Tui {
                 if (steps && e.body().path("background").asBoolean(false)) {
                     out.println();
                     raw.println(styler.step(TerminalSafe.escape("▸ " + who + "started " + e.body().path("process").asText() + " in the background: "
-                            + e.body().path("executable").asText() + " " + String.join(" ", e.body().path("args").valueStream().map(com.fasterxml.jackson.databind.JsonNode::asText).toList()))));
+                            + e.body().path("executable").asText() + " " + String.join(" ", e.body().path("args").valueStream().map(com.fasterxml.jackson.databind.JsonNode::asText).toList())
+                            // Spec 093: where the user opens a server it serves.
+                            + (e.body().has("serves") ? " · open " + dev.jharness.process.BuildOperations.url(e.body().path("serves").asInt()) : ""))));
                 }
             }
             case "process.completed" -> {

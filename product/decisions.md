@@ -136,6 +136,7 @@ Last updated: 2026-12-05
 | D-123 | Options after a request object are merged (readFile, readBytes); other request objects take no further argument | Accepted |
 | D-124 | The user can show and change any agent's todo list (`/todos [AGENT] add|done|remove`); the agent is told with its next result or turn | Accepted |
 | D-125 | Background processes: `api.tool(name, {op, background: true})` keeps a tool operation running, asked and sandboxed as a run; changes D-029 | Accepted |
+| D-126 | An operation may serve a port (`"serves"`, user's files only); in the background the user reaches it at `http://localhost:PORT` (Linux: a loopback forward into the sandbox; macOS: bind on that port). Amends Article V | Accepted |
 
 ---
 
@@ -2224,6 +2225,25 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** Background git or MCP calls (they finish). A shell command in the background (Article IV). Opening loopback to the host for dev servers (Article V, D-050).
 
 **Source.** User, 2026-12-05 ("Do the Long-running background processes"). Specifying 092-background-processes. Follows D-028, D-050, D-067; changes D-029.
+
+**Note (D-126, spec 093).** "No listener for the host" changed at the user's request: an operation that declares `serves` is reachable from the user's computer.
+---
+
+## D-126 — Dev servers the user can open
+
+**Decision.** Spec 093. Amends Article V (constitution 1.8).
+
+- **Declared.** An operation sets `"serves": PORT` (1024–65535). Only the user's own definitions may, as with `loopback`. The shipped Maven definition has `spring-boot:run` on 8080.
+- **Only in the background.** Then the question adds `serving http://localhost:PORT`, `process.started` carries `serves`, and the process JSON `serves` and `url`. A foreground run serves nothing.
+- **Linux.** The sandbox keeps its private network. `PortForward` listens on `127.0.0.1:PORT` only and pipes each connection to a Unix socket in a folder bound into that run alone; the bridge connects it to the port inside. A port already in use is an error, and nothing starts. The listener closes with the process.
+- **macOS.** Seatbelt allows `network-bind` and `network-inbound` on `localhost:PORT` only. It can't tell loopback from all addresses (checked on the Mac: a server bound to `0.0.0.0` answered on the LAN address), so a server listening on all addresses is reachable from the network; the question says so, as D-050 does for Gradle.
+- **Outbound unchanged.** The server reaches the network only through the proxy. The agent can't reach the server.
+
+**Why.** "If an agent starts a spring boot project using maven, i.e., `mvn spring-boot:run`, can the user access it?" (user, 2026-12-05). It couldn't, which makes background servers of little use. Connections *into* one declared port from the user's own computer don't let the sandbox send anything out past the proxy.
+
+**Rejected.** `--share-net` on Linux (the whole network, past the proxy). Any loopback port, as Gradle has on macOS (more than needed). A port chosen per call by the agent (the user's file sets it). Letting the agent reach the server through `api.http` (the proxy would need to allow loopback).
+
+**Source.** User, 2026-12-05 ("Let's do that", after the recommendation). Specifying 093-forwarded-ports. Follows D-049, D-050, D-066, D-125.
 ---
 
 ## Questions and answers
@@ -2368,6 +2388,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q134 | Why did `readBytes({path}, {encoding})` ignore the encoding? | The shim dropped arguments after a request object; options are now merged, and other methods throw instead of dropping | A read in the wrong encoding, and a write that could drop its content, without an error | D-123 |
 | Q135 | Can the user change any agent's todo list? | Yes: `/todos [AGENT] add TEXT`, `done N`, `remove N`, and the agent is told with its next result or turn | Only the model could change a list, and a silent edit would be overwritten by its next update | D-124 |
 | Q136 | Can the agent keep a process running, such as a watch mode? | Yes: `api.tool(name, {op, background: true})`, asked and sandboxed as a run, followed with `api.processOutput` and stopped with `api.stopProcess` or `/processes`; a server stays inside its sandbox | D-029 allowed only processes that end within their timeout | D-125 |
+| Q137 | Can the user open a server the agent started, such as `mvn spring-boot:run`? | Yes, when its operation declares `serves` in the user's own tool file: `http://localhost:PORT`. On macOS a server listening on all addresses is reachable from the network too | Background servers were reachable only inside the sandbox | D-126 |
 
 ---
 

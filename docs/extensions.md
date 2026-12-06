@@ -208,7 +208,7 @@ Top-level keys:
 | `loopback` | `"macos"`: allow loopback on macOS (Gradle's daemon). Your files only |
 | `args` | Fixed arguments before every operation's |
 | `offline` | `{"args": [...], "env": {...}}` used in offline mode |
-| `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments |
+| `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments. `"serves": PORT` (1024–65535; your files only) makes a background run reachable at `http://localhost:PORT` (D-126) |
 | `fields` | Field name to its type and arguments (below) |
 | `conflicts` | Lists of fields that can't be used together, such as `[["tests", "skipTests"]]` |
 | `disabled` | true hides a shipped tool; only `description` may stand beside it |

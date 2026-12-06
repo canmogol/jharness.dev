@@ -13,7 +13,8 @@
     "verify":  { "args": ["{module}", "{tests}", "{skipTests}", "{profiles}", "{threads}", "verify"] },
     "package": { "args": ["{module}", "{skipTests}", "{profiles}", "{threads}", "package"] },
     "install": { "args": ["{module}", "{tests}", "{skipTests}", "{profiles}", "{threads}", "install"] },
-    "clean":   { "args": ["{module}", "clean"] }
+    "clean":   { "args": ["{module}", "clean"] },
+    "spring-boot:run": { "args": ["{profiles}", "spring-boot:run"], "serves": 8080 }
   },
   "fields": {
     "module": {

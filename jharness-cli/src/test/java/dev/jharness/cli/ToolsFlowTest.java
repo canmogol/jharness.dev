@@ -171,7 +171,7 @@ class ToolsFlowTest {
         String o = out.toString();
         assertTrue(o.contains("Wrote the shipped tools to"), o);
         assertTableLines(o);
-        assertTrue(o.lines().anyMatch(l -> l.matches("maven +user +mvn +(ok|not found on PATH) +compile, test, verify, package, install, clean")), o);
+        assertTrue(o.lines().anyMatch(l -> l.matches("maven +user +mvn +(ok|not found on PATH) +compile, test, verify, package, install, clean, spring-boot:run")), o);
         assertTrue(o.contains("they count once you trust the project"), o);
 
         assertEquals(0, run(null, "tools", "show", "maven", "--home", home.toString(), "--cwd", ws.toString()));

@@ -38,6 +38,11 @@ class BackgroundProcessesTest {
 
     /** A tool whose operations print and keep running, end with an error, or print a lot: {@link Ticker} on this JVM. */
     static String definition() {
+        return definition(0);
+    }
+
+    /** With a {@code listen} operation that serves {@code port} (spec 093), when it isn't 0. */
+    static String definition(int port) {
         String cp = Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(classes()));
         String run = "\"-cp\", " + cp + ", \"dev.jharness.process.Ticker\", ";
         return """
@@ -48,11 +53,11 @@ class BackgroundProcessesTest {
                   "operations": {
                     "serve": {"args": [RUN"serve"]},
                     "fail": {"args": [RUN"fail"]},
-                    "chatty": {"args": [RUN"chatty"]}
+                    "chatty": {"args": [RUN"chatty"]}LISTEN
                   },
                   "fields": {}
                 }
-                """.replace("RUN", run);
+                """.replace("RUN", run).replace("LISTEN", port == 0 ? "" : ",\n\"listen\": {\"args\": [" + run + "\"listen\", \"" + port + "\"], \"serves\": " + port + "}");
     }
 
     @TempDir
@@ -63,8 +68,17 @@ class BackgroundProcessesTest {
     final List<Event> events = new ArrayList<>();
     final List<String> exited = new ArrayList<>();
 
+    int port;
+
+    static int freePort() throws Exception {
+        try (var s = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            return s.getLocalPort();
+        }
+    }
+
     @BeforeEach
     void setUp() throws Exception {
+        port = freePort();
         root = Files.createDirectories(tmp.resolve("ws")).toRealPath();
         EventBus bus = new EventBus("s-bg");
         bus.subscribe(e -> {
@@ -75,7 +89,7 @@ class BackgroundProcessesTest {
         net = new TestProxy(root, bus, tmp);
         assumeTrue(net.sandbox.available(), "no OS sandbox here: " + net.sandbox.reason());
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
-        ToolDefinition d = ToolDefinition.parse("ticker", definition(), Source.USER, "ticker.json", "h");
+        ToolDefinition d = ToolDefinition.parse("ticker", definition(port), Source.USER, "ticker.json", "h");
         Path java = Path.of(ProcessHandle.current().info().command().orElseThrow());
         ops = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("ticker", d)),
                 Map.of("ticker", new Executable("java", java)), Files.createDirectories(tmp.resolve("home")), null, false);
@@ -131,6 +145,39 @@ class BackgroundProcessesTest {
             assertTrue(events.stream().anyMatch(e -> e.type().equals("process.completed") && e.body().path("process").asText().equals("p1")
                     && e.body().path("stopped").asBoolean()), events.toString());
         }
+    }
+
+    private static String fetch(int port) {
+        try (var c = new java.net.Socket()) {
+            c.connect(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port), 2000);
+            c.setSoTimeout(5000);
+            return new String(c.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            return "failed: " + e.getMessage();
+        }
+    }
+
+    /** Spec 093 AC-02, AC-03: a server in the sandbox answers on this computer's port, and the port closes with it. */
+    @Test
+    void aServedPortReachesTheServer() throws Exception {
+        JsonNode p = start("listen", "listening");
+        assertTrue(p.get("matched").asBoolean(), p.toString());
+        assertEquals(port, p.get("serves").asInt(), p.toString());
+        assertEquals("http://localhost:" + port, p.get("url").asText());
+        assertEquals("hello from the sandbox\n", fetch(port));
+        assertEquals("hello from the sandbox\n", fetch(port), "every connection");
+        assertTrue(ops.serving("ticker", Json.parseObject("{\"op\":\"listen\"}")).startsWith("serving http://localhost:" + port));
+        assertNull(ops.serving("ticker", Json.parseObject("{\"op\":\"serve\"}")));
+        synchronized (events) {
+            assertTrue(events.stream().anyMatch(e -> e.type().equals("process.started") && e.body().path("serves").asInt() == port), events.toString());
+        }
+        String taken = assertThrows(OperationException.class, () -> start("listen", null)).getMessage();
+        assertTrue(taken.startsWith("port " + port + " on this computer is in use"), taken);
+        assertEquals(1, ops.started().size(), "nothing started for the taken port");
+        ops.stopProcess("p1");
+        assertTrue(fetch(port).startsWith("failed"), "the port closes with the process");
+        JsonNode again = start("listen", "listening");
+        assertEquals("hello from the sandbox\n", fetch(port), "a new start can serve it again: " + again);
     }
 
     @Test

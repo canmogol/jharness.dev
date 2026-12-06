@@ -473,8 +473,10 @@ public final class BuildOperations {
         }
         String op = op(definition(tool), req);
         String summary = summary(tool, req);
+        Integer port = definition(tool).serves(op);
+        ChildSandbox.Grants grants = port == null ? r.grants() : r.grants().serving(port, null);
         Started[] self = new Started[1];
-        ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), workspace.root(), r.env(), r.grants(), keepChars, x -> {
+        ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), workspace.root(), r.env(), grants, keepChars, x -> {
             java.util.function.Consumer<Started> c = onProcessExit;
             if (c != null && self[0] != null && !x.stopped()) {
                 c.accept(self[0]);
@@ -525,7 +527,27 @@ public final class BuildOperations {
         } else {
             o.putNull("exitCode");
         }
+        if (b.serves() != 0) {
+            o.put("serves", b.serves()).put("url", url(b.serves()));
+        }
         return o.put("durationMs", b.durationMs()).put("outputChars", b.total());
+    }
+
+    /** Spec 093: where the user opens a server on {@code port}. */
+    public static String url(int port) {
+        return "http://localhost:" + port;
+    }
+
+    /**
+     * Spec 093: what the approval question adds for an operation that serves a port in the background, or null. On macOS,
+     * Seatbelt can't keep a server that listens on all addresses from the network (D-126).
+     */
+    public String serving(String tool, ObjectNode req) {
+        Integer port = definition(tool).serves(op(definition(tool), req));
+        if (port == null) {
+            return null;
+        }
+        return "serving " + url(port) + (runner.sandbox().mechanism() == ChildSandbox.Mechanism.SEATBELT ? ", which your network may reach too" : "");
     }
 
     /** {@code api.processes()}: every background process of the session, oldest first. */
