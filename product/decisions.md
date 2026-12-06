@@ -142,6 +142,7 @@ Last updated: 2026-12-06
 | D-129 | `"serves"` may name an integer field whose min–max are the ports allowed; the agent picks one. Shipped: Spring Boot and Quarkus (Maven, Gradle) on 8080–8099, `npm run dev` on 5173–5199, `npm start` on 3000 | Accepted |
 | D-130 | The viewer gets a control link next to the watch link: messages to the main agent, answers to questions, stop and mode (not auto, not commands), on `127.0.0.1` with a header token, `Origin` and JSON. Amends D-053 and D-083 | Accepted |
 | D-131 | The control link gets panels for agents, todos and background processes, a model list, and Last diff, Undo turn, Compact and Clear, through one `POST /control/act` with D-130's checks; undo is never forced; model, compact and clear wait for the turn | Accepted |
+| D-132 | The control link also talks to subagents, answers their held questions, runs `/c-` commands, rewinds (never forced) and turns on auto mode after a confirmation; the state never waits for a running turn. Amends D-130 and D-131 | Accepted |
 
 ---
 
@@ -2334,6 +2335,25 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-132 — Subagents, commands, rewind and auto mode in the browser
+
+**Decision.** Spec 099. Amends D-130 (auto mode) and D-131 (what stayed in the terminal).
+
+- **Subagent questions.** A background subagent's held question shows in the browser and takes the browser's answer without the terminal, as a held main question does (D-130). The main prompt is never taken over for it.
+- **Talking to a subagent.** A "to" list beside Send. The message runs on its own thread, as `/switch NAME` would; it's refused while the subagent runs or the terminal talks to it.
+- **Commands and rewind.** `/c-` commands run from a Commands panel: their prompt goes to the main agent or the queue, and printed text shows in the page. Rewind does `/rewind N`, never forced, between turns, after a confirmation.
+- **Auto mode.** The mode list has `auto`. The page asks first, and the terminal says plainly that every change now runs without asking.
+- **Never waiting on a turn.** A running turn holds the agent loop, so the browser's state reads a copy of the turn list, and Last diff waits for the turn to end.
+- **Still in the terminal.** Commands about the terminal or the setup: `/copy`, `/mount`, `/network`, `/extensions`, `/follow`, `/view`, `/exit`.
+
+**Why.** "I think we can move the terminal-only functionalities to the web UI as well: talking to a subagent, /answer, /rewind, custom /c- commands and auto mode" (user, 2026-12-06). The control link already approves changes one by one, and auto mode is only that, without the questions; the page's confirmation and the terminal's note keep it deliberate.
+
+**Rejected.** Asking a subagent's held question in the terminal when the browser answers it (it would take over the main prompt). A forced rewind from the browser.
+
+**Source.** User, 2026-12-06. Specifying 099-browser-commands. Follows D-130, D-131.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2482,6 +2502,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q140 | Which other operations should serve a port, and how is the port chosen? | Spring Boot and Quarkus on Maven and Gradle, `npm run dev` and `npm start`; `serves` may name an integer field whose range the agent picks from | Different projects and two servers need different ports | D-129 |
 | Q141 | Can the web UI do what the TUI does, and how is control kept safe? | Step by step: first a control link (messages, answers, stop, mode) beside a watch link, with a header token, `Origin` and JSON; then the other commands; then remote access over Tailscale | The viewer was read-only by decision | D-130 |
 | Q142 | Which TUI commands does the browser get next? | Panels for agents, todos and processes, the model list, and Last diff, Undo turn, Compact and Clear, through one action endpoint; subagent chat, `/rewind` and custom commands stay in the terminal | Spec A left the other commands for spec B | D-131 |
+| Q143 | Can the browser do what was still terminal-only: subagents, `/answer`, `/rewind`, `/c-` commands, auto mode? | Yes: held subagent questions answered in the page, a "to" list, a Commands panel, rewind and auto after a confirmation; terminal and setup commands stay in the terminal | Spec 098 left them out | D-132 |
 
 ---
 
