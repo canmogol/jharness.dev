@@ -14,7 +14,9 @@
     "test":     { "args": ["{project}test", "{tests}", "{parallel}", "{continue}"] },
     "check":    { "args": ["{project}check", "{skipTests}", "{parallel}", "{continue}"] },
     "assemble": { "args": ["{project}assemble", "{parallel}", "{continue}"] },
-    "clean":    { "args": ["{project}clean"] }
+    "clean":    { "args": ["{project}clean"] },
+    "bootRun":    { "args": ["{project}bootRun", "--args=--server.port={port}"], "serves": "port" },
+    "quarkusDev": { "args": ["{project}quarkusDev", "-Dquarkus.http.port={port}"], "serves": "port" }
   },
   "fields": {
     "project": {
@@ -31,6 +33,13 @@
     },
     "skipTests": { "type": "flag", "args": ["-x", "test"], "description": "Don't run the test task" },
     "parallel":  { "type": "flag", "args": ["--parallel"], "description": "Build projects in parallel" },
-    "continue":  { "type": "flag", "args": ["--continue"], "description": "Keep going after a task fails" }
+    "continue":  { "type": "flag", "args": ["--continue"], "description": "Keep going after a task fails" },
+    "port": {
+      "type": "integer",
+      "min": 8080,
+      "max": 8099,
+      "default": 8080,
+      "description": "The port the server listens on, which you open at http://localhost:PORT"
+    }
   }
 }

@@ -139,6 +139,7 @@ Last updated: 2026-12-06
 | D-126 | An operation may serve a port (`"serves"`, user's files only); in the background the user reaches it at `http://localhost:PORT` (Linux: a loopback forward into the sandbox; macOS: bind on that port). Amends Article V | Accepted |
 | D-127 | Tab after `/follow`, `/agents`, `/stop` and `/switch` offers one name per subagent: its custom agent's name when no other subagent ran as it, else `sub-N` | Accepted |
 | D-128 | `/todos` and `/answer` offer subagents by the names of D-127, and `/todos` takes a custom agent's name as `/follow` does | Accepted |
+| D-129 | `"serves"` may name an integer field whose min–max are the ports allowed; the agent picks one. Shipped: Spring Boot and Quarkus (Maven, Gradle) on 8080–8099, `npm run dev` on 5173–5199, `npm start` on 3000 | Accepted |
 
 ---
 
@@ -2235,7 +2236,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** Spec 093. Amends Article V (constitution 1.8).
 
-- **Declared.** An operation sets `"serves": PORT` (1024–65535). Only the user's own definitions may, as with `loopback`. The shipped Maven definition has `spring-boot:run` on 8080.
+- **Declared.** An operation sets `"serves": PORT` (1024–65535). Only the user's own definitions may, as with `loopback`. The shipped Maven definition has `spring-boot:run` on 8080. (D-129: or names an integer field with a range; `spring-boot:run` now takes 8080–8099.)
 - **Only in the background.** Then the question adds `serving http://localhost:PORT`, `process.started` carries `serves`, and the process JSON `serves` and `url`. A foreground run serves nothing.
 - **Linux.** The sandbox keeps its private network. `PortForward` listens on `127.0.0.1:PORT` only and pipes each connection to a Unix socket in a folder bound into that run alone; the bridge connects it to the port inside. A port already in use is an error, and nothing starts. The listener closes with the process.
 - **macOS.** Seatbelt allows `network-bind` and `network-inbound` on `localhost:PORT` only. It can't tell loopback from all addresses (checked on the Mac: a server bound to `0.0.0.0` answered on the LAN address), so a server listening on all addresses is reachable from the network; the question says so, as D-050 does for Gradle.
@@ -2277,6 +2278,22 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** Leaving them (one command offering different names than its neighbours).
 
 **Source.** User, 2026-12-06 ("Continue with the next items", after the suggestion). Specifying 095-todos-answer-names. Follows D-105, D-124, D-127.
+
+---
+
+## D-129 — More dev servers, on a port the agent can choose
+
+**Decision.** Spec 096. Extends D-126.
+
+- **A port field.** `"serves": "port"` names an integer field. Its `min` and `max` (within 1024–65535) are the ports allowed; it needs a `default` or `required`, and the operation's args must pass it to the server. The agent may give another port in the range; outside it, the request is refused before the question. Only the user's own definitions may set it.
+- **Shipped.** Maven `spring-boot:run` and `quarkus:dev`, Gradle `bootRun` and `quarkusDev`: 8080–8099, default 8080. npm `dev`: 5173–5199, default 5173, passed as `-- --port`. npm `start`: 3000, fixed, since apps choose their own port.
+- **Unchanged.** Everything else is as D-126: the forward on Linux, the macOS note, a port in use is an error.
+
+**Why.** Projects use different ports, and two servers can't share 8080. With a range the agent picks a free one, and the user's file still bounds what can be opened.
+
+**Rejected.** A fixed port per operation only (editing the file for every project). Any port the agent names (the user's file sets the bounds). Finding a free port by itself (the server must be told the port, and the agent sees the error).
+
+**Source.** User, 2026-12-06 ("Go ahead and do it", after the suggestion). Specifying 096-more-dev-servers. Follows D-126.
 
 ---
 
@@ -2425,6 +2442,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q137 | Can the user open a server the agent started, such as `mvn spring-boot:run`? | Yes, when its operation declares `serves` in the user's own tool file: `http://localhost:PORT`. On macOS a server listening on all addresses is reachable from the network too | Background servers were reachable only inside the sandbox | D-126 |
 | Q138 | Why does Tab show both `sub-1` and `code-reviewer` for one subagent? | It offered every `sub-N` and every custom agent name. Now one name per subagent: the custom name when it's unique, else `sub-N` | Two names for one subagent read as two | D-127 |
 | Q139 | Should `/todos` and `/answer` name subagents as the other commands do? | Yes: the same Tab names, and `/todos` takes a custom agent's name | They were the last commands offering `sub-N` only | D-128 |
+| Q140 | Which other operations should serve a port, and how is the port chosen? | Spring Boot and Quarkus on Maven and Gradle, `npm run dev` and `npm start`; `serves` may name an integer field whose range the agent picks from | Different projects and two servers need different ports | D-129 |
 
 ---
 

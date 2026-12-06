@@ -157,11 +157,37 @@ class ToolDefinitionTest {
         assertNull(d.serves("x"));
         assertEquals("{\"run\":8080}", d.describe().get("serves").toString());
         assertTrue(error(ops.replace("SERVES", "8080"), Source.PROJECT).contains("operations.run: a project's tool can't set \"serves\""));
-        for (String bad : List.of("80", "70000", "\"8080\"", "8080.5")) {
+        for (String bad : List.of("80", "70000", "8080.5", "true")) {
             assertTrue(error(ops.replace("SERVES", bad), Source.USER).contains("operations.run.serves must be a port from 1024 to 65535"), bad);
         }
-        assertEquals(8080, ToolDefinitions.defaults().tools().get("maven").serves("spring-boot:run"), "the shipped Maven serves Spring Boot");
+        assertEquals("port", ToolDefinitions.defaults().tools().get("maven").servesField("spring-boot:run"), "the shipped Maven serves Spring Boot");
         assertNull(parse(GO, Source.USER).describe().get("serves"));
+    }
+
+    /** Spec 096 AC-01: "serves" may name an integer field that holds the port; its min and max are the ports allowed. */
+    @Test
+    void anOperationMayServeThePortInAField() throws Exception {
+        String base = "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"run\":{\"args\":ARGS,\"serves\":\"port\"}},"
+                + "\"fields\":{\"port\":FIELD}}";
+        String good = "{\"type\":\"integer\",\"min\":8080,\"max\":8099,\"default\":8080}";
+        String uses = "[\"run\",\"--port={port}\"]";
+        ToolDefinition d = parse(base.replace("ARGS", uses).replace("FIELD", good), Source.USER);
+        assertEquals("port", d.servesField("run"));
+        assertNull(d.serves("run"));
+        assertEquals("{\"run\":{\"field\":\"port\",\"from\":8080,\"to\":8099,\"default\":8080}}", d.describe().get("serves").toString());
+        assertNotNull(parse(base.replace("ARGS", uses).replace("FIELD", good.replace(",\"default\":8080", ",\"required\":true")), Source.USER));
+        assertTrue(error(base.replace("ARGS", uses).replace("FIELD", good), Source.PROJECT).contains("can't set \"serves\""));
+        assertTrue(error(base.replace("ARGS", uses).replace("FIELD", "{\"type\":\"string\",\"pattern\":\"[0-9]+\"}"), Source.USER)
+                .contains("serves names \"port\", which is not an integer field"));
+        assertTrue(error(base.replace("ARGS", uses).replace("FIELD", good.replace("8080,\"max\"", "80,\"max\"")), Source.USER)
+                .contains("must keep min and max from 1024 to 65535"));
+        assertTrue(error(base.replace("ARGS", uses).replace("FIELD", good.replace(",\"default\":8080", "")), Source.USER)
+                .contains("needs a \"default\" port"));
+        String other = "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"run\":{\"args\":[\"run\"],\"serves\":\"port\"},"
+                + "\"x\":{\"args\":[\"x\",\"{port}\"]}},\"fields\":{\"port\":" + good + "}}";
+        assertTrue(error(other, Source.USER).contains("the args must use {port}"));
+        assertTrue(error(base.replace("ARGS", "[\"run\"]").replace("\"fields\":{\"port\":FIELD}", "\"fields\":{}"), Source.USER)
+                .contains("which is not an integer field"));
     }
 
     @Test

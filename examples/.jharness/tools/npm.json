@@ -15,7 +15,9 @@
     "ci":      { "args": ["ci", "--ignore-scripts", "{omitDev}"] },
     "install": { "args": ["install", "--ignore-scripts", "{omitDev}"] },
     "test":    { "args": ["test"] },
-    "run":     { "args": ["run", "{script}"] }
+    "run":     { "args": ["run", "{script}"] },
+    "dev":     { "args": ["run", "dev", "--", "--port", "{port}"], "serves": "port" },
+    "start":   { "args": ["start"], "serves": 3000 }
   },
   "fields": {
     "omitDev": { "type": "flag", "args": ["--omit=dev"], "description": "Skip devDependencies" },
@@ -26,6 +28,13 @@
       "check": "npm-script",
       "args": ["{}"],
       "description": "A script name from package.json"
+    },
+    "port": {
+      "type": "integer",
+      "min": 5173,
+      "max": 5199,
+      "default": 5173,
+      "description": "The port the dev server (Vite, Next.js, Angular) listens on, which you open at http://localhost:PORT"
     }
   }
 }

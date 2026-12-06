@@ -145,6 +145,36 @@ class BackgroundProcessApiTest {
                 "the question names the URL");
     }
 
+    /** Spec 096 AC-03: the agent picks the port within the field's range; the server listens there and the user reaches it. */
+    @Test
+    void aServerOnThePortTheAgentChose() throws Exception {
+        Path ws = workspace();
+        assumeTrue(Executables.resolve("java", tmp).isPresent(), "java is not on PATH");
+        int port;
+        try (var free = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            port = free.getLocalPort();
+        }
+        Path tools = Files.createDirectories(tmp.resolve("home/.jharness/tools"));
+        Files.writeString(tools.resolve("web.json"), """
+                {"description": "a web server", "executable": "java", "proxy": "none",
+                 "operations": {"run": {"args": ["SRC", "listen", "{port}"], "serves": "port"}},
+                 "fields": {"port": {"type": "integer", "min": 1024, "max": 65535, "default": 1024}}}
+                """.replace("SRC", ws.toRealPath().resolve("Ticker.java").toString()));
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()).trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(
+                        js("const p = JSON.parse(api.tool('web', {op: 'run', port: PORT, background: true, waitFor: 'listening', timeoutMs: 60000}));\n"
+                                .replace("PORT", Integer.toString(port))
+                                + "[p.status, p.matched, p.serves, p.url].join(' ')"), "done"), bus, turns))) {
+            s.loop().turn("go", d -> {});
+            assumeTrue(!resultOf(1).contains("no OS sandbox"), resultOf(1));
+            assertTrue(resultOf(1).contains("running true " + port + " http://localhost:" + port), resultOf(1));
+            try (var c = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port)) {
+                c.setSoTimeout(5000);
+                assertEquals("hi\n", new String(c.getInputStream().readAllBytes()));
+            }
+        }
+    }
+
     @Test
     void theSessionsEndStopsThem() throws Exception {
         Path ws = workspace();
