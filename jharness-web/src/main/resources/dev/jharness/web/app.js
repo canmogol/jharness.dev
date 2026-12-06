@@ -293,11 +293,15 @@
     const opened = new Set();
 
     function panels(st) {
-      if (changed("models", [st.models, st.model])) options(modelSel, st.models, st.model);
+      if (changed("models", [st.models, st.model])) {
+        options(modelSel, st.models, st.model);
+        document.getElementById("modelLabel").classList.toggle("hidden", st.models.length < 2);
+      }
       if (changed("agents", st.agents)) {
         const running = st.agents.filter(a => a.status === "running" || a.status === "waiting").length;
         document.getElementById("nAgents").textContent = st.agents.length ? st.agents.length + (running ? ", " + running + " running" : "") : "";
-        document.getElementById("agents").replaceChildren(...st.agents.map(a => {
+        const none = el("div", "dim", "No subagents yet.");
+        document.getElementById("agents").replaceChildren(...(st.agents.length ? [] : [none]), ...st.agents.map(a => {
           const row = el("div", "item");
           row.appendChild(el("span", "who", a.name));
           row.appendChild(el("span", "", (a.customAgent !== "default" ? a.customAgent + " · " : "") + a.status + " · " + a.steps + " steps · " + a.task));
@@ -309,7 +313,7 @@
       }
       if (changed("customAgents", st.customAgents)) {
         options(document.getElementById("startAgent"), st.customAgents.map(c => c.name));
-        document.getElementById("startBtn").disabled = !st.customAgents.length;
+        document.getElementById("startRow").classList.toggle("hidden", !st.customAgents.length);
       }
       if (changed("todos", st.todos)) {
         let n = 0;
@@ -327,12 +331,14 @@
           return box;
         }));
         document.getElementById("nTodos").textContent = n ? String(n) : "";
+        if (!n) document.getElementById("todos").replaceChildren(el("div", "dim", "No todo items."));
       }
       if (changed("procs", st.processes)) {
         const alive = st.processes.filter(p => p.status === "running").length;
         document.getElementById("nProcs").textContent = st.processes.length ? st.processes.length + (alive ? ", " + alive + " running" : "") : "";
         document.getElementById("procsStop").disabled = !alive;
-        document.getElementById("procs").replaceChildren(...st.processes.map(p => {
+        const noProc = el("div", "dim", "No background processes.");
+        document.getElementById("procs").replaceChildren(...(st.processes.length ? [] : [noProc]), ...st.processes.map(p => {
           const d = el("details", "proc");
           d.open = opened.has(p.id);
           d.ontoggle = () => { if (d.open) opened.add(p.id); else opened.delete(p.id); };

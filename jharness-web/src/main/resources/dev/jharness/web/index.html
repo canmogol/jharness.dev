@@ -25,7 +25,7 @@
   <div class="panels">
     <details id="pAgents"><summary>Agents <span id="nAgents" class="status"></span></summary>
       <div id="agents"></div>
-      <div class="row"><select id="startAgent"></select><input id="startTask" placeholder="Task for this custom agent"><button id="startBtn" type="button">Start</button></div>
+      <div id="startRow" class="row"><select id="startAgent"></select><input id="startTask" placeholder="Task for this custom agent"><button id="startBtn" type="button">Start</button></div>
     </details>
     <details id="pTodos"><summary>Todos <span id="nTodos" class="status"></span></summary>
       <div id="todos"></div>
@@ -43,7 +43,7 @@
     <button id="sendBtn" type="button">Send</button>
     <button id="stopBtn" type="button" disabled>Stop turn</button>
     <label>Mode <select id="mode"></select></label>
-    <label>Model <select id="model"></select></label>
+    <label id="modelLabel">Model <select id="model"></select></label>
     <button id="diffBtn" type="button">Last diff</button>
     <button id="undoBtn" type="button">Undo turn</button>
     <button id="compactBtn" type="button">Compact</button>
