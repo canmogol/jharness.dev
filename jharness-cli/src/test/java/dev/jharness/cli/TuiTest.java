@@ -1241,11 +1241,12 @@ class TuiTest {
             tui.run(session);
         }
         String sc = screen();
-        var m = java.util.regex.Pattern.compile("Open (http://127\\.0\\.0\\.1:\\d+/\\?t=[A-Za-z0-9_-]+)").matcher(sc);
+        var m = java.util.regex.Pattern.compile("Watch: +(http://127\\.0\\.0\\.1:\\d+/\\?t=[A-Za-z0-9_-]+)").matcher(sc);
         assertTrue(m.find(), sc);
         String first = m.group(1);
         assertTrue(m.find() && m.group(1).equals(first), "one viewer per session: " + sc);
         assertTrue(sc.contains("Read-only, on this machine only"), sc);
+        assertFalse(sc.contains("Control:"), "spec 097: a terminal without raw keys has no control link: " + sc);
     }
 
     /** Spec 049 AC-03: /usage adds up this session's requests by agent, with the cost of a priced profile. */

@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css?t=__TOKEN__" id="css">
 </head>
-<body>
+<body data-control="__CONTROL__">
 <header>
   <h1 id="title">JHarness session</h1>
   <div id="meta"></div>
@@ -20,7 +20,18 @@
   </div>
 </header>
 <main id="log"></main>
-<p class="note">Read-only: this page shows the session and can't change it.</p>
+<p class="note" id="note">Read-only: this page shows the session and can't change it.</p>
+<footer id="control" class="control hidden">
+  <div id="questions"></div>
+  <textarea id="message" rows="2" placeholder="Message the main agent (Ctrl+Enter sends)"></textarea>
+  <div class="row">
+    <button id="sendBtn" type="button">Send</button>
+    <button id="stopBtn" type="button" disabled>Stop turn</button>
+    <label>Mode <select id="mode"></select></label>
+    <span id="busy" class="status"></span>
+    <span id="ctlMsg" class="status"></span>
+  </div>
+</footer>
 <script src="markdown.js?t=__TOKEN__"></script>
 <script src="app.js?t=__TOKEN__" id="js"></script>
 </body>

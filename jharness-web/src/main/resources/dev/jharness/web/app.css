@@ -45,3 +45,13 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
 .raw { color: var(--dim); font: 12px ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0; }
 .note { text-align: center; color: var(--dim); font-size: 12px; }
 .hidden { display: none; }
+.control { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 16px; }
+.control textarea { width: 100%; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+.control .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; font-size: 13px; }
+.control button, .control select { font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.control button:disabled { opacity: 0.5; cursor: default; }
+.control button.deny { color: var(--del); }
+#questions { max-height: 50vh; overflow-y: auto; }
+.question { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+.q-title { font-weight: 600; overflow-wrap: anywhere; }
+.status.bad { color: var(--del); }

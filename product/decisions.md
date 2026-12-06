@@ -140,6 +140,7 @@ Last updated: 2026-12-06
 | D-127 | Tab after `/follow`, `/agents`, `/stop` and `/switch` offers one name per subagent: its custom agent's name when no other subagent ran as it, else `sub-N` | Accepted |
 | D-128 | `/todos` and `/answer` offer subagents by the names of D-127, and `/todos` takes a custom agent's name as `/follow` does | Accepted |
 | D-129 | `"serves"` may name an integer field whose min–max are the ports allowed; the agent picks one. Shipped: Spring Boot and Quarkus (Maven, Gradle) on 8080–8099, `npm run dev` on 5173–5199, `npm start` on 3000 | Accepted |
+| D-130 | The viewer gets a control link next to the watch link: messages to the main agent, answers to questions, stop and mode (not auto, not commands), on `127.0.0.1` with a header token, `Origin` and JSON. Amends D-053 and D-083 | Accepted |
 
 ---
 
@@ -822,7 +823,7 @@ The file policy applies in every mode, `bypass` included: paths stay inside the 
 
 **Decision.**
 - A read-only web session viewer: the timeline, steps, diffs and thinking text of a live or finished session, in the browser. It reads the same event stream as headless mode's `stream-json` and is built in Phase 4 next to it. It doesn't gate v0.1: if it isn't ready, it ships in a later release.
-- The browser can't send prompts, answer approvals or change anything. Approving from the browser is the goal: a companion UI that can goes on the After v0.1 list and needs its own decision. A full web client (`jharness serve`) is not planned.
+- The browser can't send prompts, answer approvals or change anything. Approving from the browser is the goal: a companion UI that can goes on the After v0.1 list and needs its own decision. A full web client (`jharness serve`) is not planned. (D-130: the control link sends messages and answers questions; full parity with the TUI is planned.)
 - Phone and tablet access (LAN or remote, with real authentication and TLS) is left to that later decision. Until then the viewer is reachable only from the same machine, or through an SSH port forward.
 - The viewer is served by the binary itself from embedded static files. It binds to `127.0.0.1` only, with a random per-session token and `Host` and `Origin` checks. Its spec settles the server (the JDK's `com.sun.net.httpserver` with Server-Sent Events, once a Native Image check passes), the module (`jharness-web`) and the architecture-test entry for its listening socket.
 - The mission's "Not in v0.1" line now excludes a GUI that drives the agent, not this viewer.
@@ -1425,7 +1426,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - **Stream.** `/events` is Server-Sent Events of the same JSON lines as `--output stream-json` (D-082): what has happened so far, then each new event. A browser that falls 20,000 lines behind is disconnected; the backlog keeps the last 100,000 lines.
 - **Two ways in.** `jharness view [SESSION]` (default `last`) reads a session's log and follows it as it grows until Ctrl-C, for finished sessions and ones running elsewhere; the log has no streamed chunks, so replies appear whole. It also prints each event in the terminal in `jharness log SESSION`'s format (spec 052); `--quiet` prints only the address. `/view` in the UI serves the running session from its event bus, chunks included, until the UI quits.
 - **Page.** Embedded `index.html`, `app.js`, `markdown.js` and `app.css`, no outside resources. The page links its scripts and stylesheet with the token (`app.js?t=…`), since they need it too (spec 050 fixed links without it, which left the page empty). Its icon is an empty `data:` link (the CSP allows `data:` images), so browsers don't ask for `/favicon.ico` without the token (spec 052). Turns with their prompt, streamed replies, steps, approvals and denials, diffs, subagents, compaction, todos; thinking and every event on request; a filter by agent. Replies show as Markdown (spec 052), built as DOM nodes with links only to `http(s)` addresses. Event text is only set as text, never as markup, and a test checks the scripts for HTML sinks.
-- **Read-only.** No endpoint changes anything; approvals stay in the terminal (D-053).
+- **Read-only.** No endpoint changes anything; approvals stay in the terminal (D-053). (D-130: with a control link, four POST endpoints do.)
 - **No browser start.** JHarness prints the address; opening a browser would start a process.
 - **Browser check.** Checked by hand in real browsers before releases and after viewer changes (D-086).
 
@@ -2297,6 +2298,24 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-130 — Controlling the session from the browser
+
+**Decision.** Spec 097. Amends D-053 and D-083; the first step to a web UI equal to the TUI (then more commands, then remote access over Tailscale).
+
+- **Two links.** `/view` prints a watch link and a control link, each with its own 256-bit token. The watch link is read-only, as before, and can be shared. `jharness view` of a log, and a terminal without raw keys, have only the watch link.
+- **What the control link does.** Sends a message to the main agent (it starts a turn, or is queued while one runs), answers a waiting question (`y`, `a`, `n`; a command file and a plan take only `y` or `n`), stops the running turn as Esc does, and switches between `ask`, `accept-edits` and `plan`. Not `auto` (the terminal confirms it), not slash commands (a later spec), not a subagent's chat.
+- **Requests.** `POST /control/send|answer|stop|mode` and `GET /control/state`, each with the control token in an `X-JHarness-Token` header, never in the address. A `POST` also needs the viewer's `Origin` and a JSON body of at most 64 KiB. A page on another site can't send that header or JSON without a CORS preflight, which the viewer never allows. Host checks, the CSP and loopback-only binding stay as in D-083.
+- **One question, two places.** A question waits in the terminal and in the browser; the first answer wins, and the other side moves on. A held question takes the browser's answer without the terminal.
+- **Seen and logged.** The terminal prints `▸ from the browser: …` for each action and `Answered in the browser: …`; each action is a `web.control` event.
+
+**Why.** "Let's talk about making the WebUI functionally equal to TUI" (user, 2026-12-06), and "I like what you suggest, especially the two kinds of link". Answering and messaging from the browser is the core of that; the injection and escape suites D-053 waited for are in place.
+
+**Rejected.** A cookie or the token in the address for control requests (a cookie rides along with forged requests; an address leaks into history). Auto mode and commands from the browser in this step. Binding anywhere but loopback (remote access is a later spec, through Tailscale).
+
+**Source.** User, 2026-12-06 ("Do the Spec A, and when it is finished, Do the Spec B"). Specifying 097-browser-control. Follows D-053, D-083.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2443,6 +2462,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q138 | Why does Tab show both `sub-1` and `code-reviewer` for one subagent? | It offered every `sub-N` and every custom agent name. Now one name per subagent: the custom name when it's unique, else `sub-N` | Two names for one subagent read as two | D-127 |
 | Q139 | Should `/todos` and `/answer` name subagents as the other commands do? | Yes: the same Tab names, and `/todos` takes a custom agent's name | They were the last commands offering `sub-N` only | D-128 |
 | Q140 | Which other operations should serve a port, and how is the port chosen? | Spring Boot and Quarkus on Maven and Gradle, `npm run dev` and `npm start`; `serves` may name an integer field whose range the agent picks from | Different projects and two servers need different ports | D-129 |
+| Q141 | Can the web UI do what the TUI does, and how is control kept safe? | Step by step: first a control link (messages, answers, stop, mode) beside a watch link, with a header token, `Origin` and JSON; then the other commands; then remote access over Tailscale | The viewer was read-only by decision | D-130 |
 
 ---
 

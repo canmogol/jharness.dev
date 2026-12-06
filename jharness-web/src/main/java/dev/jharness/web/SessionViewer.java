@@ -23,10 +23,14 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 /**
- * The read-only web session viewer (spec 048, D-053, D-083). The binary serves embedded static files and the event
- * stream as Server-Sent Events, on {@code 127.0.0.1} only. Every request needs the random token, a {@code Host} of
- * this address and port, and, when the browser sends one, an {@code Origin} of the same. Only {@code GET} is
- * served: nothing a browser sends can change the session.
+ * The web session viewer (spec 048, D-053, D-083). The binary serves embedded static files and the event stream as
+ * Server-Sent Events, on {@code 127.0.0.1} only. Every request needs a random token, a {@code Host} of this address and
+ * port, and, when the browser sends one, an {@code Origin} of the same.
+ *
+ * <p>Spec 097 (D-130): with a {@link Control}, there are two tokens. The watch token serves the page read-only. The control
+ * token serves it with controls, and the page sends {@code POST /control/...} with that token in a header, a JSON body and
+ * a matching {@code Origin}; a page on another site can send none of these. Without a {@link Control}, only {@code GET}
+ * is served.
  */
 public final class SessionViewer implements AutoCloseable {
 
@@ -42,21 +46,33 @@ public final class SessionViewer implements AutoCloseable {
             "/markdown.js", new String[] {"markdown.js", "text/javascript; charset=utf-8"},
             "/app.css", new String[] {"app.css", "text/css; charset=utf-8"});
 
+    /** Spec 097: what the control link may post. */
+    static final java.util.Set<String> CONTROL_POSTS = java.util.Set.of("/control/send", "/control/stop", "/control/answer", "/control/mode");
+    static final String CONTROL_STATE = "/control/state";
+    /** The header that carries the control token on control requests. */
+    static final String TOKEN_HEADER = "X-JHarness-Token";
+    /** The largest control request body. */
+    static final int MAX_BODY = 64 * 1024;
+
     static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
             + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
     private final HttpServer server;
     private final EventFeed feed;
     private final String token;
+    private final String controlToken;
+    private final Control control;
     private final int port;
     private final ExecutorService pool;
     private final Semaphore clients = new Semaphore(MAX_CLIENTS);
     private volatile boolean closed;
 
-    private SessionViewer(HttpServer server, EventFeed feed, String token, ExecutorService pool) {
+    private SessionViewer(HttpServer server, EventFeed feed, String token, Control control, ExecutorService pool) {
         this.server = server;
         this.feed = feed;
         this.token = token;
+        this.control = control;
+        this.controlToken = control == null ? null : newToken();
         this.port = server.getAddress().getPort();
         this.pool = pool;
     }
@@ -65,17 +81,23 @@ public final class SessionViewer implements AutoCloseable {
      * @param port 0 for any free port
      */
     public static SessionViewer start(EventFeed feed, int port) throws IOException {
+        return start(feed, port, null);
+    }
+
+    /**
+     * @param port 0 for any free port
+     * @param control what the control link may do (spec 097), or null for a read-only viewer
+     */
+    public static SessionViewer start(EventFeed feed, int port, Control control) throws IOException {
         // The listening socket the architecture test allows here (D-083); it binds to the loopback address only.
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 16);
-        byte[] t = new byte[32];
-        new SecureRandom().nextBytes(t);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(t);
+        String token = newToken();
         ExecutorService pool = Executors.newFixedThreadPool(MAX_CLIENTS + 4, r -> {
             Thread th = new Thread(r, "jharness-view");
             th.setDaemon(true);
             return th;
         });
-        SessionViewer v = new SessionViewer(server, feed, token, pool);
+        SessionViewer v = new SessionViewer(server, feed, token, control, pool);
         server.setExecutor(pool);
         server.createContext("/", v::handle);
         server.start();
@@ -86,13 +108,28 @@ public final class SessionViewer implements AutoCloseable {
         return port;
     }
 
-    /** The address to open, with the token. */
+    private static String newToken() {
+        byte[] t = new byte[32];
+        new SecureRandom().nextBytes(t);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(t);
+    }
+
+    /** The address to open, with the watch token: read-only. */
     public String url() {
         return "http://127.0.0.1:" + port + "/?t=" + token;
     }
 
+    /** Spec 097: the address with the control token, or null for a read-only viewer. */
+    public String controlUrl() {
+        return controlToken == null ? null : "http://127.0.0.1:" + port + "/?t=" + controlToken;
+    }
+
     String token() {
         return token;
+    }
+
+    String controlToken() {
+        return controlToken;
     }
 
     private void handle(HttpExchange x) throws IOException {
@@ -106,13 +143,16 @@ public final class SessionViewer implements AutoCloseable {
             h.set("Cache-Control", "no-store");
             String refused = refused(x);
             if (refused != null) {
-                send(x, refused.startsWith("405") ? 405 : refused.startsWith("404") ? 404 : 403, "text/plain; charset=utf-8",
-                        refused.getBytes(StandardCharsets.UTF_8));
+                send(x, Integer.parseInt(refused.substring(0, 3)), "text/plain; charset=utf-8", refused.getBytes(StandardCharsets.UTF_8));
                 return;
             }
             String path = x.getRequestURI().getPath();
             if (path.equals("/events")) {
                 events(x);
+                return;
+            }
+            if (path.startsWith("/control/")) {
+                control(x, path);
                 return;
             }
             String[] f = FILES.get(path);
@@ -122,7 +162,10 @@ public final class SessionViewer implements AutoCloseable {
             }
             if (path.equals("/")) {
                 // The page's script and stylesheet need the token too (spec 050); it is base64url, safe in an attribute.
-                body = new String(body, StandardCharsets.UTF_8).replace("__TOKEN__", token).getBytes(StandardCharsets.UTF_8);
+                // Spec 097: the page keeps the token it was opened with, and shows controls only for the control token.
+                boolean ctl = controlToken != null && same(controlToken, query(x.getRequestURI().getRawQuery(), "t"));
+                body = new String(body, StandardCharsets.UTF_8).replace("__TOKEN__", ctl ? controlToken : token)
+                        .replace("__CONTROL__", ctl ? "1" : "").getBytes(StandardCharsets.UTF_8);
             }
             send(x, 200, f[1], body);
         }
@@ -131,12 +174,21 @@ public final class SessionViewer implements AutoCloseable {
     /** Why a request is refused, or null. */
     String refused(HttpExchange x) {
         return refused(x.getRequestMethod(), x.getRequestHeaders().getFirst("Host"), x.getRequestHeaders().getFirst("Origin"),
-                x.getRequestURI());
+                x.getRequestURI(), x.getRequestHeaders().getFirst(TOKEN_HEADER), x.getRequestHeaders().getFirst("Content-Type"));
     }
 
     String refused(String method, String host, String origin, URI uri) {
-        if (!method.equals("GET")) {
-            return "405 only GET: the viewer is read-only";
+        return refused(method, host, origin, uri, null, null);
+    }
+
+    private static boolean same(String a, String b) {
+        return a != null && b != null && MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+    }
+
+    String refused(String method, String host, String origin, URI uri, String headerToken, String contentType) {
+        boolean post = method.equals("POST") && control != null;
+        if (!method.equals("GET") && !post) {
+            return control == null ? "405 only GET: the viewer is read-only" : "405 only GET and POST";
         }
         if (host == null || !(host.equals("127.0.0.1:" + port) || host.equals("localhost:" + port))) {
             return "403 wrong Host";
@@ -144,11 +196,34 @@ public final class SessionViewer implements AutoCloseable {
         if (origin != null && !(origin.equals("http://127.0.0.1:" + port) || origin.equals("http://localhost:" + port))) {
             return "403 wrong Origin";
         }
+        String path = uri.getPath();
+        if (path.startsWith("/control/")) {
+            // Spec 097: the control token in a header, which a page on another site can't send without the browser asking
+            // this server first (and it answers no such question); a POST also needs the Origin browsers send with it.
+            if (control == null) {
+                return "404 not found";
+            }
+            if (!same(controlToken, headerToken)) {
+                return "403 missing or wrong control token";
+            }
+            if (post ? !CONTROL_POSTS.contains(path) : !path.equals(CONTROL_STATE)) {
+                return post || CONTROL_POSTS.contains(path) ? "405 not here" : "404 not found";
+            }
+            if (post && origin == null) {
+                return "403 missing Origin";
+            }
+            if (post && (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json"))) {
+                return "415 send JSON";
+            }
+            return null;
+        }
+        if (post) {
+            return "405 only GET here";
+        }
         String t = query(uri.getRawQuery(), "t");
-        if (t == null || !MessageDigest.isEqual(t.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
+        if (!same(token, t) && !same(controlToken, t)) {
             return "403 missing or wrong token";
         }
-        String path = uri.getPath();
         if (!path.equals("/events") && !FILES.containsKey(path)) {
             return "404 not found";
         }
@@ -166,6 +241,56 @@ public final class SessionViewer implements AutoCloseable {
             }
         }
         return null;
+    }
+
+    /** Spec 097: a control request, already checked by {@link #refused(HttpExchange)}. */
+    private void control(HttpExchange x, String path) throws IOException {
+        if (path.equals(CONTROL_STATE)) {
+            send(x, 200, "application/json; charset=utf-8", control.state().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        byte[] in = x.getRequestBody().readNBytes(MAX_BODY + 1);
+        if (in.length > MAX_BODY) {
+            reply(x, 413, "The request is larger than " + MAX_BODY / 1024 + " KiB.");
+            return;
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode req;
+        try {
+            req = dev.jharness.events.Json.parseObject(new String(in, StandardCharsets.UTF_8));
+        } catch (RuntimeException e) {
+            reply(x, 400, "The request is not a JSON object.");
+            return;
+        }
+        try {
+            String said = switch (path) {
+                case "/control/send" -> control.send(text(req, "text"));
+                case "/control/stop" -> control.stop();
+                case "/control/answer" -> {
+                    if (!req.path("id").canConvertToLong()) {
+                        throw new IllegalArgumentException("\"id\" must be a question's number");
+                    }
+                    yield control.answer(req.path("id").asLong(), text(req, "choice"));
+                }
+                default -> control.mode(text(req, "mode"));
+            };
+            reply(x, 200, said);
+        } catch (IllegalArgumentException e) {
+            reply(x, 400, e.getMessage());
+        } catch (IllegalStateException e) {
+            reply(x, 409, e.getMessage());
+        }
+    }
+
+    private static String text(com.fasterxml.jackson.databind.node.ObjectNode req, String key) {
+        if (!req.path(key).isTextual()) {
+            throw new IllegalArgumentException("\"" + key + "\" must be text");
+        }
+        return req.path(key).asText();
+    }
+
+    private static void reply(HttpExchange x, int status, String message) throws IOException {
+        var o = dev.jharness.events.Json.object().put("ok", status == 200).put("message", String.valueOf(message));
+        send(x, status, "application/json; charset=utf-8", dev.jharness.events.Json.write(o).getBytes(StandardCharsets.UTF_8));
     }
 
     private static void send(HttpExchange x, int status, String type, byte[] body) throws IOException {
