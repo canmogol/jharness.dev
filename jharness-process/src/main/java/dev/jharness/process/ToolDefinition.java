@@ -132,6 +132,7 @@ public final class ToolDefinition {
     private final Map<String, String> offlineEnv;
     private final Map<String, List<String>> operations;
     private final Map<String, Integer> serves;
+    private final Map<String, String> servesField;
     private final Map<String, Field> fields;
     private final List<List<String>> conflicts;
 
@@ -154,6 +155,7 @@ public final class ToolDefinition {
         this.offlineEnv = Collections.unmodifiableMap(b.offlineEnv);
         this.operations = Collections.unmodifiableMap(b.operations);
         this.serves = Collections.unmodifiableMap(b.serves);
+        this.servesField = Collections.unmodifiableMap(b.servesField);
         this.fields = Collections.unmodifiableMap(b.fields);
         this.conflicts = List.copyOf(b.conflicts);
     }
@@ -177,6 +179,7 @@ public final class ToolDefinition {
         Map<String, String> offlineEnv = new LinkedHashMap<>();
         Map<String, List<String>> operations = new LinkedHashMap<>();
         Map<String, Integer> serves = new LinkedHashMap<>();
+        Map<String, String> servesField = new LinkedHashMap<>();
         Map<String, Field> fields = new LinkedHashMap<>();
         List<List<String>> conflicts = new ArrayList<>();
     }
@@ -363,10 +366,15 @@ public final class ToolDefinition {
             if (sv != null) {
                 // Spec 093, D-126: the port a server started by this operation listens on, reachable from the user's computer.
                 userOnly(source, "serves", at);
-                if (!sv.isInt() || sv.asInt() < MIN_PORT || sv.asInt() > 65535) {
-                    throw new DefinitionException(at + ".serves must be a port from " + MIN_PORT + " to 65535, such as 8080");
+                if (sv.isTextual()) {
+                    // Spec 096, D-129: an integer field holds the port; its min and max are the ports the agent may choose.
+                    b.servesField.put(op, sv.asText());
+                } else if (!sv.isInt() || sv.asInt() < MIN_PORT || sv.asInt() > 65535) {
+                    throw new DefinitionException(at + ".serves must be a port from " + MIN_PORT + " to 65535, such as 8080,"
+                            + " or the name of an integer field that holds the port");
+                } else {
+                    b.serves.put(op, sv.asInt());
                 }
-                b.serves.put(op, sv.asInt());
             }
             List<String> template = strings(e.getValue().get("args"), at + ".args");
             if (template.isEmpty()) {
@@ -395,6 +403,22 @@ public final class ToolDefinition {
                 }
             }
             used.addAll(inOp);
+            String pf = b.servesField.get(op);
+            if (pf != null) {
+                Field fd = b.fields.get(pf);
+                if (fd == null || fd.type() != Type.INTEGER) {
+                    throw new DefinitionException(at + ".serves names \"" + pf + "\", which is not an integer field");
+                }
+                if (fd.min() < MIN_PORT || fd.max() > 65535) {
+                    throw new DefinitionException(at + ".serves: field \"" + pf + "\" must keep min and max from " + MIN_PORT + " to 65535");
+                }
+                if (fd.dflt() == null && !fd.required()) {
+                    throw new DefinitionException(at + ".serves: field \"" + pf + "\" needs a \"default\" port or \"required\": true");
+                }
+                if (!inOp.contains(pf)) {
+                    throw new DefinitionException(at + ".serves: the args must use {" + pf + "}, so the server listens on the port chosen");
+                }
+            }
             b.operations.put(op, List.copyOf(template));
         }
         for (String f : b.fields.keySet()) {
@@ -721,9 +745,19 @@ public final class ToolDefinition {
                 g.forEach(a::add);
             }
         }
-        if (!serves.isEmpty()) {
+        if (!serves.isEmpty() || !servesField.isEmpty()) {
             var sv = o.putObject("serves");
-            serves.forEach(sv::put);
+            for (String op : operations.keySet()) {
+                if (serves.containsKey(op)) {
+                    sv.put(op, serves.get(op));
+                } else if (servesField.containsKey(op)) {
+                    Field f = fields.get(servesField.get(op));
+                    var x = sv.putObject(op).put("field", f.name()).put("from", f.min()).put("to", f.max());
+                    if (f.dflt() != null) {
+                        x.set("default", f.dflt());
+                    }
+                }
+            }
         }
         return o;
     }
@@ -777,9 +811,14 @@ public final class ToolDefinition {
         return writable;
     }
 
-    /** Spec 093: the port {@code op} serves when it runs in the background, or null. */
+    /** Spec 093: the fixed port {@code op} serves when it runs in the background, or null. */
     public Integer serves(String op) {
         return serves.get(op);
+    }
+
+    /** Spec 096: the integer field that holds the port {@code op} serves, or null. */
+    public String servesField(String op) {
+        return servesField.get(op);
     }
 
     public boolean loopback() {

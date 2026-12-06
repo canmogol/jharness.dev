@@ -473,7 +473,7 @@ public final class BuildOperations {
         }
         String op = op(definition(tool), req);
         String summary = summary(tool, req);
-        Integer port = definition(tool).serves(op);
+        Integer port = port(tool, req);
         ChildSandbox.Grants grants = port == null ? r.grants() : r.grants().serving(port, null);
         Started[] self = new Started[1];
         ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), workspace.root(), r.env(), grants, keepChars, x -> {
@@ -533,6 +533,18 @@ public final class BuildOperations {
         return o.put("durationMs", b.durationMs()).put("outputChars", b.total());
     }
 
+    /** Spec 093, 096: the port a request's operation serves: fixed, or its port field's value or default; null if none. */
+    Integer port(String tool, ObjectNode req) {
+        ToolDefinition d = definition(tool);
+        String op = op(d, req);
+        String field = d.servesField(op);
+        if (field == null) {
+            return d.serves(op);
+        }
+        JsonNode v = values(d, op, req).get(field);
+        return v == null ? null : v.asInt();
+    }
+
     /** Spec 093: where the user opens a server on {@code port}. */
     public static String url(int port) {
         return "http://localhost:" + port;
@@ -543,7 +555,7 @@ public final class BuildOperations {
      * Seatbelt can't keep a server that listens on all addresses from the network (D-126).
      */
     public String serving(String tool, ObjectNode req) {
-        Integer port = definition(tool).serves(op(definition(tool), req));
+        Integer port = port(tool, req);
         if (port == null) {
             return null;
         }

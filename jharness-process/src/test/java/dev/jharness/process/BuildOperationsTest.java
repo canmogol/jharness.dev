@@ -85,9 +85,30 @@ class BuildOperationsTest {
         assertTrue(fails("npm", "{\"op\":\"run\"}").contains("needs a \"script\""));
     }
 
+    /** Spec 096 AC-02, AC-03: the shipped servers pass the chosen port to the server, within its field's range. */
+    @Test
+    void shippedServersListenOnTheChosenPort() throws Exception {
+        List<String> mvn = List.of("-B", "-ntp", "-Dstyle.color=never");
+        assertEquals(cat(mvn, "-Dspring-boot.run.arguments=--server.port=8080", "spring-boot:run"), ops().args("maven", req("{\"op\":\"spring-boot:run\"}")));
+        assertEquals(cat(mvn, "-Dquarkus.http.port=8081", "quarkus:dev"), ops().args("maven", req("{\"op\":\"quarkus:dev\",\"port\":8081}")));
+        List<String> gr = List.of("--console=plain", "--no-daemon");
+        assertEquals(cat(gr, ":app:bootRun", "--args=--server.port=8082"), ops().args("gradle", req("{\"op\":\"bootRun\",\"project\":\":app\",\"port\":8082}")));
+        assertEquals(cat(gr, "quarkusDev", "-Dquarkus.http.port=8080"), ops().args("gradle", req("{\"op\":\"quarkusDev\"}")));
+        assertEquals(List.of("run", "dev", "--", "--port", "5174"), ops().args("npm", req("{\"op\":\"dev\",\"port\":5174}")));
+        assertEquals(List.of("start"), ops().args("npm", req("{\"op\":\"start\"}")));
+        assertEquals(8080, ops().port("maven", req("{\"op\":\"spring-boot:run\"}")));
+        assertEquals(8083, ops().port("gradle", req("{\"op\":\"bootRun\",\"port\":8083}")));
+        assertEquals(5173, ops().port("npm", req("{\"op\":\"dev\"}")));
+        assertEquals(3000, ops().port("npm", req("{\"op\":\"start\"}")));
+        assertNull(ops().port("npm", req("{\"op\":\"test\"}")));
+        assertTrue(fails("maven", "{\"op\":\"spring-boot:run\",\"port\":9000}").contains("8099"), fails("maven", "{\"op\":\"spring-boot:run\",\"port\":9000}"));
+        assertTrue(fails("npm", "{\"op\":\"start\",\"port\":3001}").contains("does not take \"port\""));
+        assertTrue(fails("maven", "{\"op\":\"test\",\"port\":8080}").contains("does not take \"port\""));
+    }
+
     @Test
     void rejectsUnknownOpsFieldsAndOptions() throws Exception {
-        assertTrue(fails("maven", "{\"op\":\"deploy\"}").contains("must be one of clean, compile, install, package, spring-boot:run, test, verify"));
+        assertTrue(fails("maven", "{\"op\":\"deploy\"}").contains("must be one of clean, compile, install, package, quarkus:dev, spring-boot:run, test, verify"));
         assertTrue(fails("maven", "{\"op\":\"test\",\"args\":[\"-X\"]}").contains("does not take \"args\""));
         assertTrue(fails("maven", "{\"op\":\"compile\",\"tests\":\"A\"}").contains("does not take \"tests\""));
         assertTrue(fails("maven", "{\"op\":\"test\",\"tests\":\"-Dexec=x\"}").matches("(?s).*(characters|can't start with '-').*"));

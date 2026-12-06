@@ -140,6 +140,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Dev servers you can open: an operation that `serves` a port is reachable at `http://localhost:PORT` (D-126, spec 093)
 - [x] One name per subagent in Tab: the custom agent's name when it's unique, else `sub-N` (D-127, spec 094)
 - [x] The same subagent names for /todos and /answer (D-128, spec 095)
+- [x] More dev servers, on a port the agent can choose: Spring Boot, Quarkus, `npm run dev`, `npm start` (D-129, spec 096)
 - Windows
 - Extensions installed from a git URL
 - More build tools: pnpm, yarn, Python (uv, pip, pytest), Cargo, make, Docker

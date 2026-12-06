@@ -371,7 +371,8 @@ declare const api: {
    * waitFor: "Watching"}) returns a ProcessJson at once, or once the output contains waitFor (or it ended, or timeoutMs
    * passed). It runs until it ends, you stop it, or the session ends; you're told when it ends by itself. An operation
    * whose api.tools() entry lists it under serves, such as maven's spring-boot:run on 8080, is reachable by the user at
-   * the result's url; tell them it. You and api.http can't reach a server; tests you run reach it inside their sandbox.
+   * the result's url; tell them it. If serves names a field and its default is taken, pass a port in from..to.
+   * You and api.http can't reach a server; tests you run reach it inside their sandbox.
    */
   tool(name: string, request: ToolRequest | string): BuildResultJson | ProcessJson;
   /** The defined tools, their operations and fields, and whether each can run here. */
