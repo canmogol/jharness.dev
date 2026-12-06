@@ -90,6 +90,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 097) | Linux x86-64 | The same in Chromium, Firefox and WebKit. WebKit's screenshot injects a `<style>` the CSP blocks, as on 2026-11-26 | Not run: no TUI layout change |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 098) | macOS 27.2.1 arm64 | The control link's panels in Chromium and Playwright's WebKit: Last diff, a todo added and marked done, Compact with its confirmation, empty panels, no Start row or Model list without agents or profiles; the 097 steps again | Not run: no TUI layout change |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 098) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
+| 2026-12-06 | 0.1.0-SNAPSHOT (spec 099) | macOS 27.2.1 arm64 | Chromium and Playwright's WebKit: a custom agent started from the panel, its held question answered in the page, a message to it with "to", `/c-hello world` from the Commands panel, a rewind and auto mode after their confirmations; the 097 and 098 steps again | Not run: no TUI layout change |
+| 2026-12-06 | 0.1.0-SNAPSHOT (spec 099) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
 
 Notes:
 

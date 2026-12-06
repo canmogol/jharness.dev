@@ -43,6 +43,12 @@ public final class AgentLoop {
     private final List<ChatMessage> conversation = new ArrayList<>();
     /** Turns still in the conversation, oldest first, with the conversation size when each started. */
     private final java.util.TreeMap<Integer, Integer> liveTurns = new java.util.TreeMap<>();
+    /** Spec 099: {@link #liveTurns}' keys, copied after each change, so the browser reads them without waiting for a turn. */
+    private volatile List<Integer> turnList = List.of();
+
+    private void turnsChanged() {
+        turnList = List.copyOf(liveTurns.keySet());
+    }
     private Checkpoints checkpoints;
     private volatile boolean interrupted;
     /** Set by {@link #cancel}: every turn of this loop stops at once, even one that hasn't started (spec 027). */
@@ -277,6 +283,9 @@ public final class AgentLoop {
         liveTurns.clear();
         if (inTurn) {
             liveTurns.put(current, 2);
+        }
+        turnsChanged();
+        if (inTurn) {
             compactedThrough = Math.max(compactedThrough, current - 1);
         } else {
             compactedThrough = Math.max(compactedThrough, current);
@@ -370,6 +379,11 @@ public final class AgentLoop {
         return List.copyOf(liveTurns.keySet());
     }
 
+    /** Spec 099: the same, without the loop's lock, which a running turn holds; for the browser's state. */
+    public List<Integer> turnsNow() {
+        return turnList;
+    }
+
     /** {@code /undo}: restores the last turn's files and removes the turn from the conversation (D-044). */
     public synchronized Checkpoints.Restore undo(boolean force) {
         if (liveTurns.isEmpty()) {
@@ -388,6 +402,7 @@ public final class AgentLoop {
         int n = conversation.size();
         conversation.clear();
         liveTurns.clear();
+        turnsChanged();
         clearedThrough = Math.max(clearedThrough, turns.current());
         firstPrompt = null;
         knownTokens = 0;
@@ -423,6 +438,7 @@ public final class AgentLoop {
                 conversation.removeLast();
             }
             after.clear();
+            turnsChanged();
             saveState();
             return new Checkpoints.Restore(true, r.restored(), r.conflicts(), r.notRestorable(), r.gitOps(), undone);
         }
@@ -501,6 +517,7 @@ public final class AgentLoop {
             bus.publish(turns.get(), "prompt.attached", attached.event());
         }
         liveTurns.put(turns.current(), conversation.size());
+        turnsChanged();
         String before = notes.get();
         String text = prompt + attached.text();
         conversation.add(ChatMessage.user(before.isEmpty() ? text : before + "\n\n" + text));
@@ -641,6 +658,7 @@ public final class AgentLoop {
         conversation.clear();
         conversation.addAll(s.conversation());
         liveTurns.clear();
+        turnsChanged();
         turns.startAt(s.turn());
         compactedThrough = s.compactedThrough();
         restoredThrough = s.turn();

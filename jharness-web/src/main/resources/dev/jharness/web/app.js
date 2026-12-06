@@ -240,7 +240,7 @@
 
     function question(q) {
       const card = el("div", "question");
-      card.appendChild(el("div", "q-title", "Allow " + q.api + ": " + q.summary + "?"));
+      card.appendChild(el("div", "q-title", (q.agent ? q.agent + " asks: " : "") + "Allow " + q.api + ": " + q.summary + "?"));
       if (q.review) card.appendChild(el("div", "step ask", "Reviewer: " + q.review));
       if (q.text) card.appendChild(el("pre", "", q.text));
       if (q.diff) card.appendChild(diff(q.diff));
@@ -249,7 +249,7 @@
       for (const c of q.choices) {
         const b = el("button", c === "n" ? "deny" : "", labels[c]);
         b.type = "button";
-        b.onclick = () => { b.disabled = true; post("answer", { id: q.id, choice: c }); };
+        b.onclick = () => { b.disabled = true; if (q.agent) act("agent.answer", { name: q.agent, choice: c }); else post("answer", { id: q.id, choice: c }); };
         row.appendChild(b);
       }
       if (q.asking) row.appendChild(el("span", "status", "also asked in the terminal"));
@@ -281,6 +281,7 @@
 
     // Spec 098: the panels. Each list is rebuilt only when its data changed, so open sections and typing survive the polling.
     const modelSel = document.getElementById("model");
+    const toSel = document.getElementById("to");
     const last = {};
     const changed = (k, v) => { const j = JSON.stringify(v); if (last[k] === j) return false; last[k] = j; return true; };
     const act = (action, fields) => post("act", Object.assign({ action }, fields));
@@ -293,6 +294,25 @@
     const opened = new Set();
 
     function panels(st) {
+      last.mode = st.mode;
+      if (changed("to", [st.agents.filter(a => a.open).map(a => a.name), st.talking])) {
+        const names = st.agents.filter(a => a.open && a.name !== st.talking).map(a => a.name);
+        options(toSel, ["main"].concat(names));
+        document.getElementById("toLabel").classList.toggle("hidden", !names.length);
+        message.placeholder = "Message " + (toSel.value === "main" ? "the main agent" : toSel.value) + " (Ctrl+Enter sends)";
+      }
+      if (changed("cmds", st.commands)) {
+        options(document.getElementById("cmdName"), st.commands.map(c => c.name));
+        [...document.getElementById("cmdName").options].forEach((o, i) => { o.textContent = "/c-" + st.commands[i].name + (st.commands[i].description ? " — " + st.commands[i].description : ""); });
+        document.getElementById("cmdRow").classList.toggle("hidden", !st.commands.length);
+        document.getElementById("cmdNone").classList.toggle("hidden", st.commands.length > 0);
+        document.getElementById("nCmds").textContent = st.commands.length ? String(st.commands.length) : "";
+      }
+      if (changed("turns", st.turns)) {
+        const sel = document.getElementById("rewindTo");
+        sel.replaceChildren(...st.turns.slice().reverse().map(t => { const o = el("option", "", "Back to before turn " + t); o.value = String(t - 1); return o; }));
+        document.getElementById("rewindRow").classList.toggle("hidden", !st.turns.length);
+      }
       if (changed("models", [st.models, st.model])) {
         options(modelSel, st.models, st.model);
         document.getElementById("modelLabel").classList.toggle("hidden", st.models.length < 2);
@@ -360,6 +380,24 @@
       }
     }
     modelSel.onchange = () => act("model", { name: modelSel.value });
+    toSel.onchange = () => { message.placeholder = "Message " + (toSel.value === "main" ? "the main agent" : toSel.value) + " (Ctrl+Enter sends)"; };
+    const cmdOut = document.getElementById("cmdOut");
+    document.getElementById("cmdBtn").onclick = () => {
+      const args = document.getElementById("cmdArgs");
+      post("act", { action: "command", name: document.getElementById("cmdName").value, args: args.value }, true).then(r => {
+        if (!r.ok) return;
+        args.value = "";
+        // A command that prints shows its text here; one that prompts goes to the main agent, as the reply says.
+        const prints = !/^(Sent \/c-|Queued: \/c-|\/c-\S+ did nothing)/.test(r.message);
+        cmdOut.classList.toggle("hidden", !prints);
+        cmdOut.textContent = prints ? r.message : "";
+        if (!prints) say(r.message, false);
+      });
+    };
+    document.getElementById("rewindBtn").onclick = () => {
+      const sel = document.getElementById("rewindTo");
+      if (sel.value && confirm(sel.options[sel.selectedIndex].textContent + "? The later turns' file changes are undone.")) act("rewind", { turn: Number(sel.value) });
+    };
     const diffOut = document.getElementById("diffOut");
     document.getElementById("diffBtn").onclick = () => post("act", { action: "diff" }, true).then(r => {
       if (!r.ok) return;
@@ -389,12 +427,20 @@
       const text = message.value.trim();
       if (!text) return;
       sendBtn.disabled = true;
-      post("send", { text }).then(res => { sendBtn.disabled = false; if (res.ok) message.value = ""; });
+      const to = toSel.value || "main";
+      (to === "main" ? post("send", { text }) : act("agent.talk", { name: to, text }))
+        .then(res => { sendBtn.disabled = false; if (res.ok) message.value = ""; });
     }
     sendBtn.onclick = send;
     message.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
     stopBtn.onclick = () => post("stop");
-    modeSel.onchange = () => post("mode", { mode: modeSel.value });
+    modeSel.onchange = () => {
+      if (modeSel.value === "auto" && !confirm("Turn on auto mode? Every change then runs without asking you.")) {
+        modeSel.value = last.mode || "ask";
+        return;
+      }
+      post("mode", { mode: modeSel.value });
+    };
     refresh();
     setInterval(refresh, 2000);
   }

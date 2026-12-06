@@ -161,7 +161,7 @@ class TuiBrowserControlTest {
                 .map(e -> e.get("action").asText() + ":" + e.get("outcome").asText()).toList());
     }
 
-    /** AC-05: the browser stops a running turn and switches the mode, but can't turn on auto mode. */
+    /** AC-05: the browser stops a running turn and switches the mode; spec 099: auto mode too, said plainly in the terminal. */
     @Test
     void theBrowserStopsATurnAndSwitchesTheMode() throws Exception {
         live("/view\r", shows("Control: "),
@@ -176,25 +176,28 @@ class TuiBrowserControlTest {
                     replies.add(post("stop", "{}").body());
                     replies.add(post("mode", "{\"mode\":\"plan\"}").body());
                     replies.add(post("mode", "{\"mode\":\"auto\"}").body());
+                    replies.add(post("mode", "{\"mode\":\"turbo\"}").body());
                     replies.add(post("send", "{\"text\":\"/exit\"}").body());
                     replies.add(state().path("mode").asText());
                 }),
-                (BooleanSupplier) () -> replies.size() == 8, "/exit\r");
+                (BooleanSupplier) () -> replies.size() == 9, "/exit\r");
         try (Session s = open("stop", UNTIL_STOPPED, "Never.")) {
             tui[0].run(s);
-            assertEquals("plan", s.permissionMode());
+            assertEquals("auto", s.permissionMode());
         }
         assertEquals(List.of("{\"ok\":true,\"message\":\"Sent to the main agent.\"}",
                 "{\"ok\":true,\"message\":\"Queued: it goes to the main agent when this turn ends.\"}",
                 "{\"ok\":true,\"message\":\"Stopping the turn.\"}",
                 "{\"ok\":false,\"message\":\"No turn is running.\"}",
                 "{\"ok\":true,\"message\":\"The mode is plan.\"}",
-                "{\"ok\":false,\"message\":\"Auto mode is turned on in the terminal only (/mode auto).\"}",
-                "{\"ok\":false,\"message\":\"Commands are typed in the terminal for now; the browser sends messages to the agent.\"}",
-                "plan"), replies);
+                "{\"ok\":true,\"message\":\"The mode is auto.\"}",
+                "{\"ok\":false,\"message\":\"The mode is one of ask, accept-edits, plan, auto.\"}",
+                "{\"ok\":false,\"message\":\"Slash commands aren't messages: run your /c- commands from the Commands panel, the rest in the terminal.\"}",
+                "auto"), replies);
         String sc = screen();
         assertTrue(sc.contains("▸ from the browser: stop the turn"), sc);
         assertTrue(sc.contains("▸ from the browser: mode plan"), sc);
+        assertTrue(sc.contains("▸ from the browser: mode auto: every change now runs without asking"), sc);
         assertFalse(sc.contains("Never."), "stopping dropped the queued message: " + sc);
     }
 
@@ -276,5 +279,87 @@ class TuiBrowserControlTest {
         assertTrue(sc.contains("▸ from the browser: /compact") && sc.contains("Compacting…"), sc);
         var acts = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("web.control")).map(e -> e.get("action").asText()).toList();
         assertEquals(List.of("agent.start", "todo", "todo", "todo", "todo", "diff", "undo", "clear", "compact"), acts, "only what was done is logged");
+    }
+
+    private void until(java.util.function.BooleanSupplier ok, String what) throws Exception {
+        long end = System.nanoTime() + 15_000_000_000L;
+        while (!ok.getAsBoolean()) {
+            if (System.nanoTime() > end) {
+                throw new AssertionError("timed out: " + what);
+            }
+            Thread.sleep(50);
+        }
+    }
+
+    private JsonNode quietState() {
+        try {
+            return state();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Spec 099: the browser answers a subagent's held question, talks to it, runs a /c- command and rewinds a turn. */
+    @Test
+    void theBrowserAnswersAndTalksToSubagentsAndRunsCommands() throws Exception {
+        Path home = tmp.resolve("home-more");
+        Files.createDirectories(home.resolve(".jharness/agents/jack"));
+        Files.writeString(home.resolve(".jharness/agents/jack/agent.json"), "{\"description\":\"writes things\"}");
+        Files.createDirectories(home.resolve(".jharness/commands"));
+        Files.writeString(home.resolve(".jharness/commands/hello.md"), "Say hello to $ARGUMENTS.");
+        Path ws = tmp.resolve("ws-more");
+        List<JsonNode> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        live("/view\r", shows("Control: "),
+                browser(() -> {
+                    JsonNode st = state();
+                    assertEquals("hello", st.path("commands").get(0).path("name").asText(), st.toString());
+                    got.add(act("{\"action\":\"agent.start\",\"agent\":\"jack\",\"task\":\"write b\"}"));
+                    until(() -> quietState().path("questions").size() == 1, "jack's held question");
+                    JsonNode q = state().path("questions").get(0);
+                    got.add(q);
+                    got.add(act("{\"action\":\"agent.answer\",\"name\":\"sub-1\",\"choice\":\"z\"}"));
+                    got.add(act("{\"action\":\"agent.answer\",\"name\":\"sub-1\",\"choice\":\"y\"}"));
+                    got.add(act("{\"action\":\"agent.answer\",\"name\":\"sub-1\",\"choice\":\"y\"}"));
+                    until(() -> quietState().path("agents").path(0).path("status").asText().equals("done"), "jack to finish");
+                    got.add(act("{\"action\":\"agent.talk\",\"name\":\"sub-1\",\"text\":\"hello\"}"));
+                    until(() -> !quietState().path("agents").path(0).path("talkedTo").asBoolean()
+                            && quietState().path("agents").path(0).path("status").asText().equals("done"), "the talk turn");
+                    got.add(act("{\"action\":\"agent.talk\",\"name\":\"sub-9\",\"text\":\"hello\"}"));
+                    got.add(Json.parse(post("mode", "{\"mode\":\"accept-edits\"}").body()));
+                    got.add(act("{\"action\":\"command\",\"name\":\"hello\",\"args\":\"world\"}"));
+                    until(() -> !quietState().path("busy").asBoolean() && quietState().path("turns").size() == 1, "the command's turn");
+                    got.add(act("{\"action\":\"command\",\"name\":\"nope\"}"));
+                    got.add(act("{\"action\":\"rewind\",\"turn\":-1}"));
+                    got.add(act("{\"action\":\"rewind\",\"turn\":" + (state().path("turns").get(0).asInt() - 1) + "}"));
+                }),
+                (BooleanSupplier) () -> got.size() >= 12, "/exit\r");
+        Files.createDirectories(ws);
+        try (Session s = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui[0].prompter()).trusted(true).interactive(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("```js\napi.writeFile('b.txt', 'from jack')\n'ok'\n```", "Jack wrote it.",
+                        "Hi from jack.", "```js\napi.writeFile('c.txt', 'x')\n'ok'\n```", "Hello, world."), bus, turns))) {
+            tui[0].run(s);
+            assertEquals("Hi from jack.", s.subagentReply("sub-1"));
+        }
+        assertTrue(got.get(0).path("ok").asBoolean(), got.get(0).toString());
+        assertEquals("sub-1", got.get(1).path("agent").asText(), got.get(1).toString());
+        assertEquals("writeFile", got.get(1).path("api").asText());
+        assertTrue(got.get(1).path("diff").asText().contains("+from jack"), got.get(1).toString());
+        assertEquals("{\"ok\":false,\"message\":\"Answer y, a or n.\"}", got.get(2).toString());
+        assertEquals("{\"ok\":true,\"message\":\"Answered sub-1.\"}", got.get(3).toString());
+        assertEquals("{\"ok\":false,\"message\":\"sub-1 isn't waiting for an answer.\"}", got.get(4).toString());
+        assertEquals("from jack", Files.readString(ws.resolve("b.txt")));
+        assertEquals("{\"ok\":true,\"message\":\"Sent to sub-1; its reply shows in the timeline.\"}", got.get(5).toString());
+        assertFalse(got.get(6).path("ok").asBoolean(), got.get(6).toString());
+        assertTrue(got.get(7).path("ok").asBoolean(), got.get(7).toString());
+        assertEquals("{\"ok\":true,\"message\":\"Sent /c-hello to the main agent.\"}", got.get(8).toString());
+        assertEquals("{\"ok\":false,\"message\":\"No command /c-nope.\"}", got.get(9).toString());
+        assertEquals("{\"ok\":false,\"message\":\"\\\"turn\\\" must be a turn number\"}", got.get(10).toString());
+        assertTrue(got.get(11).path("ok").asBoolean(), got.get(11).toString());
+        assertFalse(Files.exists(ws.resolve("c.txt")), "the rewind took c.txt back: " + got.get(11));
+        String sc = screen();
+        for (String n : List.of("▸ from the browser: answered sub-1: writeFile: yes", "▸ from the browser: to sub-1: hello",
+                "▸ from the browser: /c-hello world", "▸ from the browser: /rewind ")) {
+            assertTrue(sc.contains(n), n + " in " + sc);
+        }
     }
 }

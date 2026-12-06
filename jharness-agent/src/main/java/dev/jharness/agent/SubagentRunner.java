@@ -129,6 +129,10 @@ final class SubagentRunner implements Subagents {
         volatile boolean open = true;
         /** The question it is waiting on for the user (spec 033), or null. */
         volatile String waiting;
+        /** Spec 099: that question in full, for the browser. */
+        volatile Operation waitingOp;
+        /** Spec 099: the browser's answer to the held question, which it takes without the terminal. */
+        volatile Prompter.Answer webAnswer;
         /** {@code /answer} (spec 054): ask its held question now, without switching to it. */
         volatile boolean answerNow;
         /** True while its held question is being asked. */
@@ -229,6 +233,8 @@ final class SubagentRunner implements Subagents {
         }
         // An /answer meant for an earlier question that ended first doesn't answer this one.
         run.answerNow = false;
+        run.webAnswer = null;
+        run.waitingOp = op;
         run.waiting = op.summary();
         bus.publish(new dev.jharness.events.Origin(agent, parentTurns.current()), "subagent.waiting",
                 Json.object().put("api", op.api()).put("summary", op.summary()));
@@ -237,10 +243,10 @@ final class SubagentRunner implements Subagents {
         String outcome;
         try {
             synchronized (attention) {
-                while (!agent.equals(attended) && !run.answerNow && !run.stopped && System.nanoTime() < deadline) {
+                while (!agent.equals(attended) && !run.answerNow && run.webAnswer == null && !run.stopped && System.nanoTime() < deadline) {
                     attention.wait(Math.max(1, Math.min(1000, (deadline - System.nanoTime()) / 1_000_000)));
                 }
-                outcome = agent.equals(attended) || run.answerNow ? "asked" : run.stopped ? "stopped" : "timeout";
+                outcome = run.webAnswer != null && !run.stopped ? "answered" : agent.equals(attended) || run.answerNow ? "asked" : run.stopped ? "stopped" : "timeout";
                 run.asking = outcome.equals("asked");
             }
         } catch (InterruptedException e) {
@@ -248,8 +254,14 @@ final class SubagentRunner implements Subagents {
             outcome = "stopped";
         } finally {
             run.waiting = null;
+            run.waitingOp = null;
         }
         bus.publish(new dev.jharness.events.Origin(agent, parentTurns.current()), "subagent.wait_ended", Json.object().put("outcome", outcome));
+        if (outcome.equals("answered")) {
+            Prompter.Answer a = run.webAnswer;
+            run.webAnswer = null;
+            return a;
+        }
         if (!outcome.equals("asked")) {
             return Prompter.Answer.UNATTENDED;
         }
@@ -298,6 +310,31 @@ final class SubagentRunner implements Subagents {
             // Never completed exceptionally.
         }
         return true;
+    }
+
+    /**
+     * Spec 099: the browser answers {@code name}'s held question, which takes the answer without the terminal.
+     *
+     * @return false if it holds no question that wasn't already answered or asked
+     */
+    boolean answerWith(String name, Prompter.Answer a) {
+        Run run = find(name);
+        synchronized (attention) {
+            if (run.waiting == null || !run.running() || run.answerNow || run.asking || run.webAnswer != null) {
+                return false;
+            }
+            run.webAnswer = a;
+            attention.notifyAll();
+        }
+        return true;
+    }
+
+    /** Spec 099: the held questions in full, by subagent, oldest first. */
+    java.util.SequencedMap<String, Operation> heldQuestions() {
+        java.util.SequencedMap<String, Operation> m = new java.util.LinkedHashMap<>();
+        runs.stream().filter(r -> r.waiting != null && r.running() && !r.answerNow && !r.asking && r.webAnswer == null && r.waitingOp != null)
+                .forEach(r -> m.put(r.name, r.waitingOp));
+        return m;
     }
 
     /** The background subagents holding a question for the user, oldest first (spec 054). */

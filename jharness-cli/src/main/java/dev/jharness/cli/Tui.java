@@ -1850,7 +1850,7 @@ final class Tui {
     }
 
     /** The modes the browser may choose (spec 097): not auto, which the terminal confirms first. */
-    static final List<String> BROWSER_MODES = List.of("ask", "accept-edits", "plan");
+    static final List<String> BROWSER_MODES = List.of("ask", "accept-edits", "plan", "auto");
     /** Spec 098: how much of a background process's output the panel shows. */
     static final int PANEL_OUTPUT = 4_000;
     /** The longest message the browser may send. */
@@ -1862,6 +1862,8 @@ final class Tui {
      */
     final class BrowserControl implements dev.jharness.web.Control {
         private final Session session;
+        /** Spec 099: subagents the browser is talking to now; each turn runs on its own thread. */
+        private final java.util.Set<String> browserTalks = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
         BrowserControl(Session session) {
             this.session = session;
@@ -1883,18 +1885,24 @@ final class Tui {
             panels(o);
             var qs = o.putArray("questions");
             for (TerminalPrompter.Waiting w : prompter().waiting()) {
-                var d = w.op().detail();
-                var q = qs.addObject().put("id", w.id()).put("api", w.op().api()).put("summary", w.op().summary())
-                        .put("kind", w.op().kind().name().toLowerCase(java.util.Locale.ROOT)).put("asking", w.asking());
-                String diff = d.path("diff").asText("");
-                q.put("diff", diff.length() > 200_000 ? diff.substring(0, 200_000) + "\n…" : diff);
-                q.put("review", d.path("review").path("reason").asText(""));
-                String text = d.path("text").asText(d.path("plan").asText(""));
-                q.put("text", text.length() > 200_000 ? text.substring(0, 200_000) + "\n…" : text);
-                var c = q.putArray("choices");
-                w.choices().forEach(c::add);
+                questionJson(qs.addObject().put("id", w.id()).put("asking", w.asking()), w);
             }
+            // Spec 099: background subagents' held questions, which the browser answers without the terminal.
+            session.heldQuestions().forEach((name, op) -> questionJson(qs.addObject().put("agent", name).put("asking", false),
+                    new TerminalPrompter.Waiting(0, op, false)));
             return dev.jharness.events.Json.write(o);
+        }
+
+        private void questionJson(com.fasterxml.jackson.databind.node.ObjectNode q, TerminalPrompter.Waiting w) {
+            var d = w.op().detail();
+            q.put("api", w.op().api()).put("summary", w.op().summary()).put("kind", w.op().kind().name().toLowerCase(java.util.Locale.ROOT));
+            String diff = d.path("diff").asText("");
+            q.put("diff", diff.length() > 200_000 ? diff.substring(0, 200_000) + "\n…" : diff);
+            q.put("review", d.path("review").path("reason").asText(""));
+            String text = d.path("text").asText(d.path("plan").asText(""));
+            q.put("text", text.length() > 200_000 ? text.substring(0, 200_000) + "\n…" : text);
+            var c = q.putArray("choices");
+            w.choices().forEach(c::add);
         }
 
         /** Spec 098: the model, agents, todos and background processes the panels show. */
@@ -1902,6 +1910,22 @@ final class Tui {
             o.put("model", session.profile());
             var ms = o.putArray("models");
             session.models().all().keySet().forEach(ms::add);
+            String t = talking;
+            o.put("talking", t);
+            var tu = o.putArray("turns");
+            session.loop().turnsNow().forEach(tu::add);
+            var cm = o.putArray("commands");
+            try {
+                session.commands().commands().forEach((name, c) -> {
+                    var x = cm.addObject().put("name", name).put("description", c.description() == null ? "" : c.description());
+                    var as = x.putArray("args");
+                    if (c.args() != null) {
+                        c.args().forEach(as::add);
+                    }
+                });
+            } catch (RuntimeException e) {
+                // Commands that don't load are reported in the terminal (/extensions); the panel lists none.
+            }
             var ca = o.putArray("customAgents");
             session.customAgents().forEach((name, desc) -> ca.addObject().put("name", name).put("description", desc));
             var ag = o.putArray("agents");
@@ -1909,7 +1933,8 @@ final class Tui {
             todoJson(td, "main");
             for (Session.Subagent a : session.subagents()) {
                 ag.addObject().put("name", a.name()).put("customAgent", a.customAgent()).put("task", cut(a.task(), 300))
-                        .put("status", a.status()).put("steps", a.steps()).put("durationMs", a.durationMs()).put("model", a.model());
+                        .put("status", a.status()).put("steps", a.steps()).put("durationMs", a.durationMs()).put("model", a.model())
+                        .put("open", a.open()).put("talkedTo", a.name().equals(t) || browserTalks.contains(a.name()));
                 todoJson(td, a.name());
             }
             var ps = o.putArray("processes");
@@ -2019,8 +2044,114 @@ final class Tui {
                     }
                     yield "Model: " + session.profile() + ".";
                 }
+                case "agent.answer" -> {
+                    String name = field(args, "name");
+                    var op = session.heldQuestions().get(name);
+                    if (op == null) {
+                        throw new IllegalStateException(name + " isn't waiting for an answer.");
+                    }
+                    String c = field(args, "choice");
+                    var a = choice(c);
+                    if (!new TerminalPrompter.Waiting(0, op, false).choices().contains(c.substring(0, 1).toLowerCase(java.util.Locale.ROOT))) {
+                        throw new IllegalArgumentException("This question takes " + String.join(", ", new TerminalPrompter.Waiting(0, op, false).choices()) + ".");
+                    }
+                    if (!session.answerSubagent(name, a)) {
+                        throw new IllegalStateException(name + " isn't waiting for an answer.");
+                    }
+                    browserNote("answered " + name + ": " + op.api() + ": " + (a == dev.jharness.security.Prompter.Answer.ONCE ? "yes"
+                            : a == dev.jharness.security.Prompter.Answer.ALWAYS ? "always" : "no"));
+                    yield "Answered " + name + ".";
+                }
+                case "agent.talk" -> {
+                    String name = field(args, "name");
+                    String text = field(args, "text");
+                    if (text.length() > BROWSER_MAX_MESSAGE) {
+                        throw new IllegalArgumentException("The message is longer than " + BROWSER_MAX_MESSAGE + " characters.");
+                    }
+                    if (name.equals(talking)) {
+                        throw new IllegalStateException("The terminal is talking to " + name + "; write there, or /switch main first.");
+                    }
+                    if (!session.subagentOpen(name)) {
+                        throw new IllegalStateException(name + " is closed or unknown; start a new subagent instead.");
+                    }
+                    if (session.runningSubagents().contains(name) || !browserTalks.add(name)) {
+                        throw new IllegalStateException(name + " is still running its turn.");
+                    }
+                    browserNote("to " + name + ": " + cut(text, 160));
+                    Thread.ofPlatform().daemon().name("browser-talk-" + name).start(() -> {
+                        try {
+                            TurnResult r = session.talk(name, text, d -> {});
+                            if (!r.stopReason().equals("done")) {
+                                browserNote(name + "'s turn ended: " + r.stopReason());
+                            }
+                        } catch (RuntimeException e) {
+                            browserNote(name + ": " + e.getMessage());
+                        } finally {
+                            browserTalks.remove(name);
+                        }
+                    });
+                    yield "Sent to " + name + "; its reply shows in the timeline.";
+                }
+                case "rewind" -> {
+                    var n = args.path("turn");
+                    // As /rewind N: undoes every turn after turn N; 0 goes back to the start.
+                    if (!n.isIntegralNumber() || !n.canConvertToInt() || n.asInt() < 0) {
+                        throw new IllegalArgumentException("\"turn\" must be a turn number");
+                    }
+                    synchronized (turns) {
+                        if (busy) {
+                            throw new IllegalStateException("/rewind waits until the main agent's turn ends.");
+                        }
+                    }
+                    List<String> running = session.runningSubagents();
+                    if (!running.isEmpty()) {
+                        throw new IllegalStateException("/rewind waits for the background subagents to end: " + String.join(", ", running) + ".");
+                    }
+                    // Never forced from the browser, as with undo.
+                    String said2 = session.loop().rewind(n.asInt(), false).message();
+                    browserNote("/rewind " + n.asInt() + " — " + said2);
+                    yield said2;
+                }
+                case "command" -> {
+                    String name = field(args, "name");
+                    String cargs = args.path("args").asText("").strip();
+                    if (cargs.length() > BROWSER_MAX_MESSAGE) {
+                        throw new IllegalArgumentException("The arguments are longer than " + BROWSER_MAX_MESSAGE + " characters.");
+                    }
+                    var runner = session.commands();
+                    if (runner.get(name) == null) {
+                        throw new IllegalArgumentException("No command /c-" + name + ".");
+                    }
+                    dev.jharness.agent.CommandRunner.Expansion x = runner.run(name, cargs);
+                    browserNote("/c-" + name + (cargs.isEmpty() ? "" : " " + cut(cargs, 80)));
+                    if (x.print() != null) {
+                        yield x.print();
+                    }
+                    if (x.prompt() == null || x.prompt().isBlank()) {
+                        yield "/c-" + name + " did nothing.";
+                    }
+                    synchronized (turns) {
+                        if (stopping) {
+                            throw new IllegalStateException("The session is ending.");
+                        }
+                        if (busy) {
+                            queued.add(x.prompt());
+                            yield "Queued: /c-" + name + " goes to the main agent when this turn ends.";
+                        }
+                        autoRun = 0;
+                        autoCapped = false;
+                        startWorker(session, x.prompt());
+                    }
+                    yield "Sent /c-" + name + " to the main agent.";
+                }
                 case "diff" -> {
-                    // Read-only: the reply carries the diff, and nothing is noted in the terminal.
+                    // Read-only: the reply carries the diff, and nothing is noted in the terminal. A running turn holds the
+                    // loop, so this waits for no turn (spec 099).
+                    synchronized (turns) {
+                        if (busy) {
+                            throw new IllegalStateException("The last diff shows once the main agent's turn ends.");
+                        }
+                    }
                     String d = session.loop().lastTurnDiff();
                     yield d.isEmpty() ? "No file changes in the last turn." : d.length() > 200_000 ? d.substring(0, 200_000) + "\n…" : d;
                 }
@@ -2075,7 +2206,7 @@ final class Tui {
                 throw new IllegalArgumentException("The message is longer than " + BROWSER_MAX_MESSAGE + " characters.");
             }
             if (t.startsWith("/")) {
-                throw new IllegalArgumentException("Commands are typed in the terminal for now; the browser sends messages to the agent.");
+                throw new IllegalArgumentException("Slash commands aren't messages: run your /c- commands from the Commands panel, the rest in the terminal.");
             }
             synchronized (turns) {
                 if (stopping) {
@@ -2112,14 +2243,18 @@ final class Tui {
             return "Stopping the turn.";
         }
 
-        @Override
-        public String answer(long id, String choice) {
-            dev.jharness.security.Prompter.Answer a = switch (choice.strip().toLowerCase(java.util.Locale.ROOT)) {
+        private static dev.jharness.security.Prompter.Answer choice(String choice) {
+            return switch (choice.strip().toLowerCase(java.util.Locale.ROOT)) {
                 case "y", "yes" -> dev.jharness.security.Prompter.Answer.ONCE;
                 case "a", "always" -> dev.jharness.security.Prompter.Answer.ALWAYS;
                 case "n", "no" -> dev.jharness.security.Prompter.Answer.DENY;
                 default -> throw new IllegalArgumentException("Answer y, a or n.");
             };
+        }
+
+        @Override
+        public String answer(long id, String choice) {
+            dev.jharness.security.Prompter.Answer a = choice(choice);
             prompter().answer(id, a);
             logged("answer", a.name().toLowerCase(java.util.Locale.ROOT));
             return "Answered.";
@@ -2128,13 +2263,13 @@ final class Tui {
         @Override
         public String mode(String mode) {
             if (!BROWSER_MODES.contains(mode)) {
-                throw new IllegalArgumentException(mode.equals("auto") ? "Auto mode is turned on in the terminal only (/mode auto)."
-                        : "The mode is one of " + String.join(", ", BROWSER_MODES) + ".");
+                throw new IllegalArgumentException("The mode is one of " + String.join(", ", BROWSER_MODES) + ".");
             }
             if (!session.mode(mode, "user")) {
                 return "The mode is already " + mode + ".";
             }
-            browserNote("mode " + mode);
+            // Spec 099: the page asked first; the terminal says it plainly, as auto runs every change without asking.
+            browserNote(mode.equals("auto") ? "mode auto: every change now runs without asking (/mode ask turns it off)" : "mode " + mode);
             logged("mode", mode);
             StatusLine sl = statusLine;
             if (sl != null) {
