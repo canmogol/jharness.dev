@@ -7,7 +7,7 @@ Spec: `spec.md` · Plan: `plan.md`
 - [x] T003 `SessionViewer.Remote`, host and origin names, `/pair`, the cookie, `Control.paired`; `SessionViewerTest` (AC-02 to AC-04)
 - [x] T004 `/view` with `web.port`, remote links, the code, the QR code and the command; `BrowserControl.paired`; `app.js` token from its script; `TuiBrowserControlTest` (AC-01, AC-03, AC-05)
 - [x] T005 D-133, Q144, roadmap, user guide (AC-07)
-- [ ] T006 Full build on Linux and macOS; browser check with the terminal's QR code and a pairing (AC-02 to AC-06)
+- [x] T006 Full build on Linux and macOS; browser check with the terminal's QR code and a pairing (AC-02 to AC-06)
 
 ## Traceability
 

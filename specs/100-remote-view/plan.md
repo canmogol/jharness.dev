@@ -30,8 +30,8 @@ Spec: `spec.md`
 ## Checks
 
 - [x] `mvn install` on Linux
-- [ ] `mvn install` on macOS
+- [x] `mvn install` on macOS
 - [x] Browser check on Linux (Chromium, Firefox, WebKit): the terminal's QR code decodes to the pairing link; the code pairs a fresh browser, whose page has controls and no token in its address; a used code is refused
-- [ ] Browser check on macOS
+- [x] Browser check on macOS (Chromium, WebKit): the same
 - [ ] Through a real `tailscale serve` from another device: not run. On 2026-12-06 Serve on the Mac accepted the mapping, but HTTPS requests from the VPS timed out (probably the first certificate, or a tailnet rule), and the VPS needs root for `tailscale serve`
 - [ ] CI on all targets
