@@ -28,6 +28,6 @@ Spec: `spec.md`
 ## Checks
 
 - [x] `mvn install` on Linux
-- [ ] `mvn install` on macOS
-- [ ] Control page in real browsers on Linux and macOS
+- [x] `mvn install` on macOS
+- [x] Control page in real browsers: Chromium, Firefox and WebKit on Linux; Chromium and WebKit on macOS (Last diff, a todo added and done, Compact, empty panels, plus the 097 steps)
 - [ ] CI on all targets

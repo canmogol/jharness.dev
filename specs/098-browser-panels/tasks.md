@@ -6,7 +6,7 @@ Spec: `spec.md` · Plan: `plan.md`
 - [x] T002 Panel state and actions in `Tui.BrowserControl`; `TuiBrowserControlTest` (AC-01 to AC-04)
 - [x] T003 Panels, Model list, Last diff, Undo turn, Compact and Clear in the page (AC-05)
 - [x] T004 D-131, Q142, roadmap, user guide, `/help` (AC-06)
-- [ ] T005 Full build on Linux and macOS; control page in real browsers (AC-01 to AC-05)
+- [x] T005 Full build on Linux and macOS; control page in real browsers (AC-01 to AC-05)
 
 ## Traceability
 
