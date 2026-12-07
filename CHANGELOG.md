@@ -1,6 +1,52 @@
 # Changelog
 
-<!-- last-commit: 85a63d114859e7434a6e4309f9c887e6a1801a6c -->
+<!-- last-commit: 3c228372c0c759fe4f5caefad7d0040ab5d7e176 -->
+
+## 2026-12-07 · 101 Native builds in the sandbox
+
+- The agent can build a native executable through JHarness. The shipped Maven definition has a `native` operation (`-Pnative package`) and Gradle has `nativeCompile`. Run `jharness tools reset maven` or `jharness tools reset gradle` to get them.
+- Linux: every sandboxed child gets its own empty `/tmp` and can't read or write the host's `/tmp`. Paths under `/tmp` that the arguments name are bound read-only, including ones reached through a link.
+- macOS: an operation with `"userTemp": true` may also write your temp folder (`/var/folders/…/T`). Only your own and the shipped tool files may set it, and `process.started` notes it.
+- Decision: native builds in the sandbox; amends D-048 (D-134, Q145).
+
+## 2026-12-06
+
+- Fix: the action reviewer's reason in a question shows dimmed. Before, it showed raw escape codes.
+
+## 2026-12-06 · 100 Remote access to the browser view through Tailscale
+
+- Devices on your tailnet can open the browser view over HTTPS through Tailscale Serve. The viewer still listens on `127.0.0.1` only.
+- New `web.port`, `web.path` and `web.hosts` settings. `/view` prints remote links, the `tailscale serve` command to run once, and a one-time pairing code with its QR code.
+- A pairing code works once, for 10 minutes, and gives the device a 24-hour cookie for the control page. Each pairing try shows in the terminal.
+- Decision: remote access through Tailscale Serve; amends D-083 (D-133, Q144).
+
+## 2026-12-06 · 099 Subagents, commands, rewind and auto mode in the browser
+
+- The control link can talk to a subagent, answer a background subagent's questions, run `/c-` commands, rewind turns and turn on auto mode after a confirmation.
+- The page's polling never waits for a running turn.
+- Decision: the rest of the session commands in the browser (D-132, Q143).
+
+## 2026-12-06 · 098 Panels and commands in the browser
+
+- The control link has Agents, Todos and Processes panels and a Model list. From them you can start and stop agents, change todo lists, stop background processes and switch the model.
+- Buttons show the last diff and undo, compact or clear the conversation. Undo, Compact and Clear ask first.
+- Empty panels say so plainly, and controls with nothing to do are hidden.
+- Decision: panels and commands in the browser (D-131, Q142).
+
+## 2026-12-06 · 097 Control the session from the browser
+
+- `/view` prints two links. The watch link only shows the session and can be shared. The control link can also send messages, answer questions, stop the turn and switch the mode.
+- Control requests need the link's token in a header, the viewer's `Origin` and JSON. Each one is logged as `web.control`.
+- Decision: a control link beside the watch link; amends D-053 and D-083 (D-130, Q141).
+
+## 2026-12-06 · 096 More dev servers, on a port the agent can choose
+
+- `"serves"` can name an integer field whose `min` and `max` are the allowed ports. The agent picks another port in that range when the default is taken.
+- New shipped operations that serve a port:
+  - Maven `quarkus:dev` and Gradle `bootRun` and `quarkusDev`, on 8080–8099;
+  - npm `dev` on 5173–5199;
+  - npm `start` on 3000.
+- Decision: dev servers on a port the agent chooses (D-129, Q140).
 
 ## 2026-12-06 · v0.0.3
 
