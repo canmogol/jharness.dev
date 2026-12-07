@@ -34,4 +34,4 @@ Spec: `spec.md`
 - [x] Native build of `jharness-model-helper` through the native JHarness on Linux: `maven` `native`, bubblewrap, `userTemp: true` logged, 1 m 49 s; the executable runs; no `native-image` files in the host's `/tmp`
 - [x] Native build of `jharness-model-helper` through the native JHarness on macOS: Seatbelt, 1 m 9 s; the executable runs; nothing left in the user's temp folder. Control: the same build as `package` with the `native` profile, without `userTemp`, still fails there
 - [x] Locally on Linux with the rebuilt native binaries: release check, P3 gate, TUI pseudo-terminal check
-- [ ] CI on all targets
+- [x] CI on all targets (the first push failed at the native local reviewer on Linux; fixed in the second)
