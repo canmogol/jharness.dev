@@ -13,9 +13,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 2 — Dry run
 
-- [ ] T005 Candidate from this branch's CI run (AC-01)
-- [ ] T006 Dry run by a separate agent on the three machines; `findings/v0.1.0-SNAPSHOT.md` (AC-05)
-- [ ] T007 Triage; fix confirmed findings with regression tests (AC-05)
+- [x] T005 Candidate from this branch's CI run (AC-01)
+- [x] T006 Dry run by a separate agent on the three machines; `findings/v0.1.0-SNAPSHOT.md` (AC-05)
+- [x] T007 Triage; fix confirmed findings with regression tests (AC-05)
 
 ## Group 3 — Docs and checks
 
