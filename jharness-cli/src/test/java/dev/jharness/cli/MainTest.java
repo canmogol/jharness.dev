@@ -380,6 +380,23 @@ class MainTest {
         assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--mode must be ask, accept-edits, plan or auto, not bypass"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
+    /** Release test finding F-04 (spec 104): a missing or malformed recording is a usage error, not a crash. */
+    @Test
+    void aBadReplayFileIsAUsageError() throws Exception {
+        Path missing = ws.resolve("nope.jsonl");
+        assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", missing.toString(), "-p", "hi"));
+        String e1 = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(e1.contains("--replay " + missing + ": no such file"), e1);
+        for (String text : List.of("Hello\n", "[\"Hello\"]\n")) {
+            Path bad = Files.writeString(ws.resolve("bad.jsonl"), text);
+            err.reset();
+            assertEquals(2, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", bad.toString(), "-p", "hi"), text);
+            String e2 = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(e2.contains("--replay " + bad + ": ") && e2.contains("\"reply\" or \"error\""), e2);
+            assertFalse(e2.contains("internal error"), e2);
+        }
+    }
+
     /** Spec 035: a slash command works in -p. */
     @Test
     void headlessSlashCommand() throws Exception {
