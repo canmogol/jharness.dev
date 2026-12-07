@@ -133,8 +133,21 @@ jobs:
           chmod -R o-w "$RUNNER_TOOL_CACHE"
           ls -ld "$(dirname "$(command -v go)")"
 
+      # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
       - name: JVM tests
-        run: mvn -B -ntp install
+        run: mvn -B -ntp install ${{ matrix.target == 'linux-amd64' && '-Pcoverage' || '' }}
+
+      - name: Coverage summary
+        if: matrix.target == 'linux-amd64'
+        run: python3 -I scripts/coverage-summary.py . >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage report
+        if: matrix.target == 'linux-amd64'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage
+          path: "*/target/site/jacoco/"
+          retention-days: 14
 
       - name: Native smoke binary
         run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests

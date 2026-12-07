@@ -1,0 +1,8 @@
+{"model": "claude", "models": {"claude": {"provider": "anthropic", "model": "claude-sonnet-5-5", "apiKeyEnv": "ANTHROPIC_API_KEY"},
+ "lan": {"provider": "openai-compatible", "baseUrl": "http://192.168.1.2:1234/v1", "model": "q"}},
+ "sandbox": {"main": {"sandbox.MaxHeapMemory": "128MB", "sandbox.MaxCPUTime": "30s", "engine.MemoryProtection": "auto"}},
+ "timeouts": {"process": "5m", "processMax": "10m", "outputChars": 100000},
+ "permissions": {"mode": "accept-edits"}, "files": {"deny": ["secrets/**", "*.p12"]}, "offline": false,
+ "reviewer": {"enabled": true, "model": "local", "askBelow": 0.6, "askBelowByKind": {"write": 0.15}},
+ "web": {"port": 8765, "path": "/my-project", "hosts": ["mac.tail1a2b3.ts.net"]},
+ "mcp": {"servers": {"files": {"command": "/usr/local/bin/mcp-files", "args": ["--root", "."], "timeout": "20s"}}}}

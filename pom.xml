@@ -34,6 +34,15 @@
     <native.maven.plugin.version>1.1.20</native.maven.plugin.version>
     <jackson.version>2.23.0</jackson.version>
     <junit.version>5.14.5</junit.version>
+    <jqwik.version>1.10.2</jqwik.version>
+    <jazzer.version>0.30.0</jazzer.version>
+    <jacoco.version>0.8.16</jacoco.version>
+    <pitest.version>1.30.2</pitest.version>
+    <pitest.junit5.version>1.2.3</pitest.junit5.version>
+    <!-- Spec 103: JaCoCo's agent goes here under -Pcoverage; empty otherwise, so @{argLine} always resolves. -->
+    <argLine></argLine>
+    <!-- Spec 103: the mutation score a module must keep under -Pmutation (0 for modules not measured). -->
+    <mutation.threshold>0</mutation.threshold>
     <diffutils.version>4.18</diffutils.version>
     <jsoup.version>1.24.1</jsoup.version>
     <!-- Set by the platform profiles below; the build fails on an unsupported platform. -->
@@ -92,6 +101,19 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Spec 103: property tests and fuzz tests. Test scope only; neither is in the binary. -->
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
+      <version>${jqwik.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.code-intelligence</groupId>
+      <artifactId>jazzer-junit</artifactId>
+      <version>${jazzer.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -187,6 +209,64 @@
   </build>
 
   <profiles>
+    <!-- Spec 103, D-136: coverage report per module (target/site/jacoco/), for the CI job summary. No gate. -->
+    <profile>
+      <id>coverage</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>${jacoco.version}</version>
+            <executions>
+              <execution>
+                <id>prepare</id>
+                <goals><goal>prepare-agent</goal></goals>
+              </execution>
+              <execution>
+                <id>report</id>
+                <phase>test</phase>
+                <goals><goal>report</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <!-- Spec 103, D-136: mutation testing, run nightly on the modules that hold the security rules:
+         mvn -Pmutation -pl jharness-security,jharness-net,jharness-process org.pitest:pitest-maven:mutationCoverage
+         A module's mutation.threshold is the score it had when measured; a lower score fails the run. -->
+    <profile>
+      <id>mutation</id>
+      <build>
+        <pluginManagement>
+          <plugins>
+            <plugin>
+              <groupId>org.pitest</groupId>
+              <artifactId>pitest-maven</artifactId>
+              <version>${pitest.version}</version>
+              <dependencies>
+                <dependency>
+                  <groupId>org.pitest</groupId>
+                  <artifactId>pitest-junit5-plugin</artifactId>
+                  <version>${pitest.junit5.version}</version>
+                </dependency>
+              </dependencies>
+              <configuration>
+                <threads>4</threads>
+                <timestampedReports>false</timestampedReports>
+                <outputFormats>
+                  <param>HTML</param>
+                  <param>CSV</param>
+                </outputFormats>
+                <mutationThreshold>${mutation.threshold}</mutationThreshold>
+                <timeoutConstant>8000</timeoutConstant>
+              </configuration>
+            </plugin>
+          </plugins>
+        </pluginManagement>
+      </build>
+    </profile>
     <profile>
       <id>linux-amd64</id>
       <activation>

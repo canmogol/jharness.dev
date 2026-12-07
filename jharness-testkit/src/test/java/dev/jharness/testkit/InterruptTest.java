@@ -17,15 +17,20 @@ import dev.jharness.config.Settings;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.PermissionGate;
 
+import dev.jharness.testing.Await;
+
 /** Esc during a turn (spec 007, AC-06). */
 class InterruptTest {
 
     @TempDir
     Path tmp;
 
-    private static TurnResult interruptAfter(Session s, String prompt, long ms) throws Exception {
+    /** Starts a turn and presses Esc once the turn has published {@code type}: the block running, or the stream started. */
+    private static TurnResult interruptAfter(Session s, String prompt, String type) throws Exception {
+        java.util.Set<String> seen = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        s.bus().subscribe(e -> seen.add(e.type()));
         CompletableFuture<TurnResult> f = CompletableFuture.supplyAsync(() -> s.loop().turn(prompt, d -> {}));
-        Thread.sleep(ms);
+        Await.until(type, () -> seen.contains(type));
         long t0 = System.nanoTime();
         s.loop().interrupt();
         TurnResult r = f.get(5, TimeUnit.SECONDS);
@@ -38,7 +43,7 @@ class InterruptTest {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\nwhile (true) {}\n```", "still here"), bus, turns))) {
-            TurnResult r = interruptAfter(s, "spin", 500);
+            TurnResult r = interruptAfter(s, "spin", "loop.code");
             assertEquals("interrupted", r.stopReason());
             assertTrue(s.loop().conversation().getLast().content().contains("stopped this code with Esc"));
             TurnResult next = s.loop().turn("again", d -> {});
@@ -56,7 +61,7 @@ class InterruptTest {
             Settings settings = Settings.parse("{\"model\":\"o\",\"models\":{\"o\":{\"provider\":\"openai-compatible\",\"baseUrl\":\""
                     + stub.baseUrl() + "/v1\",\"model\":\"m\"}}}", "t");
             try (Session s = Session.open(tmp.resolve("home"), ws, settings, null, Session.Access.gate(PermissionGate.allowAll()))) {
-                TurnResult r = interruptAfter(s, "hi", 700);
+                TurnResult r = interruptAfter(s, "hi", "model.delta");
                 assertEquals("interrupted", r.stopReason(), String.valueOf(r));
             }
         }

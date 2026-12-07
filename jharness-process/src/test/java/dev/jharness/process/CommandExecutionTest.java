@@ -292,7 +292,7 @@ class CommandExecutionTest {
         ProcessResult r = runner().run(new Executable("fixture", script("tree", "(sh -c 'sleep 2; touch " + m + "') & wait")),
                 List.of(), ws, Duration.ofMillis(500), Map.of());
         assertTrue(r.timedOut());
-        Thread.sleep(2500);
+        Thread.sleep(2500); // real time: past the moment the grandchild would have written its file
         assertFalse(Files.exists(m), "a grandchild outlived the timeout");
     }
 

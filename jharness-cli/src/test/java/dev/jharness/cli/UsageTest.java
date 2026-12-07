@@ -23,6 +23,8 @@ import dev.jharness.events.Json;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /** Spec 049: tokens and cost added up from model.completed, in /usage, jharness usage and the headless result. */
 class UsageTest {
 
@@ -98,7 +100,8 @@ class UsageTest {
         Path home = Files.createDirectories(tmp.resolve("home2"));
         Path ws = Files.createDirectories(tmp.resolve("ws2"));
         Path a = session(home, ws, PRICE, "A.");
-        Thread.sleep(1100);
+        long second = System.currentTimeMillis() / 1000;
+        Await.until("the next second, so the sessions' start times differ", () -> System.currentTimeMillis() / 1000 > second);
         session(home, ws, null, "B.");
         Run r = run("usage", "--home", home.toString(), "--cwd", ws.toString());
         assertEquals(0, r.code(), r.err());

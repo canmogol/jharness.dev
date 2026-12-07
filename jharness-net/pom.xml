@@ -8,6 +8,11 @@
     <artifactId>jharness-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
   </parent>
+
+  <properties>
+    <!-- Spec 103: the mutation score measured on 2026-12-07; -Pmutation fails below it. Raise it as tests improve. -->
+    <mutation.threshold>77</mutation.threshold>
+  </properties>
   <artifactId>jharness-net</artifactId>
   <name>JHarness network</name>
 
@@ -16,5 +21,6 @@
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-security</artifactId></dependency>
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-config</artifactId></dependency>
     <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId></dependency>
+    <dependency><groupId>dev.jharness</groupId><artifactId>jharness-events</artifactId><version>${project.version}</version><type>test-jar</type><scope>test</scope></dependency>
   </dependencies>
 </project>

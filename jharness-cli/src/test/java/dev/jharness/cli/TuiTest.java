@@ -23,6 +23,8 @@ import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 class TuiTest {
 
     @TempDir
@@ -453,10 +455,7 @@ class TuiTest {
             run.start();
             keys.write("go\n".getBytes(StandardCharsets.UTF_8));
             keys.flush();
-            long end = System.currentTimeMillis() + 20_000;
-            while (!screen().contains("It finished.") && System.currentTimeMillis() < end) {
-                Thread.sleep(20);
-            }
+            Await.until("\"It finished.\" on the screen", () -> screen().contains("It finished."));
             keys.write("/exit\n".getBytes(StandardCharsets.UTF_8));
             keys.flush();
             run.join(10_000);
@@ -532,10 +531,7 @@ class TuiTest {
             Thread run = new Thread(() -> tui.run(session));
             long start = System.nanoTime();
             run.start();
-            long end = System.currentTimeMillis() + 10_000;
-            while (!screen().contains("> ") && System.currentTimeMillis() < end) {
-                Thread.sleep(10);
-            }
+            Await.until("the prompt", () -> screen().contains("> "));
             assertTrue(System.nanoTime() - start < 3_000_000_000L, "the prompt came without an answer");
             keys.write("/exit\r".getBytes(StandardCharsets.UTF_8));
             keys.flush();

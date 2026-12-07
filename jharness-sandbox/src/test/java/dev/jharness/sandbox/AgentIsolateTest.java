@@ -137,7 +137,7 @@ class AgentIsolateTest {
         try (AgentIsolate iso = isolate(Map.of("wallClock", "1s"))) {
             var s = fx.services(op -> {
                 try {
-                    Thread.sleep(700);
+                    Thread.sleep(700); // real time: a slow permission answer, which must not count toward the wall clock
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

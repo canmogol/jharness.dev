@@ -24,6 +24,8 @@ import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /** Spec 042: the status line's values, its built-in line, the script, and the refresh throttle. */
 class StatusLineTest {
 
@@ -159,7 +161,7 @@ class StatusLineTest {
                 StatusLine line = new StatusLine(session, List.of("turn"), null, text -> {
                     // A slow terminal widens the window in which an older render could paint last.
                     try {
-                        Thread.sleep(2);
+                        Thread.sleep(2); // real time: a slow terminal, the window this test widens
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
@@ -251,10 +253,7 @@ class StatusLineTest {
             for (int i = 1; i <= 50; i++) {
                 session.bus().publish(Origin.main(i), "turn.started", Json.object().put("prompt", "p" + i));
             }
-            long until = System.currentTimeMillis() + 15_000;
-            while ((painted.isEmpty() || !painted.getLast().contains("turn 50")) && System.currentTimeMillis() < until) {
-                Thread.sleep(50);
-            }
+            Await.until("turn 50 painted", () -> !painted.isEmpty() && painted.getLast().contains("turn 50"));
             assertTrue(painted.size() <= 5, "50 events, few refreshes: " + painted);
             assertTrue(painted.getLast().contains("turn 50") && painted.getLast().contains("shop"), "the default line in its place: " + painted);
             assertEquals(1, notices.size(), "one notice per distinct failure: " + notices);

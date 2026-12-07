@@ -21,6 +21,8 @@ import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 
+import dev.jharness.testing.Await;
+
 /** Spec 055: on a real terminal the main prompt reads while the main agent works. */
 @org.junit.jupiter.api.Timeout(value = 40, threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
 class TuiLiveTest {
@@ -165,12 +167,9 @@ class TuiLiveTest {
                 return;
             }
             // The read after "write it": the loop has passed its check, the question is held, and the read starts 1 s later.
-            long end = System.nanoTime() + 10_000_000_000L;
             try {
-                while (!tui[0].prompter().holding() && System.nanoTime() < end) {
-                    Thread.sleep(10);
-                }
-                Thread.sleep(1000);
+                Await.until("the question to be held", () -> tui[0].prompter().holding());
+                Thread.sleep(1000); // real time: the read starting late is what this test is about
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

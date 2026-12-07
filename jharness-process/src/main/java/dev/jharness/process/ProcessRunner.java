@@ -153,7 +153,7 @@ public final class ProcessRunner {
             hidden.add(route.password());
         }
         Capture capture = new Capture(outputChars, hidden);
-        Thread reader = Thread.ofVirtual().start(() -> capture.drain(p));
+        Thread reader = Thread.ofVirtual().name("jharness-process-output").start(() -> capture.drain(p));
         boolean timedOut = false;
         try {
             if (!p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -163,6 +163,12 @@ public final class ProcessRunner {
             reader.join(Duration.ofSeconds(5));
         } catch (InterruptedException ie) {
             killTree(p);
+            // Spec 103, AC-10: a process stopped by Esc is logged as stopped, with what it printed, like every other end.
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            ProcessResult stopped = capture.result(-1, false, ms);
+            bus.publish(origin.get(), "process.completed", Json.object().put("executable", exe.name()).put("exitCode", -1)
+                    .put("durationMs", ms).put("timedOut", false).put("cancelled", true).put("output", stopped.full())
+                    .put("outputTruncated", stopped.fullTruncated()));
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while running " + exe.name());
         }

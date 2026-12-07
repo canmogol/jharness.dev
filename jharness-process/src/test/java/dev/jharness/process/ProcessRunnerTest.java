@@ -91,7 +91,7 @@ class ProcessRunnerTest {
         ProcessResult r = runner(30_000).run(fixture("(sleep 2; touch " + marker + ") & wait"), List.of(), tmp, Duration.ofSeconds(1), Map.of());
         assertTrue(r.timedOut());
         assertEquals(-1, r.exitCode());
-        Thread.sleep(2500);
+        Thread.sleep(2500); // real time: past the moment the child would have written its file
         assertFalse(Files.exists(marker), "a child outlived the kill");
         assertTrue(events.getLast().body().get("timedOut").asBoolean());
     }

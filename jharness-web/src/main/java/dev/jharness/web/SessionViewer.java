@@ -143,11 +143,8 @@ public final class SessionViewer implements AutoCloseable {
         // The listening socket the architecture test allows here (D-083); it binds to the loopback address only.
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 16);
         String token = newToken();
-        ExecutorService pool = Executors.newFixedThreadPool(MAX_CLIENTS + 4, r -> {
-            Thread th = new Thread(r, "jharness-view");
-            th.setDaemon(true);
-            return th;
-        });
+        ExecutorService pool = Executors.newFixedThreadPool(MAX_CLIENTS + 4,
+                Thread.ofPlatform().name("jharness-view-", 0).daemon(true).factory());
         SessionViewer v = new SessionViewer(server, feed, token, control, pool, remote);
         server.setExecutor(pool);
         server.createContext("/", v::handle);

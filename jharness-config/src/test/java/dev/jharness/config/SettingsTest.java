@@ -68,6 +68,8 @@ class SettingsTest {
         assertTrue(bad("{\"sandbox\":{\"other\":{}}}").getMessage().contains("other"));
         assertTrue(bad("{\"sandbox\":{\"main\":{\"engine.MemoryProtection\":\"true\"}}}").getMessage().contains("off, auto or on"));
         assertTrue(bad("{\"sandbox\":{\"main\":{\"sandbox.MaxHeapMemory\":\"1GB\"}}}").getMessage().contains("must be below"));
+        // Spec 103: 8589934592GB is 2^63 bytes, which overflowed to a negative size and passed the check above.
+        assertTrue(bad("{\"sandbox\":{\"main\":{\"sandbox.MaxHeapMemory\":\"8589934592GB\"}}}").getMessage().contains("sandbox.main.sandbox.MaxHeapMemory"));
         assertTrue(bad("{\"timeouts\":{\"outputChars\":200000}}").getMessage().contains("outputChars"));
         assertTrue(bad("{\"timeouts\":{\"process\":\"20m\"}}").getMessage().contains("processMax"));
         assertTrue(bad("{\"timeouts\":{\"later\":\"1s\"}}").getMessage().contains("later"));

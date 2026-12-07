@@ -97,7 +97,7 @@ final class Keys extends InputStream {
                         return -1;
                     }
                     try {
-                        Thread.sleep(20);
+                        Thread.sleep(20); // real time: the fake terminal waiting for its next scripted key
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         return -1;
