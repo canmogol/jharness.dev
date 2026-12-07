@@ -86,7 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.8
+      - uses: graalvm/setup-graalvm@v1.6.11
         with:
           java-version: "25"
           distribution: graalvm
@@ -120,7 +120,7 @@ jobs:
           ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
 
       # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
-      - uses: actions/setup-go@v6.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27.4"
           cache: false
