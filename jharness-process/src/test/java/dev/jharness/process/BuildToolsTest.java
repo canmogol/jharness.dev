@@ -258,6 +258,10 @@ class BuildToolsTest {
      */
     @Test
     void gradleWorkerProcessesRunInTheSandbox() throws Exception {
+        // macOS 26's Seatbelt doesn't count ::ffff:127.0.0.1 as localhost. Gradle starts these workers with a clean
+        // environment, so JAVA_TOOL_OPTIONS (-Djava.net.preferIPv4Stack=true) doesn't reach them, and their connection
+        // back to the daemon is refused. macOS 27 matches it.
+        assumeTrue(!macOsBefore(27), "macOS " + System.getProperty("os.version") + " refuses mapped loopback in the sandbox");
         Files.writeString(root.resolve("settings.gradle"), "rootProject.name = 't'\n");
         Files.writeString(root.resolve("build.gradle"), """
                 import org.gradle.workers.WorkParameters
@@ -318,5 +322,13 @@ class BuildToolsTest {
                 let once = false;
                 proxied((a) => { if (once) return; once = true; console.log(a); if (a !== 'proxied ok') process.exitCode = 1; direct((b) => console.log(b)); });
                 """;
+    }
+
+    static boolean macOsBefore(int major) {
+        if (!System.getProperty("os.name").startsWith("Mac")) {
+            return false;
+        }
+        String v = System.getProperty("os.version");
+        return Integer.parseInt(v.contains(".") ? v.substring(0, v.indexOf('.')) : v) < major;
     }
 }
