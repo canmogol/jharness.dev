@@ -2,6 +2,7 @@ package dev.jharness.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.TreeMap;
@@ -62,7 +63,7 @@ class ApiContractTest {
     void nativeMetadataListsEveryHostMethod() throws Exception {
         String meta;
         try (var in = HostApi.class.getResourceAsStream("/META-INF/native-image/dev.jharness/jharness-sandbox/reachability-metadata.json")) {
-            meta = new String(in.readAllBytes());
+            meta = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         for (String name : host().keySet()) {
             assertTrue(meta.contains("\"name\": \"" + name + "\""), name + " missing from reachability metadata");

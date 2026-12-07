@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -164,7 +165,7 @@ class GitNetworkTest {
                 new String[] {"remote.origin.uploadpack", "touch " + marker})) {
             GitServer.sh(a, srv.git.toString(), "config", kv[0], kv[1]);
             OperationException e = assertThrows(OperationException.class, () -> ops(a).run(req("{\"op\":\"fetch\"}")), kv[0]);
-            assertTrue(e.getMessage().contains(kv[0].toLowerCase().substring(0, kv[0].indexOf('.'))), e.getMessage());
+            assertTrue(e.getMessage().contains(kv[0].toLowerCase(Locale.ROOT).substring(0, kv[0].indexOf('.'))), e.getMessage());
             GitServer.sh(a, srv.git.toString(), "config", "--unset", kv[0]);
         }
         assertFalse(Files.exists(marker));

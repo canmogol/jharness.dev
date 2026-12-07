@@ -6,6 +6,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Stream;
@@ -212,7 +213,7 @@ public final class HostApi {
             o.put("workspace", s.workspace().root().toString());
             o.put("os", System.getProperty("os.name"));
             o.put("arch", System.getProperty("os.arch"));
-            o.put("date", LocalDate.now().toString());
+            o.put("date", LocalDate.now(ZoneId.systemDefault()).toString());
             if (s.git() != null && Files.isDirectory(s.workspace().root().resolve(".git"))) {
                 ProcessResult st = s.git().run(Json.object().put("op", "status"));
                 if (st.exitCode() == 0) {

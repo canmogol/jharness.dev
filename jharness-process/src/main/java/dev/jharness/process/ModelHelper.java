@@ -29,6 +29,8 @@ import dev.jharness.events.Origin;
  * arrives after its review gave up is dropped instead of answering the next one. If the helper stops, the next review
  * starts it once more; after a second stop, reviews fail and follow {@code onError}.
  */
+// The queue's identity says which start a reader or a launch belongs to, so `lines != q` compares references on purpose.
+@SuppressWarnings("ReferenceEquality")
 public final class ModelHelper implements AutoCloseable {
 
     /** How long the first line, the load result, may take. */

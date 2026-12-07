@@ -145,6 +145,7 @@ Last updated: 2026-12-07
 | D-132 | The control link also talks to subagents, answers their held questions, runs `/c-` commands, rewinds (never forced) and turns on auto mode after a confirmation; the state never waits for a running turn. Amends D-130 and D-131 | Accepted |
 | D-133 | Remote access to the browser view through Tailscale Serve: the viewer stays on `127.0.0.1`, answers the host names in the user's `web.hosts` at their `https` origin, and pairs a device with a one-time code (QR) that gives a cookie for the control page. Amends D-083 | Accepted |
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
+| D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
 
 ---
 
@@ -2388,6 +2389,35 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-07 ("write spec 101: do the Linux as you suggested. For the macOS, let only tools that opt in, such as a native-build operation, write to your per-user temp folder"). Specifying 101-native-builds. Follows D-048, D-049, D-066.
 
+## D-135 — Static analysis in CI
+
+**Decision.** Spec 102.
+
+- **Compiler.**
+  - Every module compiles with `-Xlint:all,-serial,-processing` and Error Prone, and a warning fails the build.
+  - Error Prone's style-only checks are off, each named in the root `pom.xml` with its reason.
+  - A finding that is right in general but wrong in one place is suppressed where it is, with a comment saying why.
+- **Locale.** Case changes on identifiers use `Locale.ROOT`.
+- **Architecture.** `ArchitectureTest` takes the product modules from the root pom's `<module>` list. It also refuses:
+  - an engine or context built outside `IsolateManager` and `AgentIsolate`;
+  - any widening of an isolate (Article III);
+  - a shell name outside `ToolDefinition`'s refused list (Article IV);
+  - an event built outside `EventBus` (Article VIII).
+- **CI.**
+  - A `lint` job runs shellcheck (warnings and up), actionlint (with shellcheck on `run:` blocks) and ruff (`ruff.toml`). Each is a pinned release with a pinned SHA-256.
+  - `codeql.yml` runs the `security-extended` queries on the Java code with `build-mode: none`.
+  - Dependabot updates Maven and the actions weekly, one grouped pull request each.
+
+**Why.** "Let's focus on more testing" (user, 2026-12-07); the first of four testing specs. Turning the checks on found real bugs:
+- With a Turkish locale, `accept-edits` and every tool definition with a `string` field were refused, because `"i".toUpperCase()` is `"İ"` there.
+- The architecture test never scanned `jharness-mcp`.
+- `jharness-cli`'s compiler settings replaced the parent's instead of adding to them, so that module had none of the checks.
+- Fifteen `cmd | grep -q` lines in the workflows could fail at random under `pipefail`.
+
+**Rejected.** NullAway for now: it needs nullness annotations across the code. SpotBugs: it overlaps Error Prone and CodeQL. Leaving the warnings as warnings: nobody reads them.
+
+**Source.** User, 2026-12-07 ("I liked your suggestions and points"; "I want all four specs"). Specifying 102-static-analysis. Follows the constitution's quality gates.
+
 ---
 
 ## Questions and answers
@@ -2541,6 +2571,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q143 | Can the browser do what was still terminal-only: subagents, `/answer`, `/rewind`, `/c-` commands, auto mode? | Yes: held subagent questions answered in the page, a "to" list, a Commands panel, rewind and auto after a confirmation; terminal and setup commands stay in the terminal | Spec 098 left them out | D-132 |
 | Q144 | How is the browser view reached from a phone? | Tailscale Serve to the loopback viewer at a per-project path, with the host names in the user's settings and a one-time QR pairing code that gives a cookie for the control page | SSH port forwards were the only way | D-133 |
 | Q145 | Can the agent build a native executable through JHarness? | Yes: a private `/tmp` on Linux, and on macOS the user's temp folder for operations that opt in with `userTemp`; Maven `native` and Gradle `nativeCompile` ship | `native-image` failed in the sandbox on both systems | D-134 |
+| Q146 | Which static analysis should the build and CI run? | All javac lints and Error Prone as errors, more architecture rules, shellcheck, actionlint, ruff, CodeQL and Dependabot | They found a locale bug that refused `accept-edits` and every tool definition with a string field, and a module the architecture test never read | D-135 |
 
 ---
 

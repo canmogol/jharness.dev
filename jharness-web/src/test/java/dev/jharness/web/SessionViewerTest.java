@@ -141,7 +141,7 @@ class SessionViewerTest {
         Path f = tmp.resolve("s.jsonl");
         Files.writeString(f, "{\"a\":1}\n{\"a\":2}\n{\"a\":");
         EventFeed feed = new EventFeed();
-        try (LogTail t = LogTail.start(f, feed)) {
+        try (LogTail _ = LogTail.start(f, feed)) {
             assertEquals(2, feed.size(), "only complete lines");
             Files.writeString(f, "3}\n", java.nio.file.StandardOpenOption.APPEND);
             long until = System.currentTimeMillis() + 5000;

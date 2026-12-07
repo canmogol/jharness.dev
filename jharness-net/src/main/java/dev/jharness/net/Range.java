@@ -1,9 +1,29 @@
 package dev.jharness.net;
 
 import java.net.InetAddress;
+import java.util.Arrays;
 
-/** An address range: a base address and a prefix length. IPv4 and IPv6 never match each other. */
+/**
+ * An address range: a base address and a prefix length. IPv4 and IPv6 never match each other. {@link #equals} and
+ * {@link #hashCode} compare the address bytes, not the array.
+ */
+@SuppressWarnings("ArrayRecordComponent")
 public record Range(byte[] base, int bits) {
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof Range r && bits == r.bits && Arrays.equals(base, r.base);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * Arrays.hashCode(base) + bits;
+    }
+
+    @Override
+    public String toString() {
+        return "Range[" + Arrays.toString(base) + "/" + bits + "]";
+    }
 
     public static Range of(InetAddress base, int bits) {
         int max = base.getAddress().length * 8;

@@ -34,6 +34,7 @@ public record Rule(Action action, Target target, int port, String source) {
         boolean explicit();
 
         record Host(String name) implements Target {
+            @Override
             public boolean explicit() {
                 return true;
             }
@@ -45,6 +46,7 @@ public record Rule(Action action, Target target, int port, String source) {
         }
 
         record Suffix(String suffix) implements Target {
+            @Override
             public boolean explicit() {
                 return false;
             }
@@ -56,6 +58,7 @@ public record Rule(Action action, Target target, int port, String source) {
         }
 
         record Cidr(Range range, String text) implements Target {
+            @Override
             public boolean explicit() {
                 return true;
             }

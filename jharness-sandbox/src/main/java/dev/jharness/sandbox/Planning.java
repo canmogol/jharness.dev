@@ -14,7 +14,6 @@ public interface Planning {
     /** In plan mode: shows the plan and asks the user whether to leave plan mode and carry it out. */
     String proposePlan(String agent, String plan);
 
-    /** The permission mode the agent's calls are decided in, as {@code {"mode": M}}. */
     /** Spec 086: the commands and options the user types, for {@code api.help("jharness")}; null when there is none. */
     default String guide() {
         return null;

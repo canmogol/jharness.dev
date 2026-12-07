@@ -348,7 +348,7 @@ final class TerminalPrompter implements Prompter {
                 } catch (UserInterruptException | EndOfFileException e) {
                     return fromBrowser(op);
                 }
-                switch (line.strip().toLowerCase()) {
+                switch (line.strip().toLowerCase(java.util.Locale.ROOT)) {
                     case "y", "yes" -> {
                         return Answer.ONCE;
                     }
@@ -389,7 +389,7 @@ final class TerminalPrompter implements Prompter {
             } catch (UserInterruptException | EndOfFileException e) {
                 return fromBrowser(op);
             }
-            switch (line.strip().toLowerCase()) {
+            switch (line.strip().toLowerCase(java.util.Locale.ROOT)) {
                 case "y", "yes" -> {
                     return Answer.ONCE;
                 }

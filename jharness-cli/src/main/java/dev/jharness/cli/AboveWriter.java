@@ -93,6 +93,8 @@ final class AboveWriter extends Writer {
     }
 
     /** Ends {@link #hold()} and prints what the other threads wrote meanwhile: whole lines, or everything when not above. */
+    // partials is a ConcurrentHashMap: removing an entry while iterating over it is safe.
+    @SuppressWarnings("ModifyCollectionInEnhancedForLoop")
     void release() throws IOException {
         owner = null;
         for (var e : partials.entrySet()) {
@@ -146,6 +148,8 @@ final class AboveWriter extends Writer {
      * Spec 078: ends every thread's partial line, so a turn's last words show above the prompt before output goes straight
      * to the terminal again; a thread's text kept back by {@link #hold()} still waits for its release.
      */
+    // partials is a ConcurrentHashMap: removing an entry while iterating over it is safe.
+    @SuppressWarnings("ModifyCollectionInEnhancedForLoop")
     void endLines() throws IOException {
         if (waits()) {
             return;

@@ -2,6 +2,7 @@ package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -51,7 +52,7 @@ class CommandExecutionTest {
     /** Test setup only, outside ProcessRunner. */
     private void sh(String... cmd) throws Exception {
         Process p = new ProcessBuilder(cmd).directory(ws.toFile()).redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes());
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, p.waitFor(), out);
     }
 
@@ -297,7 +298,7 @@ class CommandExecutionTest {
 
     private String out(String... cmd) throws Exception {
         Process p = new ProcessBuilder(cmd).directory(ws.toFile()).start();
-        String o = new String(p.getInputStream().readAllBytes()).strip();
+        String o = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
         assertEquals(0, p.waitFor());
         return o;
     }

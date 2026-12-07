@@ -33,7 +33,6 @@ public final class EventBus {
         this(session, Clock.systemUTC());
     }
 
-    /** A new random session id. */
     /** A session id (D-070): {@code s-}, the UTC start time to the second, and 4 random hex characters, such as {@code s-2026-11-24T105226Z-18a9}. */
     public static String newSessionId() {
         return newSessionId(java.time.Instant.now());

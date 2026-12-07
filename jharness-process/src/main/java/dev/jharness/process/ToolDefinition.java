@@ -1,5 +1,6 @@
 package dev.jharness.process;
 
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -28,7 +29,7 @@ public final class ToolDefinition {
         USER, PROJECT;
 
         public String wire() {
-            return name().toLowerCase();
+            return name().toLowerCase(Locale.ROOT);
         }
     }
 
@@ -69,7 +70,7 @@ public final class ToolDefinition {
         FLAG, STRING, ENUM, INTEGER, FOLDER;
 
         public String wire() {
-            return name().toLowerCase();
+            return name().toLowerCase(Locale.ROOT);
         }
     }
 
@@ -483,7 +484,7 @@ public final class ToolDefinition {
         String t = text(n, "type", where);
         Type type;
         try {
-            type = Type.valueOf(t.toUpperCase());
+            type = Type.valueOf(t.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw new DefinitionException(where + ".type must be flag, string, enum, integer or folder");
         }

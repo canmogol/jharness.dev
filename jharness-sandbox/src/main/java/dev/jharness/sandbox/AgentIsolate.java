@@ -1,5 +1,7 @@
 package dev.jharness.sandbox;
 
+import java.util.Locale;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -446,7 +448,7 @@ public final class AgentIsolate implements AutoCloseable {
     }
 
     static String limitName(String msg) {
-        String m = msg.toLowerCase();
+        String m = msg.toLowerCase(Locale.ROOT);
         if (m.contains("cpu time")) {
             return "sandbox.MaxCPUTime";
         }

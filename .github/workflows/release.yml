@@ -70,11 +70,11 @@ jobs:
           tmp=$(mktemp -d)
           "$bin" tools check --home "$tmp/home" --cwd "$tmp"
           printf '%s\n' '{"reply":"```js\nJSON.parse(api.readContext()).os\n```"}' '{"reply":"Release smoke done."}' > "$tmp/r.jsonl"
-          "$bin" --home "$tmp/home" --cwd "$tmp" --replay "$tmp/r.jsonl" -p "smoke" | grep -q "Release smoke done."
+          "$bin" --home "$tmp/home" --cwd "$tmp" --replay "$tmp/r.jsonl" -p "smoke" | grep "Release smoke done." >/dev/null
           printf 'caf\xe9\n' > "$tmp/cp.txt"
           printf '%s\n' '{"reply":"```js\nconst c = JSON.parse(api.readBytes(\"cp.txt\", {encoding: \"windows-1252\"})).content; if (c !== \"caf\\u00e9\\n\") throw new Error(c); \"ok\"\n```"}' '{"reply":"Charsets done."}' > "$tmp/c.jsonl"
-          "$bin" --home "$tmp/home" --cwd "$tmp" --replay "$tmp/c.jsonl" -p "charsets" | grep -q "Charsets done."
-          "$bin" log --home "$tmp/home" --cwd "$tmp" last --json --type loop.result | grep -q '"status":"ok"'
+          "$bin" --home "$tmp/home" --cwd "$tmp" --replay "$tmp/c.jsonl" -p "charsets" | grep "Charsets done." >/dev/null
+          "$bin" log --home "$tmp/home" --cwd "$tmp" last --json --type loop.result | grep '"status":"ok"' >/dev/null
 
       - name: Package
         run: scripts/package.sh jharness-cli/target/jharness ${{ matrix.target }} dist jharness-model-helper/target/jharness-model-helper

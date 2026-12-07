@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -60,7 +61,7 @@ class FileCallsTest {
             assertTrue(r.contains("a.txt true file 3") && r.contains("src true folder undefined") && r.contains("nope.txt false null undefined"), r);
             assertTrue(resultOf(2).contains("true"), resultOf(2));
             assertFalse(resultOf(3).contains("SECRET"), resultOf(3));
-            assertTrue(resultOf(3).toLowerCase().contains("denied") || resultOf(3).contains("deny"), resultOf(3));
+            assertTrue(resultOf(3).toLowerCase(Locale.ROOT).contains("denied") || resultOf(3).contains("deny"), resultOf(3));
             assertTrue(asked.isEmpty(), "a read never asks");
         }
     }

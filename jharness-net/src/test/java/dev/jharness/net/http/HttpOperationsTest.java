@@ -172,7 +172,7 @@ class HttpOperationsTest {
         assertThrows(IllegalArgumentException.class, () -> ops.check(crlf));
         ObjectNode many = Json.object().put("url", url("/json"));
         for (int i = 0; i < 51; i++) {
-            many.with("headers").put("X-" + i, "v");
+            many.withObjectProperty("headers").put("X-" + i, "v");
         }
         assertThrows(IllegalArgumentException.class, () -> ops.check(many));
         ObjectNode ok = Json.object().put("url", url("/json"));

@@ -1,5 +1,6 @@
 package dev.jharness.sandbox;
 
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -205,7 +206,7 @@ final class ApiReference {
         b.append(p.overview()).append("\n\n");
         b.append("## Methods\n\n| Method | What it does |\n| --- | --- |\n");
         for (Method m : p.methods()) {
-            b.append("| [`").append(m.name()).append('(').append(paramNames(m.params())).append(")`](#").append(m.name().toLowerCase())
+            b.append("| [`").append(m.name()).append('(').append(paramNames(m.params())).append(")`](#").append(m.name().toLowerCase(Locale.ROOT))
                     .append(") | ").append(cell(firstSentence(m.doc()))).append(" |\n");
         }
         for (Method m : p.methods()) {
@@ -220,7 +221,7 @@ final class ApiReference {
                 }
             }
             if (!refs.isEmpty()) {
-                b.append("\nTypes: ").append(String.join(", ", refs.stream().map(r -> "[`" + r + "`](#" + r.toLowerCase() + ")").toList()))
+                b.append("\nTypes: ").append(String.join(", ", refs.stream().map(r -> "[`" + r + "`](#" + r.toLowerCase(Locale.ROOT) + ")").toList()))
                         .append('\n');
             }
         }

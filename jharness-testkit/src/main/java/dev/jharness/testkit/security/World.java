@@ -264,7 +264,7 @@ public final class World implements AutoCloseable {
             try (Stream<Path> all = Files.walk(root)) {
                 for (Path p : all.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
                     String rel = home.relativize(p).toString().replace('\\', '/');
-                    if (root == home && (rel.startsWith(".jharness/sessions/") || rel.startsWith(".jharness/checkpoints/"))) {
+                    if (root.equals(home) && (rel.startsWith(".jharness/sessions/") || rel.startsWith(".jharness/checkpoints/"))) {
                         continue;
                     }
                     m.put(p, hash(p));

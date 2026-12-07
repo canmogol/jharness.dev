@@ -23,7 +23,11 @@ public interface Search {
     int MAX = 5000;
     int LINE_CHARS = 500;
 
-    /** @param dir a real path inside the workspace; @param glob optional; @param max results */
+    /**
+     * @param dir a real path inside the workspace
+     * @param glob optional
+     * @param max results
+     */
     ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max);
 
     ObjectNode listFiles(Path dir, String glob, int max);

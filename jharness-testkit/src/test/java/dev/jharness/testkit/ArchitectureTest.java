@@ -20,7 +20,10 @@ import org.junit.jupiter.api.Test;
  * {@code SessionViewer} may listen on the loopback address (spec 048, D-053, D-083); it opens no outbound connection.
  * {@code PortForward} (spec 093, D-126) listens on the loopback address for a server in the sandbox and connects only to
  * the bridge's Unix socket.
- * Scans the main sources of every product module; test code and this testkit are not product code.
+ * Spec 102 adds: engines and contexts are built only in {@code IsolateManager} and {@code AgentIsolate} (a fresh
+ * context per run), no file widens an isolate, shell names
+ * appear only in {@code ToolDefinition}'s refused list, and events are built only in {@code EventBus}.
+ * Scans the main sources of every module of the root pom; test code and this testkit are not product code.
  */
 class ArchitectureTest {
 
@@ -30,6 +33,10 @@ class ArchitectureTest {
 
         String allowedFile() {
             return allowedFiles.getFirst();
+        }
+
+        Rule {
+            allowedFiles = List.copyOf(allowedFiles);
         }
     }
 
@@ -41,7 +48,18 @@ class ArchitectureTest {
             new Rule("socket", Pattern.compile("new\\s+(Server)?Socket\\s*\\(|(Server)?SocketChannel\\s*\\.\\s*open|new\\s+DatagramSocket|HttpServer\\s*\\.\\s*create"),
                     List.of("jharness-net/src/main/java/dev/jharness/net/EgressProxy.java", BRIDGE,
                             "jharness-web/src/main/java/dev/jharness/web/SessionViewer.java",
-                            "jharness-process/src/main/java/dev/jharness/process/PortForward.java")));
+                            "jharness-process/src/main/java/dev/jharness/process/PortForward.java")),
+            // Spec 102 (constitution Articles III, IV and VIII).
+            new Rule("isolate setup", Pattern.compile("(Context|Engine)\\s*\\.\\s*newBuilder\\b"),
+                    List.of("jharness-sandbox/src/main/java/dev/jharness/sandbox/IsolateManager.java",
+                            "jharness-sandbox/src/main/java/dev/jharness/sandbox/AgentIsolate.java")),
+            new Rule("isolate widening", Pattern.compile("HostAccess\\s*\\.\\s*ALL\\b|SandboxPolicy\\s*\\.\\s*(TRUSTED|CONSTRAINED|ISOLATED)\\b"
+                    + "|\\.\\s*allow(AllAccess|IO|NativeAccess|CreateThread|CreateProcess|HostClassLookup|HostClassLoading|EnvironmentAccess|PolyglotAccess)\\s*\\("),
+                    List.of()),
+            new Rule("shell name", Pattern.compile("\"(/bin/|/usr/bin/)?(sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|ash|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh)\""),
+                    List.of("jharness-process/src/main/java/dev/jharness/process/ToolDefinition.java")),
+            new Rule("event construction", Pattern.compile("new\\s+Event\\s*\\("),
+                    List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java")));
 
     static Path root() {
         Path p = Path.of("").toAbsolutePath();
@@ -51,13 +69,27 @@ class ArchitectureTest {
         return p;
     }
 
+    /** Spec 102, AC-04: every module of the root pom but this testkit, so a new module is scanned too. */
+    static List<String> productModules(Path root) throws IOException {
+        var m = Pattern.compile("<module>([^<]+)</module>").matcher(Files.readString(root.resolve("pom.xml")));
+        List<String> out = new ArrayList<>();
+        while (m.find()) {
+            if (!m.group(1).equals("jharness-testkit")) {
+                out.add(m.group(1));
+            }
+        }
+        return out;
+    }
+
     @Test
     void sideEffectsStayInTheirModules() throws IOException {
         Path root = root();
         assertNotNull(root);
         List<String> violations = new ArrayList<>();
         int scanned = 0;
-        for (String module : List.of("jharness-events", "jharness-config", "jharness-security", "jharness-process", "jharness-net", "jharness-sandbox", "jharness-llm", "jharness-agent", "jharness-web", "jharness-cli", "jharness-model-helper")) {
+        List<String> modules = productModules(root);
+        assertTrue(modules.contains("jharness-mcp"), "the pom's modules: " + modules);
+        for (String module : modules) {
             Path src = root.resolve(module).resolve("src/main/java");
             try (Stream<Path> files = Files.walk(src)) {
                 for (Path f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
@@ -92,6 +124,30 @@ class ArchitectureTest {
                 RULES.get(2).allowedFiles(), "the viewer and the port forward listen on loopback (D-083, D-126)");
         assertTrue(RULES.get(2).pattern().matcher("HttpServer.create(addr, 0)").find());
         assertEquals(List.of(), RULES.get(1).allowedFiles().stream().filter(f -> f.equals(BRIDGE)).toList());
+        // Spec 102, AC-04.
+        Rule setup = rule("isolate setup");
+        assertTrue(setup.pattern().matcher("Context c = Context.newBuilder(\"js\").build();").find());
+        assertTrue(setup.pattern().matcher("Engine.newBuilder(\"js\")").find());
+        Rule widening = rule("isolate widening");
+        assertEquals(List.of(), widening.allowedFiles(), "no file may widen an isolate");
+        for (String bad : List.of(".allowHostAccess(HostAccess.ALL)", ".sandbox(SandboxPolicy.TRUSTED)", ".allowAllAccess(true)", ".allowIO(IOAccess.ALL)",
+                ".allowNativeAccess(true)", ".allowCreateThread(true)", ".allowCreateProcess(true)", ".allowHostClassLookup(n -> true)",
+                ".allowEnvironmentAccess(EnvironmentAccess.INHERIT)", ".allowPolyglotAccess(PolyglotAccess.ALL)")) {
+            assertTrue(widening.pattern().matcher(bad).find(), bad);
+        }
+        assertFalse(widening.pattern().matcher(".sandbox(SandboxPolicy.UNTRUSTED).allowHostAccess(HostAccess.UNTRUSTED)").find());
+        Rule shell = rule("shell name");
+        for (String bad : List.of("List.of(\"sh\", \"-c\", cmd)", "\"/bin/bash\"", "new String[] {\"cmd.exe\", \"/c\"}", "\"pwsh\"")) {
+            assertTrue(shell.pattern().matcher(bad).find(), bad);
+        }
+        assertFalse(shell.pattern().matcher("\"shell\" + \"bashful\"").find());
+        Rule event = rule("event construction");
+        assertTrue(event.pattern().matcher("var e = new Event(id, now, s, a, t, src, type, body);").find());
+        assertEquals(List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java"), event.allowedFiles());
+    }
+
+    static Rule rule(String name) {
+        return RULES.stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow();
     }
 
     /**

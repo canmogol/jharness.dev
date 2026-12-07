@@ -69,6 +69,8 @@ class TuiLiveTest {
         return Keys.settled(() -> tui[0]);
     }
 
+    // Read as a step among the other steps of live(...), so it stays a method.
+    @SuppressWarnings("UnnecessaryLambda")
     private BooleanSupplier running() {
         return () -> tui[0] != null && !tui[0].idle();
     }

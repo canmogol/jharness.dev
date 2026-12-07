@@ -14,7 +14,10 @@ public final class Diffs {
 
     private Diffs() {}
 
-    /** @param before null for a new file; @param after null for a removed file */
+    /**
+     * @param before null for a new file
+     * @param after null for a removed file
+     */
     public static String unified(String path, String before, String after) {
         List<String> a = before == null ? List.of() : Arrays.asList(before.split("\n", -1));
         List<String> b = after == null ? List.of() : Arrays.asList(after.split("\n", -1));

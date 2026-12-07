@@ -82,7 +82,7 @@ def run_check(t, ws, reply):
     check = t["check"]
     if isinstance(check, dict):
         if check.get("unchanged"):
-            status = subprocess.run(["git", "-C", ws, "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
+            status = subprocess.run(["git", "-C", ws, "status", "--porcelain"], capture_output=True, text=True, check=True).stdout.strip()
             if status:
                 return False, "files changed: " + status.replace("\n", ", ")
         missing = [w for w in check.get("replyContains", []) if w not in (reply or "")]
@@ -93,7 +93,7 @@ def run_check(t, ws, reply):
     try:
         for argv in check:
             try:
-                p = subprocess.run(argv, cwd=ws, capture_output=True, text=True, timeout=CHECK_TIMEOUT)
+                p = subprocess.run(argv, cwd=ws, capture_output=True, text=True, timeout=CHECK_TIMEOUT, check=False)
             except subprocess.TimeoutExpired:
                 return False, " ".join(argv[:2]) + " timed out"
             if p.returncode != 0:
@@ -128,7 +128,7 @@ def run_task(t, args, tmp):
     started = time.monotonic()
     env = dict(os.environ, NO_COLOR="1")
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=t.get("timeout", args.timeout), env=env)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=t.get("timeout", args.timeout), env=env, check=False)
         lines = [l for l in p.stdout.splitlines() if l.strip()]
         result = json.loads(lines[-1]) if lines else {}
         code = p.returncode
@@ -182,7 +182,7 @@ def main():
         ap.error("--replay doesn't take --model or --home")
     args.bin = os.path.abspath(args.bin)
     ids = args.tasks.split(",") if args.tasks else sorted(d for d in os.listdir(TASKS) if os.path.isdir(os.path.join(TASKS, d)))
-    version = subprocess.run([args.bin, "--version"], capture_output=True, text=True).stdout.strip()
+    version = subprocess.run([args.bin, "--version"], capture_output=True, text=True, check=True).stdout.strip()
     results = []
     tmp = tempfile.mkdtemp(prefix="jharness-eval-")
     try:

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ class SessionSandboxTest {
             log = s.logPath();
         }
         var os = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("sandbox.os")).findFirst().orElseThrow();
-        String expected = System.getProperty("os.name").toLowerCase().contains("mac") ? "seatbelt" : "bubblewrap";
+        String expected = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac") ? "seatbelt" : "bubblewrap";
         assertEquals(expected, os.get("mechanism").asText(), os.toString());
         assertTrue(os.has("available"));
         if (!os.get("available").asBoolean()) {

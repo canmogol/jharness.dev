@@ -1,5 +1,7 @@
 package dev.jharness.security;
 
+import java.util.Locale;
+
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
@@ -39,7 +41,7 @@ public record Operation(String api, Kind kind, String summary, ObjectNode detail
         }
 
         public String wire() {
-            return name().toLowerCase().replace('_', '-');
+            return name().toLowerCase(Locale.ROOT).replace('_', '-');
         }
     }
 }

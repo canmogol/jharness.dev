@@ -72,7 +72,7 @@ final class StatusLine implements AutoCloseable {
         items.forEach(a::add);
         session.bus().publish(Origin.main(0), "statusline.ready", ready);
         // Spec 078: while a main turn runs, the seconds it has taken are redrawn each second.
-        timer.scheduleAtFixedRate(() -> {
+        var _ = timer.scheduleAtFixedRate(() -> {
             if (state.busy()) {
                 request();
             }
@@ -96,7 +96,7 @@ final class StatusLine implements AutoCloseable {
         }
         scheduled = true;
         long wait = Math.max(0, lastDraw + MIN_GAP_MS - System.currentTimeMillis());
-        timer.schedule(this::refresh, wait, TimeUnit.MILLISECONDS);
+        var _ = timer.schedule(this::refresh, wait, TimeUnit.MILLISECONDS);
     }
 
     /** A refresh on the caller's thread, before the prompt shows, so the line is current when the user types. */

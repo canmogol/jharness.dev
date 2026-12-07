@@ -57,6 +57,8 @@ final class Rss {
         return LINUX ? "/proc/self/status VmRSS" : MAC ? "proc_pid_rusage ri_resident_size" : "unsupported";
     }
 
+    // Calling into libc is what this method is for.
+    @SuppressWarnings("restricted")
     private static long macResident() throws Throwable {
         if (procPidRusage == null) {
             Linker linker = Linker.nativeLinker();

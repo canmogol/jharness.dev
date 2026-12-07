@@ -1,0 +1,12 @@
+# Spec 102, D-135: ruff checks scripts/*.py in CI. Rules that only change how code reads are off; the rest stay.
+[lint]
+ignore = [
+    "UP031",   # printf-style formatting
+    "UP017",   # datetime.UTC alias
+    "FLY002",  # join -> f-string
+    "I001",    # import order
+    "PIE810",  # startswith with a tuple
+    "FURB122", # writelines
+    "FURB167", # re flag names
+    "ISC004",  # implicit string concatenation in a collection
+]

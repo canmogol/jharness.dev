@@ -27,7 +27,7 @@ import dev.jharness.security.Operation;
 class TuiEscapeTest {
 
     /** A title change, a screen clear, a C1 CSI, a bidi override and a carriage return. */
-    static final String HOSTILE = "\u001b]0;pwned\u0007\u001b[2J\u009b31m‮evil\rX";
+    static final String HOSTILE = "\u001b]0;pwned\u0007\u001b[2J\u009b31m\u202Eevil\rX";
     static final String SHOWN = "\\e]0;pwned\\x07\\e[2J\\x9b31m\\u202eevilX";
     /** The same, as JavaScript string escapes, so the isolate makes the characters. */
     static final String JS = "\\u001b]0;pwned\\u0007\\u001b[2J\\u009b31m\\u202eevil\\rX";
@@ -65,7 +65,7 @@ class TuiEscapeTest {
         assertFalse(sc.contains("\u001b]0;pwned"), "title change reached the terminal: " + sc);
         assertFalse(sc.contains("\u001b[2J"), "screen clear reached the terminal: " + sc);
         assertFalse(sc.contains("\u009b"), "C1 CSI reached the terminal");
-        assertFalse(sc.contains("‮"), "bidi override reached the terminal");
+        assertFalse(sc.contains("\u202E"), "bidi override reached the terminal");
         assertFalse(sc.contains("evil\rX"), "carriage return reached the terminal");
     }
 

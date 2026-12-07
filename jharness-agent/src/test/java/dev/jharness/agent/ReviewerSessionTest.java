@@ -2,6 +2,7 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -47,7 +48,7 @@ class ReviewerSessionTest {
     void setUp() throws Exception {
         home = Files.createDirectories(tmp.resolve("home"));
         ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/v1/systemone", x -> {
             reviewed.add(Json.parse(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
             byte[] out = ("{\"model\": \"jev-latest\", \"answers\": {\"fits\": {\"type\": \"noul\", \"noul\": " + noul + "}}}")

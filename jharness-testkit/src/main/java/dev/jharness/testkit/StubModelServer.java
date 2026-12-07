@@ -21,8 +21,10 @@ import com.sun.net.httpserver.HttpServer;
  */
 public final class StubModelServer implements AutoCloseable {
 
-    /** One queued response. */
-    /** @param holdMs keep the connection open this long after the body, as a model that is still thinking */
+    /**
+     * One queued response.
+     *
+     * @param holdMs keep the connection open this long after the body, as a model that is still thinking */
     public record Reply(int status, String contentType, String body, long holdMs, Map<String, String> headers) {
         public Reply(int status, String contentType, String body, long holdMs) {
             this(status, contentType, body, holdMs, Map.of());

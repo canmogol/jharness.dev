@@ -3,6 +3,7 @@ package dev.jharness.net.review;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -41,7 +42,7 @@ class SystemOneReviewerTest {
     }
 
     private String start(Function<JsonNode, Reply> answer) throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/v1/systemone", x -> {
             JsonNode b = Json.parse(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             bodies.add(b);

@@ -113,7 +113,7 @@ public final class ProxyBridge {
             Thread.ofVirtual().start(() -> {
                 try (c) {
                     Socket up = null;
-                    for (byte[] a : List.of(new byte[] {127, 0, 0, 1}, InetAddress.getByName("::1").getAddress())) {
+                    for (byte[] a : List.of(new byte[] {127, 0, 0, 1}, new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})) {
                         try {
                             up = new Socket(InetAddress.getByAddress(a), port);
                             break;

@@ -1,5 +1,6 @@
 package dev.jharness.agent;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -75,7 +76,7 @@ public final class JsBlocks {
         int from = 0;
         while (from < reply.length() && m.find(from)) {
             String fence = m.group(1);
-            String info = m.group(2).toLowerCase();
+            String info = m.group(2).toLowerCase(Locale.ROOT);
             int bodyStart = m.end() + 1;
             if (bodyStart > reply.length()) {
                 break;

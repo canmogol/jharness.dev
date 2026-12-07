@@ -61,7 +61,6 @@ public final class AgentLoop {
     // --- Context (spec 039) ----------------------------------------------------------------------
     /** The window assumed when the provider doesn't know its own. */
     static final int FALLBACK_WINDOW = dev.jharness.config.ModelProfile.DEFAULT_CONTEXT_WINDOW;
-    /** The summary's reply size. */
     /** A message longer than this is cut in the middle in the transcript the summary is written from. */
     static final int TRANSCRIPT_MESSAGE_CHARS = 6000;
     static final String SUMMARY_PREFIX = "Summary of the conversation so far (earlier messages were compacted to free context):\n\n";

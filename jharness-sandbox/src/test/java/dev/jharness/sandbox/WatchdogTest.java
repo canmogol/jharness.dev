@@ -18,9 +18,12 @@ class WatchdogTest {
         Watchdog w = new Watchdog(Duration.ofMillis(100), Duration.ofMillis(100), Duration.ofMillis(100), steps::add);
         var never = new CompletableFuture<Void>();
         var outcome = w.await(never, new RunClock(), new Watchdog.Target() {
+            @Override
             public void closeContext() {
                 calls.add("context");
             }
+
+            @Override
 
             public void closeEngine() {
                 calls.add("engine");
@@ -37,7 +40,10 @@ class WatchdogTest {
         var run = new CompletableFuture<Void>();
         Watchdog w = new Watchdog(Duration.ofMillis(50), Duration.ofMillis(100), Duration.ofSeconds(5), steps::add);
         var outcome = w.await(run, new RunClock(), new Watchdog.Target() {
+            @Override
             public void closeContext() {}
+
+            @Override
 
             public void closeEngine() {
                 run.complete(null);

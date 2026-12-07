@@ -262,7 +262,7 @@ class ChildSandboxTest {
         assertFalse(p.contains("remote ip \"*:") || p.contains("(remote tcp") || p.contains("(allow network*"), "only loopback: " + p);
         for (var tool : List.of(ToolDefinitions.defaults().get("maven"), ToolDefinitions.defaults().get("npm"))) {
             String q = ChildSandbox.seatbeltProfile(policy(), BuildOperations.grants(tool, List.of()), route);
-            assertFalse(q.contains("localhost:*"), tool + ": " + q);
+            assertFalse(q.contains("localhost:*"), tool.name() + ": " + q);
         }
         assertThrows(IllegalArgumentException.class, () -> new ChildSandbox.Grants(List.of(), false, true));
         List<String> b = ChildSandbox.bubblewrapArgs(policy(), ws, BuildOperations.grants(ToolDefinitions.defaults().get("gradle"), List.of()), route);
@@ -336,7 +336,7 @@ class ChildSandboxTest {
                 DatagramSocket udp = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
             server.setSoTimeout(3000);
             Thread t = Thread.ofVirtual().start(() -> {
-                try (var c = server.accept()) {
+                try (var _ = server.accept()) {
                     accepted.set(true);
                 } catch (IOException e) {
                     // nothing came

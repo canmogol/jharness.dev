@@ -312,6 +312,8 @@ public final class Checkpoints {
         }
     }
 
+    // The turn that holds this very entry, not an equal one.
+    @SuppressWarnings("ReferenceEquality")
     private int turnOf(Entry e) {
         for (var t : turns.entrySet()) {
             if (t.getValue().get(e.path()) == e) {

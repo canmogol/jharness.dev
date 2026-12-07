@@ -137,6 +137,8 @@ final class Tui {
         this(terminal, historyFile, System.getenv());
     }
 
+    // There is one TUI per process, and the completer that reads copyChoices is static (spec 068).
+    @SuppressWarnings("StaticAssignmentInConstructor")
     Tui(Terminal terminal, Path historyFile, Map<String, String> env) throws IOException {
         this.terminal = terminal;
         if (historyFile != null) {
@@ -554,7 +556,7 @@ final class Tui {
             } catch (UserInterruptException | EndOfFileException e) {
                 return false;
             }
-            switch (a.strip().toLowerCase()) {
+            switch (a.strip().toLowerCase(java.util.Locale.ROOT)) {
                 case "y", "yes" -> {
                     return true;
                 }
@@ -585,7 +587,7 @@ final class Tui {
             } catch (UserInterruptException | EndOfFileException e) {
                 return false;
             }
-            switch (a.strip().toLowerCase()) {
+            switch (a.strip().toLowerCase(java.util.Locale.ROOT)) {
                 case "y", "yes" -> {
                     return true;
                 }
@@ -2352,7 +2354,6 @@ final class Tui {
         return true;
     }
 
-    /** {@code /agents} and {@code /agents NAME} (spec 027 AC-08). */
     /** Spec 070: the characters that count as part of a word: JLine's default, without {@code /}. */
     static final String WORDCHARS = "*?_-.[]~=&;!#$%^(){}<>";
 

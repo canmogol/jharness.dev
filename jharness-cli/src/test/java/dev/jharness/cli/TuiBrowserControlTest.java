@@ -389,7 +389,6 @@ class TuiBrowserControlTest {
         }
         assertEquals(List.of(403, 303), got);
         String sc = screen();
-        int port = tui[0].viewer() == null ? -1 : tui[0].viewer().port();
         assertTrue(sc.contains("Remote watch:   https://mac-mini.tail1a2b3.ts.net/my-website/?t="), "the path comes from the folder's name: " + sc);
         assertTrue(sc.contains("Remote control: https://mac-mini.tail1a2b3.ts.net/my-website/?t="), sc);
         assertTrue(sc.contains("Pair a phone or another computer") && sc.contains("https://mac-mini.tail1a2b3.ts.net/my-website/pair?c="), sc);
