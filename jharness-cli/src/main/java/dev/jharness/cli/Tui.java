@@ -121,6 +121,7 @@ final class Tui {
     private final boolean live;
     final Styler styler;
     final EventPrinter printer = new EventPrinter(this);
+    final TrustQuestions trust = new TrustQuestions(this);
     private final StringBuilder pending = new StringBuilder();
     TerminalPrompter prompter;
     String events = UiSettings.defaults().events();
@@ -307,91 +308,22 @@ final class Tui {
     /** Spec 069: true while Shift+Tab switches the mode; it prints its own line. */
     volatile boolean quietMode;
 
-    /** Spec 067: reads an answer such as y or n, which stays out of the prompt's history. */
-    private String answerLine(String prompt) {
-        Object history = reader.getVariable(LineReader.DISABLE_HISTORY);
-        reader.setVariable(LineReader.DISABLE_HISTORY, true);
-        try {
-            return reader.readLine(prompt);
-        } finally {
-            reader.setVariable(LineReader.DISABLE_HISTORY, history == null ? false : history);
-        }
-    }
 
     /** The trust question (AC-01, AC-02); end of input means no. */
     boolean askTrust(Path workspace) {
-        return askTrust(workspace, List.of());
+        return trust.askTrust(workspace);
     }
 
-    /** The trust question, listing the tools the project defines (spec 028, D-066). */
     boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools) {
-        return askTrust(workspace, tools, List.of());
+        return trust.askTrust(workspace, tools);
     }
 
-    /** The trust question, listing the project's tools and its hooks (specs 028, 034). */
     boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks) {
-        out.println("Do you trust " + workspace + "?");
-        out.println("Trusting it lets its .jharness/settings.json loosen JHarness rules (permission mode, sandbox limits, mounts, models).");
-        if (!tools.isEmpty()) {
-            out.println("It also lets JHarness run the tools the project defines in .jharness/tools/:");
-            tools.forEach(t -> out.println("  " + t.line()));
-        }
-        if (!hooks.isEmpty()) {
-            out.println("It also runs the project's hooks on every api call (.jharness/hooks/): " + String.join(", ", hooks));
-        }
-        out.println("Untrusted projects can only make JHarness stricter.");
-        out.flush();
-        while (true) {
-            String a;
-            try {
-                a = answerLine("[y] trust  [n] don't trust: ");
-            } catch (UserInterruptException | EndOfFileException e) {
-                return false;
-            }
-            switch (a.strip().toLowerCase(java.util.Locale.ROOT)) {
-                case "y", "yes" -> {
-                    return true;
-                }
-                case "n", "no" -> {
-                    return false;
-                }
-                default -> {
-                    out.println("Please answer y or n.");
-                    out.flush();
-                }
-            }
-        }
+        return trust.askTrust(workspace, tools, hooks);
     }
 
-    /**
-     * A trusted project's tool files are new or changed since the user confirmed them (D-066).
-     *
-     * @return true to use the project's tools this session
-     */
     boolean askProjectTools(List<dev.jharness.process.ToolDefinitions.ProjectTool> changed) {
-        out.println("This project's tools are new or changed since you last confirmed them (.jharness/tools/):");
-        changed.forEach(t -> out.println("  " + t.line()));
-        out.flush();
-        while (true) {
-            String a;
-            try {
-                a = answerLine("Use the project's tools this session? [y] yes  [n] no, only mine: ");
-            } catch (UserInterruptException | EndOfFileException e) {
-                return false;
-            }
-            switch (a.strip().toLowerCase(java.util.Locale.ROOT)) {
-                case "y", "yes" -> {
-                    return true;
-                }
-                case "n", "no" -> {
-                    return false;
-                }
-                default -> {
-                    out.println("Please answer y or n.");
-                    out.flush();
-                }
-            }
-        }
+        return trust.askProjectTools(changed);
     }
 
     TerminalPrompter prompter() {
