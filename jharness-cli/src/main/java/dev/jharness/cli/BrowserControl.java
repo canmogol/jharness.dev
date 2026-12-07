@@ -23,7 +23,7 @@ final class BrowserControl implements dev.jharness.web.Control {
     /** Spec 100: a pairing try from a browser, noted in the terminal and logged. */
     @Override
     public void paired(String host, boolean ok, boolean voided) {
-        tui.browserNote(ok ? "a browser paired through " + host + "; it can control this session until you quit"
+        tui.screen.browserNote(ok ? "a browser paired through " + host + "; it can control this session until you quit"
                 : voided ? "a wrong pairing code from " + host + "; that was the fifth, so the code is void (/view makes a new one)"
                         : "a wrong pairing code from " + host);
         logged("pair", ok ? "paired" : voided ? "voided" : "refused");
@@ -142,7 +142,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                 } catch (Exception e) {
                     throw new IllegalStateException(String.valueOf(e.getMessage()));
                 }
-                tui.browserNote("/a-" + agent + " " + Tui.cut(task, 80) + " (" + name + ")");
+                tui.screen.browserNote("/a-" + agent + " " + Tui.cut(task, 80) + " (" + name + ")");
                 yield "Started " + agent + " as " + name + ".";
             }
             case "agent.stop" -> {
@@ -152,13 +152,13 @@ final class BrowserControl implements dev.jharness.web.Control {
                     if (stopped.isEmpty()) {
                         throw new IllegalStateException("No subagent is running.");
                     }
-                    tui.browserNote("/stop all");
+                    tui.screen.browserNote("/stop all");
                     yield "Stopped " + String.join(", ", stopped) + ".";
                 }
                 if (!session.stopSubagent(name)) {
                     throw new IllegalStateException(name + " isn't running.");
                 }
-                tui.browserNote("/stop " + name);
+                tui.screen.browserNote("/stop " + name);
                 yield "Stopped " + name + ".";
             }
             case "todo" -> {
@@ -168,7 +168,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                     throw new IllegalArgumentException("\"change\" is add, done or remove");
                 }
                 String changed = session.changeTodos(agent, what, field(args, "value"));
-                tui.browserNote("/todos " + agent + " " + what + " " + Tui.cut(args.path("value").asText(), 80));
+                tui.screen.browserNote("/todos " + agent + " " + what + " " + Tui.cut(args.path("value").asText(), 80));
                 yield "Changed " + agent + "'s todo list: " + changed + ".";
             }
             case "process.stop" -> {
@@ -178,11 +178,11 @@ final class BrowserControl implements dev.jharness.web.Control {
                     if (stopped.isEmpty()) {
                         throw new IllegalStateException("No background process is running.");
                     }
-                    tui.browserNote("/processes stop all");
+                    tui.screen.browserNote("/processes stop all");
                     yield "Stopped " + String.join(", ", stopped) + ".";
                 }
                 session.stopProcess(id);
-                tui.browserNote("/processes stop " + id);
+                tui.screen.browserNote("/processes stop " + id);
                 yield "Stopped " + id + ".";
             }
             case "model" -> {
@@ -197,8 +197,8 @@ final class BrowserControl implements dev.jharness.web.Control {
                 } catch (dev.jharness.config.ConfigException e) {
                     throw new IllegalArgumentException(e.getMessage());
                 }
-                tui.browserNote("/model " + name);
-                StatusLine sl = tui.statusLine;
+                tui.screen.browserNote("/model " + name);
+                StatusLine sl = tui.screen.statusLine;
                 if (sl != null) {
                     sl.refreshNow();
                 }
@@ -218,7 +218,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                 if (!session.answerSubagent(name, a)) {
                     throw new IllegalStateException(name + " isn't waiting for an answer.");
                 }
-                tui.browserNote("answered " + name + ": " + op.api() + ": " + (a == dev.jharness.security.Prompter.Answer.ONCE ? "yes"
+                tui.screen.browserNote("answered " + name + ": " + op.api() + ": " + (a == dev.jharness.security.Prompter.Answer.ONCE ? "yes"
                         : a == dev.jharness.security.Prompter.Answer.ALWAYS ? "always" : "no"));
                 yield "Answered " + name + ".";
             }
@@ -237,15 +237,15 @@ final class BrowserControl implements dev.jharness.web.Control {
                 if (session.runningSubagents().contains(name) || !browserTalks.add(name)) {
                     throw new IllegalStateException(name + " is still running its turn.");
                 }
-                tui.browserNote("to " + name + ": " + Tui.cut(text, 160));
+                tui.screen.browserNote("to " + name + ": " + Tui.cut(text, 160));
                 Thread.ofPlatform().daemon().name("browser-talk-" + name).start(() -> {
                     try {
                         TurnResult r = session.talk(name, text, d -> {});
                         if (!r.stopReason().equals("done")) {
-                            tui.browserNote(name + "'s turn ended: " + r.stopReason());
+                            tui.screen.browserNote(name + "'s turn ended: " + r.stopReason());
                         }
                     } catch (RuntimeException e) {
-                        tui.browserNote(name + ": " + e.getMessage());
+                        tui.screen.browserNote(name + ": " + e.getMessage());
                     } finally {
                         browserTalks.remove(name);
                     }
@@ -269,7 +269,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                 }
                 // Never forced from the browser, as with undo.
                 String said2 = session.loop().rewind(n.asInt(), false).message();
-                tui.browserNote("/rewind " + n.asInt() + " — " + said2);
+                tui.screen.browserNote("/rewind " + n.asInt() + " — " + said2);
                 yield said2;
             }
             case "command" -> {
@@ -283,7 +283,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                     throw new IllegalArgumentException("No command /c-" + name + ".");
                 }
                 dev.jharness.agent.CommandRunner.Expansion x = runner.run(name, cargs);
-                tui.browserNote("/c-" + name + (cargs.isEmpty() ? "" : " " + Tui.cut(cargs, 80)));
+                tui.screen.browserNote("/c-" + name + (cargs.isEmpty() ? "" : " " + Tui.cut(cargs, 80)));
                 if (x.print() != null) {
                     yield x.print();
                 }
@@ -327,7 +327,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                     if (!running.isEmpty()) {
                         throw new IllegalStateException("/compact waits for the background subagents to end: " + String.join(", ", running) + ".");
                     }
-                    tui.browserNote("/compact");
+                    tui.screen.browserNote("/compact");
                     tui.startCompact(session);
                 }
                 yield "Compacting: the terminal and the timeline show the result; messages queue until it ends.";
@@ -347,7 +347,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                     // Never forced from the browser: an undo over files changed since is the terminal's to decide.
                     said2 = session.loop().undo(false).message();
                 }
-                tui.browserNote("/" + action + " — " + said2);
+                tui.screen.browserNote("/" + action + " — " + said2);
                 yield said2;
             }
             default -> throw new IllegalArgumentException("unknown action " + action);
@@ -374,13 +374,13 @@ final class BrowserControl implements dev.jharness.web.Control {
             }
             if (tui.busy) {
                 tui.queued.add(t);
-                tui.browserNote("queued: " + Tui.cut(t, 80));
+                tui.screen.browserNote("queued: " + Tui.cut(t, 80));
                 logged("send", "queued");
                 return "Queued: it goes to the main agent when this turn ends.";
             }
             tui.autoRun = 0;
             tui.autoCapped = false;
-            tui.browserNote(Tui.cut(t, 200));
+            tui.screen.browserNote(Tui.cut(t, 200));
             logged("send", "started");
             tui.startWorker(session, t);
         }
@@ -396,7 +396,7 @@ final class BrowserControl implements dev.jharness.web.Control {
             }
             tui.queued.clear();
         }
-        tui.browserNote("stop the turn");
+        tui.screen.browserNote("stop the turn");
         logged("stop", "stopped");
         p.cancelHeld();
         session.loop().interrupt();
@@ -429,9 +429,9 @@ final class BrowserControl implements dev.jharness.web.Control {
             return "The mode is already " + mode + ".";
         }
         // Spec 099: the page asked first; the terminal says it plainly, as auto runs every change without asking.
-        tui.browserNote(mode.equals("auto") ? "mode auto: every change now runs without asking (/mode ask turns it off)" : "mode " + mode);
+        tui.screen.browserNote(mode.equals("auto") ? "mode auto: every change now runs without asking (/mode ask turns it off)" : "mode " + mode);
         logged("mode", mode);
-        StatusLine sl = tui.statusLine;
+        StatusLine sl = tui.screen.statusLine;
         if (sl != null) {
             sl.refreshNow();
         }

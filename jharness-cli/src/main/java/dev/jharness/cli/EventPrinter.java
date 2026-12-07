@@ -14,7 +14,7 @@ final class EventPrinter {
 
     /** Called only by {@link Tui#onEvent}, which holds the Tui's lock, as before the split. */
     void onEvent(Event e) {
-        StatusLine sl = tui.statusLine;
+        StatusLine sl = tui.screen.statusLine;
         if (sl != null) {
             sl.onEvent(e);
         }
@@ -84,7 +84,7 @@ final class EventPrinter {
             }
             case "question.waiting" -> {
                 // Spec 067: on the main chat the question shows at once; the notice is for when the prompt talks to a subagent.
-                if (tui.talking != null && tui.status == null) {
+                if (tui.talking != null && tui.screen.status == null) {
                     tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ the main agent is waiting for you: "
                             + e.body().get("summary").asText() + " (/answer main to answer; Esc stops the turn)")));
                 }
@@ -299,7 +299,7 @@ final class EventPrinter {
     /** A held question (spec 033): the notice that it waits, and the line when no one answered in time. */
     private String waitingLine(Event e, String who) {
         if (e.type().equals("subagent.waiting")) {
-            if (tui.status != null) {
+            if (tui.screen.status != null) {
                 // Spec 068: the row of waiting questions says it, as long as the question waits.
                 return null;
             }
