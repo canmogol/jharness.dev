@@ -13,7 +13,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T004 `Completion` (AC-01, AC-02, AC-04)
 - [x] T005 `TrustQuestions` (AC-01, AC-02, AC-04)
 - [x] T006 `TuiScreen` (AC-01, AC-02, AC-04)
-- [ ] T007 `TuiCommands` (AC-01, AC-02, AC-04)
+- [x] T007 `TuiCommands` (AC-01, AC-02, AC-04)
 - [ ] T008 `Talking` (AC-01, AC-02, AC-04)
 
 ## Group 3 — Same behaviour
