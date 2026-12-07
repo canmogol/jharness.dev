@@ -510,7 +510,7 @@ public final class Main implements Callable<Integer> {
 
     private int interactive(Path h, Path ws, TrustStore trust) throws ConfigException, IOException {
         // Spec 103, AC-10: output goes through a buffer, so a terminal that stops reading never stalls the agent.
-        Terminal t = terminal != null ? terminal : new BufferedTerminal(TerminalBuilder.builder().system(true).provider("ffm").build());
+        Terminal t = terminal != null ? terminal : BufferedTerminal.around(TerminalBuilder.builder().system(true).provider("ffm").build());
         try {
             Tui tui = new Tui(t, h.resolve(".jharness").resolve("history"));
             var saved = trust.trusted(ws);

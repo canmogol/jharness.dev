@@ -60,6 +60,7 @@ class BufferedTerminalTest {
         }
     }
 
+    /** A JLine terminal whose output goes through the buffer, as the real one's pty output does. */
     static Terminal dumb(OutputStream out) throws IOException {
         return new DumbTerminal("test", "dumb", new ByteArrayInputStream(new byte[0]), out, StandardCharsets.UTF_8);
     }
@@ -67,7 +68,7 @@ class BufferedTerminalTest {
     @Test
     void writesReturnWhileTheTerminalIsStalledAndArriveInOrderAfter() throws Exception {
         Stalled s = new Stalled();
-        try (BufferedTerminal t = new BufferedTerminal(dumb(s))) {
+        try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, BufferedTerminal.DEFAULT_LIMIT); Terminal t = dumb(o)) {
             long t0 = System.nanoTime();
             for (int i = 0; i < 1000; i++) {
                 t.writer().println("line " + i);
@@ -88,15 +89,15 @@ class BufferedTerminalTest {
     @Test
     void aFullBufferDropsWholeWritesAndSaysSoOnce() throws Exception {
         Stalled s = new Stalled();
-        try (BufferedTerminal t = new BufferedTerminal(dumb(s), 100)) {
+        try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, 100); Terminal t = dumb(o)) {
             t.writer().print("kept 1\n");
             t.flush();
-            Await.until("the drain thread to hold the first write", () -> t.pending() > 0);
+            Await.until("the drain thread to hold the first write", () -> o.pending() > 0);
             for (int i = 0; i < 50; i++) {
                 t.writer().print("filler " + i + "\n");
                 t.flush();
             }
-            assertTrue(t.dropped() > 0, "nothing was dropped");
+            assertTrue(o.dropped() > 0, "nothing was dropped");
             s.open.countDown();
             Await.until("the notice", () -> s.text().contains("the terminal stopped reading"));
             t.writer().print("after\n");
@@ -114,7 +115,8 @@ class BufferedTerminalTest {
     void aTurnFinishesWhileTheTerminalIsStalled() throws Exception {
         Stalled s = new Stalled();
         Path ws = java.nio.file.Files.createDirectories(tmp.resolve("ws"));
-        try (BufferedTerminal t = new BufferedTerminal(dumb(s));
+        try (BufferedTerminal.Output o = new BufferedTerminal.Output(s, BufferedTerminal.DEFAULT_LIMIT);
+                Terminal t = dumb(o);
                 Session session = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()),
                         (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.writeFile('a.txt', 'x'.repeat(10))\n```", "Done."), bus, turns))) {
             try {
