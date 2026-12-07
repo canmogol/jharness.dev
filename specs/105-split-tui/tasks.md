@@ -10,7 +10,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 2 — Moves (one commit each, `jharness-cli` suite green after each)
 - [x] T002 `BrowserControl` to its own file (AC-01, AC-02, AC-04)
 - [x] T003 `EventPrinter` (AC-01, AC-02, AC-04)
-- [ ] T004 `TuiHelp` and `Completion` (AC-01, AC-02, AC-04)
+- [x] T004 `Completion` (AC-01, AC-02, AC-04)
 - [ ] T005 `TrustQuestions` (AC-01, AC-02, AC-04)
 - [ ] T006 `TuiScreen` (AC-01, AC-02, AC-04)
 - [ ] T007 `TuiCommands` (AC-01, AC-02, AC-04)

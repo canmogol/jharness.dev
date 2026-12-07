@@ -22,7 +22,7 @@ This spec moves each of those parts into its own class in `dev.jharness.cli`, wi
 
 | ID | Criterion |
 | --- | --- |
-| AC-01 | `Tui.java` keeps the prompt loop, turns and the state they share; tab completion and help, the trust questions, the status line and screen layout, the slash commands, the browser control, questions and subagents, and event printing each live in their own class. No file in `jharness-cli` is over 1,000 lines. |
+| AC-01 | `Tui.java` keeps the prompt loop, turns and the state they share; tab completion, the trust questions, the status line and screen layout, the slash commands, the browser control, questions and subagents, and event printing each live in their own class. No file in `jharness-cli` is over 1,000 lines. |
 | AC-02 | No behaviour changes: every existing test in `jharness-cli` passes without being edited, and `tui-pty-check.py` and `tui-tmux-check.py` pass on Linux and macOS. |
 | AC-03 | What the terminal shows is the same: the tmux check's screens, with temporary paths, times and session ids masked, are identical before and after the split, and every pty check passes. |
 | AC-04 | The moved code keeps its threads, locks and order of output; nothing that ran on one thread runs on another, and every `synchronized` block guards the same state as before. |

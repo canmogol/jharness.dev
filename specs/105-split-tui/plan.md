@@ -29,8 +29,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-07
 
 | Class | From `Tui.java` | About |
 | --- | --- | --- |
-| `TuiHelp` | `HELP`, `COMMANDS`, `ALIASES`, `commands()` | The help text and command table |
-| `Completion` | `completeCommand`, `argChoices`, subagent and rule choices, the key widgets | Tab completion and key bindings |
+| `Completion` | `completeCommand`, `argChoices`, subagent and rule choices, and the state they read | Tab completion (static, as before) |
 | `TrustQuestions` | `askTrust`, `askProjectTools`, `answerLine` | The trust and project-tool questions |
 | `TuiScreen` | status line start and stop, room for it, cursor rows, clearing | Screen layout |
 | `TuiCommands` | `/network`, `/mode`, `/processes`, `/todos`, `/extensions`, `/mount`, `/agents`, `/usage`, `/view`, `/copy` | Slash commands that don't run a turn |
@@ -38,7 +37,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-07
 | `Talking` | `/answer`, `/switch`, `/follow`, watching a subagent | Questions and subagents |
 | `EventPrinter` | `onEvent`, streaming, event lines, todo lines | How events print |
 
-`Tui` keeps the fields above, `run`, the prompt loop, turns, the worker and automatic turns.
+`Tui` keeps the help text and command table (60 lines that tests read as `Tui.HELP` and `Tui.COMMANDS`), the key widgets (they drive the reader), static delegates for the methods tests call, the fields above, `run`, the prompt loop, turns, the worker and automatic turns.
 
 ## Checks
 
