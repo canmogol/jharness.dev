@@ -145,6 +145,8 @@ class TuiLiveTest {
         String sc = screen();
         assertFalse(sc.contains("/answer main to answer"), "no notice on the main chat: " + sc);
         assertTrue(sc.contains("The main agent asks:"), sc);
+        // Release test finding F-07 (spec 104): the user never left the main chat, so nothing says "back".
+        assertFalse(sc.contains("Back to the main chat"), sc);
         assertEquals("new", Files.readString(ws.resolve("a.txt")));
         var turns = started(log);
         assertEquals(List.of("write it", "draft two"), turns.stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");

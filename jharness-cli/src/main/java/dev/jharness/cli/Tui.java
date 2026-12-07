@@ -2811,7 +2811,13 @@ final class Tui {
             }
         }
         List<String> more = prompter().holding() ? plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
-        out.println(more.isEmpty() ? "Back to the main chat." : "Back to the main chat. Still waiting: " + String.join(", ", more) + " (/answer).");
+        // The main agent's own question never left the main chat (release test finding F-07): only what still waits.
+        String waiting = more.isEmpty() ? "" : "Still waiting: " + String.join(", ", more) + " (/answer).";
+        if (!n.equals("main")) {
+            out.println(waiting.isEmpty() ? "Back to the main chat." : "Back to the main chat. " + waiting);
+        } else if (!waiting.isEmpty()) {
+            out.println(waiting);
+        }
         out.flush();
     }
 
