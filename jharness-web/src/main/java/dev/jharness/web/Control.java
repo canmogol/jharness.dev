@@ -35,4 +35,11 @@ public interface Control {
     default String act(String action, com.fasterxml.jackson.databind.JsonNode args) {
         throw new IllegalArgumentException("unknown action " + action);
     }
+
+    /**
+     * Spec 100: a browser tried a pairing code from {@code host}; {@code ok} if it was right, {@code voided} when wrong tries
+     * used it up. The terminal says so.
+     */
+    default void paired(String host, boolean ok, boolean voided) {
+    }
 }

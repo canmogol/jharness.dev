@@ -176,7 +176,7 @@ class SessionViewerTest {
     }
 
     /** Spec 097: a Control that records what it was asked. */
-    static final class Recorder implements Control {
+    static class Recorder implements Control {
         final List<String> calls = new ArrayList<>();
 
         @Override
@@ -324,5 +324,123 @@ class SessionViewerTest {
         }
         assertEquals(EventFeed.MAX_BACKLOG, feed.size());
         assertEquals(5, feed.dropped());
+    }
+
+    // --- Spec 100: remote access through Tailscale Serve -------------------------------------------------------------
+
+    static final String TS = "mac-mini.tail1a2b3.ts.net";
+
+    /** A request as Tailscale Serve forwards it: the browser's Host and headers, on the loopback port. */
+    private String raw(String request) throws Exception {
+        try (var sock = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), viewer.port())) {
+            sock.setSoTimeout(5000);
+            sock.getOutputStream().write(request.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return new String(sock.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static String cookieOf(String response) {
+        var m = java.util.regex.Pattern.compile("(?im)^Set-Cookie: ([^\\r\\n]*)").matcher(response);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** AC-02: the remote names are answered at their https origin; other names and origins are refused as before. */
+    @Test
+    void remoteHostNamesAreAnsweredAtTheirHttpsOrigin() throws Exception {
+        viewer = SessionViewer.start(new EventFeed(), 0, new Recorder(), new SessionViewer.Remote(List.of(TS), "/my-website"));
+        String w = viewer.token();
+        String c = viewer.controlToken();
+        URI page = URI.create("/?t=" + w);
+        assertNull(viewer.refused("GET", TS, null, page));
+        assertNull(viewer.refused("GET", TS + ":443", null, page));
+        assertNull(viewer.refused("GET", "MAC-MINI.tail1a2b3.TS.NET", null, page), "host names are case-insensitive");
+        assertNull(viewer.refused("GET", "127.0.0.1:" + viewer.port(), null, page), "this machine still works");
+        assertEquals("403 wrong Host", viewer.refused("GET", "evil.example", null, page));
+        assertEquals("403 wrong Host", viewer.refused("GET", TS + ".evil.example", null, page));
+        assertEquals("403 wrong Host", viewer.refused("GET", TS + ":8443", null, page));
+        URI send = URI.create("/control/send");
+        assertNull(viewer.refused("POST", TS, "https://" + TS, send, c, "application/json"));
+        assertEquals("403 wrong Origin", viewer.refused("POST", TS, "http://" + TS, send, c, "application/json"), "https only");
+        assertEquals("403 wrong Origin", viewer.refused("POST", TS, "https://evil.example", send, c, "application/json"));
+        assertEquals("https://" + TS + "/my-website/?t=" + w, viewer.remoteUrl());
+        assertEquals("https://" + TS + "/my-website/?t=" + c, viewer.remoteControlUrl());
+        // Without a Remote, nothing changes.
+        viewer.close();
+        viewer = SessionViewer.start(new EventFeed(), 0, new Recorder());
+        assertEquals("403 wrong Host", viewer.refused("GET", TS, null, URI.create("/?t=" + viewer.token())));
+        assertNull(viewer.remoteUrl());
+    }
+
+    /** AC-03, AC-04: the right code once gives a cookie for this viewer's path; it opens the control page, not control requests. */
+    @Test
+    void aPairingCodeGivesACookieOnce() throws Exception {
+        List<String> said = new ArrayList<>();
+        Recorder r = new Recorder() {
+            @Override
+            public void paired(String host, boolean ok, boolean voided) {
+                said.add(host + " " + ok + " " + voided);
+            }
+        };
+        viewer = SessionViewer.start(new EventFeed(), 0, r, new SessionViewer.Remote(List.of(TS), "/my-website"));
+        String code = viewer.newPairingCode();
+        assertTrue(code.matches("[23456789A-HJ-NP-Z]{4}-[23456789A-HJ-NP-Z]{4}"), code);
+        assertEquals("https://" + TS + "/my-website/pair?c=" + code, viewer.pairUrl(code));
+        String wrong = raw("GET /pair?c=AAAA-AAAA HTTP/1.1\r\nHost: " + TS + "\r\nConnection: close\r\n\r\n");
+        assertTrue(wrong.startsWith("HTTP/1.1 403"), wrong);
+        assertNull(cookieOf(wrong));
+        String ok = raw("GET /pair?c=" + code.toLowerCase(java.util.Locale.ROOT) + " HTTP/1.1\r\nHost: " + TS + "\r\nConnection: close\r\n\r\n");
+        assertTrue(ok.startsWith("HTTP/1.1 303"), ok);
+        assertTrue(ok.contains("\r\nLocation: ./\r\n"), ok);
+        String cookie = cookieOf(ok);
+        assertNotNull(cookie, ok);
+        assertTrue(cookie.startsWith(viewer.cookieName() + "="), cookie);
+        assertTrue(cookie.contains("; Path=/my-website/;") && cookie.contains("; HttpOnly") && cookie.contains("; SameSite=Strict")
+                && cookie.endsWith("; Secure"), cookie);
+        String value = cookie.substring(0, cookie.indexOf(';'));
+        assertFalse(value.contains(viewer.controlToken()) || value.contains(viewer.token()), "the cookie is its own token");
+        String again = raw("GET /pair?c=" + code + " HTTP/1.1\r\nHost: " + TS + "\r\nConnection: close\r\n\r\n");
+        assertTrue(again.startsWith("HTTP/1.1 403"), "a code works once: " + again);
+        assertEquals(List.of(TS + " false false", TS + " true false", TS + " false false"), said);
+        // The cookie opens the control page without a token in the address.
+        String page = raw("GET / HTTP/1.1\r\nHost: " + TS + "\r\nCookie: other=1; " + value + "\r\nConnection: close\r\n\r\n");
+        assertTrue(page.startsWith("HTTP/1.1 200") && page.contains("data-control=\"1\""), page);
+        assertTrue(page.contains("app.js?t=" + viewer.controlToken()), "the page carries the control token for its requests");
+        assertNull(viewer.refused("GET", TS, null, URI.create("/events"), null, null, value));
+        // Never for a control request, and not with another token in the address, nor a cookie it didn't give.
+        assertEquals("403 missing or wrong control token", viewer.refused("GET", TS, null, URI.create("/control/state"), null, null, value));
+        assertEquals("403 missing or wrong control token",
+                viewer.refused("POST", TS, "https://" + TS, URI.create("/control/send"), null, "application/json", value));
+        assertEquals("403 missing or wrong token", viewer.refused("GET", TS, null, URI.create("/?t=nope"), null, null, value));
+        assertEquals("403 missing or wrong token",
+                viewer.refused("GET", TS, null, URI.create("/"), null, null, viewer.cookieName() + "=" + viewer.controlToken()));
+        assertEquals("403 missing or wrong token", viewer.refused("GET", TS, null, URI.create("/"), null, null, "jharness-1=" + value.split("=")[1]));
+    }
+
+    /** AC-03: five wrong tries void the code; it runs out after ten minutes; a new code replaces the old. */
+    @Test
+    void aPairingCodeIsVoidedByWrongTriesAndTime() throws Exception {
+        viewer = SessionViewer.start(new EventFeed(), 0, new Recorder());
+        String code = viewer.newPairingCode();
+        assertEquals("http://127.0.0.1:" + viewer.port() + "/pair?c=" + code, viewer.pairUrl(code), "without a Remote, on this machine");
+        for (int i = 0; i < SessionViewer.PAIR_TRIES; i++) {
+            assertEquals(403, get("/pair?c=2222-2222").statusCode());
+        }
+        assertEquals(403, get("/pair?c=" + code).statusCode(), "voided by the wrong tries");
+        String next = viewer.newPairingCode();
+        String old = viewer.newPairingCode();
+        assertEquals(403, get("/pair?c=" + next).statusCode(), "a new code replaces the one before");
+        viewer.expirePairing();
+        assertEquals(403, get("/pair?c=" + old).statusCode(), "expired");
+        String fresh = viewer.newPairingCode();
+        var ok = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/pair?c=" + fresh)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(303, ok.statusCode());
+        String cookie = ok.headers().firstValue("Set-Cookie").orElseThrow();
+        assertTrue(cookie.contains("; Path=/;") && !cookie.contains("Secure"), "on this machine: plain http, the whole host: " + cookie);
+        // A read-only viewer has no pairing.
+        viewer.close();
+        viewer = SessionViewer.start(new EventFeed(), 0);
+        assertThrows(IllegalStateException.class, viewer::newPairingCode);
+        assertEquals(404, get("/pair?c=2222-2222").statusCode());
     }
 }

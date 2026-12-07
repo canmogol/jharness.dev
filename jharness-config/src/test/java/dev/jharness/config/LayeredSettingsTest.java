@@ -111,4 +111,38 @@ class LayeredSettingsTest {
         assertEquals("ask", l.settings().permissions().mode());
         assertNull(l.settings().models().defaultName());
     }
+
+    /** Spec 100: a trusted project sets its web port and path, but never the host names the viewer answers. */
+    @Test
+    void aProjectNeverSetsWebHosts() throws Exception {
+        Files.writeString(Settings.userFile(home), "{\"web\":{\"hosts\":[\"mac-mini.tail1a2b3.ts.net\"],\"port\":8700}}");
+        Files.writeString(Settings.projectFile(ws), "{\"web\":{\"hosts\":[\"evil.example\"],\"port\":8765,\"path\":\"/site\"}}");
+        var l = Settings.layered(home, ws, true, null);
+        assertEquals(List.of("mac-mini.tail1a2b3.ts.net"), l.settings().web().hosts());
+        assertEquals(8765, l.settings().web().port());
+        assertEquals("/site", l.settings().web().path());
+        assertEquals(List.of("web.hosts"), l.ignored());
+        var u = Settings.layered(home, ws, false, null);
+        assertEquals(8700, u.settings().web().port(), "an untrusted project sets nothing here");
+        assertEquals(List.of("mac-mini.tail1a2b3.ts.net"), u.settings().web().hosts());
+    }
+
+    /** Spec 100: the web section's values are checked. */
+    @Test
+    void webSettingsAreChecked() throws Exception {
+        WebSettings d = Settings.parse("{}", "t").web();
+        assertEquals(0, d.port());
+        assertFalse(d.remote());
+        assertEquals("/my-website", d.pathFor("My Website"));
+        assertEquals("/jharness.dev", d.pathFor("jharness.dev"));
+        assertEquals("/jharness", d.pathFor("…"));
+        WebSettings w = Settings.parse("{\"web\":{\"port\":8765,\"path\":\"/a/b-c\",\"hosts\":[\"Mac-Mini.tail1a2b3.ts.net\"]}}", "t").web();
+        assertEquals(List.of("mac-mini.tail1a2b3.ts.net"), w.hosts());
+        assertEquals("/a/b-c", w.pathFor("ignored"));
+        for (String bad : List.of("{\"port\":80}", "{\"port\":70000}", "{\"port\":\"8765\"}", "{\"path\":\"site\"}", "{\"path\":\"/site/\"}",
+                "{\"path\":\"/a b\"}", "{\"hosts\":[\"localhost\"]}", "{\"hosts\":[\"http://x.ts.net\"]}", "{\"hosts\":[\"nodot\"]}",
+                "{\"hosts\":\"x.ts.net\"}", "{\"other\":1}")) {
+            assertThrows(ConfigException.class, () -> Settings.parse("{\"web\":" + bad + "}", "t"), bad);
+        }
+    }
 }

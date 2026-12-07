@@ -113,6 +113,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Control the session from the browser on this computer: a watch link and a control link; messages, answers, stop and mode (D-130, spec 097)
 - [x] Panels and commands in the browser: agents, todos, processes, model, diff, undo, compact, clear (D-131, spec 098)
 - [x] Subagents, commands, rewind and auto mode in the browser (D-132, spec 099)
+- [x] Remote access to the browser view through Tailscale Serve, with a QR pairing code (D-133, spec 100)
 - [x] Usage tracking (tokens, cost) (spec 049)
 - [x] Evals on real repo tasks (spec 051)
 - [x] Go tool: shipped `go.json` and `gofmt.json`, modules only through the egress proxy and proxy.golang.org, no git, no toolchain downloads (D-092, spec 059)

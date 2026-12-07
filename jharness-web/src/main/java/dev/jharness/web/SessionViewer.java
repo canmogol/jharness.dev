@@ -31,6 +31,11 @@ import com.sun.net.httpserver.HttpServer;
  * token serves it with controls, and the page sends {@code POST /control/...} with that token in a header, a JSON body and
  * a matching {@code Origin}; a page on another site can send none of these. Without a {@link Control}, only {@code GET}
  * is served.
+ *
+ * <p>Spec 100 (D-133): with a {@link Remote}, the viewer still listens on {@code 127.0.0.1} only, and Tailscale Serve brings
+ * other devices to it. It also answers the remote host names (Tailscale keeps the browser's {@code Host} and {@code Origin})
+ * at their {@code https} origin. A one-time pairing code, shown as a QR code, gives a browser a cookie that opens the
+ * control page without a token in the address; control requests still need the header token, which the page carries.
  */
 public final class SessionViewer implements AutoCloseable {
 
@@ -67,8 +72,43 @@ public final class SessionViewer implements AutoCloseable {
     private final ExecutorService pool;
     private final Semaphore clients = new Semaphore(MAX_CLIENTS);
     private volatile boolean closed;
+    private final Remote remote;
 
-    private SessionViewer(HttpServer server, EventFeed feed, String token, Control control, ExecutorService pool) {
+    /**
+     * Spec 100: how other devices reach the viewer through Tailscale Serve.
+     *
+     * @param hosts the host names the viewer answers besides {@code 127.0.0.1}, lower case
+     * @param path the path Tailscale serves it at, such as {@code /my-website}; Tailscale strips it before the request
+     *     arrives, so it only shapes the addresses printed and the cookie's path
+     */
+    public record Remote(java.util.List<String> hosts, String path) {
+        public Remote {
+            hosts = java.util.List.copyOf(hosts);
+            if (hosts.isEmpty()) {
+                throw new IllegalArgumentException("no host names");
+            }
+        }
+
+        /** The base address on the first host, with a trailing {@code /} so the page's relative addresses resolve. */
+        public String base() {
+            return "https://" + hosts.getFirst() + path + "/";
+        }
+    }
+
+    /** How long a pairing code is good for. */
+    static final long PAIR_NANOS = TimeUnit.MINUTES.toNanos(10);
+    /** Wrong tries after which the pairing code is void. */
+    static final int PAIR_TRIES = 5;
+    /** Browsers paired at once; the oldest is dropped. */
+    static final int MAX_PAIRED = 8;
+    /** Letters and digits that can't be mistaken for one another: 32 of them, so a code of 8 is 40 bits. */
+    static final String PAIR_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private String pairCode;
+    private long pairUntil;
+    private int pairWrong;
+    private final java.util.LinkedHashSet<String> paired = new java.util.LinkedHashSet<>();
+
+    private SessionViewer(HttpServer server, EventFeed feed, String token, Control control, ExecutorService pool, Remote remote) {
         this.server = server;
         this.feed = feed;
         this.token = token;
@@ -76,6 +116,7 @@ public final class SessionViewer implements AutoCloseable {
         this.controlToken = control == null ? null : newToken();
         this.port = server.getAddress().getPort();
         this.pool = pool;
+        this.remote = remote;
     }
 
     /**
@@ -90,6 +131,15 @@ public final class SessionViewer implements AutoCloseable {
      * @param control what the control link may do (spec 097), or null for a read-only viewer
      */
     public static SessionViewer start(EventFeed feed, int port, Control control) throws IOException {
+        return start(feed, port, control, null);
+    }
+
+    /**
+     * @param port 0 for any free port
+     * @param control what the control link may do (spec 097), or null for a read-only viewer
+     * @param remote the host names and path Tailscale Serve uses (spec 100), or null for this machine only
+     */
+    public static SessionViewer start(EventFeed feed, int port, Control control, Remote remote) throws IOException {
         // The listening socket the architecture test allows here (D-083); it binds to the loopback address only.
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 16);
         String token = newToken();
@@ -98,7 +148,7 @@ public final class SessionViewer implements AutoCloseable {
             th.setDaemon(true);
             return th;
         });
-        SessionViewer v = new SessionViewer(server, feed, token, control, pool);
+        SessionViewer v = new SessionViewer(server, feed, token, control, pool, remote);
         server.setExecutor(pool);
         server.createContext("/", v::handle);
         server.start();
@@ -123,6 +173,152 @@ public final class SessionViewer implements AutoCloseable {
     /** Spec 097: the address with the control token, or null for a read-only viewer. */
     public String controlUrl() {
         return controlToken == null ? null : "http://127.0.0.1:" + port + "/?t=" + controlToken;
+    }
+
+    /** Spec 100: the remote address with the watch token, or null without a {@link Remote}. */
+    public String remoteUrl() {
+        return remote == null ? null : remote.base() + "?t=" + token;
+    }
+
+    /** Spec 100: the remote address with the control token, or null without a {@link Remote} or a {@link Control}. */
+    public String remoteControlUrl() {
+        return remote == null || controlToken == null ? null : remote.base() + "?t=" + controlToken;
+    }
+
+    public Remote remote() {
+        return remote;
+    }
+
+    /**
+     * Spec 100: a new pairing code, such as {@code K7QM-2XPA}; the one before it stops working. It works once, for ten
+     * minutes, and five wrong tries void it.
+     *
+     * @throws IllegalStateException without a {@link Control}
+     */
+    public synchronized String newPairingCode() {
+        if (controlToken == null) {
+            throw new IllegalStateException("a read-only viewer has no pairing");
+        }
+        SecureRandom r = new SecureRandom();
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            b.append(PAIR_ALPHABET.charAt(r.nextInt(PAIR_ALPHABET.length())));
+        }
+        pairCode = b.toString();
+        pairUntil = System.nanoTime() + PAIR_NANOS;
+        pairWrong = 0;
+        return pairCode.substring(0, 4) + "-" + pairCode.substring(4);
+    }
+
+    /** For tests: the pairing code runs out now. */
+    synchronized void expirePairing() {
+        pairUntil = System.nanoTime() - 1;
+    }
+
+    /** Spec 100: the address that pairs a browser with {@code code}: remote when there is a {@link Remote}. */
+    public String pairUrl(String code) {
+        return (remote != null ? remote.base() : "http://127.0.0.1:" + port + "/") + "pair?c=" + code;
+    }
+
+    /** The cookie's name: one per viewer, as Tailscale Serve gives every path of a host the same cookies. */
+    String cookieName() {
+        return "jharness-" + port;
+    }
+
+    /** Whether the request's cookie is one a pairing gave. */
+    private boolean pairedCookie(String cookieHeader) {
+        if (cookieHeader == null) {
+            return false;
+        }
+        String name = cookieName() + "=";
+        for (String c : cookieHeader.split(";")) {
+            String kv = c.strip();
+            if (kv.startsWith(name)) {
+                String v = kv.substring(name.length());
+                synchronized (this) {
+                    for (String p : paired) {
+                        if (same(p, v)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@code GET /pair?c=CODE}: with the right code, a cookie that opens the control page, and a redirect to it; the code
+     * is then used up. A wrong one counts toward voiding it.
+     */
+    private void pair(HttpExchange x) throws IOException {
+        String given = query(x.getRequestURI().getRawQuery(), "c");
+        String code = given == null ? "" : given.replace("-", "").toUpperCase(java.util.Locale.ROOT);
+        String host = x.getRequestHeaders().getFirst("Host");
+        String cookie;
+        boolean ok;
+        boolean voided = false;
+        synchronized (this) {
+            ok = pairCode != null && System.nanoTime() < pairUntil && same(pairCode, code);
+            if (ok) {
+                pairCode = null;
+                cookie = newToken();
+                if (paired.size() >= MAX_PAIRED) {
+                    paired.remove(paired.getFirst());
+                }
+                paired.add(cookie);
+            } else {
+                cookie = null;
+                if (pairCode != null && ++pairWrong >= PAIR_TRIES) {
+                    pairCode = null;
+                    voided = true;
+                }
+            }
+        }
+        if (control != null) {
+            control.paired(hostName(host), ok, voided);
+        }
+        if (!ok) {
+            send(x, 403, "text/plain; charset=utf-8", ("403 This pairing code is wrong, used or expired. Type /view in the terminal for a new one.")
+                    .getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        boolean remoteHost = remote != null && remote.hosts().contains(hostName(host));
+        x.getResponseHeaders().add("Set-Cookie", cookieName() + "=" + cookie + "; Path=" + (remoteHost ? remote.path() + "/" : "/")
+                + "; Max-Age=86400; HttpOnly; SameSite=Strict" + (remoteHost ? "; Secure" : ""));
+        // Relative, so it lands on the page at the path Tailscale serves it under.
+        x.getResponseHeaders().set("Location", "./");
+        x.sendResponseHeaders(303, -1);
+    }
+
+    /** The host name of a {@code Host} header, lower case, without the port. */
+    static String hostName(String host) {
+        if (host == null) {
+            return "";
+        }
+        String h = host.toLowerCase(java.util.Locale.ROOT);
+        int colon = h.lastIndexOf(':');
+        return colon > 0 && h.indexOf(']') < colon ? h.substring(0, colon) : h;
+    }
+
+    private boolean hostOk(String host) {
+        if (host == null) {
+            return false;
+        }
+        if (host.equals("127.0.0.1:" + port) || host.equals("localhost:" + port)) {
+            return true;
+        }
+        // Spec 100: Tailscale Serve keeps the browser's Host: the name, with :443 or no port.
+        String h = host.toLowerCase(java.util.Locale.ROOT);
+        return remote != null && remote.hosts().stream().anyMatch(n -> h.equals(n) || h.equals(n + ":443"));
+    }
+
+    private boolean originOk(String origin) {
+        if (origin.equals("http://127.0.0.1:" + port) || origin.equals("http://localhost:" + port)) {
+            return true;
+        }
+        String o = origin.toLowerCase(java.util.Locale.ROOT);
+        return remote != null && remote.hosts().stream().anyMatch(n -> o.equals("https://" + n) || o.equals("https://" + n + ":443"));
     }
 
     String token() {
@@ -156,6 +352,10 @@ public final class SessionViewer implements AutoCloseable {
                 control(x, path);
                 return;
             }
+            if (path.equals("/pair")) {
+                pair(x);
+                return;
+            }
             String[] f = FILES.get(path);
             byte[] body;
             try (InputStream in = SessionViewer.class.getResourceAsStream(f[0])) {
@@ -164,7 +364,9 @@ public final class SessionViewer implements AutoCloseable {
             if (path.equals("/")) {
                 // The page's script and stylesheet need the token too (spec 050); it is base64url, safe in an attribute.
                 // Spec 097: the page keeps the token it was opened with, and shows controls only for the control token.
-                boolean ctl = controlToken != null && same(controlToken, query(x.getRequestURI().getRawQuery(), "t"));
+                String t = query(x.getRequestURI().getRawQuery(), "t");
+                // Spec 100: a paired browser opens the control page without a token in the address.
+                boolean ctl = controlToken != null && (same(controlToken, t) || t == null && pairedCookie(x.getRequestHeaders().getFirst("Cookie")));
                 body = new String(body, StandardCharsets.UTF_8).replace("__TOKEN__", ctl ? controlToken : token)
                         .replace("__CONTROL__", ctl ? "1" : "").getBytes(StandardCharsets.UTF_8);
             }
@@ -175,7 +377,12 @@ public final class SessionViewer implements AutoCloseable {
     /** Why a request is refused, or null. */
     String refused(HttpExchange x) {
         return refused(x.getRequestMethod(), x.getRequestHeaders().getFirst("Host"), x.getRequestHeaders().getFirst("Origin"),
-                x.getRequestURI(), x.getRequestHeaders().getFirst(TOKEN_HEADER), x.getRequestHeaders().getFirst("Content-Type"));
+                x.getRequestURI(), x.getRequestHeaders().getFirst(TOKEN_HEADER), x.getRequestHeaders().getFirst("Content-Type"),
+                x.getRequestHeaders().getFirst("Cookie"));
+    }
+
+    String refused(String method, String host, String origin, URI uri, String headerToken, String contentType) {
+        return refused(method, host, origin, uri, headerToken, contentType, null);
     }
 
     String refused(String method, String host, String origin, URI uri) {
@@ -186,15 +393,15 @@ public final class SessionViewer implements AutoCloseable {
         return a != null && b != null && MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 
-    String refused(String method, String host, String origin, URI uri, String headerToken, String contentType) {
+    String refused(String method, String host, String origin, URI uri, String headerToken, String contentType, String cookie) {
         boolean post = method.equals("POST") && control != null;
         if (!method.equals("GET") && !post) {
             return control == null ? "405 only GET: the viewer is read-only" : "405 only GET and POST";
         }
-        if (host == null || !(host.equals("127.0.0.1:" + port) || host.equals("localhost:" + port))) {
+        if (!hostOk(host)) {
             return "403 wrong Host";
         }
-        if (origin != null && !(origin.equals("http://127.0.0.1:" + port) || origin.equals("http://localhost:" + port))) {
+        if (origin != null && !originOk(origin)) {
             return "403 wrong Origin";
         }
         String path = uri.getPath();
@@ -221,8 +428,13 @@ public final class SessionViewer implements AutoCloseable {
         if (post) {
             return "405 only GET here";
         }
+        if (path.equals("/pair")) {
+            // Spec 100: the pairing code is its own check, made in pair().
+            return controlToken == null ? "404 not found" : null;
+        }
         String t = query(uri.getRawQuery(), "t");
-        if (!same(token, t) && !same(controlToken, t)) {
+        // Spec 100: a paired browser's cookie stands for the control token on GET; it never authorises a control request.
+        if (!same(token, t) && !same(controlToken, t) && !(t == null && controlToken != null && pairedCookie(cookie))) {
             return "403 missing or wrong token";
         }
         if (!path.equals("/events") && !FILES.containsKey(path)) {

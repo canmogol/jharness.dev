@@ -20,21 +20,22 @@ import dev.jharness.events.Json;
  * User settings from {@code ~/.jharness/settings.json}: {@code model}, {@code models}, {@code sandbox},
  * {@code timeouts}, {@code agent},
  * {@code permissions}, {@code files}, {@code ui}, {@code http}, {@code git}, {@code offline}, {@code mcp}, {@code reviewer} and
- * {@code processes} (spec 092). Project and session layers come with the layered-settings feature. Unknown
+ * {@code processes} (spec 092) and {@code web} (spec 100). Project and session layers come with the layered-settings feature. Unknown
  * keys and bad values throw {@link ConfigException}, which stops start-up.
  */
 public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent,
         PermissionSettings permissions, FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline,
-        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes) {
+        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes, WebSettings web) {
 
     /** The top-level keys; docs/user-guide.md names each one (spec 065, DocsTest). */
     public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
-            "mcp", "reviewer", "processes");
+            "mcp", "reviewer", "processes", "web");
 
     public static Settings defaults() {
         return new Settings(ModelProfiles.empty(), SandboxSettings.defaults(), Timeouts.defaults(), AgentSettings.defaults(),
                 PermissionSettings.defaults(), FileSettings.defaults(), UiSettings.defaults(), HttpSettings.defaults(),
-                GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults(), ProcessSettings.defaults());
+                GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults(), ProcessSettings.defaults(),
+                WebSettings.defaults());
     }
 
     public static Path userFile(Path home) {
@@ -76,7 +77,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
     static Settings parse(ObjectNode root, String source, boolean complete) throws ConfigException {
         for (Map.Entry<String, JsonNode> e : root.properties()) {
             if (!TOP.contains(e.getKey())) {
-                throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes)");
+                throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web)");
             }
         }
         JsonNode offline = root.get("offline");
@@ -96,7 +97,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 offline != null && offline.asBoolean(),
                 McpSettings.parse(root.get("mcp"), source),
                 ReviewerSettings.parse(root.get("reviewer"), source),
-                ProcessSettings.parse(root.get("processes"), source));
+                ProcessSettings.parse(root.get("processes"), source),
+                WebSettings.parse(root.get("web"), source));
     }
 
     // --- Layers (D-043) ------------------------------------------------------------------------
@@ -130,6 +132,12 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 project.remove(userOnly);
                 ignored.add(userOnly);
             }
+        }
+        // Spec 100: the names the viewer answers to are the user's to choose; a project could name a host it controls.
+        if (project.path("web").has("hosts")) {
+            project = project.deepCopy();
+            ((ObjectNode) project.get("web")).remove("hosts");
+            ignored.add("web.hosts");
         }
         if (!trusted) {
             project = untrusted(project, ignored);
