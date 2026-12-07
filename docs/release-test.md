@@ -1,0 +1,88 @@
+# Release test on clean machines
+
+Spec 104, D-137. Before a release is tagged, a tester installs the release candidate on clean machines and uses it the
+way a new user would. The tester is a separate agent session or a person, never the session that wrote the release. It
+gets only:
+- this page;
+- [user-guide.md](user-guide.md);
+- the draft release notes (`docs/releases/vX.Y.Z.md`);
+- the `CHANGELOG.md` entries since the last release.
+
+It doesn't read the code, the specs or the developer's notes. A tester who knows how the code works tests what they
+expect to work.
+
+Findings go to `findings/vX.Y.Z.md` on a branch, in the format of [findings/README.md](../findings/README.md). They never
+go to the issue tracker or anywhere else online.
+
+## 1. The candidate
+
+The candidate is what a CI run built and checked, not a new build. On the release branch, after CI is green:
+
+```sh
+gh run list --workflow ci --branch release-vX.Y.Z --limit 1     # the run's id
+scripts/release-candidate.sh RUN_ID candidate/
+```
+
+`candidate/` then holds the three archives, `SHA256SUMS`, `install.sh` and `CANDIDATE` (the run and the commit). Its
+layout is a GitHub release's, so `install.sh` installs from it as it would from the release.
+
+## 2. The machines
+
+| Machine | Target | Clean means |
+| --- | --- | --- |
+| Linux x86-64 container or VM | linux-amd64 | Restored from a snapshot before each run |
+| Linux arm64 VM | linux-aarch64 | Restored from a snapshot, or a user created for the run |
+| macOS, Apple silicon | macos-aarch64 | A standard (not admin) user with no `~/.jharness` and no earlier install on `PATH` |
+
+Each machine has what users bring and JHarness doesn't install:
+- git, a JDK with Maven and Gradle, Node with npm, Go, ripgrep, tmux;
+- on Linux, bubblewrap, with the AppArmor profile from the user guide on Ubuntu 24.04 and later;
+- optionally Playwright, for the viewer check (see [manual-checks.md](manual-checks.md)).
+
+Rules:
+- Never test in the developer's home folder or with their `~/.jharness`.
+- A model key is used only if one is provided for the run. Export it in the test shell; never write it to a file, print it or put it in a finding. Without a key, use a local OpenAI-compatible model if one is reachable, or `--replay`; the findings say which.
+- Nothing is posted anywhere: no issues, comments or messages.
+
+## 3. On each machine
+
+Record the OS version, the architecture and the time. Then:
+
+1. **Install** as the user guide says, with the candidate as the download folder:
+   ```sh
+   JHARNESS_DOWNLOAD_BASE="file://$PWD/candidate" sh candidate/install.sh
+   ```
+   - Follow what it prints, such as the `PATH` hint.
+   - `jharness --version` matches the release notes.
+   - Change one byte of an archive: the install refuses it. Then restore the archive.
+2. **First run** in a new git project, with an empty home:
+   - the trust question, the banner, `/help`, `jharness --help` and each subcommand's `--help`;
+   - quitting with `/exit`, Ctrl-D and Ctrl-C.
+3. **Scripted checks**, from a checkout of the commit in `candidate/CANDIDATE` (for the scripts only), against the installed binary:
+   ```sh
+   scripts/p3-gate.sh "$(command -v jharness)"
+   scripts/tui-tmux-check.py "$(command -v jharness)"
+   node scripts/viewer-check.mjs "$(command -v jharness)"    # when Playwright is installed
+   ```
+4. **Build tools.** In a small Maven, Gradle, npm and Go project each:
+   - `jharness tools` lists the tool;
+   - with a model, ask the agent to run the tests, then to fix a test you broke.
+5. **Explore** for about 30 minutes, guided by the release notes and the user guide. Try what a user would get wrong:
+   - a settings file with a typo, a missing tool, no network;
+   - Esc and Ctrl-C mid-turn, resizing the window, a very long reply;
+   - a project that isn't a git repository.
+6. **Write the findings** as you go. A finding without steps that reproduce it is a note, not a finding.
+
+## 4. After the test
+
+The release's developer, not the tester, goes through `findings/vX.Y.Z.md`. Each finding is triaged:
+
+| Status | Meaning |
+| --- | --- |
+| `confirmed` | Reproduced. Fixed with a regression test that fails first; the finding names the PR. |
+| `docs` | The behaviour is right and the guide was wrong or silent. Fixed in the guide. |
+| `not a bug` | The finding says why. |
+| `later` | Real, but doesn't block this release. Goes on the roadmap. |
+
+The release is tagged only when no `high` finding is open. A fix that changes the binary needs a new candidate, and
+the machines it affects are tested again.

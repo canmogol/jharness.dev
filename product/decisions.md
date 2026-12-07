@@ -146,6 +146,7 @@ Last updated: 2026-12-07
 | D-133 | Remote access to the browser view through Tailscale Serve: the viewer stays on `127.0.0.1`, answers the host names in the user's `web.hosts` at their `https` origin, and pairs a device with a one-time code (QR) that gives a cookie for the control page. Amends D-083 | Accepted |
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
+| D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted |
 
 ---
 
@@ -2420,6 +2421,24 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-137 — Release test on clean machines
+
+**Decision.** Spec 104.
+
+- **Tester.** A separate agent session or a person, never the session that wrote the release. It gets only `docs/release-test.md`, the user guide, the draft release notes and the changelog since the last release.
+- **Candidate.** The archives a green CI run built and checked (`candidate-TARGET`), gathered by `scripts/release-candidate.sh` into a release's layout and installed with `install.sh` from a `file://` folder.
+- **Machines.** A Linux x86-64 container and a Linux arm64 VM restored from snapshots, and a standard macOS user with no earlier install. The repo says what clean means, not which hosts.
+- **Findings.** `findings/vX.Y.Z.md` on the release branch, in `findings/README.md`'s format. Never filed as issues or posted anywhere.
+- **Triage.** The developer marks each finding confirmed (fixed with a regression test that fails first), docs, not a bug or later. No open `high` finding when the tag is pushed.
+
+**Why.** The third of four testing specs. JHarness has no telemetry (D-033), so testing in production means testing what users install, where they install it, before they get it. The session that wrote the code tests what it expects to work; a tester with only the guide doesn't.
+
+**Rejected.** Findings as GitHub issues from the developer's account: issues would appear in the user's name. A bot account: possible later; unverified agent findings shouldn't reach an issue tracker. The release test in CI: it needs clean machines and judgement.
+
+**Source.** User, 2026-12-07 (a separate session or subagent that tests every release; "Let's do the findings go to a file"; "I want all four specs"). Specifying 104-release-check.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2572,6 +2591,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q144 | How is the browser view reached from a phone? | Tailscale Serve to the loopback viewer at a per-project path, with the host names in the user's settings and a one-time QR pairing code that gives a cookie for the control page | SSH port forwards were the only way | D-133 |
 | Q145 | Can the agent build a native executable through JHarness? | Yes: a private `/tmp` on Linux, and on macOS the user's temp folder for operations that opt in with `userTemp`; Maven `native` and Gradle `nativeCompile` ship | `native-image` failed in the sandbox on both systems | D-134 |
 | Q146 | Which static analysis should the build and CI run? | All javac lints and Error Prone as errors, more architecture rules, shellcheck, actionlint, ruff, CodeQL and Dependabot | They found a locale bug that refused `accept-edits` and every tool definition with a string field, and a module the architecture test never read | D-135 |
+| Q148 | Who tests a release before users get it, and where do the findings go? | A separate tester on clean Linux and macOS machines, installing the CI-built candidate; findings in `findings/vX.Y.Z.md` | Issues filed from the user's account would act in their name; the code's author tests what they expect to work | D-137 |
 
 ---
 
