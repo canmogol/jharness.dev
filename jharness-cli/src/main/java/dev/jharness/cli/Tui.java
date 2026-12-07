@@ -958,6 +958,8 @@ final class Tui {
         }
         synchronized (this) {
             if (status != null) {
+                // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
+                status.update(java.util.Collections.emptyList());
                 status.close();
                 status = null;
                 terminal.flush();
