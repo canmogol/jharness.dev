@@ -996,6 +996,9 @@ final class Tui {
                     // Keys typed after the wake was sent but before it arrived stay in the prompt.
                     restoreBuffer = e.getPartialLine();
                     keepTyping = true;
+                } else if (!delivering && (e.getPartialLine() == null || e.getPartialLine().isEmpty())) {
+                    // Ctrl-C clears the line, as in a shell; at an empty prompt it says how to quit (release test F-01).
+                    reader.printAbove(styler.dim("▸ Ctrl-D or /exit quits"));
                 }
                 continue;
             } catch (EndOfFileException e) {
@@ -1069,6 +1072,11 @@ final class Tui {
     /** Whether no main turn runs (spec 055); for tests. */
     boolean idle() {
         return !busy;
+    }
+
+    /** Whether the prompt is reading keys; for tests. */
+    boolean reading() {
+        return reader.isReading();
     }
 
     /** Under {@link #turns}: marks the TUI busy and starts the worker with a message, or with null for an automatic turn. */
