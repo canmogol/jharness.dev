@@ -15,6 +15,7 @@
     "check":    { "args": ["{project}check", "{skipTests}", "{parallel}", "{continue}"] },
     "assemble": { "args": ["{project}assemble", "{parallel}", "{continue}"] },
     "clean":    { "args": ["{project}clean"] },
+    "nativeCompile": { "args": ["{project}nativeCompile", "{parallel}", "{continue}"], "userTemp": true },
     "bootRun":    { "args": ["{project}bootRun", "--args=--server.port={port}"], "serves": "port" },
     "quarkusDev": { "args": ["{project}quarkusDev", "-Dquarkus.http.port={port}"], "serves": "port" }
   },

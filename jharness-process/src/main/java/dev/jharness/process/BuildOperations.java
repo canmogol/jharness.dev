@@ -411,7 +411,7 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        return new Prepared(exe, argv, env, grants(d, caches), route);
+        return new Prepared(exe, argv, env, grants(d, op(d, req), caches), route);
     }
 
     // --- Background processes (spec 092) -------------------------------------------------------
@@ -633,6 +633,12 @@ public final class BuildOperations {
     static ChildSandbox.Grants grants(ToolDefinition d, List<Path> caches) {
         boolean network = d.proxy() != Proxy.NONE;
         return new ChildSandbox.Grants(caches, network, network && d.loopback());
+    }
+
+    /** As above; an operation with {@code "userTemp": true} also writes the user's temp folder on macOS (spec 101, D-134). */
+    static ChildSandbox.Grants grants(ToolDefinition d, String op, List<Path> caches) {
+        ChildSandbox.Grants g = grants(d, caches);
+        return d.userTemp(op) ? g.withUserTemp() : g;
     }
 
     /** Result as the JSON string {@code api.tool} returns. */

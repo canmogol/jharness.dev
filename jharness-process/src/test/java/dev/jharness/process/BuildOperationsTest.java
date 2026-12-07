@@ -108,7 +108,7 @@ class BuildOperationsTest {
 
     @Test
     void rejectsUnknownOpsFieldsAndOptions() throws Exception {
-        assertTrue(fails("maven", "{\"op\":\"deploy\"}").contains("must be one of clean, compile, install, package, quarkus:dev, spring-boot:run, test, verify"));
+        assertTrue(fails("maven", "{\"op\":\"deploy\"}").contains("must be one of clean, compile, install, native, package, quarkus:dev, spring-boot:run, test, verify"));
         assertTrue(fails("maven", "{\"op\":\"test\",\"args\":[\"-X\"]}").contains("does not take \"args\""));
         assertTrue(fails("maven", "{\"op\":\"compile\",\"tests\":\"A\"}").contains("does not take \"tests\""));
         assertTrue(fails("maven", "{\"op\":\"test\",\"tests\":\"-Dexec=x\"}").matches("(?s).*(characters|can't start with '-').*"));

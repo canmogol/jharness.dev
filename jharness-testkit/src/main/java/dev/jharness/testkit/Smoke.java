@@ -370,8 +370,10 @@ public final class Smoke {
                 var cred = proxy.credentials();
                 sb = sb.withProxy(new dev.jharness.process.ChildSandbox.ProxyRoute(proxy.address().getPort(), sock, cred.getUserName(),
                         new String(cred.getPassword())), dev.jharness.process.ChildSandbox.selfBridgeCommand());
+                // Next to the proxy socket, which the sandbox binds read-only; a bubblewrap child has its own /tmp (spec 101).
+                Path ca = Files.copy(srv.ca, sock.getParent().resolve("ca.pem"));
                 var ops = new GitOperations(new ProcessRunner(bus, () -> o, 30_000, sb), exe, new Workspace(ws), Duration.ofSeconds(60),
-                        Duration.ofMinutes(10), false, java.util.Map.of(), List.of(java.util.Map.entry("http.sslCAInfo", srv.ca.toString())));
+                        Duration.ofMinutes(10), false, java.util.Map.of(), List.of(java.util.Map.entry("http.sslCAInfo", ca.toString())));
                 String out;
                 try {
                     out = ops.run(Json.parseObject("{\"op\":\"clone\",\"url\":\"" + srv.url() + "\"}")).output();

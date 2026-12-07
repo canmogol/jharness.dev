@@ -67,10 +67,18 @@ public final class ChildSandbox {
      * @param serves a port the child serves on that the user's computer may connect to (spec 093, D-126), or 0. On macOS
      *     the child may listen on it; on Linux the bridge connects {@code serveSocket} to it inside the sandbox
      * @param serveSocket where the bridge listens for those connections (Linux); its folder is bound into this run only
+     * @param userTemp whether the child may write the user's own temp folder on macOS ({@code /var/folders/…/T}), which
+     *     native-image and the C compiler it runs use whatever {@code TMPDIR} says (spec 101, D-134). Linux ignores it:
+     *     there every child has a private {@code /tmp}
      */
-    public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket) {
+    public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
+            boolean userTemp) {
 
         public static final Grants NONE = new Grants(List.of(), false, false);
+
+        public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket) {
+            this(writable, network, loopback, semaphores, serves, serveSocket, false);
+        }
 
         public Grants(List<Path> writable, boolean network, boolean loopback) {
             this(writable, network, loopback, false);
@@ -92,7 +100,12 @@ public final class ChildSandbox {
 
         /** The same grants, serving {@code port} through {@code socket}. */
         public Grants serving(int port, Path socket) {
-            return new Grants(writable, network, loopback, semaphores, port, socket);
+            return new Grants(writable, network, loopback, semaphores, port, socket, userTemp);
+        }
+
+        /** The same grants, with the user's temp folder writable on macOS (spec 101, D-134). */
+        public Grants withUserTemp() {
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, true);
         }
 
         public Grants(List<Path> writable, boolean network) {
@@ -194,7 +207,10 @@ public final class ChildSandbox {
             }
             return unavailable(real, m, why);
         }
-        Path outside = real.tmp().getParent().resolve("jharness-probe-" + Long.toHexString(System.nanoTime()));
+        // Spec 101: under bubblewrap the session's folder is inside the child's private /tmp, where a write succeeds and
+        // vanishes; the workspace's read-only .jharness folder is the write it must refuse there.
+        String probe = "jharness-probe-" + Long.toHexString(System.nanoTime());
+        Path outside = m == Mechanism.BUBBLEWRAP ? real.workspace().resolve(".jharness").resolve(probe) : real.tmp().getParent().resolve(probe);
         ProcessRunner.Probe w = ProcessRunner.probe(s.wrap(List.of(TOUCH.toString(), outside.toString()), real.workspace()),
                 real.workspace(), Duration.ofSeconds(15));
         if (w.exitCode() == 0 || Files.exists(outside)) {
@@ -219,6 +235,28 @@ public final class ChildSandbox {
         } catch (IOException e) {
             throw new UncheckedIOException("sandbox folders must exist: " + e.getMessage(), e);
         }
+    }
+
+    /** The user's own temp folder, which {@code java.io.tmpdir} names on macOS (spec 101, D-134). */
+    static java.util.Optional<Path> userTemp(Policy p) {
+        String t = System.getProperty("java.io.tmpdir");
+        return t == null || t.isBlank() ? java.util.Optional.empty()
+                : userTemp(Path.of(t), Path.of(System.getProperty("user.home")), p.workspace());
+    }
+
+    /**
+     * {@code tmpdir} as a real folder, unless it is {@code /} or holds the home or the workspace: a grant meant for
+     * temporary files must never open those.
+     */
+    static java.util.Optional<Path> userTemp(Path tmpdir, Path home, Path workspace) {
+        if (!Files.isDirectory(tmpdir)) {
+            return java.util.Optional.empty();
+        }
+        Path t = realOrAbsolute(tmpdir);
+        if (t.getParent() == null || realOrAbsolute(home).startsWith(t) || realOrAbsolute(workspace).startsWith(t)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(t);
     }
 
     private static Path realOrAbsolute(Path p) {
@@ -266,7 +304,7 @@ public final class ChildSandbox {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
         }
         Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback(), g.semaphores(),
-                g.serves(), g.serveSocket());
+                g.serves(), g.serveSocket(), g.userTemp());
         List<String> out = new ArrayList<>();
         switch (mechanism) {
             case SEATBELT -> {
@@ -276,7 +314,9 @@ public final class ChildSandbox {
                 out.add("--");
             }
             case BUBBLEWRAP -> {
-                out.addAll(bubblewrapArgs(policy, cwd, real, route));
+                Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
+                        real.serveSocket(), real.userTemp());
+                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv)));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
@@ -301,6 +341,10 @@ public final class ChildSandbox {
     }
 
     static String seatbeltProfile(Policy p, Grants g, ProxyRoute route) {
+        return seatbeltProfile(p, g, route, g.userTemp() ? userTemp(p) : java.util.Optional.empty());
+    }
+
+    static String seatbeltProfile(Policy p, Grants g, ProxyRoute route, java.util.Optional<Path> userTemp) {
         StringBuilder sb = new StringBuilder("""
                 (version 1)
                 (deny default)
@@ -323,6 +367,7 @@ public final class ChildSandbox {
         for (Path w : g.writable()) {
             sb.append(" (subpath ").append(quote(w)).append(')');
         }
+        userTemp.ifPresent(t -> sb.append(" (subpath ").append(quote(t)).append(')'));
         sb.append(" (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n");
         sb.append("(deny file-write* (subpath ").append(quote(p.workspace().resolve(".jharness"))).append("))\n");
         sb.append("(allow file-ioctl (literal \"/dev/null\"))\n");
@@ -362,16 +407,76 @@ public final class ChildSandbox {
 
     /** {@code --unshare-all} keeps a private network namespace even with network: only the bridge's socket leads out. */
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route) {
+        return bubblewrapArgs(p, cwd, g, route, List.of());
+    }
+
+    static final Path TMP = Path.of("/tmp");
+
+    /**
+     * What the private /tmp would hide from a run that the host itself named (spec 101): the folder of the program it
+     * starts, and existing paths its arguments name, such as a folder {@code rg} searches. They are bound read-only, as
+     * every read outside the hidden folders was before; writes there stay refused.
+     */
+    static List<Path> namedUnderTmp(List<String> argv) {
+        java.util.TreeSet<Path> out = new java.util.TreeSet<>();
+        for (int i = 0; i < argv.size(); i++) {
+            String a = argv.get(i);
+            if (!a.startsWith("/")) {
+                continue;
+            }
+            Path p;
+            try {
+                p = Path.of(a);
+            } catch (java.nio.file.InvalidPathException e) {
+                continue;
+            }
+            if (!Files.exists(p)) {
+                continue;
+            }
+            // Both the path as given, which may pass through a link under /tmp, and where it really is.
+            for (Path q : List.of(p.toAbsolutePath().normalize(), realOrAbsolute(p))) {
+                Path named = i == 0 ? q.getParent() : q;
+                if (named != null && named.startsWith(TMP) && !named.equals(TMP)) {
+                    out.add(named);
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** A writable folder given through a link under /tmp is also bound where it was given, or that path leads nowhere. */
+    static List<Path> writableAsGiven(List<Path> writable) {
+        List<Path> out = new ArrayList<>();
+        for (Path w : writable) {
+            Path given = w.toAbsolutePath().normalize();
+            Path real = realOrAbsolute(w);
+            out.add(real);
+            if (!given.equals(real) && given.startsWith(TMP) && Files.isDirectory(w)) {
+                out.add(given);
+            }
+        }
+        return out;
+    }
+
+    static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
+        // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and no
+        // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
         List<String> a = new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all",
-                "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", ws, ws, "--ro-bind", jh, jh,
-                "--bind", p.tmp().toString(), p.tmp().toString()));
+                "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"));
+        for (Path n : named) {
+            // Before the workspace's bind, so a path inside the workspace leaves it writable.
+            a.addAll(List.of("--ro-bind", n.toString(), n.toString()));
+        }
+        a.addAll(List.of("--bind", ws, ws, "--ro-bind", jh, jh, "--bind", p.tmp().toString(), p.tmp().toString()));
         for (Path w : g.writable()) {
             a.addAll(List.of("--bind", w.toString(), w.toString()));
         }
         if (g.network()) {
-            a.addAll(List.of("--bind", route.socket().toString(), route.socket().toString()));
+            // The socket's folder also holds Maven's proxy settings (D-049): readable, and the socket itself connectable.
+            String net = route.socket().getParent().toString();
+            a.addAll(List.of("--ro-bind", net, net, "--bind", route.socket().toString(), route.socket().toString()));
         }
         if (g.serves() != 0) {
             // Spec 093: the folder where the bridge listens for the host's connections, private to this run.

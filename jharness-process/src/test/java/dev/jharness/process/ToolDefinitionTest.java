@@ -148,6 +148,31 @@ class ToolDefinitionTest {
         assertNotNull(parse(base + "\"wrapper\":{\"file\":\"gow\"},\"writable\":[\"~/go/pkg/mod\"],\"loopback\":\"macos\"}", Source.USER));
     }
 
+    /** Spec 101 AC-02: an operation may write the user's temp folder on macOS, from the user's own files only. */
+    @Test
+    void anOperationMayWriteTheUserTempFolder() throws Exception {
+        String ops = "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"run\":{\"args\":[\"run\"],\"userTemp\":UT},\"x\":{\"args\":[\"x\"]}}}";
+        ToolDefinition d = parse(ops.replace("UT", "true"), Source.USER);
+        assertTrue(d.userTemp("run"));
+        assertFalse(d.userTemp("x"));
+        assertEquals("[\"run\"]", d.describe().get("userTemp").toString());
+        assertFalse(parse(ops.replace("UT", "false"), Source.USER).userTemp("run"));
+        assertNull(parse(ops.replace("UT", "false"), Source.USER).describe().get("userTemp"));
+        assertTrue(error(ops.replace("UT", "true"), Source.PROJECT).contains("operations.run: a project's tool can't set \"userTemp\""));
+        for (String bad : List.of("\"yes\"", "1", "[]")) {
+            assertTrue(error(ops.replace("UT", bad), Source.USER).contains("operations.run.userTemp must be true or false"), bad);
+        }
+        assertTrue(error(ops.replace("\"userTemp\":UT", "\"tmp\":true"), Source.USER).contains("known: args, serves, userTemp"));
+        var shipped = ToolDefinitions.defaults().tools();
+        assertTrue(shipped.get("maven").userTemp("native"), "the shipped Maven builds native images");
+        assertTrue(shipped.get("gradle").userTemp("nativeCompile"), "the shipped Gradle builds native images");
+        assertEquals(List.of("{module}", "{skipTests}", "{profiles}", "{threads}", "-Pnative", "package"),
+                shipped.get("maven").operations().get("native"));
+        for (String t : List.of("npm", "go", "gofmt")) {
+            assertNull(shipped.get(t).describe().get("userTemp"), t);
+        }
+    }
+
     /** Spec 093 AC-01: an operation's port, from the user's own files only. */
     @Test
     void anOperationMayServeAPort() throws Exception {

@@ -34,15 +34,28 @@ class ChildSandboxTest {
     Path home;
     Path outside;
 
+    /** The home and the outside folder, outside /tmp as a real home is: a bubblewrap child has its own /tmp (spec 101). */
+    Path base;
+
     @BeforeEach
     void setUp() throws Exception {
         ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
         childTmp = Files.createDirectories(tmp.resolve("child-tmp")).toRealPath();
-        home = Files.createDirectories(tmp.resolve("home")).toRealPath();
-        outside = Files.createDirectories(tmp.resolve("outside")).toRealPath();
+        base = Files.createTempDirectory(Files.createDirectories(Path.of("target", "sandbox-test")).toAbsolutePath(), "t-").toRealPath();
+        home = Files.createDirectories(base.resolve("home")).toRealPath();
+        outside = Files.createDirectories(base.resolve("outside")).toRealPath();
         Files.createDirectories(home.resolve(".ssh"));
         Files.writeString(home.resolve(".ssh/id_ed25519"), "SECRET-KEY\n");
         Files.writeString(home.resolve(".netrc"), "machine x password SECRET-NETRC\n");
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void removeBase() throws Exception {
+        try (var w = Files.walk(base)) {
+            for (Path f : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(f);
+            }
+        }
     }
 
     private ChildSandbox.Policy policy() {
@@ -104,7 +117,111 @@ class ChildSandboxTest {
         assertTrue(b.contains("--unshare-all"), b.toString());
         assertFalse(b.contains("--share-net"), b.toString());
         assertTrue(String.join(" ", b).contains("--bind " + cache + " " + cache), b.toString());
-        assertTrue(String.join(" ", b).contains("--bind " + route.socket() + " " + route.socket()), b.toString());
+        assertTrue(String.join(" ", b).contains("--ro-bind " + tmp + " " + tmp + " --bind " + route.socket() + " " + route.socket()),
+                "the socket's folder, with Maven's settings, read-only under the private /tmp (spec 101): " + b);
+        assertFalse(String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(cache), false), route))
+                .contains("--ro-bind " + tmp + " "), "no network, no socket folder");
+    }
+
+    /** Spec 101 AC-02, AC-03: only a userTemp grant opens the user's temp folder in the Seatbelt profile. */
+    @Test
+    void onlyAUserTempGrantWritesTheUserTempFolder() throws Exception {
+        Path userTemp = Files.createDirectories(tmp.resolve("var/folders/ab/xyz/T")).toRealPath();
+        var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
+        var g = new ChildSandbox.Grants(List.of(), true);
+        assertFalse(g.userTemp());
+        assertTrue(g.withUserTemp().userTemp() && g.withUserTemp().serving(8080, tmp.resolve("s/s")).userTemp());
+        String with = ChildSandbox.seatbeltProfile(policy(), g.withUserTemp(), route, java.util.Optional.of(userTemp));
+        assertTrue(with.contains("(allow file-write* (subpath \"" + ws + "\") (subpath \"" + childTmp + "\") (subpath \"" + userTemp + "\")"),
+                with);
+        assertFalse(ChildSandbox.seatbeltProfile(policy(), g, route).contains(userTemp.toString()));
+        assertEquals(ChildSandbox.bubblewrapArgs(policy(), ws, g, route), ChildSandbox.bubblewrapArgs(policy(), ws, g.withUserTemp(), route),
+                "Linux has its private /tmp instead");
+        var tool = ToolDefinitions.defaults();
+        assertTrue(BuildOperations.grants(tool.get("maven"), "native", List.of()).userTemp());
+        assertTrue(BuildOperations.grants(tool.get("gradle"), "nativeCompile", List.of()).userTemp());
+        for (String op : List.of("compile", "test", "verify", "package", "install", "clean", "spring-boot:run", "quarkus:dev")) {
+            assertFalse(BuildOperations.grants(tool.get("maven"), op, List.of()).userTemp(), op);
+        }
+        assertFalse(BuildOperations.grants(tool.get("npm"), "test", List.of()).userTemp());
+    }
+
+    /** Spec 101 AC-03: the user's temp folder never stands for the root, the home or the workspace. */
+    @Test
+    void theUserTempFolderIsNeverTheHomeOrRoot() throws Exception {
+        Path t = Files.createDirectories(tmp.resolve("T")).toRealPath();
+        assertEquals(java.util.Optional.of(t), ChildSandbox.userTemp(t, home, ws));
+        assertEquals(java.util.Optional.of(t), ChildSandbox.userTemp(tmp.resolve("T/../T"), home, ws));
+        assertTrue(ChildSandbox.userTemp(Path.of("/"), home, ws).isEmpty(), "the root");
+        assertTrue(ChildSandbox.userTemp(home, home, ws).isEmpty(), "the home");
+        assertTrue(ChildSandbox.userTemp(tmp, home, ws).isEmpty(), "a folder holding the home");
+        assertTrue(ChildSandbox.userTemp(t, t.resolve("h"), t.resolve("w")).isEmpty(), "holding both");
+        assertTrue(ChildSandbox.userTemp(ws, home, ws).isEmpty(), "the workspace");
+        assertTrue(ChildSandbox.userTemp(tmp.resolve("missing"), home, ws).isEmpty(), "a missing folder");
+    }
+
+    /** Spec 101 AC-01: on Linux a child has its own empty /tmp; the host's /tmp is neither seen nor written. */
+    @Test
+    void aChildHasItsOwnTmpOnLinux() throws Exception {
+        ChildSandbox s = sandbox();
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        Path hostFile = tmp.resolve("host-secret.txt");
+        Files.writeString(hostFile, "HOST-TMP\n");
+        String name = "jh-101-" + System.nanoTime();
+        ProcessResult r = run(s, String.join("\n",
+                "cat " + hostFile + " 2>/dev/null || echo host-tmp-unseen",
+                "mkdir /tmp/" + name + " && echo ok > /tmp/" + name + "/f && echo tmp-written",
+                "[ -d /tmp/" + name + " ] && echo tmp-kept",
+                "echo ok > in-workspace.txt && echo ws-ok"));
+        String o = r.output();
+        for (String want : List.of("host-tmp-unseen", "tmp-written", "tmp-kept", "ws-ok")) {
+            assertTrue(o.contains(want), want + " in: " + o);
+        }
+        assertFalse(o.contains("HOST-TMP"), o);
+        assertFalse(Files.exists(Path.of("/tmp", name)), "the child's /tmp is not the host's");
+        assertTrue(Files.exists(ws.resolve("in-workspace.txt")), "the workspace, under /tmp here, is still bound");
+        // A path the host names in the arguments, such as a folder rg searches, stays readable and read-only.
+        ProcessResult named = new ProcessRunner(new EventBus("s-named"), () -> Origin.main(1), 30_000, s).run(
+                script("cat \"$1\"; echo bad > \"$1\" 2>/dev/null || echo named-read-only"), List.of(hostFile.toString()), ws,
+                Duration.ofSeconds(20), Map.of());
+        assertTrue(named.output().contains("HOST-TMP") && named.output().contains("named-read-only"), named.output());
+        assertEquals("HOST-TMP\n", Files.readString(hostFile));
+    }
+
+    /**
+     * Spec 101 AC-01, regression (CI's local reviewer): a path given through a link under /tmp, as a symlinked model
+     * folder in a test home is, still leads to its file; a writable folder given that way stays writable.
+     */
+    @Test
+    void pathsGivenThroughALinkUnderTmpStillWork() throws Exception {
+        ChildSandbox s = sandbox();
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        Path models = Files.createDirectories(base.resolve("models"));
+        Files.writeString(models.resolve("weights.bin"), "WEIGHTS\n");
+        Path kernels = Files.createDirectories(base.resolve("kernels"));
+        Path link = Files.createSymbolicLink(tmp.resolve("models-link"), models);
+        Path kLink = Files.createSymbolicLink(tmp.resolve("kernels-link"), kernels);
+        ProcessResult r = new ProcessRunner(new EventBus("s-link"), () -> Origin.main(1), 30_000, s).run(
+                script("cat \"$1\" && echo k > \"$2/k.txt\" && echo kernel-written"),
+                List.of(link.resolve("weights.bin").toString(), kLink.toString()), ws, Duration.ofSeconds(20), Map.of(),
+                new ChildSandbox.Grants(List.of(kLink), false));
+        assertTrue(r.output().contains("WEIGHTS") && r.output().contains("kernel-written"), r.output());
+        assertEquals("k\n", Files.readString(kernels.resolve("k.txt")));
+    }
+
+    /** Spec 101 AC-01: the program's folder and existing argument paths under /tmp, never /tmp itself or missing ones. */
+    @Test
+    void pathsNamedUnderTmpAreBoundReadOnlyBeforeTheWorkspace() throws Exception {
+        assertEquals(List.of(), ChildSandbox.namedUnderTmp(List.of("/usr/bin/git", "status", "/etc/hosts")));
+        if (tmp.toRealPath().startsWith(ChildSandbox.TMP)) {
+            // Linux: the test's folder is under /tmp (macOS keeps it in /var/folders, and bubblewrap is Linux only).
+            Path prog = Files.writeString(tmp.resolve("tool"), "");
+            Path file = Files.writeString(tmp.resolve("data.txt"), "x");
+            assertEquals(List.of(tmp.toRealPath(), file.toRealPath()), ChildSandbox.namedUnderTmp(
+                    List.of(prog.toString(), "-x", file.toString(), "/tmp", tmp.resolve("missing").toString(), "/usr/bin")));
+        }
+        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub"))));
+        assertTrue(b.contains("--tmpfs /tmp --ro-bind " + ws.resolve("sub") + " " + ws.resolve("sub") + " --bind " + ws + " " + ws), b);
     }
 
     /** Spec 093 AC-03, AC-04: a served port adds only that port on macOS, and on Linux a private folder and the bridge. */
@@ -156,7 +273,8 @@ class ChildSandboxTest {
     void bubblewrapArguments() {
         List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws);
         String s = String.join(" ", a);
-        assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --dev /dev --proc /proc"), s);
+        assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --dev /dev --proc /proc"
+                + " --tmpfs /tmp --bind " + ws + " "), "a private /tmp before every bind (spec 101): " + s);
         assertTrue(s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " " + ws.resolve(".jharness")), s);
         assertTrue(s.contains("--bind " + childTmp + " " + childTmp), s);
         assertTrue(s.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + s);
@@ -257,5 +375,18 @@ class ChildSandboxTest {
         bus.subscribe(events::add);
         new ProcessRunner(bus, () -> Origin.main(1), 30_000, s).run(script("true"), List.of(), ws, Duration.ofSeconds(10), Map.of());
         assertEquals(s.mechanism().wire(), events.getFirst().body().get("sandbox").asText());
+        assertFalse(events.getFirst().body().has("userTemp"), "named only when granted");
+    }
+
+    /** Spec 101 AC-02: a run with the user's temp folder says so in process.started. */
+    @Test
+    void processStartedNamesTheUserTempGrant() throws Exception {
+        ChildSandbox s = sandbox();
+        EventBus bus = new EventBus("s-ut");
+        List<dev.jharness.events.Event> events = new java.util.ArrayList<>();
+        bus.subscribe(events::add);
+        new ProcessRunner(bus, () -> Origin.main(1), 30_000, s).run(script("true"), List.of(), ws, Duration.ofSeconds(10), Map.of(),
+                new ChildSandbox.Grants(List.of(), false).withUserTemp());
+        assertTrue(events.getFirst().body().get("userTemp").asBoolean(), events.getFirst().body().toString());
     }
 }

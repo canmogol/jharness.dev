@@ -133,6 +133,9 @@ public final class ProcessRunner {
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback());
+        if (grants.userTemp()) {
+            started.put("userTemp", true);
+        }
         var argsJson = started.putArray("args");
         args.forEach(argsJson::add);
         bus.publish(origin.get(), "process.started", started);
@@ -259,6 +262,9 @@ public final class ProcessRunner {
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback());
+        if (grants.userTemp()) {
+            started.put("userTemp", true);
+        }
         var argsJson = started.putArray("args");
         args.forEach(argsJson::add);
         bus.publish(origin.get(), "process.started", started);
@@ -481,6 +487,9 @@ public final class ProcessRunner {
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback()).put("process", id).put("background", true);
+        if (grants.userTemp()) {
+            started.put("userTemp", true);
+        }
         if (grants.serves() != 0) {
             started.put("serves", grants.serves());
         }
