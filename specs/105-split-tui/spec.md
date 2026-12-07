@@ -10,7 +10,7 @@ This spec moves each of those parts into its own class in `dev.jharness.cli`, wi
 
 ## Roadmap items
 
-- Split `Tui.java` into parts by concern, with no behaviour change (spec 105)
+- Split `Tui.java` into parts by concern, with no behaviour change (D-138, spec 105)
 
 ## User stories
 

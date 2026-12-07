@@ -148,6 +148,7 @@ Last updated: 2026-12-07
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
 | D-136 | Property tests (jqwik) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
 | D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted |
+| D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 
 ---
 
@@ -2467,6 +2468,21 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-138 — Tui.java split by concern
+
+**Decision.** Spec 105.
+
+- **Parts.** `Completion` (static, as before), `KeyWidgets`, `TrustQuestions`, `TuiScreen`, `CommandRouter`, `TuiCommands`, `BrowserControl`, `Talking` and `EventPrinter`, each a package-private class in `dev.jharness.cli` holding the `Tui` it serves.
+- **Tui.** Keeps the prompt loop, turns, the worker, automatic turns, the help text and the state the parts share. Methods tests and `Main` call stay on `Tui`, delegating where their code moved.
+- **Same behaviour.** Moves only. Every `jharness-cli` test passes unedited; moved code locks the same objects (`synchronized (tui)` for the old `synchronized (this)`); the pty and tmux checks pass on Linux and macOS.
+- **Limit.** No file in `jharness-cli` over 1,000 lines.
+
+**Why.** The fourth of four testing specs. At 3,361 lines, every terminal UI change read and touched one file, and the release test's TUI findings (F-08, F-10) wait on it.
+
+**Rejected.** A new module for the TUI: the parts share package-private state, and a module boundary would make it public. Fixing F-08 and F-10 in the same change: a split with no behaviour change is checked by tests passing unedited, which a fix would break.
+
+**Source.** User, 2026-12-06 ("I want all four specs"), and 2026-12-07 ("Accept the recommended changes"). Specifying 105-split-tui.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2621,6 +2637,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q146 | Which static analysis should the build and CI run? | All javac lints and Error Prone as errors, more architecture rules, shellcheck, actionlint, ruff, CodeQL and Dependabot | They found a locale bug that refused `accept-edits` and every tool definition with a string field, and a module the architecture test never read | D-135 |
 | Q147 | How should inputs nobody thought of be tested? | Property tests and fuzz tests in every build, nightly fuzzing and mutation testing, coverage as a CI report | The first property run found a size overflow that let a heap limit above the isolate's memory pass | D-136 |
 | Q148 | Who tests a release before users get it, and where do the findings go? | A separate tester on clean Linux and macOS machines, installing the CI-built candidate; findings in `findings/vX.Y.Z.md` | Issues filed from the user's account would act in their name; the code's author tests what they expect to work | D-137 |
+| Q149 | How is `Tui.java` (3,361 lines) split without changing what it does? | By concern into package-private classes that hold the `Tui`; moves only, tests unedited, same locks, no file over 1,000 lines | A new module would make shared state public; fixes mixed in would hide behaviour changes | D-138 |
 
 ---
 

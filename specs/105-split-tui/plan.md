@@ -43,8 +43,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-07
 
 ## Checks
 
-- [ ] `mvn -pl jharness-cli verify` after each move
-- [ ] `tui-pty-check.py` and `tui-tmux-check.py` on Linux and macOS, screens compared with the saved ones
+- [x] `mvn -pl jharness-cli verify` after each move
+- [x] `tui-pty-check.py` and `tui-tmux-check.py` on Linux and macOS, screens compared with the saved ones
 - [ ] CI green
 
 ## Risks

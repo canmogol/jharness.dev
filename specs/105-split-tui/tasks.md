@@ -17,11 +17,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 `Talking`, `CommandRouter`, `KeyWidgets` (AC-01, AC-02, AC-04)
 
 ## Group 3 — Same behaviour
-- [ ] T009 No file over 1,000 lines; tests unedited (`git diff --stat` on `src/test`) (AC-01, AC-02)
-- [ ] T010 pty and tmux checks on Linux and macOS; outputs equal the baseline (AC-02, AC-03)
+- [x] T009 No file over 1,000 lines; tests unedited (`git diff --stat` on `src/test`) (AC-01, AC-02)
+- [x] T010 pty and tmux checks on Linux and macOS; outputs equal the baseline (AC-02, AC-03). 13 of 14 screens equal; the waiting-answered screen shows 1 to 3 stale status rules from run to run, before the split as after (F-10)
 
 ## Group 4 — Docs
-- [ ] T011 D-138, Q149, roadmap (AC-05)
+- [x] T011 D-138, Q149, roadmap (AC-05)
 - [ ] T012 CI green (AC-02)
 
 ## Traceability
