@@ -30,12 +30,14 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-07
 | Class | From `Tui.java` | About |
 | --- | --- | --- |
 | `Completion` | `completeCommand`, `argChoices`, subagent and rule choices, and the state they read | Tab completion (static, as before) |
+| `KeyWidgets` | `slashTab`, `multiLine`, `escKey`, `modeKey` | Key bindings |
 | `TrustQuestions` | `askTrust`, `askProjectTools`, `answerLine` | The trust and project-tool questions |
-| `TuiScreen` | status line start and stop, room for it, cursor rows, clearing | Screen layout |
-| `TuiCommands` | `/network`, `/mode`, `/processes`, `/todos`, `/extensions`, `/mount`, `/agents`, `/usage`, `/view`, `/copy` | Slash commands that don't run a turn |
+| `TuiScreen` | status line start, paint and stop, room for it, cursor rows, clearing, notices | Screen layout |
+| `CommandRouter` | `command`, custom commands, `/view` and the viewer | Reads a slash command and runs it |
+| `TuiCommands` | `/network`, `/mode`, `/processes`, `/todos`, `/extensions`, `/mount`, `/agents`, `/usage`, `/copy`, `/stop` | Slash commands that don't run a turn |
 | `BrowserControl` | the nested class | The browser's control link (spec 067) |
 | `Talking` | `/answer`, `/switch`, `/follow`, watching a subagent | Questions and subagents |
-| `EventPrinter` | `onEvent`, streaming, event lines, todo lines | How events print |
+| `EventPrinter` | `onEvent`'s body, event lines, todo lines | How events print |
 
 `Tui` keeps the help text and command table (60 lines that tests read as `Tui.HELP` and `Tui.COMMANDS`), the key widgets (they drive the reader), static delegates for the methods tests call, the fields above, `run`, the prompt loop, turns, the worker and automatic turns.
 

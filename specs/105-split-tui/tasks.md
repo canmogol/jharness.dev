@@ -14,7 +14,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T005 `TrustQuestions` (AC-01, AC-02, AC-04)
 - [x] T006 `TuiScreen` (AC-01, AC-02, AC-04)
 - [x] T007 `TuiCommands` (AC-01, AC-02, AC-04)
-- [ ] T008 `Talking` (AC-01, AC-02, AC-04)
+- [x] T008 `Talking`, `CommandRouter`, `KeyWidgets` (AC-01, AC-02, AC-04)
 
 ## Group 3 — Same behaviour
 - [ ] T009 No file over 1,000 lines; tests unedited (`git diff --stat` on `src/test`) (AC-01, AC-02)

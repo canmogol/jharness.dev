@@ -1,0 +1,266 @@
+package dev.jharness.cli;
+
+import java.util.List;
+import org.jline.terminal.Attributes;
+import dev.jharness.agent.Session;
+import dev.jharness.agent.TurnResult;
+
+/** Part of {@link Tui} (spec 105). */
+final class Talking {
+
+    private final Tui tui;
+
+    Talking(Tui tui) {
+        this.tui = tui;
+    }
+
+    /**
+     * {@code /follow [NAME]} (spec 030): shows a running background subagent's reply, steps and diffs as
+     * they happen, until Esc or until it ends. The subagent keeps running either way.
+     */
+    void follow(Session session, String arg) {
+        List<String> running = session.runningSubagents();
+        String name = arg.isEmpty() && running.size() == 1 ? running.getFirst() : arg;
+        if (name.isEmpty()) {
+            tui.out.println(running.isEmpty() ? "No background subagent is running." : "Running: " + String.join(", ", running) + ". Use /follow NAME.");
+            return;
+        }
+        if (!running.contains(name)) {
+            boolean known = session.subagents().stream().anyMatch(a -> a.name().equals(name));
+            tui.out.println(known ? name + " isn't running; /agents " + name + " shows its events."
+                    : "No subagent " + name + " in this session." + (running.isEmpty() ? "" : " Running: " + String.join(", ", running) + "."));
+            return;
+        }
+        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
+        String task = a.task().strip().replaceAll("\\s+", " ");
+        boolean keys = !tui.terminal.getType().startsWith("dumb");
+        tui.out.println("Following " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ", " + a.steps() + " steps so far)."
+                + (keys ? " Esc stops following; " + name + " keeps running." : ""));
+        tui.out.flush();
+        java.util.concurrent.CountDownLatch esc = new java.util.concurrent.CountDownLatch(1);
+        Attributes saved = null;
+        EscWatcher w = null;
+        if (keys) {
+            saved = tui.terminal.getAttributes();
+            Attributes r = new Attributes(saved);
+            r.setLocalFlag(Attributes.LocalFlag.ICANON, false);
+            r.setLocalFlag(Attributes.LocalFlag.ECHO, false);
+            r.setControlChar(Attributes.ControlChar.VMIN, 0);
+            r.setControlChar(Attributes.ControlChar.VTIME, 1);
+            tui.terminal.setAttributes(r);
+            w = new EscWatcher(tui.terminal.reader(), esc::countDown);
+        }
+        tui.styler.reset();
+        tui.following = name;
+        boolean stopped = false;
+        try {
+            while (session.runningSubagents().contains(name)) {
+                if (esc.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    stopped = true;
+                    break;
+                }
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } finally {
+            synchronized (tui) {
+                tui.following = null;
+                tui.flushPending();
+                tui.closeThinking();
+            }
+            if (w != null) {
+                w.close();
+                tui.terminal.setAttributes(saved);
+            }
+        }
+        tui.out.println();
+        tui.out.println(stopped ? "Stopped following " + name + "; it keeps running (/follow " + name + " to watch again)."
+                : name + " has ended; /agents " + name + " shows its events.");
+    }
+
+    /**
+     * {@code /answer [NAME]} (spec 054): asks a background subagent's held question here, the oldest first, and leaves the
+     * user in the main chat. The subagent asks on its own thread; this one waits for the answer.
+     */
+    void answer(Session session, String name) {
+        List<String> held = tui.prompter().holding() ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
+        if (held.isEmpty()) {
+            tui.out.println("No question is waiting for an answer.");
+            return;
+        }
+        String n = name.isEmpty() ? held.getFirst() : name;
+        if (!held.contains(n)) {
+            tui.out.println(n + " isn't waiting for an answer. Waiting: " + String.join(", ", held) + ".");
+            return;
+        }
+        tui.out.println(n.equals("main") ? "The main agent asks:" : n + " asks:");
+        tui.out.flush();
+        // As while /switch watches a subagent: the terminal in raw mode, so the question's prompt and the status line
+        // are drawn as in a turn.
+        boolean keys = !tui.terminal.getType().startsWith("dumb");
+        Attributes saved = null;
+        EscWatcher w = null;
+        if (keys) {
+            saved = tui.terminal.getAttributes();
+            Attributes r = new Attributes(saved);
+            r.setLocalFlag(Attributes.LocalFlag.ICANON, false);
+            r.setLocalFlag(Attributes.LocalFlag.ECHO, false);
+            r.setControlChar(Attributes.ControlChar.VMIN, 0);
+            r.setControlChar(Attributes.ControlChar.VTIME, 1);
+            tui.terminal.setAttributes(r);
+            w = new EscWatcher(tui.terminal.reader(), () -> {});
+            tui.prompter().watcher = w;
+        }
+        tui.prompter().enter();
+        try {
+            if (n.equals("main")) {
+                tui.prompter().answerHeld();
+            } else {
+                session.answer(n);
+            }
+        } finally {
+            tui.prompter().leave();
+            synchronized (tui) {
+                tui.flushPending();
+            }
+            if (w != null) {
+                tui.prompter().watcher = null;
+                w.close();
+                tui.terminal.setAttributes(saved);
+            }
+        }
+        List<String> more = tui.prompter().holding() ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
+        // The main agent's own question never left the main chat (release test finding F-07): only what still waits.
+        String waiting = more.isEmpty() ? "" : "Still waiting: " + String.join(", ", more) + " (/answer).";
+        if (!n.equals("main")) {
+            tui.out.println(waiting.isEmpty() ? "Back to the main chat." : "Back to the main chat. " + waiting);
+        } else if (!waiting.isEmpty()) {
+            tui.out.println(waiting);
+        }
+        tui.out.flush();
+    }
+
+    /**
+     * {@code /switch NAME} (spec 032): the prompt talks to that subagent. Its output shows like the main
+     * loop's and its questions are asked, not denied. A running subagent is watched until its turn ends;
+     * Esc stops that turn. {@code /switch main} goes back.
+     */
+    void switchTo(Session session, String name) {
+        if (name.isEmpty()) {
+            tui.out.println("Usage: /switch NAME or /switch main. " + (tui.talking == null ? "Talking to the main agent." : "Talking to " + tui.talking + "."));
+            return;
+        }
+        if (name.equals("main")) {
+            if (tui.talking != null) {
+                tui.out.println("Back to the main agent; " + tui.talking + " keeps its conversation (/switch " + tui.talking + " to go on).");
+            }
+            tui.talking = null;
+            tui.following = null;
+            session.attend(null);
+            tui.showAgent("main");
+            return;
+        }
+        if (!session.subagentOpen(name)) {
+            boolean known = session.subagents().stream().anyMatch(a -> a.name().equals(name));
+            tui.out.println(known ? name + " is closed (its sandbox was freed); start a new subagent instead."
+                    : "No subagent " + name + " in this session." + (session.subagents().isEmpty() ? ""
+                            : " Subagents: " + String.join(", ", session.subagents().stream().map(Session.Subagent::name).toList()) + "."));
+            return;
+        }
+        tui.talking = name;
+        tui.following = name;
+        tui.showAgent(name);
+        boolean running = session.runningSubagents().contains(name);
+        if (running) {
+            // A held question (spec 033) is asked as soon as attend() wakes it, so the prompter must be ready first;
+            // watch() leaves it.
+            tui.prompter().enter();
+        }
+        session.attend(name);
+        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
+        String task = a.task().strip().replaceAll("\\s+", " ");
+        tui.out.println("Talking to " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + "). Your messages go to it and its "
+                + "questions come to you; /switch main goes back.");
+        if (running) {
+            tui.out.println(name + " is running; you can type when its turn ends" + (tui.terminal.getType().startsWith("dumb") ? "." : " (Esc stops it)."));
+            tui.out.flush();
+            watch(session, name, () -> session.interruptSubagent(name));
+        } else if (!a.status().equals("running")) {
+            tui.raw.println(tui.styler.dim("Its last reply ended with: " + a.status()));
+        }
+        tui.out.flush();
+    }
+
+    /** One message to the subagent the user switched to, with Esc and approvals as in a main turn. */
+    TurnResult talkTurn(Session session, String text) {
+        String name = tui.talking;
+        boolean keys = !tui.terminal.getType().startsWith("dumb");
+        Attributes saved = null;
+        EscWatcher w = null;
+        if (keys) {
+            saved = tui.terminal.getAttributes();
+            Attributes a = new Attributes(saved);
+            a.setLocalFlag(Attributes.LocalFlag.ICANON, false);
+            a.setLocalFlag(Attributes.LocalFlag.ECHO, false);
+            a.setControlChar(Attributes.ControlChar.VMIN, 0);
+            a.setControlChar(Attributes.ControlChar.VTIME, 1);
+            tui.terminal.setAttributes(a);
+            w = new EscWatcher(tui.terminal.reader(), () -> session.interruptSubagent(name));
+            tui.prompter().watcher = w;
+        }
+        tui.styler.reset();
+        tui.prompter().enter();
+        try {
+            // Its reply streams through the followed-agent events, so the callback prints nothing.
+            return session.talk(name, text, d -> {});
+        } catch (IllegalArgumentException e) {
+            return new TurnResult("", "error", 0, e.getMessage());
+        } finally {
+            tui.prompter().leave();
+            synchronized (tui) {
+                tui.flushPending();
+            }
+            if (w != null) {
+                tui.prompter().watcher = null;
+                w.close();
+                tui.terminal.setAttributes(saved);
+            }
+        }
+    }
+
+    /** Waits, in raw mode with Esc watched, until the subagent's current turn ends; questions are asked meanwhile. */
+    private void watch(Session session, String name, Runnable onEsc) {
+        boolean keys = !tui.terminal.getType().startsWith("dumb");
+        Attributes saved = null;
+        EscWatcher w = null;
+        if (keys) {
+            saved = tui.terminal.getAttributes();
+            Attributes r = new Attributes(saved);
+            r.setLocalFlag(Attributes.LocalFlag.ICANON, false);
+            r.setLocalFlag(Attributes.LocalFlag.ECHO, false);
+            r.setControlChar(Attributes.ControlChar.VMIN, 0);
+            r.setControlChar(Attributes.ControlChar.VTIME, 1);
+            tui.terminal.setAttributes(r);
+            w = new EscWatcher(tui.terminal.reader(), onEsc);
+            tui.prompter().watcher = w;
+        }
+        try {
+            while (session.runningSubagents().contains(name)) {
+                Thread.sleep(100);
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } finally {
+            // switchTo() entered.
+            tui.prompter().leave();
+            synchronized (tui) {
+                tui.flushPending();
+            }
+            if (w != null) {
+                tui.prompter().watcher = null;
+                w.close();
+                tui.terminal.setAttributes(saved);
+            }
+        }
+    }
+}

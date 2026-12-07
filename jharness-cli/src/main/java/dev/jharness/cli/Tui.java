@@ -2,34 +2,19 @@ package dev.jharness.cli;
 
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
-import org.jline.keymap.KeyMap;
-import org.jline.reader.Binding;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
-import org.jline.reader.Reference;
 import org.jline.reader.LineReaderBuilder;
 import org.jline.reader.UserInterruptException;
-import org.jline.terminal.Attributes;
 import org.jline.terminal.Terminal;
-import org.jline.utils.AttributedString;
-import org.jline.utils.AttributedStyle;
-import org.jline.utils.Status;
-import dev.jharness.net.EgressProxy;
-import dev.jharness.net.NetworkRules;
-import dev.jharness.net.Rule;
-import dev.jharness.net.RulesEditor;
-import dev.jharness.net.RulesFile;
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
 import dev.jharness.config.Environment;
-import dev.jharness.config.ConfigException;
-import dev.jharness.config.ModelProfile;
 import dev.jharness.config.UiSettings;
 import dev.jharness.events.Event;
 
@@ -88,7 +73,7 @@ final class Tui {
     /** Other names of built-in commands (spec 041); not listed in the help or completed. */
     static final Map<String, String> ALIASES = Map.of("/quit", "/exit", "/q", "/exit");
 
-    private static java.util.SequencedMap<String, String> commands() {
+    static java.util.SequencedMap<String, String> commands() {
         var m = new java.util.LinkedHashMap<String, String>();
         var p = java.util.regex.Pattern.compile("^ {2}(/[a-z]+)\\S*(?: \\S+)*?\\s{2,}(\\S.*)$");
         for (String line : HELP.lines().toList()) {
@@ -121,6 +106,9 @@ final class Tui {
     final boolean live;
     final Styler styler;
     final EventPrinter printer = new EventPrinter(this);
+    final KeyWidgets keys = new KeyWidgets(this);
+    final CommandRouter router = new CommandRouter(this);
+    final Talking talk = new Talking(this);
     final TuiCommands commands = new TuiCommands(this);
     final TuiScreen screen = new TuiScreen(this);
     final TrustQuestions trust = new TrustQuestions(this);
@@ -184,11 +172,11 @@ final class Tui {
             return c;
         };
         if (live) {
-            multiLine();
-            escKey();
-        modeKey();
+            keys.multiLine();
+            keys.escKey();
+        keys.modeKey();
         }
-        slashTab();
+        keys.slashTab();
     }
 
     /**
@@ -217,95 +205,6 @@ final class Tui {
     }
 
 
-    /** Tab on a lone {@code /} prints the help above the prompt (spec 024 AC-01); otherwise it completes as usual. */
-    private void slashTab() {
-        var complete = reader.getWidgets().get(LineReader.COMPLETE_WORD);
-        reader.getWidgets().put("jharness-tab", () -> {
-            if (reader.getBuffer().toString().strip().equals("/")) {
-                reader.printAbove(HELP.stripTrailing());
-                return true;
-            }
-            return complete.apply();
-        });
-        reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-tab"), KeyMap.ctrl('I'));
-    }
-
-    /**
-     * Alt+Enter and Ctrl-J insert a newline; Enter sends (spec 009 AC-01). Shift, Alt and Ctrl+Enter
-     * also do, as {@code modifyOtherKeys} or CSI u sequences (spec 014 AC-02). Dumb terminals have no
-     * raw keys, so they keep one line.
-     */
-    private void multiLine() {
-        reader.getWidgets().put("jharness-newline", () -> {
-            reader.getBuffer().write("\n");
-            return true;
-        });
-        KeyMap<Binding> main = reader.getKeyMaps().get(LineReader.MAIN);
-        main.bind(new Reference("jharness-newline"), KeyMap.alt('\r'));
-        main.bind(new Reference("jharness-newline"), KeyMap.ctrl('J'));
-        for (int mod = 2; mod <= 8; mod++) {
-            main.bind(new Reference("jharness-newline"), "\u001b[27;" + mod + ";13~");
-            main.bind(new Reference("jharness-newline"), "\u001b[13;" + mod + "u");
-        }
-        reader.setVariable(LineReader.SECONDARY_PROMPT_PATTERN, ". ");
-    }
-
-    /**
-     * Esc on the prompt stops the running main turn and denies its held question (spec 055 AC-03, AC-04). A lone Esc
-     * also starts Alt keys, so JLine waits briefly to tell them apart.
-     */
-    private void escKey() {
-        reader.getWidgets().put("jharness-esc", () -> {
-            Session s = Completion.current;
-            if (busy && s != null) {
-                // Not on this thread: it holds JLine's lock, and stopping the isolate waits for the turn, which may be
-                // printing above the prompt under that lock.
-                TerminalPrompter p = prompter();
-                Thread.ofPlatform().daemon().name("esc").start(() -> {
-                    p.cancelHeld();
-                    s.loop().interrupt();
-                });
-            }
-            return true;
-        });
-        reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-esc"), "\u001b");
-        reader.setVariable(LineReader.AMBIGUOUS_BINDING, 150L);
-    }
-
-    /**
-     * Shift+Tab (spec 069) cycles the permission mode: ask, accept-edits, plan, ask; from auto it goes to ask. What is typed
-     * stays, and the prompt and status line show the new mode at once.
-     */
-    private void modeKey() {
-        reader.getWidgets().put("jharness-mode", () -> {
-            Session s = Completion.current;
-            if (s == null) {
-                return true;
-            }
-            String next = nextMode(s.permissionMode());
-            // The events' own lines would go straight to the terminal, into the prompt being typed; this widget prints
-            // one line above the prompt instead, after setting the new prompt, so JLine draws both in place.
-            quietMode = true;
-            try {
-                s.mode(next, "user");
-            } catch (IllegalStateException e) {
-                reader.printAbove(styler.error(TerminalSafe.escape("▸ " + e.getMessage())));
-                return true;
-            } finally {
-                quietMode = false;
-            }
-            if (reader instanceof org.jline.reader.impl.LineReaderImpl r) {
-                r.setPrompt(promptText());
-            }
-            reader.printAbove(styler.dim(next.equals("plan") ? "▸ plan mode on" : "▸ mode " + next));
-            StatusLine sl0 = screen.statusLine;
-            if (sl0 != null) {
-                sl0.request();
-            }
-            return true;
-        });
-        reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-mode"), "\u001b[Z");
-    }
 
     /** Spec 069: true while Shift+Tab switches the mode; it prints its own line. */
     volatile boolean quietMode;
@@ -351,7 +250,7 @@ final class Tui {
         // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line away.
         screen.startStatus(session);
         screen.clearScreen();
-        out.println("JHarness in " + session.workspace().root() + " · model " + modelName(session)
+        out.println("JHarness in " + session.workspace().root() + " · model " + CommandRouter.modelName(session)
                 + (session.agent() != null ? " · agent " + session.agent().name() : "")
                 + (session.offline() ? " · offline" : "") + " · /help for commands");
         raw.println(styler.dim("Session log: " + session.logPath()));
@@ -405,13 +304,13 @@ final class Tui {
         Completion.mainHeld = prompter()::holding;
         // Spec 097: the browser answered the question the terminal asks now; its read ends and takes that answer.
         reader.getWidgets().put("jharness-web-answer", () -> {
-            Thread t = webAnswerThread;
+            Thread t = router.webAnswerThread;
             if (t != null) {
                 t.interrupt();
             }
             return true;
         });
-        prompter().wake = this::wakeAsking;
+        prompter().wake = router::wakeAsking;
         reader.getWidgets().put("jharness-ask", () -> {
             Thread t = promptThread;
             if (t != null) {
@@ -436,9 +335,9 @@ final class Tui {
             session.onSubagentFinished(null);
             Completion.mainHeld = () -> false;
             screen.stopStatus();
-            if (viewer != null) {
-                viewer.close();
-                viewer = null;
+            if (router.viewer != null) {
+                router.viewer.close();
+                router.viewer = null;
             }
         }
         try {
@@ -499,7 +398,7 @@ final class Tui {
                 continue;
             }
             if (t.startsWith("/")) {
-                if (!command(session, t)) {
+                if (!router.command(session, t)) {
                     break;
                 }
                 continue;
@@ -512,9 +411,9 @@ final class Tui {
      * A message for the agent the prompt talks to. On a live terminal a main-agent message runs on the worker, or waits
      * in the queue while a turn runs (spec 055 AC-02); otherwise the turn runs here.
      */
-    private void send(Session session, String t) {
+    void send(Session session, String t) {
         if (talking != null) {
-            ended(talkTurn(session, t));
+            ended(talk.talkTurn(session, t));
             return;
         }
         if (!live) {
@@ -688,7 +587,7 @@ final class Tui {
     }
 
     /** Spec 066: what the server said about the model's context; a guess or a smaller window shows as a warning. */
-    private void contextLine(Session session) {
+    void contextLine(Session session) {
         String n = session.contextNotice();
         if (n != null) {
             raw.println(n.startsWith("Context window:") ? styler.dim(TerminalSafe.escape(n)) : styler.error(TerminalSafe.escape("▸ " + n)));
@@ -720,7 +619,7 @@ final class Tui {
     }
 
     /** Commands that change the conversation or take the prompt, which wait while a main turn runs (spec 055 AC-05). */
-    private boolean waitsForTurn(String cmd, String arg) {
+    boolean waitsForTurn(String cmd, String arg) {
         boolean waits = switch (cmd) {
             case "/clear", "/compact", "/diff", "/undo", "/rewind", "/follow" -> true;
             case "/model" -> !arg.isEmpty();
@@ -826,7 +725,7 @@ final class Tui {
     }
 
     /** Spec 067: the status line's agent item follows /switch. */
-    private void showAgent(String name) {
+    void showAgent(String name) {
         StatusLine sl = screen.statusLine;
         if (sl != null) {
             sl.state.agent = name;
@@ -876,7 +775,7 @@ final class Tui {
         if (!prompter().holding()) {
             return false;
         }
-        answer(session, "main");
+        talk.answer(session, "main");
         return true;
     }
 
@@ -999,316 +898,6 @@ final class Tui {
         return one.length() <= max ? one : one.substring(0, max) + "…";
     }
 
-    private static String modelName(Session s) {
-        return s.profile() != null ? s.profile() : s.loop().provider().provider();
-    }
-
-    /** @return false to quit */
-    boolean command(Session session, String line) {
-        String[] parts = line.split("\\s+", 2);
-        parts[0] = ALIASES.getOrDefault(parts[0], parts[0]);
-        if (waitsForTurn(parts[0], parts.length > 1 ? parts[1].strip() : "")) {
-            out.flush();
-            return true;
-        }
-        switch (parts[0]) {
-            case "/exit" -> {
-                return false;
-            }
-            case "/help" -> {
-                out.print(HELP);
-                List<String> c = session.commands().describe();
-                if (!c.isEmpty()) {
-                    out.println("Your commands:");
-                    c.forEach(out::println);
-                }
-                var agents = session.customAgents();
-                if (!agents.isEmpty()) {
-                    out.println("Your agents (/a-NAME TASK starts one in the background):");
-                    agents.forEach((name, desc) -> out.printf("  %-15s %s%n", "/a-" + name, desc));
-                }
-            }
-            case "/context" -> {
-                var c = session.loop().context();
-                out.println(String.format("Context: %s%,d of %,d tokens (%d%%)%s", c.estimated() ? "about " : "", c.tokens(), c.window(),
-                        (int) Math.round(100.0 * c.tokens() / c.window()),
-                        c.autoCompact() ? String.format(" · compacts at about %,d", c.threshold()) : " · automatic compaction is off"));
-                if (c.compactedThrough() > 0) {
-                    out.println("Turns up to " + c.compactedThrough() + " are kept as a summary.");
-                }
-            }
-            case "/clear" -> {
-                int n = session.clear();
-                out.println(n == 0 ? "The conversation is already empty."
-                        : "Cleared " + n + (n == 1 ? " message" : " messages") + " from the conversation; the model starts fresh. Your files are"
-                                + " unchanged, the session log keeps everything (jharness log), and /undo and /rewind stop here.");
-                if (talking != null) {
-                    out.println("That was the main agent's conversation; " + talking + " keeps its own.");
-                }
-            }
-            case "/compact" -> {
-                if (!commands.busy(session, "/compact")) {
-                    out.println("Compacting…");
-                    out.flush();
-                    out.println(session.loop().compact());
-                }
-            }
-            case "/diff" -> {
-                String d = session.loop().lastTurnDiff();
-                out.print(d.isEmpty() ? "No file changes in the last turn.\n" : d);
-            }
-            case "/undo" -> {
-                if (!commands.busy(session, "/undo")) {
-                    out.println(session.loop().undo(line.contains("--force")).message());
-                }
-            }
-            case "/rewind" -> {
-                String[] a = line.split("\\s+");
-                if (commands.busy(session, "/rewind")) {
-                    break;
-                }
-                if (a.length < 2 || !a[1].matches("[0-9]+")) {
-                    out.println("Usage: /rewind N [--force]. Turns: " + session.loop().turns());
-                } else {
-                    try {
-                        out.println(session.loop().rewind(Integer.parseInt(a[1]), line.contains("--force")).message());
-                    } catch (IllegalArgumentException e) {
-                        out.println(e.getMessage());
-                    }
-                }
-            }
-            case "/mount" -> commands.mount(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/unmount" -> {
-                if (parts.length < 2 || parts[1].isBlank()) {
-                    out.println("Usage: /unmount PATH");
-                } else {
-                    try {
-                        out.println(TerminalSafe.escape(session.mounts().remove(parts[1].strip(), "user")));
-                    } catch (IllegalArgumentException | IOException e) {
-                        raw.println(styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
-                    }
-                }
-            }
-            case "/model" -> {
-                if (parts.length == 1) {
-                    if (session.models().all().isEmpty()) {
-                        out.println("No model profiles in settings.json.");
-                    }
-                    for (Map.Entry<String, ModelProfile> e : session.models().all().entrySet()) {
-                        ModelProfile p = e.getValue();
-                        out.println((e.getKey().equals(session.profile()) ? "* " : "  ") + e.getKey() + "  " + p.provider() + "  " + p.model());
-                    }
-                } else {
-                    try {
-                        session.switchModel(parts[1].strip());
-                        out.println("Model: " + session.profile());
-                        contextLine(session);
-                    } catch (ConfigException e) {
-                        out.println(e.getMessage());
-                    }
-                }
-            }
-            case "/extensions" -> commands.extensions(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/mode" -> commands.mode(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/agents", "/stop", "/follow", "/switch", "/answer" -> {
-                // Spec 072: a custom agent's name stands for the subagent running as it, such as /follow jack.
-                String who = subagentFor(session, parts.length > 1 ? parts[1].strip() : "");
-                if (who != null) {
-                    switch (parts[0]) {
-                        case "/agents" -> commands.agents(session, who);
-                        case "/stop" -> commands.stop(session, who);
-                        case "/follow" -> follow(session, who);
-                        case "/switch" -> switchTo(session, who);
-                        default -> answer(session, who);
-                    }
-                }
-            }
-            case "/network" -> commands.network(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/todos" -> commands.todos(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/processes" -> commands.processes(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/copy" -> commands.copy(parts.length > 1 ? parts[1].strip() : "");
-            case "/thinking" -> {
-                showThinking = !showThinking;
-                out.println("Thinking: " + (showThinking ? "shown" : "hidden"));
-            }
-            case "/events" -> {
-                if (parts.length == 1) {
-                    out.println("Events: " + events + " (none, steps or all). Session log: " + session.logPath());
-                } else if (UiSettings.EVENT_LEVELS.contains(parts[1].strip())) {
-                    events = parts[1].strip();
-                    out.println("Events: " + events);
-                } else {
-                    out.println("Usage: /events [none|steps|all]");
-                }
-            }
-            case "/view" -> view(session);
-            case "/usage" -> commands.usage(session);
-            default -> {
-                if (parts[0].startsWith("/a-")) {
-                    startAgent(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");
-                } else if (!parts[0].startsWith("/c-") || !custom(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "")) {
-                    out.println("Unknown command " + parts[0] + ". Type /help for the commands.");
-                }
-            }
-        }
-        out.flush();
-        return true;
-    }
-
-    /**
-     * A command from {@code ~/.jharness/commands/} or the project's (spec 035): its prompt runs as a turn
-     * (to the switched-to subagent, if any), or its text is printed.
-     *
-     * @return false if there is no such command
-     */
-    private boolean custom(Session session, String name, String args) {
-        var runner = session.commands();
-        if (runner.get(name) == null) {
-            return false;
-        }
-        dev.jharness.agent.CommandRunner.Expansion x;
-        try {
-            x = runner.run(name, args);
-        } catch (RuntimeException e) {
-            raw.println(styler.error(String.valueOf(e.getMessage())));
-            return true;
-        }
-        if (x.print() != null) {
-            out.println(x.print());
-        } else if (x.prompt() != null && !x.prompt().isBlank()) {
-            raw.println(styler.dim("/c-" + name + " → " + (x.prompt().length() > 100 ? x.prompt().substring(0, 100).replace('\n', ' ') + "…"
-                    : x.prompt().replace('\n', ' '))));
-            out.flush();
-            send(session, x.prompt());
-        }
-        return true;
-    }
-
-    /** Spec 072: a user-started subagent's reply, styled as a reply; it was never given to the main agent. */
-    String userReply(String name) {
-        Session s = Completion.current;
-        String reply = s == null ? null : s.subagentReply(name);
-        if (reply == null || reply.isBlank()) {
-            return styler.dim("(no reply)");
-        }
-        // Its own styler: the main reply may be inside a code block right now.
-        Styler st = new Styler(styler.color()).unnumbered();
-        st.width(() -> terminal.getWidth() > 1 ? terminal.getWidth() : 80);
-        StringBuilder b = new StringBuilder();
-        for (String l : reply.strip().split("\n", -1)) {
-            if (!b.isEmpty()) {
-                b.append('\n');
-            }
-            b.append(st.line(l));
-        }
-        return b.toString();
-    }
-
-    /** Spec 072: the subagents the user started with {@code /a-NAME}, whose replies are shown when they finish. */
-    final java.util.Set<String> userStarted = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /** {@code /a-NAME TASK} (spec 072): starts a custom agent as a background subagent; its reply is shown here when it ends. */
-    private void startAgent(Session session, String agent, String task) {
-        if (task.isEmpty()) {
-            out.println("Usage: /a-" + agent + " TASK, such as /a-" + agent + " review the changes in src/");
-            return;
-        }
-        try {
-            String name = session.startAgent(agent, task);
-            out.println("/follow " + agent + " watches it, /switch " + agent + " talks to it, /stop " + agent + " stops it (or use " + name
-                    + "); its reply shows here.");
-        } catch (Exception e) {
-            raw.println(styler.error(TerminalSafe.escape("▸ " + e.getMessage())));
-        }
-    }
-
-    /** The browser view of this session (spec 048), started on the first {@code /view}. */
-    private dev.jharness.web.SessionViewer viewer;
-
-    private void view(Session session) {
-        var web = session.settings().web();
-        if (viewer == null) {
-            // Spec 100: a fixed port keeps a tailscale serve mapping valid across runs; host names let other devices in.
-            dev.jharness.web.SessionViewer.Remote remote = web.remote()
-                    ? new dev.jharness.web.SessionViewer.Remote(web.hosts(), web.pathFor(folderName(session))) : null;
-            try {
-                viewer = dev.jharness.web.SessionViewer.start(LiveFeed.of(session), web.port(), live ? new BrowserControl(this, session) : null, remote);
-            } catch (java.net.BindException e) {
-                raw.println(styler.error("Can't start the viewer: port " + web.port() + " (web.port) is in use, maybe by another jharness."
-                        + " Give each project its own web.port in its .jharness/settings.json."));
-                return;
-            } catch (IOException | RuntimeException e) {
-                raw.println(styler.error("Can't start the viewer: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
-                return;
-            }
-        }
-        // Spec 097: two links. The first only watches, so it can be shared; the second can also send messages, answer
-        // questions, stop a turn and switch the mode.
-        out.println("Watch:   " + viewer.url());
-        if (viewer.controlUrl() == null) {
-            out.println("Read-only, on this machine only; it stops when you quit.");
-            return;
-        }
-        out.println("Control: " + viewer.controlUrl());
-        if (viewer.remote() == null) {
-            out.println("On this machine only; it stops when you quit. Anyone with the control link can approve what the agent does.");
-            return;
-        }
-        // Spec 100: the same through Tailscale Serve, and a one-time code a phone scans to pair.
-        var remote = viewer.remote();
-        out.println("Remote watch:   " + viewer.remoteUrl());
-        out.println("Remote control: " + viewer.remoteControlUrl());
-        String code = viewer.newPairingCode();
-        String pair = viewer.pairUrl(code);
-        out.println("Pair a phone or another computer (once, within 10 minutes; /view makes a new code): " + pair);
-        out.flush();
-        // Its own colours, so it scans on a dark theme too; raw, as the escape codes are ours.
-        raw.print(dev.jharness.web.QrCode.of(pair).terminal(2, styler.color()));
-        raw.flush();
-        out.println("Tailscale serves it once you run, on this machine:");
-        out.println("  tailscale serve --bg --set-path " + remote.path() + " http://127.0.0.1:" + viewer.port());
-        if (web.port() == 0) {
-            out.println("The port changes each run: set web.port in .jharness/settings.json so that mapping keeps working.");
-        }
-        out.println("Only your tailnet reaches it, and it stops when you quit. Anyone with the control link or a paired browser can approve"
-                + " what the agent does.");
-    }
-
-    /** The workspace folder's name, for the default web path (spec 100). */
-    private static String folderName(Session session) {
-        java.nio.file.Path f = session.workspace().root().getFileName();
-        return f == null ? "jharness" : f.toString();
-    }
-
-    /** For tests (spec 097): the viewer {@code /view} started, or null. */
-    dev.jharness.web.SessionViewer viewer() {
-        return viewer;
-    }
-
-    /** Spec 097: the thread whose question read the browser ends. */
-    private volatile Thread webAnswerThread;
-
-    /** Ends the terminal's read of the question asked on {@code t}, so it takes the browser's answer. */
-    private void wakeAsking(Thread t) {
-        webAnswerThread = t;
-        for (int i = 0; i < 200; i++) {
-            if (reader.isReading()) {
-                try {
-                    reader.callWidget("jharness-web-answer");
-                    return;
-                } catch (IllegalStateException e) {
-                    // The read just ended; try again.
-                }
-            }
-            try {
-                Thread.sleep(10);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-        t.interrupt();
-    }
 
     /** The modes the browser may choose (spec 097): not auto, which the terminal confirms first. */
     static final List<String> BROWSER_MODES = List.of("ask", "accept-edits", "plan", "auto");
@@ -1339,255 +928,6 @@ final class Tui {
     static final List<String> TODO_ACTIONS = List.of("add", "done", "remove");
 
 
-    /**
-     * {@code /follow [NAME]} (spec 030): shows a running background subagent's reply, steps and diffs as
-     * they happen, until Esc or until it ends. The subagent keeps running either way.
-     */
-    private void follow(Session session, String arg) {
-        List<String> running = session.runningSubagents();
-        String name = arg.isEmpty() && running.size() == 1 ? running.getFirst() : arg;
-        if (name.isEmpty()) {
-            out.println(running.isEmpty() ? "No background subagent is running." : "Running: " + String.join(", ", running) + ". Use /follow NAME.");
-            return;
-        }
-        if (!running.contains(name)) {
-            boolean known = session.subagents().stream().anyMatch(a -> a.name().equals(name));
-            out.println(known ? name + " isn't running; /agents " + name + " shows its events."
-                    : "No subagent " + name + " in this session." + (running.isEmpty() ? "" : " Running: " + String.join(", ", running) + "."));
-            return;
-        }
-        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
-        String task = a.task().strip().replaceAll("\\s+", " ");
-        boolean keys = !terminal.getType().startsWith("dumb");
-        out.println("Following " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ", " + a.steps() + " steps so far)."
-                + (keys ? " Esc stops following; " + name + " keeps running." : ""));
-        out.flush();
-        java.util.concurrent.CountDownLatch esc = new java.util.concurrent.CountDownLatch(1);
-        Attributes saved = null;
-        EscWatcher w = null;
-        if (keys) {
-            saved = terminal.getAttributes();
-            Attributes r = new Attributes(saved);
-            r.setLocalFlag(Attributes.LocalFlag.ICANON, false);
-            r.setLocalFlag(Attributes.LocalFlag.ECHO, false);
-            r.setControlChar(Attributes.ControlChar.VMIN, 0);
-            r.setControlChar(Attributes.ControlChar.VTIME, 1);
-            terminal.setAttributes(r);
-            w = new EscWatcher(terminal.reader(), esc::countDown);
-        }
-        styler.reset();
-        following = name;
-        boolean stopped = false;
-        try {
-            while (session.runningSubagents().contains(name)) {
-                if (esc.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    stopped = true;
-                    break;
-                }
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } finally {
-            synchronized (this) {
-                following = null;
-                flushPending();
-                closeThinking();
-            }
-            if (w != null) {
-                w.close();
-                terminal.setAttributes(saved);
-            }
-        }
-        out.println();
-        out.println(stopped ? "Stopped following " + name + "; it keeps running (/follow " + name + " to watch again)."
-                : name + " has ended; /agents " + name + " shows its events.");
-    }
-
-    /**
-     * {@code /answer [NAME]} (spec 054): asks a background subagent's held question here, the oldest first, and leaves the
-     * user in the main chat. The subagent asks on its own thread; this one waits for the answer.
-     */
-    private void answer(Session session, String name) {
-        List<String> held = prompter().holding() ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
-        if (held.isEmpty()) {
-            out.println("No question is waiting for an answer.");
-            return;
-        }
-        String n = name.isEmpty() ? held.getFirst() : name;
-        if (!held.contains(n)) {
-            out.println(n + " isn't waiting for an answer. Waiting: " + String.join(", ", held) + ".");
-            return;
-        }
-        out.println(n.equals("main") ? "The main agent asks:" : n + " asks:");
-        out.flush();
-        // As while /switch watches a subagent: the terminal in raw mode, so the question's prompt and the status line
-        // are drawn as in a turn.
-        boolean keys = !terminal.getType().startsWith("dumb");
-        Attributes saved = null;
-        EscWatcher w = null;
-        if (keys) {
-            saved = terminal.getAttributes();
-            Attributes r = new Attributes(saved);
-            r.setLocalFlag(Attributes.LocalFlag.ICANON, false);
-            r.setLocalFlag(Attributes.LocalFlag.ECHO, false);
-            r.setControlChar(Attributes.ControlChar.VMIN, 0);
-            r.setControlChar(Attributes.ControlChar.VTIME, 1);
-            terminal.setAttributes(r);
-            w = new EscWatcher(terminal.reader(), () -> {});
-            prompter().watcher = w;
-        }
-        prompter().enter();
-        try {
-            if (n.equals("main")) {
-                prompter().answerHeld();
-            } else {
-                session.answer(n);
-            }
-        } finally {
-            prompter().leave();
-            synchronized (this) {
-                flushPending();
-            }
-            if (w != null) {
-                prompter().watcher = null;
-                w.close();
-                terminal.setAttributes(saved);
-            }
-        }
-        List<String> more = prompter().holding() ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
-        // The main agent's own question never left the main chat (release test finding F-07): only what still waits.
-        String waiting = more.isEmpty() ? "" : "Still waiting: " + String.join(", ", more) + " (/answer).";
-        if (!n.equals("main")) {
-            out.println(waiting.isEmpty() ? "Back to the main chat." : "Back to the main chat. " + waiting);
-        } else if (!waiting.isEmpty()) {
-            out.println(waiting);
-        }
-        out.flush();
-    }
-
-    /**
-     * {@code /switch NAME} (spec 032): the prompt talks to that subagent. Its output shows like the main
-     * loop's and its questions are asked, not denied. A running subagent is watched until its turn ends;
-     * Esc stops that turn. {@code /switch main} goes back.
-     */
-    private void switchTo(Session session, String name) {
-        if (name.isEmpty()) {
-            out.println("Usage: /switch NAME or /switch main. " + (talking == null ? "Talking to the main agent." : "Talking to " + talking + "."));
-            return;
-        }
-        if (name.equals("main")) {
-            if (talking != null) {
-                out.println("Back to the main agent; " + talking + " keeps its conversation (/switch " + talking + " to go on).");
-            }
-            talking = null;
-            following = null;
-            session.attend(null);
-            showAgent("main");
-            return;
-        }
-        if (!session.subagentOpen(name)) {
-            boolean known = session.subagents().stream().anyMatch(a -> a.name().equals(name));
-            out.println(known ? name + " is closed (its sandbox was freed); start a new subagent instead."
-                    : "No subagent " + name + " in this session." + (session.subagents().isEmpty() ? ""
-                            : " Subagents: " + String.join(", ", session.subagents().stream().map(Session.Subagent::name).toList()) + "."));
-            return;
-        }
-        talking = name;
-        following = name;
-        showAgent(name);
-        boolean running = session.runningSubagents().contains(name);
-        if (running) {
-            // A held question (spec 033) is asked as soon as attend() wakes it, so the prompter must be ready first;
-            // watch() leaves it.
-            prompter().enter();
-        }
-        session.attend(name);
-        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
-        String task = a.task().strip().replaceAll("\\s+", " ");
-        out.println("Talking to " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + "). Your messages go to it and its "
-                + "questions come to you; /switch main goes back.");
-        if (running) {
-            out.println(name + " is running; you can type when its turn ends" + (terminal.getType().startsWith("dumb") ? "." : " (Esc stops it)."));
-            out.flush();
-            watch(session, name, () -> session.interruptSubagent(name));
-        } else if (!a.status().equals("running")) {
-            raw.println(styler.dim("Its last reply ended with: " + a.status()));
-        }
-        out.flush();
-    }
-
-    /** One message to the subagent the user switched to, with Esc and approvals as in a main turn. */
-    private TurnResult talkTurn(Session session, String text) {
-        String name = talking;
-        boolean keys = !terminal.getType().startsWith("dumb");
-        Attributes saved = null;
-        EscWatcher w = null;
-        if (keys) {
-            saved = terminal.getAttributes();
-            Attributes a = new Attributes(saved);
-            a.setLocalFlag(Attributes.LocalFlag.ICANON, false);
-            a.setLocalFlag(Attributes.LocalFlag.ECHO, false);
-            a.setControlChar(Attributes.ControlChar.VMIN, 0);
-            a.setControlChar(Attributes.ControlChar.VTIME, 1);
-            terminal.setAttributes(a);
-            w = new EscWatcher(terminal.reader(), () -> session.interruptSubagent(name));
-            prompter().watcher = w;
-        }
-        styler.reset();
-        prompter().enter();
-        try {
-            // Its reply streams through the followed-agent events, so the callback prints nothing.
-            return session.talk(name, text, d -> {});
-        } catch (IllegalArgumentException e) {
-            return new TurnResult("", "error", 0, e.getMessage());
-        } finally {
-            prompter().leave();
-            synchronized (this) {
-                flushPending();
-            }
-            if (w != null) {
-                prompter().watcher = null;
-                w.close();
-                terminal.setAttributes(saved);
-            }
-        }
-    }
-
-    /** Waits, in raw mode with Esc watched, until the subagent's current turn ends; questions are asked meanwhile. */
-    private void watch(Session session, String name, Runnable onEsc) {
-        boolean keys = !terminal.getType().startsWith("dumb");
-        Attributes saved = null;
-        EscWatcher w = null;
-        if (keys) {
-            saved = terminal.getAttributes();
-            Attributes r = new Attributes(saved);
-            r.setLocalFlag(Attributes.LocalFlag.ICANON, false);
-            r.setLocalFlag(Attributes.LocalFlag.ECHO, false);
-            r.setControlChar(Attributes.ControlChar.VMIN, 0);
-            r.setControlChar(Attributes.ControlChar.VTIME, 1);
-            terminal.setAttributes(r);
-            w = new EscWatcher(terminal.reader(), onEsc);
-            prompter().watcher = w;
-        }
-        try {
-            while (session.runningSubagents().contains(name)) {
-                Thread.sleep(100);
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } finally {
-            // switchTo() entered.
-            prompter().leave();
-            synchronized (this) {
-                flushPending();
-            }
-            if (w != null) {
-                prompter().watcher = null;
-                w.close();
-                terminal.setAttributes(saved);
-            }
-        }
-    }
 
     /** The last reply's Markdown, for {@code /copy} (spec 068). */
     volatile String lastReply;
@@ -1611,6 +951,11 @@ final class Tui {
 
     static boolean streamed(Event e) {
         return EventPrinter.streamed(e);
+    }
+
+    /** The session viewer {@code /view} started, or null. Package-private for tests. */
+    dev.jharness.web.SessionViewer viewer() {
+        return router.viewer();
     }
 
     Terminal terminal() {

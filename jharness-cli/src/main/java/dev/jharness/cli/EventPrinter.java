@@ -316,7 +316,7 @@ final class EventPrinter {
             case "subagent.started" -> {
                 tui.background.add(e.agent());
                 if (e.body().path("by").asText().equals("user")) {
-                    tui.userStarted.add(e.agent());
+                    tui.router.userStarted.add(e.agent());
                 }
                 String task = e.body().get("task").asText().strip().replaceAll("\\s+", " ");
                 String agent = e.body().get("customAgent").asText();
@@ -327,7 +327,7 @@ final class EventPrinter {
                 String stop = e.body().get("stopReason").asText();
                 String t = "▸ " + who + stop + " after " + e.body().get("steps").asInt() + " steps (/agents " + e.agent() + " shows its events)";
                 String head = stop.equals("done") ? tui.styler.step(t) : tui.styler.error(t);
-                yield tui.userStarted.remove(e.agent()) ? head + "\n" + tui.userReply(e.agent()) : head;
+                yield tui.router.userStarted.remove(e.agent()) ? head + "\n" + tui.router.userReply(e.agent()) : head;
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
             case "subagent.continued" -> {
