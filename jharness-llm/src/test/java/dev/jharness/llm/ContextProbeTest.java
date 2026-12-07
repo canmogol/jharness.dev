@@ -24,7 +24,7 @@ import dev.jharness.events.Origin;
 class ContextProbeTest {
 
     HttpServer server;
-    final List<String> asked = new ArrayList<>();
+    final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
     final HttpClient http = HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build();
 
     @BeforeEach
