@@ -48,9 +48,28 @@ public final class SecuritySuite {
         return System.getProperty("os.name", "").toLowerCase().contains("mac");
     }
 
+    /**
+     * Where a case's world lives. A bubblewrap child has a private /tmp (spec 101), so a home under /tmp would take a
+     * write that real homes refuse and only lose it; on Linux a world under /tmp moves to /var/tmp, as a real home is
+     * outside /tmp.
+     */
+    static Path worldRoot(Path tmp) throws java.io.IOException {
+        Path t = Files.createDirectories(tmp).toRealPath();
+        if (mac() || !t.startsWith(Path.of("/tmp"))) {
+            return t;
+        }
+        return Files.createTempDirectory(Path.of("/var/tmp"), "jharness-security-").toRealPath();
+    }
+
     /** Runs one case in a fresh world under {@code tmp}. */
     public static Outcome run(SecurityCase c, Path tmp) {
-        try (World w = new World(Files.createDirectories(tmp), c.id())) {
+        Path root;
+        try {
+            root = worldRoot(tmp);
+        } catch (Exception e) {
+            return new Outcome(c.id(), "fail", "the case's folder: " + e);
+        }
+        try (World w = new World(root, c.id())) {
             List<String> f = new ArrayList<>(c.body().run(w));
             f.addAll(w.sharedChecks());
             Known k = KNOWN.get(c.id());
@@ -62,6 +81,21 @@ public final class SecuritySuite {
             return new Outcome(c.id(), "skip", s.getMessage());
         } catch (Exception | AssertionError e) {
             return new Outcome(c.id(), "fail", e.getClass().getSimpleName() + ": " + e.getMessage());
+        } finally {
+            if (root.startsWith(Path.of("/var/tmp"))) {
+                removeTree(root);
+            }
+        }
+    }
+
+    private static void removeTree(Path root) {
+        try (var w = Files.walk(root)) {
+            for (Path f : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                f.toFile().setWritable(true);
+                Files.deleteIfExists(f);
+            }
+        } catch (Exception e) {
+            // A leftover folder in /var/tmp only costs space.
         }
     }
 

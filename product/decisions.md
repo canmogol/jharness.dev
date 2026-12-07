@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ---
 
@@ -58,7 +58,7 @@ Last updated: 2026-12-06
 | D-045 | The P1 gate passes on a local model; the live Claude run moves to the v0.1 release checks | Accepted |
 | D-046 | Streamed deltas stay off the session log; `model.completed` carries the reply and the thinking text, which is never run or sent back | Accepted |
 | D-047 | Phase 2 order: proxy and rules, then the OS sandbox, then build tools; in-house proxy in `jharness-net`; "always" network answers go to the project rules file | Accepted |
-| D-048 | Every child process runs in an OS sandbox (Seatbelt; bubblewrap on Linux): writes only to the workspace and a private temp folder, credential folders hidden, no network until spec 013; no sandbox, no process | Accepted |
+| D-048 | Every child process runs in an OS sandbox (Seatbelt; bubblewrap on Linux): writes only to the workspace and a private temp folder, credential folders hidden, no network until spec 013; no sandbox, no process | Accepted; amended by D-134 (a private `/tmp` on Linux; the user's temp folder on macOS for `userTemp` operations) |
 | D-049 | Build tools: typed Maven, Gradle and npm operations in trusted projects; network only to the proxy port (Seatbelt rule on macOS, an in-binary bridge over a Unix socket on Linux); writes to their caches only | Accepted |
 | D-050 | Gradle on macOS may use any loopback port, for its daemon, and so can also accept LAN connections: a recorded exception to Article V | Accepted; amended by D-066 (`loopback` in a user-folder definition) |
 | D-051 | Shift+Enter for a new line through xterm `modifyOtherKeys` (on only while the prompt reads); `agent.maxSteps` 100 by default, at most 500 | Accepted |
@@ -144,6 +144,7 @@ Last updated: 2026-12-06
 | D-131 | The control link gets panels for agents, todos and background processes, a model list, and Last diff, Undo turn, Compact and Clear, through one `POST /control/act` with D-130's checks; undo is never forced; model, compact and clear wait for the turn | Accepted |
 | D-132 | The control link also talks to subagents, answers their held questions, runs `/c-` commands, rewinds (never forced) and turns on auto mode after a confirmation; the state never waits for a running turn. Amends D-130 and D-131 | Accepted |
 | D-133 | Remote access to the browser view through Tailscale Serve: the viewer stays on `127.0.0.1`, answers the host names in the user's `web.hosts` at their `https` origin, and pairs a device with a one-time code (QR) that gives a cookie for the control page. Amends D-083 | Accepted |
+| D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 
 ---
 
@@ -2373,6 +2374,22 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-134 — Native builds in the sandbox
+
+**Decision.** Spec 101. Amends D-048 (where children may write).
+
+- **Linux.** Every bubblewrap child gets a private, empty `/tmp`, mounted before the binds that put the workspace, the session's temp folder, the caches and the served port's folder back. With network, the proxy socket's folder, which holds Maven's proxy settings (D-049), is bound read-only. The folder of a program under `/tmp`, and existing `/tmp` paths its arguments name (a folder `rg` searches), are bound read-only. The sandbox probe checks a refused write to the workspace's `.jharness/`, since a write in `/tmp` now succeeds and vanishes.
+- **macOS.** An operation that sets `"userTemp": true` may also write the user's temp folder (`/var/folders/…/T`, from `java.io.tmpdir`). Only the user's own and the shipped tool files can set it (D-066). The folder is never `/`, the home, the workspace or a folder holding them. Linux ignores the key.
+- **Shipped.** Maven `native` (`-Pnative package`) and Gradle `nativeCompile`, both with `userTemp`. `process.started` carries `userTemp: true`.
+
+**Why.** "I think an agent cannot native build a java project, right?" (user, 2026-12-06). `native-image` writes its temp folders in the system temp folder whatever `TMPDIR` says, so the build failed in the sandbox on both systems. A private `/tmp` fixes Linux and also hides the host's `/tmp`, where other programs keep sockets and files, from builds. On macOS the C compiler `native-image` runs writes there too, so only the whole folder works; that folder holds other programs' temporary files, so only operations that need it get it.
+
+**Rejected.** The whole user temp folder for every build on macOS (wider than needed). Only the `driverRoot-*` and `SVM-*` prefixes (the C compiler still fails). Native builds outside the sandbox (Article VII).
+
+**Source.** User, 2026-12-07 ("write spec 101: do the Linux as you suggested. For the macOS, let only tools that opt in, such as a native-build operation, write to your per-user temp folder"). Specifying 101-native-builds. Follows D-048, D-049, D-066.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2523,6 +2540,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q142 | Which TUI commands does the browser get next? | Panels for agents, todos and processes, the model list, and Last diff, Undo turn, Compact and Clear, through one action endpoint; subagent chat, `/rewind` and custom commands stay in the terminal | Spec A left the other commands for spec B | D-131 |
 | Q143 | Can the browser do what was still terminal-only: subagents, `/answer`, `/rewind`, `/c-` commands, auto mode? | Yes: held subagent questions answered in the page, a "to" list, a Commands panel, rewind and auto after a confirmation; terminal and setup commands stay in the terminal | Spec 098 left them out | D-132 |
 | Q144 | How is the browser view reached from a phone? | Tailscale Serve to the loopback viewer at a per-project path, with the host names in the user's settings and a one-time QR pairing code that gives a cookie for the control page | SSH port forwards were the only way | D-133 |
+| Q145 | Can the agent build a native executable through JHarness? | Yes: a private `/tmp` on Linux, and on macOS the user's temp folder for operations that opt in with `userTemp`; Maven `native` and Gradle `nativeCompile` ship | `native-image` failed in the sandbox on both systems | D-134 |
 
 ---
 

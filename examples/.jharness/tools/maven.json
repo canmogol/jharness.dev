@@ -14,6 +14,7 @@
     "package": { "args": ["{module}", "{skipTests}", "{profiles}", "{threads}", "package"] },
     "install": { "args": ["{module}", "{tests}", "{skipTests}", "{profiles}", "{threads}", "install"] },
     "clean":   { "args": ["{module}", "clean"] },
+    "native":  { "args": ["{module}", "{skipTests}", "{profiles}", "{threads}", "-Pnative", "package"], "userTemp": true },
     "spring-boot:run": { "args": ["{profiles}", "-Dspring-boot.run.arguments=--server.port={port}", "spring-boot:run"], "serves": "port" },
     "quarkus:dev":     { "args": ["{profiles}", "-Dquarkus.http.port={port}", "quarkus:dev"], "serves": "port" }
   },

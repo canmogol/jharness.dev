@@ -208,7 +208,7 @@ Top-level keys:
 | `loopback` | `"macos"`: allow loopback on macOS (Gradle's daemon). Your files only |
 | `args` | Fixed arguments before every operation's |
 | `offline` | `{"args": [...], "env": {...}}` used in offline mode |
-| `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments. `"serves": PORT` (1024–65535; your files only) makes a background run reachable at `http://localhost:PORT` (D-126). `"serves": "FIELD"` names an integer field instead: its `min`–`max` (within 1024–65535) are the ports allowed, it needs a `default` or `required`, and the operation's args must use `{FIELD}` (D-129) |
+| `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments. `"serves": PORT` (1024–65535; your files only) makes a background run reachable at `http://localhost:PORT` (D-126). `"serves": "FIELD"` names an integer field instead: its `min`–`max` (within 1024–65535) are the ports allowed, it needs a `default` or `required`, and the operation's args must use `{FIELD}` (D-129). `"userTemp": true` (your files only) lets it also write your temp folder on macOS, as `native-image` needs; Linux gives every build a private `/tmp` anyway (D-134) |
 | `fields` | Field name to its type and arguments (below) |
 | `conflicts` | Lists of fields that can't be used together, such as `[["tests", "skipTests"]]` |
 | `disabled` | true hides a shipped tool; only `description` may stand beside it |

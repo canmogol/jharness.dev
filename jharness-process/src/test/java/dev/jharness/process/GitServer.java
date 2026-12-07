@@ -113,7 +113,14 @@ final class GitServer implements AutoCloseable {
 
     /** The test-only config that makes git trust the self-signed certificate. */
     List<Map.Entry<String, String>> caConfig() {
-        return List.of(Map.entry("http.sslCAInfo", ca.toString()));
+        // Next to the proxy socket, which the sandbox binds read-only; a bubblewrap child doesn't see the host's /tmp (spec 101).
+        Path visible = sessionDir.resolve("ca.pem");
+        try {
+            Files.copy(ca, visible, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return List.of(Map.entry("http.sslCAInfo", visible.toString()));
     }
 
     /** {@code git log --oneline} of the served repository. */

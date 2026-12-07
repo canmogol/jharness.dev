@@ -133,6 +133,7 @@ public final class ToolDefinition {
     private final Map<String, List<String>> operations;
     private final Map<String, Integer> serves;
     private final Map<String, String> servesField;
+    private final Set<String> userTemp;
     private final Map<String, Field> fields;
     private final List<List<String>> conflicts;
 
@@ -156,6 +157,7 @@ public final class ToolDefinition {
         this.operations = Collections.unmodifiableMap(b.operations);
         this.serves = Collections.unmodifiableMap(b.serves);
         this.servesField = Collections.unmodifiableMap(b.servesField);
+        this.userTemp = Set.copyOf(b.userTemp);
         this.fields = Collections.unmodifiableMap(b.fields);
         this.conflicts = List.copyOf(b.conflicts);
     }
@@ -180,6 +182,7 @@ public final class ToolDefinition {
         Map<String, List<String>> operations = new LinkedHashMap<>();
         Map<String, Integer> serves = new LinkedHashMap<>();
         Map<String, String> servesField = new LinkedHashMap<>();
+        Set<String> userTemp = new LinkedHashSet<>();
         Map<String, Field> fields = new LinkedHashMap<>();
         List<List<String>> conflicts = new ArrayList<>();
     }
@@ -358,8 +361,19 @@ public final class ToolDefinition {
             }
             for (var k = e.getValue().fieldNames(); k.hasNext(); ) {
                 String key = k.next();
-                if (!key.equals("args") && !key.equals("serves")) {
-                    throw new DefinitionException(at + "." + key + " is not a known key (known: args, serves)");
+                if (!key.equals("args") && !key.equals("serves") && !key.equals("userTemp")) {
+                    throw new DefinitionException(at + "." + key + " is not a known key (known: args, serves, userTemp)");
+                }
+            }
+            JsonNode ut = e.getValue().get("userTemp");
+            if (ut != null) {
+                // Spec 101, D-134: on macOS the run may also write the user's temp folder, as native-image needs.
+                userOnly(source, "userTemp", at);
+                if (!ut.isBoolean()) {
+                    throw new DefinitionException(at + ".userTemp must be true or false");
+                }
+                if (ut.asBoolean()) {
+                    b.userTemp.add(op);
                 }
             }
             JsonNode sv = e.getValue().get("serves");
@@ -759,6 +773,10 @@ public final class ToolDefinition {
                 }
             }
         }
+        if (!userTemp.isEmpty()) {
+            var ut = o.putArray("userTemp");
+            operations.keySet().stream().filter(userTemp::contains).forEach(ut::add);
+        }
         return o;
     }
 
@@ -809,6 +827,11 @@ public final class ToolDefinition {
     /** Writable folders relative to the home. */
     public List<String> writable() {
         return writable;
+    }
+
+    /** Spec 101: whether {@code op} may write the user's temp folder on macOS. */
+    public boolean userTemp(String op) {
+        return userTemp.contains(op);
     }
 
     /** Spec 093: the fixed port {@code op} serves when it runs in the background, or null. */
