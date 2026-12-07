@@ -42,6 +42,9 @@ Each machine has what users bring and JHarness doesn't install:
 Rules:
 - Never test in the developer's home folder or with their `~/.jharness`.
 - A model key is used only if one is provided for the run. Export it in the test shell; never write it to a file, print it or put it in a finding. Without a key, use a local OpenAI-compatible model if one is reachable, or `--replay`; the findings say which.
+  - `--replay FILE` (for tests; not in `--help`) answers each model call with the next line of `FILE`, a JSON object:
+    `{"reply": "..."}` is the model's reply, with any `js` blocks the agent should run, and `{"error": "..."}` a failed call.
+    When the lines run out, the turn ends with an error.
 - Nothing is posted anywhere: no issues, comments or messages.
 
 ## 3. On each machine
@@ -53,11 +56,12 @@ Record the OS version, the architecture and the time. Then:
    JHARNESS_DOWNLOAD_BASE="file://$PWD/candidate" sh candidate/install.sh
    ```
    - Follow what it prints, such as the `PATH` hint.
-   - `jharness --version` matches the release notes.
+   - `jharness --version` matches the release notes. A dry run from a feature branch reports `X.Y.Z-SNAPSHOT`; a
+     release candidate, built on the release branch after `scripts/set-version.sh`, reports the release's version.
    - Change one byte of an archive: the install refuses it. Then restore the archive.
 2. **First run** in a new git project, with an empty home:
    - the trust question, the banner, `/help`, `jharness --help` and each subcommand's `--help`;
-   - quitting with `/exit`, Ctrl-D and Ctrl-C.
+   - quitting with `/exit` and Ctrl-D; Ctrl-C at an empty prompt clears it and says how to quit.
 3. **Scripted checks**, from a checkout of the commit in `candidate/CANDIDATE` (for the scripts only), against the installed binary:
    ```sh
    scripts/p3-gate.sh "$(command -v jharness)"

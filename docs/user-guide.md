@@ -57,6 +57,8 @@ To build from source instead, see the README.
 
 ## Models and keys
 
+Set up a model before the first run: without one, `jharness` answers the trust question and then stops with `no model selected`.
+
 Model profiles go in `~/.jharness/settings.json`. `model` names the default; `--model NAME` or `/model NAME` picks another.
 
 ```json
@@ -82,7 +84,7 @@ Model profiles go in `~/.jharness/settings.json`. `model` names the default; `--
 
 Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does](../README.md#what-it-does) lists every command and option; `jharness --help` and `jharness COMMAND --help` show them with their actions, and `/help` lists the commands in the terminal UI.
 
-- **Typing.** Enter sends; Shift+Enter, Alt+Enter or Ctrl-J starts a new line. `/` and Tab list the commands; after a command and a space, Tab lists its choices: event levels, profiles, subagent names, turns, `/network` subcommands and hosts. Tab offers only what starts with the text typed. `/quit`, `/q` and Ctrl-D leave. Alt+Backspace (Option+Backspace on a Mac with Option as Meta) deletes a word and stops at `/`: on `/mode ask` it takes `ask`, then `mode`, then `/`, and a path goes one folder at a time. Ctrl-W deletes back to a space.
+- **Typing.** Enter sends; Shift+Enter, Alt+Enter or Ctrl-J starts a new line. `/` and Tab list the commands; after a command and a space, Tab lists its choices: event levels, profiles, subagent names, turns, `/network` subcommands and hosts. Tab offers only what starts with the text typed. `/quit`, `/q` and Ctrl-D leave. Ctrl-C clears the line, as in a shell; at an empty prompt it says how to quit. Alt+Backspace (Option+Backspace on a Mac with Option as Meta) deletes a word and stops at `/`: on `/mode ask` it takes `ask`, then `mode`, then `/`, and a path goes one folder at a time. Ctrl-W deletes back to a space.
 - **Attaching files.** `@` and a path attaches a file or folder: `Why does @src/main/java/App.java fail?` Tab completes the path, and `@"a file.txt"` takes spaces. The contents, or the folder's listing, go with the prompt, and `▸ attached src/main/java/App.java (2,310 characters)` says so. The deny list applies. Big files are cut at 50,000 characters, and one prompt attaches at most a quarter of the context window.
 - **The prompt stays live.** The agent's reply prints above the line you're typing, a whole line at a time. A message sent during a turn is queued (`▸ queued: …`) and goes when the turn ends. Esc stops the turn.
 - **Questions.** When the agent you're talking to needs your approval, the question takes the prompt at once; what you were typing comes back after you answer. Nothing else prints between a question and its answer, and answers such as `y` stay out of the prompt's history. A question from an agent you aren't talking to waits, and `/answer` asks it. While any wait, a row above the status line says how many and who asks: `? 2 waiting: sub-2 (write a.txt (5 bytes)) · main (git commit)  /answer NAME`. A dumb terminal prints a line `▸ [sub-2] is waiting for you: …` instead.
