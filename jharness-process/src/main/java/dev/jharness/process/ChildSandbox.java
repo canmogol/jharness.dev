@@ -314,7 +314,9 @@ public final class ChildSandbox {
                 out.add("--");
             }
             case BUBBLEWRAP -> {
-                out.addAll(bubblewrapArgs(policy, cwd, real, route, namedUnderTmp(argv)));
+                Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
+                        real.serveSocket(), real.userTemp());
+                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv)));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
@@ -431,13 +433,29 @@ public final class ChildSandbox {
             if (!Files.exists(p)) {
                 continue;
             }
-            Path r = realOrAbsolute(p);
-            Path named = i == 0 ? r.getParent() : r;
-            if (named != null && named.startsWith(TMP) && !named.equals(TMP)) {
-                out.add(named);
+            // Both the path as given, which may pass through a link under /tmp, and where it really is.
+            for (Path q : List.of(p.toAbsolutePath().normalize(), realOrAbsolute(p))) {
+                Path named = i == 0 ? q.getParent() : q;
+                if (named != null && named.startsWith(TMP) && !named.equals(TMP)) {
+                    out.add(named);
+                }
             }
         }
         return List.copyOf(out);
+    }
+
+    /** A writable folder given through a link under /tmp is also bound where it was given, or that path leads nowhere. */
+    static List<Path> writableAsGiven(List<Path> writable) {
+        List<Path> out = new ArrayList<>();
+        for (Path w : writable) {
+            Path given = w.toAbsolutePath().normalize();
+            Path real = realOrAbsolute(w);
+            out.add(real);
+            if (!given.equals(real) && given.startsWith(TMP) && Files.isDirectory(w)) {
+                out.add(given);
+            }
+        }
+        return out;
     }
 
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named) {

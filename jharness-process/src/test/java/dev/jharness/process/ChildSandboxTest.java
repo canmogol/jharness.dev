@@ -188,6 +188,27 @@ class ChildSandboxTest {
         assertEquals("HOST-TMP\n", Files.readString(hostFile));
     }
 
+    /**
+     * Spec 101 AC-01, regression (CI's local reviewer): a path given through a link under /tmp, as a symlinked model
+     * folder in a test home is, still leads to its file; a writable folder given that way stays writable.
+     */
+    @Test
+    void pathsGivenThroughALinkUnderTmpStillWork() throws Exception {
+        ChildSandbox s = sandbox();
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        Path models = Files.createDirectories(base.resolve("models"));
+        Files.writeString(models.resolve("weights.bin"), "WEIGHTS\n");
+        Path kernels = Files.createDirectories(base.resolve("kernels"));
+        Path link = Files.createSymbolicLink(tmp.resolve("models-link"), models);
+        Path kLink = Files.createSymbolicLink(tmp.resolve("kernels-link"), kernels);
+        ProcessResult r = new ProcessRunner(new EventBus("s-link"), () -> Origin.main(1), 30_000, s).run(
+                script("cat \"$1\" && echo k > \"$2/k.txt\" && echo kernel-written"),
+                List.of(link.resolve("weights.bin").toString(), kLink.toString()), ws, Duration.ofSeconds(20), Map.of(),
+                new ChildSandbox.Grants(List.of(kLink), false));
+        assertTrue(r.output().contains("WEIGHTS") && r.output().contains("kernel-written"), r.output());
+        assertEquals("k\n", Files.readString(kernels.resolve("k.txt")));
+    }
+
     /** Spec 101 AC-01: the program's folder and existing argument paths under /tmp, never /tmp itself or missing ones. */
     @Test
     void pathsNamedUnderTmpAreBoundReadOnlyBeforeTheWorkspace() throws Exception {
