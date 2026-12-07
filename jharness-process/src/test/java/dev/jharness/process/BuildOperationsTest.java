@@ -231,6 +231,9 @@ class BuildOperationsTest {
         assertTrue(hint.contains("the OS sandbox lets go write only to the workspace (except .jharness/), a private temp folder ($TMPDIR), "
                 + "~/go/pkg, ~/.cache/go-build"), hint);
         assertTrue(hint.contains("jharness tools show go") && hint.contains("jharness tools reset go"), hint);
+        // Release test finding F-12: Gradle reports a refused write as "Failed to create directory", with no OS error text.
+        assertTrue(g.toJson("go", new ProcessResult(1, "java.io.UncheckedIOException: Failed to create directory '/Users/u/.gradle/workers'\n",
+                false, "", false, false, 5)).contains("\"hint\""), "Gradle's refused write");
         assertTrue(g.toJson("go", new ProcessResult(1, "x.go:3: undefined: y\n", false, "", false, false, 5)).indexOf("hint") < 0, "other failures");
         assertTrue(g.toJson("go", new ProcessResult(0, "read-only file system (in a test name)\n", false, "", false, false, 5)).indexOf("hint") < 0,
                 "success");

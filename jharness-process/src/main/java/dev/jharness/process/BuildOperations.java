@@ -646,9 +646,9 @@ public final class BuildOperations {
         return GitOperations.toJson(r);
     }
 
-    /** How a refused write reads in a tool's output: Linux's read-only binds, macOS's Seatbelt, or a plain mode bit. */
+    /** How a refused write reads in a tool's output: Linux's read-only binds, macOS's Seatbelt, a plain mode bit, or Gradle's own wording. */
     static final java.util.regex.Pattern WRITE_REFUSED = java.util.regex.Pattern.compile(
-            "read-only file system|operation not permitted|permission denied", java.util.regex.Pattern.CASE_INSENSITIVE);
+            "read-only file system|operation not permitted|permission denied|failed to create directory", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /**
      * The result {@code api.tool} returns (spec 060): with a {@code hint} when the run failed and its output looks like a

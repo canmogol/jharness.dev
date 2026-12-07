@@ -252,6 +252,32 @@ class BuildToolsTest {
     }
 
     /**
+     * Release test finding F-12 (spec 104): Gradle's {@code test} task runs tests in a worker process, and workers keep
+     * their folders in {@code ~/.gradle/workers}. A process-isolated work action starts the same kind of worker without
+     * downloading a test framework.
+     */
+    @Test
+    void gradleWorkerProcessesRunInTheSandbox() throws Exception {
+        Files.writeString(root.resolve("settings.gradle"), "rootProject.name = 't'\n");
+        Files.writeString(root.resolve("build.gradle"), """
+                import org.gradle.workers.WorkParameters
+                plugins { id 'base' }
+                abstract class Hello implements WorkAction<WorkParameters.None> {
+                    void execute() { println 'hello from a worker process' }
+                }
+                abstract class Work extends DefaultTask {
+                    @Inject abstract WorkerExecutor getWorkers()
+                    @TaskAction void go() { workers.processIsolation().submit(Hello) {} }
+                }
+                tasks.register('work', Work)
+                tasks.named('assemble') { dependsOn 'work' }
+                """);
+        ProcessResult r = run("gradle", "{\"op\":\"build\",\"timeoutMs\":300000}");
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("hello from a worker process"), r.output());
+    }
+
+    /**
      * Connects to the proxy from {@code npm_config_https_proxy}, tunnels to the stub with CONNECT and
      * reads its body ("proxied ok"), then tries the stub directly ("direct-failed ...").
      */

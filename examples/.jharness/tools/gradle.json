@@ -6,7 +6,7 @@
   "javaHome": true,
   "loopback": "macos",
   "writable": ["~/.gradle/caches", "~/.gradle/wrapper", "~/.gradle/native", "~/.gradle/jdks", "~/.gradle/daemon",
-    "~/.gradle/notifications", "~/.gradle/.tmp"],
+    "~/.gradle/notifications", "~/.gradle/workers", "~/.gradle/.tmp"],
   "args": ["--console=plain", "--no-daemon"],
   "offline": { "args": ["--offline"] },
   "operations": {
