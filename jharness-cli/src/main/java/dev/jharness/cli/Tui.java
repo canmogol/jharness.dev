@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
-
 import org.jline.keymap.KeyMap;
 import org.jline.reader.Binding;
 import org.jline.reader.EndOfFileException;
@@ -21,7 +20,6 @@ import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStyle;
 import org.jline.utils.Status;
-
 import dev.jharness.net.EgressProxy;
 import dev.jharness.net.NetworkRules;
 import dev.jharness.net.Rule;
@@ -34,6 +32,8 @@ import dev.jharness.config.ConfigException;
 import dev.jharness.config.ModelProfile;
 import dev.jharness.config.UiSettings;
 import dev.jharness.events.Event;
+
+
 
 /** The terminal UI (AC-03, AC-05): line editing and history, streamed replies, code steps, slash commands. */
 final class Tui {
@@ -105,13 +105,13 @@ final class Tui {
     static final String MODIFY_KEYS_OFF = "\u001b[>4m";
 
     private final Terminal terminal;
-    private final LineReader reader;
+    final LineReader reader;
     /**
      * Everything printed goes through {@code out}, which escapes control characters (spec 022). Only
      * {@link Styler} output, which escapes its own input, and fixed key-mode sequences use {@code raw}.
      */
-    private final PrintWriter out;
-    private final PrintWriter raw;
+    final PrintWriter out;
+    final PrintWriter raw;
     /** Under {@link #raw}: whole lines above the prompt while a turn runs in the background (spec 055). */
     private final AboveWriter above;
     /**
@@ -119,18 +119,19 @@ final class Tui {
      * {@link #worker} while the prompt reads.
      */
     private final boolean live;
-    private final Styler styler;
+    final Styler styler;
+    final EventPrinter printer = new EventPrinter(this);
     private final StringBuilder pending = new StringBuilder();
-    private TerminalPrompter prompter;
-    private String events = UiSettings.defaults().events();
-    private boolean showThinking;
-    private boolean thinkingOpen;
+    TerminalPrompter prompter;
+    String events = UiSettings.defaults().events();
+    boolean showThinking;
+    boolean thinkingOpen;
     private boolean debug;
     /** Background subagents, by name: only their start and end lines are shown (spec 027). */
-    private final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private Path logPath;
     /** The background subagent {@code /follow} shows, or null (spec 030). */
-    private volatile String following;
+    volatile String following;
     /** The subagent the prompt talks to after {@code /switch}, or null for the main agent (spec 032). */
     volatile String talking;
 
@@ -514,7 +515,7 @@ final class Tui {
     }
 
     /** Spec 069: true while Shift+Tab switches the mode; it prints its own line. */
-    private volatile boolean quietMode;
+    volatile boolean quietMode;
 
     /** Spec 067: reads an answer such as y or n, which stays out of the prompt's history. */
     private String answerLine(String prompt) {
@@ -744,7 +745,7 @@ final class Tui {
 
     /** The status line (spec 042); null on dumb terminals, when {@code ui.statusLine} is off, and in {@code -p}. */
     StatusLine statusLine;
-    private Status status;
+    Status status;
     private volatile List<AttributedString> statusLines = List.of();
 
     /** A status script's load failure, printed with the other start-up lines. */
@@ -1561,7 +1562,7 @@ final class Tui {
     }
 
     /** Ends the thinking text with a blank line before whatever comes next. */
-    private void closeThinking() {
+    void closeThinking() {
         if (thinkingOpen) {
             thinkingOpen = false;
             out.println();
@@ -1571,7 +1572,7 @@ final class Tui {
     }
 
     /** @return whether a partial line was printed */
-    private boolean flushPending() {
+    boolean flushPending() {
         if (!pending.isEmpty()) {
             raw.print(styler.line(pending.toString()));
             pending.setLength(0);
@@ -1772,7 +1773,7 @@ final class Tui {
     }
 
     /** Spec 072: a user-started subagent's reply, styled as a reply; it was never given to the main agent. */
-    private String userReply(String name) {
+    String userReply(String name) {
         Session s = current;
         String reply = s == null ? null : s.subagentReply(name);
         if (reply == null || reply.isBlank()) {
@@ -1792,7 +1793,7 @@ final class Tui {
     }
 
     /** Spec 072: the subagents the user started with {@code /a-NAME}, whose replies are shown when they finish. */
-    private final java.util.Set<String> userStarted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    final java.util.Set<String> userStarted = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** {@code /a-NAME TASK} (spec 072): starts a custom agent as a background subagent; its reply is shown here when it ends. */
     private void startAgent(Session session, String agent, String task) {
@@ -2097,7 +2098,7 @@ final class Tui {
             out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
         }
         int[] n = {1};
-        todoLines(items).forEach(l -> raw.println(String.format("%3d.", n[0]++) + l));
+        printer.todoLines(items).forEach(l -> raw.println(String.format("%3d.", n[0]++) + l));
         out.flush();
     }
 
@@ -2587,341 +2588,22 @@ final class Tui {
         }
     }
 
+
     /** Package-private for tests. Events come from any thread: background subagents run on their own (spec 027). */
     synchronized void onEvent(Event e) {
-        StatusLine sl = statusLine;
-        if (sl != null) {
-            sl.onEvent(e);
-        }
-        // The subagent being followed is shown like the main loop: its reply streams, then its steps (spec 030).
-        boolean followed = e.agent().equals(following);
-        if (!followed && !e.agent().equals("main") && (background.contains(e.agent())
-                || e.type().equals("subagent.started") && e.body().path("background").asBoolean(false))) {
-            backgroundEvent(e);
-            return;
-        }
-        if (followed && e.type().equals("model.delta")) {
-            closeThinking();
-            stream(e.body().get("text").asText());
-            return;
-        }
-        if (e.type().equals("model.thinking_delta")) {
-            if (showThinking) {
-                if (!thinkingOpen) {
-                    out.println();
-                    thinkingOpen = true;
-                }
-                raw.print(styler.thinking(e.body().get("text").asText()));
-                out.flush();
-            }
-            return;
-        }
-        closeThinking();
-        if (e.type().equals("model.delta")) {
-            return;
-        }
-        boolean flushed = flushPending();
-        boolean steps = !events.equals("none");
-        // A subagent's lines say whose they are (spec 026).
-        String who = e.agent().equals("main") ? "" : "[" + e.agent() + "] ";
-        switch (e.type()) {
-            case "subagent.started" -> {
-                if (steps) {
-                    String task = e.body().get("task").asText().strip().replaceAll("\\s+", " ");
-                    String agent = e.body().get("customAgent").asText();
-                    out.println();
-                    raw.println(styler.step("▸ " + who + "started" + (agent.equals("default") ? "" : " as " + agent) + ": "
-                            + (task.length() > 100 ? task.substring(0, 100) + "…" : task)));
-                }
-            }
-            case "subagent.continued" -> {
-                if (steps) {
-                    String msg = e.body().get("message").asText().strip().replaceAll("\\s+", " ");
-                    out.println();
-                    raw.println(styler.step(TerminalSafe.escape("▸ " + who + "continued: " + (msg.length() > 100 ? msg.substring(0, 100) + "…" : msg))));
-                }
-            }
-            case "subagent.completed" -> {
-                if (steps) {
-                    if (flushed) {
-                        out.println();
-                    }
-                    String stop = e.body().get("stopReason").asText();
-                    String text = "▸ " + who + stop + " after " + e.body().get("steps").asInt() + " steps";
-                    raw.println(stop.equals("done") ? styler.step(text) : styler.error(text));
-                }
-            }
-            case "subagent.waiting", "subagent.wait_ended" -> {
-                String text = waitingLine(e, who);
-                if (text != null) {
-                    raw.println(text);
-                }
-            }
-            case "question.waiting" -> {
-                // Spec 067: on the main chat the question shows at once; the notice is for when the prompt talks to a subagent.
-                if (talking != null && status == null) {
-                    raw.println(styler.error(TerminalSafe.escape("▸ the main agent is waiting for you: "
-                            + e.body().get("summary").asText() + " (/answer main to answer; Esc stops the turn)")));
-                }
-            }
-            case "question.wait_ended" -> {
-                if (e.body().get("outcome").asText().equals("stopped")) {
-                    raw.println(styler.error("▸ that question was denied"));
-                }
-            }
-            case "loop.nudged" -> {
-                // Spec 083: the reply's code didn't run; the model is asked once to send it in a js block.
-                if (steps) {
-                    out.println();
-                    raw.println(styler.dim(TerminalSafe.escape("▸ " + who + "that code didn't run (" + e.body().path("reason").asText()
-                            + "); asking for it in a js block")));
-                }
-            }
-            case "loop.code" -> {
-                if (steps) {
-                    out.println();
-                    raw.println(styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + e.body().get("lines").asInt() + " lines"));
-                }
-            }
-            case "folder.deleted" -> raw.println(styler.step(TerminalSafe.escape("▸ " + who + "deleted folder " + e.body().get("path").asText()
-                    + "/ (" + e.body().get("files").asInt() + (e.body().get("files").asInt() == 1 ? " file)" : " files)"))));
-            case "file.changed" -> {
-                String path = e.body().get("path").asText();
-                String diff = e.body().get("diff").asText();
-                TerminalPrompter p = prompter;
-                if (p != null && path.equals(p.shownPath)) {
-                    p.shownPath = null;
-                } else if (!diff.isEmpty()) {
-                    out.println();
-                    raw.print(styler.diff(diff));
-                }
-            }
-            case "loop.result" -> {
-                String status = e.body().get("status").asText();
-                String limit = e.body().has("limit") ? " (" + e.body().get("limit").asText() + ")" : "";
-                if (steps) {
-                    String text = "▸ " + who + "step " + e.body().get("step").asInt() + ": " + status + limit;
-                    raw.println(status.equals("ok") ? styler.step(text) : styler.error(text));
-                }
-                if (e.body().has("error")) {
-                    int line = e.body().path("line").asInt(0);
-                    raw.println(styler.error("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()));
-                }
-            }
-            case "process.started" -> {
-                // Spec 092: a background process; foreground runs show as their step.
-                if (steps && e.body().path("background").asBoolean(false)) {
-                    out.println();
-                    raw.println(styler.step(TerminalSafe.escape("▸ " + who + "started " + e.body().path("process").asText() + " in the background: "
-                            + e.body().path("executable").asText() + " " + String.join(" ", e.body().path("args").valueStream().map(com.fasterxml.jackson.databind.JsonNode::asText).toList())
-                            // Spec 093: where the user opens a server it serves.
-                            + (e.body().has("serves") ? " · open " + dev.jharness.process.BuildOperations.url(e.body().path("serves").asInt()) : ""))));
-                }
-            }
-            case "process.completed" -> {
-                if (e.body().has("process")) {
-                    String id = e.body().path("process").asText();
-                    out.println();
-                    String text = "▸ " + who + id + " (" + e.body().path("executable").asText() + ") "
-                            + (e.body().path("stopped").asBoolean(false) ? "stopped" : "ended with exit code " + e.body().path("exitCode").asInt());
-                    raw.println(e.body().path("stopped").asBoolean(false) || e.body().path("exitCode").asInt() == 0
-                            ? styler.step(TerminalSafe.escape(text)) : styler.error(TerminalSafe.escape(text)));
-                }
-            }
-            case "todo.updated" -> {
-                List<String[]> items = new java.util.ArrayList<>();
-                e.body().get("items").forEach(i -> items.add(new String[] {i.get("status").asText(), i.get("text").asText()}));
-                long done = items.stream().filter(i -> i[0].equals("done")).count();
-                out.println();
-                raw.println(styler.step("▸ " + who + "todos (" + done + "/" + items.size() + " done)"));
-                todoLines(items).forEach(l -> raw.println(l));
-            }
-            case "plan.proposed" -> {
-                out.println();
-                raw.println(styler.step("▸ Plan:"));
-                styler.reset();
-                for (String l : e.body().get("plan").asText().split("\n", -1)) {
-                    raw.println(styler.line(l));
-                }
-            }
-            case "permission.mode" -> {
-                // Spec 069: plan mode on and off has its own line (plan.mode).
-                String m = e.body().get("mode").asText();
-                if (!quietMode && !m.equals("plan") && !e.body().get("before").asText().equals("plan")) {
-                    raw.println(styler.dim("▸ mode " + m));
-                }
-            }
-            case "plan.mode" -> {
-                if (!quietMode) {
-                    raw.println(styler.dim("▸ plan mode " + (e.body().get("plan").asBoolean() ? "on" : "off")
-                            + (e.body().path("by").asText().equals("plan") ? ": the plan was approved" : "")));
-                }
-            }
-            case "hook.ran" -> {
-                String outcome = e.body().get("outcome").asText();
-                String hook = e.body().get("hook").asText();
-                String reason = e.body().path("reason").asText("");
-                switch (outcome) {
-                    case "block" -> raw.println(styler.error("▸ hook " + hook + " blocked a call: " + reason));
-                    case "continue" -> raw.println(styler.step("▸ hook " + hook + " asks to go on: " + reason));
-                    case "error" -> raw.println(styler.error("▸ hook " + hook + " failed in " + e.body().get("event").asText() + ": " + reason));
-                    default -> {
-                        // ok: only in the session log
-                    }
-                }
-            }
-            case "context.compacted" -> {
-                if (e.body().get("by").asText().equals("auto")) {
-                    raw.println(styler.dim(String.format("▸ %scontext compacted: about %,d → %,d tokens", who, e.body().get("tokensBefore").asInt(),
-                            e.body().get("tokensAfter").asInt())));
-                }
-            }
-            case "prompt.attached" -> {
-                List<String> parts = new java.util.ArrayList<>();
-                e.body().get("files").forEach(f -> parts.add(f.get("path").asText() + (f.get("folder").asBoolean() ? "/" : "")
-                        + (f.get("truncated").asBoolean() ? " (cut)" : "")));
-                if (!parts.isEmpty()) {
-                    raw.println(styler.dim(TerminalSafe.escape(String.format("▸ attached %s (%,d characters)", String.join(", ", parts),
-                            e.body().get("chars").asInt()))));
-                }
-                e.body().get("skipped").forEach(k -> raw.println(styler.error(TerminalSafe.escape("▸ not attached: @" + k.get("mention").asText()
-                        + ": " + k.get("reason").asText()))));
-            }
-            case "context.compact_failed" -> raw.println(styler.error("▸ " + who + "compaction failed: " + e.body().get("error").asText()));
-            case "review.verdict" -> {
-                if (e.body().get("outcome").asText().equals("deny")) {
-                    raw.println(styler.error(String.format("▸ reviewer refused %s (confidence %.2f)", e.body().get("api").asText(),
-                            e.body().get("confidence").asDouble())));
-                }
-            }
-            case "review.check" -> raw.println(styler.dim("▸ rule check " + e.body().get("check").asText() + " asks about "
-                    + e.body().get("api").asText()));
-            case "review.failed" -> raw.println(styler.error("▸ reviewer failed on " + e.body().get("api").asText() + ": "
-                    + e.body().get("error").asText() + (e.body().get("outcome").asText().equals("deny") ? "; refused" : "; asking you")));
-            case "model.retry" -> {
-                if (steps) {
-                    long s = (e.body().get("waitMs").asLong() + 999) / 1000;
-                    raw.println(styler.dim("▸ " + e.body().get("reason").asText() + " from " + e.body().get("provider").asText()
-                            + ", retrying in " + s + " s (attempt " + e.body().get("attempt").asInt() + " of "
-                            + e.body().get("attempts").asInt() + ")"));
-                }
-            }
-            default -> {
-                // Other events go to the session log only, unless all events are shown.
-            }
-        }
-        if (events.equals("all")) {
-            raw.println(shownEventLine(e));
-        }
-        out.flush();
+        printer.onEvent(e);
     }
 
-    /**
-     * One event as a line for {@code /events all}: its agent, type and body (spec 068). A response's thinking shows as its
-     * length; streamed chunks never get here.
-     */
     static String eventLine(Event e) {
-        return eventLine(e, false);
+        return EventPrinter.eventLine(e);
     }
 
-    /**
-     * Spec 073: with {@code color}, the agent is cyan, the type plain or red for a failure ({@link LogFormat#failed}), and the
-     * body dim; each part is escaped, so the line goes out raw. Without, the plain line, which the caller escapes.
-     */
     static String eventLine(Event e, boolean color) {
-        com.fasterxml.jackson.databind.JsonNode body = e.body();
-        if (e.type().equals("model.completed") && body.has("thinking")) {
-            var b = ((com.fasterxml.jackson.databind.node.ObjectNode) body).deepCopy();
-            b.remove("thinking");
-            b.remove("thinkingCut");
-            body = b;
-        }
-        if (!color) {
-            return "· [" + e.agent() + "] " + e.type() + " " + body;
-        }
-        String reset = "\u001b[0m";
-        String type = TerminalSafe.escape(e.type());
-        return "\u001b[2m·" + reset + " \u001b[36m[" + TerminalSafe.escape(e.agent()) + "]" + reset + " "
-                + (LogFormat.failed(e.type(), e.body()) ? "\u001b[31m" + type + reset : type) + " \u001b[2m" + TerminalSafe.escape(body.toString()) + reset;
+        return EventPrinter.eventLine(e, color);
     }
 
-    /** Spec 073: an event line for {@code /events all}, colored when the terminal has color. */
-    private String shownEventLine(Event e) {
-        return styler.color() ? eventLine(e, true) : styler.dim(eventLine(e));
-    }
-
-    /** Streamed chunks of a reply or of thinking (spec 068): never an event line. */
     static boolean streamed(Event e) {
-        return e.type().equals("model.delta") || e.type().equals("model.thinking_delta");
-    }
-
-    /** A todo list as lines: done, in progress and pending marks (spec 036). */
-    private List<String> todoLines(List<String[]> items) {
-        List<String> out = new java.util.ArrayList<>();
-        for (String[] i : items) {
-            String mark = switch (i[0]) {
-                case "done" -> "✓";
-                case "in_progress" -> "▸";
-                default -> "☐";
-            };
-            String line = "  " + mark + " " + i[1];
-            // Styler escapes what it styles (spec 022); the plain line is escaped here.
-            out.add(i[0].equals("done") ? styler.dim(line) : i[0].equals("in_progress") ? styler.step(line) : TerminalSafe.escape(line));
-        }
-        return out;
-    }
-
-    /** A held question (spec 033): the notice that it waits, and the line when no one answered in time. */
-    private String waitingLine(Event e, String who) {
-        if (e.type().equals("subagent.waiting")) {
-            if (status != null) {
-                // Spec 068: the row of waiting questions says it, as long as the question waits.
-                return null;
-            }
-            return styler.error("▸ " + who + "is waiting for you: " + e.body().get("summary").asText() + " (/answer " + e.agent() + " to answer)");
-        }
-        String outcome = e.body().get("outcome").asText();
-        return outcome.equals("timeout") ? styler.error("▸ " + who + "no one answered in time; that question was denied") : null;
-    }
-
-    /** A background subagent's start and end, above the prompt if the user is typing; its other events stay in the log. */
-    private void backgroundEvent(Event e) {
-        String who = "[" + e.agent() + "] ";
-        String text = switch (e.type()) {
-            case "subagent.started" -> {
-                background.add(e.agent());
-                if (e.body().path("by").asText().equals("user")) {
-                    userStarted.add(e.agent());
-                }
-                String task = e.body().get("task").asText().strip().replaceAll("\\s+", " ");
-                String agent = e.body().get("customAgent").asText();
-                yield styler.step("▸ " + who + "started in the background" + (agent.equals("default") ? "" : " as " + agent) + ": "
-                        + (task.length() > 100 ? task.substring(0, 100) + "…" : task));
-            }
-            case "subagent.completed" -> {
-                String stop = e.body().get("stopReason").asText();
-                String t = "▸ " + who + stop + " after " + e.body().get("steps").asInt() + " steps (/agents " + e.agent() + " shows its events)";
-                String head = stop.equals("done") ? styler.step(t) : styler.error(t);
-                yield userStarted.remove(e.agent()) ? head + "\n" + userReply(e.agent()) : head;
-            }
-            case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
-            case "subagent.continued" -> {
-                String msg = e.body().get("message").asText().strip().replaceAll("\\s+", " ");
-                yield styler.step(TerminalSafe.escape("▸ " + who + "continued in the background: " + (msg.length() > 100 ? msg.substring(0, 100) + "…" : msg)));
-            }
-            default -> events.equals("all") && !streamed(e) ? shownEventLine(e) : null;
-        };
-        if (text == null || events.equals("none") && !e.type().equals("subagent.completed") && !e.type().startsWith("subagent.wait")) {
-            return;
-        }
-        // Spec 078: the main reply's partial line stays pending; flushed here, on the subagent's thread, it was cut off
-        // and could land on the input line later.
-        if (reader.isReading()) {
-            reader.printAbove(text);
-        } else {
-            raw.println(text);
-            out.flush();
-        }
+        return EventPrinter.streamed(e);
     }
 
     Terminal terminal() {
