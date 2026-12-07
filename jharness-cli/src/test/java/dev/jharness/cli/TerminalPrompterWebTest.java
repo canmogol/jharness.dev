@@ -100,4 +100,26 @@ class TerminalPrompterWebTest {
         assertTrue(text.contains("Answered in the browser: writeFile: yes"), text);
         assertFalse(text.contains("[y] once"), "never asked in the terminal: " + text);
     }
+
+    /**
+     * Regression (user report, 2026-12-06): the reviewer's reason printed its dim style as text, {@code \\e[2mReviewer: …},
+     * as it went through the escaping writer. The style is the terminal's; the reason itself is still escaped.
+     */
+    @Test
+    void theReviewersReasonIsStyledAndEscaped() throws Exception {
+        ByteArrayOutputStream shown = new ByteArrayOutputStream();
+        var terminal = new DumbTerminal(new ByteArrayInputStream("n\n".getBytes(StandardCharsets.UTF_8)), shown);
+        var reader = LineReaderBuilder.builder().terminal(terminal).build();
+        PrintWriter raw = new PrintWriter(shown, true, StandardCharsets.UTF_8);
+        PrintWriter out = new PrintWriter(new TerminalSafe.SafeWriter(raw), true);
+        TerminalPrompter p = new TerminalPrompter(reader, new Styler(true), out, raw);
+        p.enter();
+        var detail = Json.object();
+        detail.putObject("review").put("reason", "the action reviewer failed (no answer within 10000 ms)\u001b[31m, so you are asked");
+        assertEquals(Answer.DENY, p.ask(new Operation("tool", Operation.Kind.BUILD, "maven native", detail)));
+        String sc = shown.toString(StandardCharsets.UTF_8);
+        assertTrue(sc.contains("\u001b[2mReviewer: the action reviewer failed"), "dim, as a style: " + sc);
+        assertFalse(sc.contains("\\e[2m"), "not as text: " + sc);
+        assertFalse(sc.contains("\u001b[31m"), "the reason's own escape codes are not passed on: " + sc);
+    }
 }
