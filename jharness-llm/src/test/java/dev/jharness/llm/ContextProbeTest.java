@@ -2,6 +2,7 @@ package dev.jharness.llm;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +42,7 @@ class ContextProbeTest {
 
     /** A fake server answering the given paths with JSON; every other path is a 404. */
     private String serve(Map<String, String> answers) throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", ex -> {
             String path = ex.getRequestURI().getPath();
             synchronized (asked) {
@@ -125,7 +126,7 @@ class ContextProbeTest {
 
     @Test
     void aServerThatHangsIsGivenUpOnAtTheDeadline() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", ex -> {
             try {
                 Thread.sleep(10_000);

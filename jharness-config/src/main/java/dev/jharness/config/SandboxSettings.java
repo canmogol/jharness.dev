@@ -1,6 +1,7 @@
 package dev.jharness.config;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -85,7 +86,7 @@ public final class SandboxSettings {
         }
 
         public MemoryProtection memoryProtection() {
-            return MemoryProtection.valueOf(values.get("engine.MemoryProtection").toUpperCase());
+            return MemoryProtection.valueOf(values.get("engine.MemoryProtection").toUpperCase(Locale.ROOT));
         }
 
         public Duration wallClock() {

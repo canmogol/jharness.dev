@@ -118,7 +118,7 @@ final class SubagentRunner implements Subagents {
         volatile TurnCounter turns;
         volatile AgentLoop loop;
         volatile String status = "running";
-        volatile int steps;
+        final java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
         volatile long durationMs = -1;
         volatile String reply = "";
         volatile boolean stopped;
@@ -159,7 +159,7 @@ final class SubagentRunner implements Subagents {
         /** Steps so far while it runs, else the final count. */
         int stepsSoFar() {
             AgentLoop l = loop;
-            return running() && l != null ? l.stepsNow() : steps;
+            return running() && l != null ? l.stepsNow() : steps.get();
         }
 
         long elapsedMs() {
@@ -588,7 +588,7 @@ final class SubagentRunner implements Subagents {
 
     private String finish(Run run, TurnCounter turns, TurnResult r) {
         String stop = run.stopped ? "stopped" : r.stopReason();
-        run.steps = r.steps();
+        run.steps.set(r.steps());
         run.durationMs = (System.nanoTime() - run.t0) / 1_000_000;
         var done = Json.object().put("stopReason", stop).put("steps", r.steps()).put("durationMs", run.durationMs);
         if (r.error() != null) {
@@ -742,7 +742,7 @@ final class SubagentRunner implements Subagents {
         run.t0 = System.nanoTime();
         run.durationMs = -1;
         run.collected = !run.background;
-        int before = run.steps;
+        int before = run.steps.get();
         TurnCounter turns = run.turns;
         bus.publish(turns.get(), "subagent.continued", Json.object().put("message", message.length() > 2000 ? message.substring(0, 2000) + "…" : message)
                 .put("background", run.background));
@@ -764,12 +764,12 @@ final class SubagentRunner implements Subagents {
             } catch (RuntimeException | Error e) {
                 if (run.running()) {
                     finish(run, turns, new TurnResult("", "error", 0, String.valueOf(e.getMessage())));
-                    run.steps += before;
+                    run.steps.addAndGet(before);
                 }
                 throw e;
             }
             String json = finish(run, turns, r);
-            run.steps = before + r.steps();
+            run.steps.set(before + r.steps());
             closeExtra();
             return json;
         };
@@ -813,7 +813,7 @@ final class SubagentRunner implements Subagents {
             run.status = "done";
         }
         run.status = r.stopReason();
-        run.steps += r.steps();
+        run.steps.addAndGet(r.steps());
         run.reply = r.reply() == null ? "" : r.reply();
         return r;
     }
@@ -920,7 +920,7 @@ final class SubagentRunner implements Subagents {
         for (Run r : ready) {
             r.collected = true;
             names.add(r.name);
-            b.append("\n\n").append(r.name).append(" (").append(r.status).append(" after ").append(r.steps).append(" steps): ").append(r.reply);
+            b.append("\n\n").append(r.name).append(" (").append(r.status).append(" after ").append(r.steps.get()).append(" steps): ").append(r.reply);
         }
         bus.publish(parentTurns.get(), "subagent.delivered", Json.object().set("agents", names));
         return b.toString();

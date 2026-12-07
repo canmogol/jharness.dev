@@ -4,6 +4,7 @@ import dev.jharness.process.BuildOperations;
 import dev.jharness.process.ToolDefinitions;
 import dev.jharness.process.ChildSandbox;
 import java.nio.file.Files;
+import java.util.Locale;
 import java.util.Map;
 import java.util.List;
 import java.net.URI;
@@ -645,7 +646,7 @@ public final class Session implements AutoCloseable {
     /** The permission mode now: {@code ask}, {@code accept-edits}, {@code plan} or {@code auto} (spec 042, spec 069). */
     public String permissionMode() {
         PermissionEngine e = engine;
-        return e == null ? startMode : e.mode().name().toLowerCase().replace('_', '-');
+        return e == null ? startMode : e.mode().name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     /** Whether plan mode is on (spec 036). */

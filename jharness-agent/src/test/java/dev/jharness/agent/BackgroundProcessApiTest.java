@@ -3,6 +3,7 @@ package dev.jharness.agent;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -34,7 +35,7 @@ class BackgroundProcessApiTest {
                             System.out.flush();
                             while (true) {
                                 try (var c = server.accept()) {
-                                    c.getOutputStream().write("hi\\n".getBytes());
+                                    c.getOutputStream().write("hi\\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                                 }
                             }
                         }
@@ -137,7 +138,7 @@ class BackgroundProcessApiTest {
             assertTrue(resultOf(1).contains("running true " + port + " http://localhost:" + port), resultOf(1));
             try (var c = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port)) {
                 c.setSoTimeout(5000);
-                assertEquals("hi\n", new String(c.getInputStream().readAllBytes()));
+                assertEquals("hi\n", new String(c.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
             }
             log = s.logPath();
         }
@@ -170,7 +171,7 @@ class BackgroundProcessApiTest {
             assertTrue(resultOf(1).contains("running true " + port + " http://localhost:" + port), resultOf(1));
             try (var c = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port)) {
                 c.setSoTimeout(5000);
-                assertEquals("hi\n", new String(c.getInputStream().readAllBytes()));
+                assertEquals("hi\n", new String(c.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
             }
         }
     }

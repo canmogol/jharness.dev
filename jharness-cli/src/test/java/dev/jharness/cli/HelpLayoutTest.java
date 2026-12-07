@@ -26,7 +26,7 @@ class HelpLayoutTest {
         m.err = new PrintStream(new ByteArrayOutputStream(), true);
         String[] args = command.isEmpty() ? new String[] {"--help"} : new String[] {command, "--help"};
         assertEquals(0, Main.run(m, Map.of(), ansi, args));
-        return out.toString();
+        return out.toString(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** AC-01: each action on its own line, its arguments beside it, what it does after them, wrapped under it. */

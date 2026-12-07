@@ -193,6 +193,8 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
     }
 
     /** A y/n answer from the terminal; null when there is none. */
+    // System.console() is never null on JDK 22 and later, but the null check costs nothing in a native image.
+    @SuppressWarnings("SystemConsoleNull")
     private Boolean ask(PrintStream out, String question) {
         try {
             if (parent.terminal != null) {
@@ -217,6 +219,8 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
     }
 
     /** Whether the progress line can redraw itself: a test's terminal, or the system's. */
+    // System.console() is never null on JDK 22 and later, but the null check costs nothing in a native image.
+    @SuppressWarnings("SystemConsoleNull")
     private boolean onTerminal() {
         if (parent.terminal != null) {
             return true;

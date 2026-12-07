@@ -143,7 +143,7 @@ class UsageTest {
         c.now = Instant.now().plusSeconds(3 * 86_400);
         c.zone = ZoneOffset.UTC;
         assertEquals(0, c.call());
-        assertTrue(out.toString().contains("No model requests in the last 1 days"), out.toString());
+        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("No model requests in the last 1 days"), out.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** AC-05: the headless result's usage has the cost and the unpriced count. */

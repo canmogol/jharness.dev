@@ -1,5 +1,6 @@
 package dev.jharness.net.review;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -102,7 +103,7 @@ public abstract class DecisionReviewer implements ActionReviewer {
         // Spec 076: the threshold for asking can depend on the action's kind.
         Outcome out = noul < settings.denyBelow() ? Outcome.DENY : noul < settings.askBelow(op.kind().wire()) ? Outcome.ASK : Outcome.KEEP;
         bus.publish(o, "review.verdict", Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("confidence", noul)
-                .put("outcome", out.name().toLowerCase()).put("durationMs", ms(t0)));
+                .put("outcome", out.name().toLowerCase(Locale.ROOT)).put("durationMs", ms(t0)));
         String c = String.format("%.2f", noul);
         return switch (out) {
             case DENY -> new Verdict(out, noul, "the action reviewer judged this action off-task (confidence " + c + ")");

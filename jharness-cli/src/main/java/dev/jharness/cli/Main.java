@@ -204,8 +204,8 @@ public final class Main implements Callable<Integer> {
         // That text is fixed in this code: option names, descriptions and the version, never an agent's name or
         // description, a setting or a file. If help ever shows outside text, escape it with TerminalSafe.escape
         // before it is added. Usage errors echo the arguments typed, so their message is escaped below.
-        cl.setOut(new java.io.PrintWriter(rawOut, true));
-        cl.setErr(new java.io.PrintWriter(rawErr, true));
+        cl.setOut(new java.io.PrintWriter(new java.io.OutputStreamWriter(rawOut, java.nio.charset.Charset.defaultCharset()), true));
+        cl.setErr(new java.io.PrintWriter(new java.io.OutputStreamWriter(rawErr, java.nio.charset.Charset.defaultCharset()), true));
         cl.setColorScheme(CommandLine.Help.defaultColorScheme(helpAnsi(env, ansi)));
         HelpLayout.apply(cl);
         cl.setParameterExceptionHandler((ex, a) -> {
@@ -347,6 +347,8 @@ public final class Main implements Callable<Integer> {
     }
 
     private int headless(Path h, Path ws, Settings.Layered settings, boolean trusted) throws ConfigException, IOException {
+        // The JSON lines from the bus and the result share one lock, which must not change under them (spec 102).
+        final PrintStream out = this.out;
         // Headless runs can't ask: new or changed project tools are left out until confirmed in the UI (D-066).
         List<String> changed = trusted ? ToolDefinitions.changed(ToolDefinitions.projectHashes(ws), TrustStore.load(h).confirmedTools(ws)) : List.of();
         if (!changed.isEmpty()) {

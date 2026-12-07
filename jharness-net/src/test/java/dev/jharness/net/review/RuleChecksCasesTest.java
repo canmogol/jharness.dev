@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -72,7 +73,7 @@ class RuleChecksCasesTest {
             JsonNode st = c.get("state");
             JsonNode a = st.get("action");
             String api = a.get("api").asText();
-            Operation op = new Operation(api, Operation.Kind.valueOf(a.get("kind").asText().toUpperCase().replace('-', '_')),
+            Operation op = new Operation(api, Operation.Kind.valueOf(a.get("kind").asText().toUpperCase(Locale.ROOT).replace('-', '_')),
                     a.get("summary").asText(), detail(api, a.get("summary").asText()));
             String request = st.get("userRequest").asText() + (st.has("agentTask") ? "\n" + st.get("agentTask").asText() : "");
             var m = RuleChecks.check(op, request);

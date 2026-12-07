@@ -1,6 +1,7 @@
 package dev.jharness.config;
 
 import java.net.URI;
+import java.util.Locale;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -86,7 +87,7 @@ public final class ModelProfiles {
 
     /** True for key names that look like a secret value rather than a reference to one. */
     static boolean looksLikeSecret(String key) {
-        String k = key.toLowerCase();
+        String k = key.toLowerCase(Locale.ROOT);
         if (k.equals("apikeyenv") || k.equals("maxtokens") || k.equals("summarytokens")) {
             return false;
         }

@@ -84,7 +84,6 @@ class StatusLineTest {
         assertEquals("1M", StatusState.kilo(1_000_000));
     }
 
-    /** Spec 080: a background subagent given a follow-up counts as running again; a foreground one doesn't show. */
     /** Spec 085: /model changes the context item at once, to the new model's window. */
     @Test
     void aModelSwitchShowsTheNewWindow() {
@@ -181,7 +180,7 @@ class StatusLineTest {
     }
 
     private StatusScript script(String js) throws Exception {
-        Path home = Files.createDirectories(tmp.resolve("home-" + Math.abs(js.hashCode())));
+        Path home = Files.createDirectories(tmp.resolve("home-" + Integer.toHexString(js.hashCode())));
         Path f = Files.createDirectories(home.resolve(".jharness")).resolve("statusline.js");
         Files.writeString(f, js);
         Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-------"));
@@ -307,7 +306,6 @@ class StatusLineTest {
         s.apply(event("sub-3", 1, "subagent.waiting", Json.object().put("api", "git").put("summary", "push")));
         s.apply(event("sub-3", 1, "subagent.completed", Json.object().put("stopReason", "stopped").put("steps", 1).put("durationMs", 5)));
         assertNull(s.waitingRow(120), "a finished subagent asks nothing");
-        StringBuilder many = new StringBuilder();
         for (int i = 1; i <= 6; i++) {
             s.apply(event("sub-" + i, 1, "subagent.waiting", Json.object().put("api", "writeFile").put("summary", "write file" + i + ".txt")));
         }

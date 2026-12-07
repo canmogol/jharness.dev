@@ -1,0 +1,42 @@
+# Spec 102, D-135: CodeQL's security-extended queries on the Java code. build-mode none reads the sources without a
+# build, so it needs no GraalVM; findings appear under the repository's Security tab and on the pull request.
+name: codeql
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["spike/**", "**/*.md"]
+  pull_request:
+    branches: [master]
+    paths-ignore: ["spike/**", "**/*.md"]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: codeql (java)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: github/codeql-action/init@v4.39.5
+        with:
+          languages: java-kotlin
+          build-mode: none
+          queries: security-extended
+
+      - uses: github/codeql-action/analyze@v4.39.5
+        with:
+          category: /language:java-kotlin

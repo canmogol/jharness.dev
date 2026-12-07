@@ -30,14 +30,23 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
-          <!-- Generates picocli's Native Image configuration (reflection, resources, proxies). -->
-          <annotationProcessorPaths>
+          <!-- Generates picocli's Native Image configuration (reflection, resources, proxies). Appended to the
+               parent's processors, so Error Prone still runs here (spec 102). -->
+          <annotationProcessorPaths combine.children="append">
             <path><groupId>info.picocli</groupId><artifactId>picocli-codegen</artifactId><version>${picocli.version}</version></path>
           </annotationProcessorPaths>
-          <compilerArgs>
-            <arg>-Aproject=dev.jharness/jharness-cli</arg>
-          </compilerArgs>
         </configuration>
+        <executions>
+          <execution>
+            <!-- Only the main compile has picocli commands; the test compile would warn that nothing read the option. -->
+            <id>default-compile</id>
+            <configuration>
+              <compilerArgs combine.children="append">
+                <arg>-Aproject=dev.jharness/jharness-cli</arg>
+              </compilerArgs>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>

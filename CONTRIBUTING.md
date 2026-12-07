@@ -25,9 +25,28 @@ Thanks for helping. JHarness is planned with spec-driven development: the docs i
 Develop and run tests on the JVM. Native builds run in CI and before releases.
 
 ```sh
-cd spike
-mvn -B verify                 # JVM build
-mvn -B -Pnative package       # native executable in spike/target/
+mvn -B install                                     # every module, with its tests
+mvn -B -Pnative -pl jharness-cli -am package -DskipTests   # the jharness binary in jharness-cli/target/
+```
+
+### What the build checks (spec 102, D-135)
+
+| Check | Where | Fails on |
+| --- | --- | --- |
+| javac `-Xlint:all` (but `serial` and `processing`) | every compile | any warning |
+| Error Prone | every compile | its errors, and the warnings the root `pom.xml` leaves on |
+| `ArchitectureTest` | `jharness-testkit` tests | a process, HTTP client, socket, engine, context or event built outside its own file; an isolate widened; a shell named |
+| shellcheck (`-S warning`) | CI `lint` job | `scripts/*.sh` |
+| actionlint, with shellcheck on `run:` blocks | CI `lint` job | `.github/workflows/` |
+| ruff (`ruff.toml`) | CI `lint` job | `scripts/*.py` |
+| CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
+
+A finding that is right in general but wrong in one place gets `@SuppressWarnings("Name")` with a comment that says why. To run the linters locally, install shellcheck, actionlint and ruff, then:
+
+```sh
+shellcheck -S warning scripts/*.sh
+SHELLCHECK_OPTS="-S warning" actionlint
+ruff check scripts/*.py
 ```
 
 ## Rules that reviewers check

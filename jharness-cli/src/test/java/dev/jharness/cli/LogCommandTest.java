@@ -147,7 +147,7 @@ class LogCommandTest {
 
     @Test
     void controlCharactersAreEscaped() throws Exception {
-        String hostile = "ok\u001b]0;pwned\u0007\u009b2J\u007f‮moc.txt\nnext";
+        String hostile = "ok\u001b]0;pwned\u0007\u009b2J\u007f\u202Emoc.txt\nnext";
         String line = Json.write(Json.object().put("id", "e").put("ts", "2026-11-23T10:00:00Z").put("session", "s").put("agent", "main")
                 .put("turn", 1).put("source", "host").put("type", "model.completed").put("provider", "p").put("model", "m")
                 .put("stopReason", "end").put("text", hostile));
@@ -156,7 +156,8 @@ class LogCommandTest {
                 new String[] {"s-2026-11-23T100002Z-bbb2", "--json"})) {
             assertEquals(0, log(args));
             String o = out();
-            for (char c : o.toCharArray()) {
+            for (int i = 0; i < o.length(); i++) {
+                char c = o.charAt(i);
                 assertFalse(TerminalSafe.control(c) && c != '\n' || TerminalSafe.bidi(c),
                         "raw character " + (int) c + " in " + String.join(" ", args) + ": " + o);
             }
@@ -182,7 +183,7 @@ class LogCommandTest {
         assertEquals(0, log("s-2026-11-23T100004Z-aaa4", "--source", "host", "--agent", "main"));
         assertTrue(out().contains("turn.started") && !out().contains("loop.code") && !out().contains("agent.note"), out());
         assertEquals(2, log("s-2026-11-23T100004Z-aaa4", "--source", "model"));
-        assertTrue(err.toString().contains("--source must be host or guest"), err.toString());
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("--source must be host or guest"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test
@@ -194,14 +195,14 @@ class LogCommandTest {
         assertTrue(out().contains("line 2: not JSON") && out().contains("prompt=after"), out());
 
         assertEquals(2, log("s-2026-11-23T100003Z-a"));
-        assertTrue(err.toString().contains("matches 2 sessions") && err.toString().contains("s-2026-11-23T100003Z-abbb"), err.toString());
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("matches 2 sessions") && err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("s-2026-11-23T100003Z-abbb"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, log("s-9"));
-        assertTrue(err.toString().contains("no session s-9"), err.toString());
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no session s-9"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, log("a;b"));
-        assertTrue(err.toString().contains("not a session id"), err.toString());
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("not a session id"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, log("..%2f"));
         assertEquals(2, log("../../etc/passwd"));
-        assertTrue(err.toString().contains("no such file"), err.toString());
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no such file"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, log("x".repeat(65)));
     }
 

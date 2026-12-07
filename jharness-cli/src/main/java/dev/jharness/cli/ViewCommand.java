@@ -78,7 +78,7 @@ final class ViewCommand implements Callable<Integer> {
         }
         EventFeed feed = new EventFeed();
         CountDownLatch stop = new CountDownLatch(1);
-        try (LogTail tail = LogTail.start(file, feed); SessionViewer v = SessionViewer.start(feed, port)) {
+        try (LogTail _ = LogTail.start(file, feed); SessionViewer v = SessionViewer.start(feed, port)) {
             out.println("Viewing " + TerminalSafe.escape(file.toString()));
             out.println("Open " + v.url() + " (read-only, this machine only; Ctrl-C stops)");
             out.flush();

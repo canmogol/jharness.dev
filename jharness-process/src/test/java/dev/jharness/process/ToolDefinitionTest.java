@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +49,23 @@ class ToolDefinitionTest {
               }
             }
             """;
+
+    /**
+     * Spec 102, AC-03: field types and operation names are identifiers. With a Turkish locale, {@code "string"} upper-cased
+     * with the default locale is {@code "STRİNG"}, which matched no type, so every definition with a string field failed.
+     */
+    @Test
+    void aDefinitionLoadsInATurkishLocale() throws Exception {
+        Locale before = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            ToolDefinition d = parse(GO, Source.USER);
+            assertEquals(List.of("build", "test", "vet"), d.operations().keySet().stream().sorted().toList());
+            assertTrue(d.describe().toString().contains("\"string\""), d.describe().toString());
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
 
     @BeforeEach
     void setUp() throws Exception {

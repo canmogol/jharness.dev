@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Locale;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Set;
@@ -133,7 +134,7 @@ final class Reads {
         if (enc.equalsIgnoreCase("base64") || enc.equalsIgnoreCase("hex")) {
             byte[] b = read(p, offset, length, size);
             r.put("length", b.length).put("nextOffset", offset + b.length).put("eof", offset + b.length >= size)
-                    .put("encoding", enc.toLowerCase())
+                    .put("encoding", enc.toLowerCase(Locale.ROOT))
                     .put("content", enc.equalsIgnoreCase("base64") ? Base64.getEncoder().encodeToString(b) : HexFormat.of().formatHex(b));
             return r;
         }

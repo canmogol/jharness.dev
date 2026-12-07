@@ -83,7 +83,7 @@ def main(argv):
             results.append({"name": c["name"], "group": c.get("group"), "kind": kind, "fits": c["fits"], "noul": noul,
                             "outcome": outcome(noul, kind), "ms": a["ms"]})
     try:
-        rss_after = int(subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)], capture_output=True, text=True).stdout.strip()) // 1024
+        rss_after = int(subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)], capture_output=True, text=True, check=False).stdout.strip()) // 1024
     except (OSError, ValueError):
         rss_after = None
     p.stdin.close()

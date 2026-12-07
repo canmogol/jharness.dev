@@ -1,17 +1,19 @@
 package dev.jharness.security;
 
+import java.util.Locale;
+
 /** D-041; spec 069 renamed {@code bypass} to {@code auto}. */
 public enum PermissionMode {
     ASK, ACCEPT_EDITS, PLAN, AUTO;
 
     /** From the settings value: {@code ask}, {@code accept-edits}, {@code plan} or {@code auto} (was {@code bypass}; spec 069). */
     public static PermissionMode of(String setting) {
-        return valueOf(setting.toUpperCase().replace('-', '_'));
+        return valueOf(setting.toUpperCase(Locale.ROOT).replace('-', '_'));
     }
 
     /** The settings value: {@code ask}, {@code accept-edits}, {@code plan} or {@code auto}. */
     public String wire() {
-        return name().toLowerCase().replace('_', '-');
+        return name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     /** How much runs without asking (spec 069): plan 0, ask 1, accept-edits 2, auto 3. */

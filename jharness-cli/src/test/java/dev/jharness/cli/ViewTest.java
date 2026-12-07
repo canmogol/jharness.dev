@@ -69,11 +69,11 @@ class ViewTest {
 
     private static String waitFor(ByteArrayOutputStream out, String text) throws InterruptedException {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (!out.toString().contains(text) && System.nanoTime() < end) {
+        while (!out.toString(java.nio.charset.StandardCharsets.UTF_8).contains(text) && System.nanoTime() < end) {
             Thread.sleep(20);
         }
-        assertTrue(out.toString().contains(text), out.toString());
-        return out.toString();
+        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains(text), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        return out.toString(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     @Test
@@ -97,7 +97,7 @@ class ViewTest {
         List<String> types = events(http, v, lines);
         assertEquals("session.started", types.getFirst());
         assertTrue(types.contains("turn.started") && types.contains("model.completed") && types.contains("turn.completed"), types.toString());
-        assertTrue(out.toString().contains("Open http://127.0.0.1:" + v.port() + "/?t="), out.toString());
+        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("Open http://127.0.0.1:" + v.port() + "/?t="), out.toString(java.nio.charset.StandardCharsets.UTF_8));
         // Spec 052: the terminal shows each event too, as jharness log SESSION does, after the address.
         String printed = waitFor(out, "  turn.completed");
         assertTrue(printed.indexOf("Open http") < printed.indexOf("  session.started"), printed);
@@ -119,14 +119,14 @@ class ViewTest {
         assertEquals(lines, events(http, quiet.get(20, TimeUnit.SECONDS), lines).size(), "the browser still gets every event");
         stop[0].countDown();
         assertEquals(0, qcode.get(20, TimeUnit.SECONDS));
-        assertEquals(2, qout.toString().lines().count(), qout.toString());
+        assertEquals(2, qout.toString(java.nio.charset.StandardCharsets.UTF_8).lines().count(), qout.toString(java.nio.charset.StandardCharsets.UTF_8));
 
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Main bad = new Main();
         bad.out = new PrintStream(new ByteArrayOutputStream(), true);
         bad.err = new PrintStream(err, true);
         assertEquals(2, Main.run(bad, "view", "s-nope", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(err.toString().contains("jharness view:"), err.toString());
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("jharness view:"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test

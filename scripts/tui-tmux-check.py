@@ -53,7 +53,7 @@ SGR = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def tmux(*args, check=True):
-    p = subprocess.run(["tmux", "-u", "-L", SOCKET, "-f", os.devnull, *args], capture_output=True, text=True)
+    p = subprocess.run(["tmux", "-u", "-L", SOCKET, "-f", os.devnull, *args], capture_output=True, text=True, check=False)
     if check and p.returncode != 0:
         raise RuntimeError("tmux " + " ".join(args[:2]) + ": " + p.stderr.strip())
     return p.stdout

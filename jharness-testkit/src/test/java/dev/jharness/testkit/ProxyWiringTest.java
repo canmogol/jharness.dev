@@ -131,7 +131,6 @@ class ProxyWiringTest {
         Settings s = Settings.parse("{\"offline\":true,\"models\":{\"lan\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://192.168.68.140:1234/v1\",\"model\":\"q\"},"
                 + "\"c\":{\"provider\":\"anthropic\",\"model\":\"m\"},\"v6\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"http://[::1]:11434/v1\",\"model\":\"q\"}}}",
                 "t");
-        List<Event> events = new CopyOnWriteArrayList<>();
         try (Session session = Session.open(tmp.resolve("home4"), Files.createDirectories(tmp.resolve("ws4")), s, "lan",
                 Session.Access.prompter(Prompter.none()))) {
             assertTrue(session.offline());

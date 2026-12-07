@@ -42,8 +42,8 @@ class TerminalPrompterWebTest {
         List<TerminalPrompter.Waiting> w = p.waiting();
         assertEquals(2, w.size(), w.toString());
         assertTrue(w.stream().noneMatch(TerminalPrompter.Waiting::asking), "held, not asked in the terminal");
-        var cmd = w.stream().filter(x -> x.op() == command).findFirst().orElseThrow();
-        var wr = w.stream().filter(x -> x.op() == write).findFirst().orElseThrow();
+        var cmd = w.stream().filter(x -> x.op().equals(command)).findFirst().orElseThrow();
+        var wr = w.stream().filter(x -> x.op().equals(write)).findFirst().orElseThrow();
         assertEquals(List.of("y", "n"), cmd.choices());
         assertEquals(List.of("y", "a", "n"), wr.choices());
         assertThrows(IllegalArgumentException.class, () -> p.answer(cmd.id(), Answer.ALWAYS), "a command file has no always");

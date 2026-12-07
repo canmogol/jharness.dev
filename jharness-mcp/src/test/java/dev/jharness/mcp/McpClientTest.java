@@ -8,6 +8,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -76,7 +77,7 @@ class McpClientTest {
                     seen.add(m.path("method").asText(m.has("result") ? "reply" : "?"));
                     if (m.path("method").asText().equals("tools/list") && !m.path("params").has("cursor")) {
                         // A server-side ping and a notification before the answer.
-                        w.write("{\"jsonrpc\":\"2.0\",\"id\":\"p1\",\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\nnot json\n".getBytes());
+                        w.write("{\"jsonrpc\":\"2.0\",\"id\":\"p1\",\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\nnot json\n".getBytes(StandardCharsets.UTF_8));
                     }
                     if (m.path("method").asText().equals("tools/call") && m.path("params").path("name").asText().equals("bye")) {
                         return;
@@ -110,7 +111,7 @@ class McpClientTest {
 
     @Test
     void streamableHttpWithJsonAndEventStreamAnswers() throws Exception {
-        HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         List<String> sessions = new CopyOnWriteArrayList<>();
         http.createContext("/mcp", x -> {
             String sid = x.getRequestHeaders().getFirst("Mcp-Session-Id");

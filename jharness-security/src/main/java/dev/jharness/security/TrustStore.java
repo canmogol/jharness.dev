@@ -8,6 +8,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.ZoneId;
 import java.time.LocalDate;
 import java.util.Optional;
 
@@ -67,7 +68,7 @@ public final class TrustStore {
 
     /** Saves the answer with the project tool files the user saw when trusting it (spec 028, D-066). */
     public synchronized void record(Path workspace, boolean trusted, java.util.Map<String, String> tools) {
-        ObjectNode e = projects.putObject(key(workspace)).put("trusted", trusted).put("date", LocalDate.now().toString());
+        ObjectNode e = projects.putObject(key(workspace)).put("trusted", trusted).put("date", LocalDate.now(ZoneId.systemDefault()).toString());
         if (trusted) {
             ObjectNode t = e.putObject("tools");
             tools.forEach(t::put);

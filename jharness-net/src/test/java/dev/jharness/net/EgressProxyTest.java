@@ -14,6 +14,7 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -110,7 +111,7 @@ class EgressProxyTest {
                     int length = 0;
                     while ((line = r.readLine()) != null && !line.isEmpty()) {
                         req.append(line).append('\n');
-                        if (line.toLowerCase().startsWith("content-length:")) {
+                        if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
                             length = Integer.parseInt(line.substring(15).strip());
                         }
                     }
@@ -148,9 +149,9 @@ class EgressProxyTest {
     @Test
     void requiresTheSessionCredentials() throws Exception {
         start("", true, null);
-        for (String header : List.of("", "Proxy-Authorization: Basic " + Base64.getEncoder().encodeToString("jharness:wrong".getBytes()) + "\r\n")) {
+        for (String header : List.of("", "Proxy-Authorization: Basic " + Base64.getEncoder().encodeToString("jharness:wrong".getBytes(StandardCharsets.UTF_8)) + "\r\n")) {
             Socket c = client();
-            c.getOutputStream().write(("CONNECT echo.test:443 HTTP/1.1\r\nHost: echo.test:443\r\n" + header + "\r\n").getBytes());
+            c.getOutputStream().write(("CONNECT echo.test:443 HTTP/1.1\r\nHost: echo.test:443\r\n" + header + "\r\n").getBytes(StandardCharsets.UTF_8));
             String resp = readAll(c.getInputStream());
             assertTrue(resp.startsWith("HTTP/1.1 407"), resp);
             assertTrue(resp.contains("Proxy-Authenticate: Basic realm=\"jharness\""), resp);
@@ -167,7 +168,7 @@ class EgressProxyTest {
         Socket c = client();
         String body = "{\"q\":1}";
         c.getOutputStream().write(("POST http://upstream.test:" + up.port() + "/v1/chat?x=1 HTTP/1.1\r\nHost: upstream.test:" + up.port()
-                + "\r\n" + auth() + "Connection: keep-alive\r\nContent-Length: " + body.length() + "\r\n\r\n" + body).getBytes());
+                + "\r\n" + auth() + "Connection: keep-alive\r\nContent-Length: " + body.length() + "\r\n\r\n" + body).getBytes(StandardCharsets.UTF_8));
         InputStream in = c.getInputStream();
         BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.ISO_8859_1));
         List<String> head = new ArrayList<>();
@@ -184,7 +185,7 @@ class EgressProxyTest {
         assertEquals("data: two", r.readLine());
         String req = up.requests.getFirst();
         assertTrue(req.startsWith("POST /v1/chat?x=1 HTTP/1.1\n"), req);
-        assertFalse(req.toLowerCase().contains("proxy-authorization"), req);
+        assertFalse(req.toLowerCase(Locale.ROOT).contains("proxy-authorization"), req);
         assertTrue(req.contains("Connection: close") && !req.contains("keep-alive"), req);
         assertTrue(req.endsWith("\n" + body), req);
         Event allowed = events.stream().filter(e -> e.type().equals("network.allowed")).findFirst().orElseThrow();
@@ -207,7 +208,7 @@ class EgressProxyTest {
         start("allow echo.test", true, null);
         Socket c = client();
         OutputStream out = c.getOutputStream();
-        out.write(("CONNECT echo.test:" + echo.getLocalPort() + " HTTP/1.1\r\nHost: echo.test\r\n" + auth() + "\r\n").getBytes());
+        out.write(("CONNECT echo.test:" + echo.getLocalPort() + " HTTP/1.1\r\nHost: echo.test\r\n" + auth() + "\r\n").getBytes(StandardCharsets.UTF_8));
         BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.ISO_8859_1));
         assertEquals("HTTP/1.1 200 Connection Established", r.readLine());
         assertEquals("", r.readLine());
@@ -223,7 +224,7 @@ class EgressProxyTest {
         for (String target : List.of("CONNECT evil.test:443", "GET http://evil.test/x", "CONNECT rebind.example.com:443", "CONNECT bad.test:443",
                 "CONNECT upstream.test:80")) {
             Socket c = client();
-            c.getOutputStream().write((target + " HTTP/1.1\r\nHost: x\r\n" + auth() + "\r\n").getBytes());
+            c.getOutputStream().write((target + " HTTP/1.1\r\nHost: x\r\n" + auth() + "\r\n").getBytes(StandardCharsets.UTF_8));
             String resp = readAll(c.getInputStream());
             assertTrue(resp.startsWith("HTTP/1.1 403"), target + ": " + resp);
         }
@@ -242,7 +243,7 @@ class EgressProxyTest {
         for (String req : List.of("GET /relative HTTP/1.1\r\n", "CONNECT nohost HTTP/1.1\r\n", "garbage\r\n",
                 "POST http://upstream.test/ HTTP/1.1\r\nTransfer-Encoding: chunked\r\n")) {
             Socket c = client();
-            c.getOutputStream().write((req + auth() + "\r\n").getBytes());
+            c.getOutputStream().write((req + auth() + "\r\n").getBytes(StandardCharsets.UTF_8));
             String resp = readAll(c.getInputStream());
             assertTrue(resp.startsWith("HTTP/1.1 400") || resp.startsWith("HTTP/1.1 411"), req + ": " + resp);
         }

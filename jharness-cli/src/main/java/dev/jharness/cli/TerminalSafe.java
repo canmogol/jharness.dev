@@ -10,7 +10,7 @@ final class TerminalSafe {
 
     /** Unicode bidi controls, which can reorder what the reader sees. */
     static boolean bidi(char c) {
-        return c == '؜' || c == '‎' || c == '‏' || c >= '‪' && c <= '‮' || c >= '⁦' && c <= '⁩';
+        return c == '\u061C' || c == '\u200E' || c == '\u200F' || c >= '\u202A' && c <= '\u202E' || c >= '\u2066' && c <= '\u2069';
     }
 
     /** C0 and C1 controls and DEL. */

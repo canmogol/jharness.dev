@@ -181,7 +181,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 boolean keep = path.equals("files.deny")
                         || path.equals("permissions.mode") && e.getValue().isTextual() && e.getValue().asText().equals("plan");
                 if (keep) {
-                    ((ObjectNode) kept.withObjectProperty(k)).set(e.getKey(), e.getValue());
+                    kept.withObjectProperty(k).set(e.getKey(), e.getValue());
                 } else {
                     ignored.add(path);
                 }

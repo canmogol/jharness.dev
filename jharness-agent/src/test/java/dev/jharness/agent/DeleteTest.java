@@ -38,7 +38,7 @@ class DeleteTest {
     }
 
     /** Runs one turn of code and returns the value it ended with, as the model would see it. */
-    private String turn(Session s, String js) {
+    private String turn(Session s) {
         s.loop().turn("go", d -> {});
         String last = null;
         for (var r : replay.requests()) {
@@ -66,7 +66,7 @@ class DeleteTest {
         try (Session s = open(ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()),
                 code("JSON.stringify([JSON.parse(api.deleteFile('a.txt')), JSON.parse(api.deleteFolder('build'))])"), "Deleted.")) {
             log = s.logPath();
-            String result = turn(s, null);
+            String result = turn(s);
             assertTrue(result.contains("{\"path\":\"a.txt\",\"bytes\":6}"), result);
             assertTrue(result.contains("{\"path\":\"build\",\"files\":2,\"bytes\":8}"), result);
             assertFalse(Files.exists(ws.resolve("a.txt")));
@@ -126,7 +126,7 @@ class DeleteTest {
             return dev.jharness.security.Decision.allow("test");
         };
         try (Session s = open(ws, Settings.defaults(), Session.Access.gate(gate), code(js.toString()), "Done.")) {
-            String result = turn(s, null);
+            String result = turn(s);
             for (String c : calls) {
                 assertTrue(result.contains(c + " -> ERR") || result.contains(c + " -> {\"error\""), c + " wasn't refused: " + result);
             }
@@ -152,7 +152,7 @@ class DeleteTest {
                 + "api.writeFile('build/classes/B.class', 'b'); api.deleteFolder('build/classes'); 'ok'";
         try (Session s = open(ws, Settings.parse("{\"permissions\": {\"mode\": \"accept-edits\"}}", "t"), Session.Access.prompter(always),
                 code(js), "Done.")) {
-            String result = turn(s, null);
+            String result = turn(s);
             assertTrue(result.contains("ok"), result);
         }
         assertEquals(1, asked.size(), "the file wasn't asked, the folder once, then its saved rule allowed it: " + asked);
@@ -169,14 +169,14 @@ class DeleteTest {
         String both = "const r = []; for (const f of [() => api.deleteFile('x.txt'), () => api.deleteFolder('d')]) { try { r.push(f()); } catch (e) { r.push('ERR ' + e.message); } } r.join(' | ')";
         try (Session s = Session.open(tmp.resolve("home2"), ws2, Settings.parse("{\"permissions\": {\"mode\": \"plan\"}}", "t"),
                 Session.Access.prompter(always), (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(code(both), "Done."), bus, turns))) {
-            String result = turn(s, null);
+            String result = turn(s);
             assertEquals(2, result.split("plan mode is read-only", -1).length - 1, result);
         }
         assertTrue(Files.exists(ws2.resolve("x.txt")) && Files.exists(ws2.resolve("d")));
         asked.clear();
         try (Session s = Session.open(tmp.resolve("home3"), ws2, Settings.parse("{\"permissions\": {\"mode\": \"auto\"}}", "t"),
                 Session.Access.prompter(always), (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(code(both), "Done."), bus, turns))) {
-            turn(s, null);
+            turn(s);
         }
         assertTrue(asked.isEmpty(), asked.toString());
         assertFalse(Files.exists(ws2.resolve("x.txt")) || Files.exists(ws2.resolve("d")));

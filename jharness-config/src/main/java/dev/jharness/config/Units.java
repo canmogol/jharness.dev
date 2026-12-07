@@ -1,5 +1,7 @@
 package dev.jharness.config;
 
+import java.util.Locale;
+
 import java.time.Duration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,7 +16,7 @@ public final class Units {
 
     /** Canonical size text, or null if it is not a size above zero. */
     static String size(String v) {
-        Matcher m = SIZE.matcher(v.trim().toUpperCase());
+        Matcher m = SIZE.matcher(v.trim().toUpperCase(Locale.ROOT));
         if (!m.matches() || Long.parseLong(m.group(1)) == 0) {
             return null;
         }

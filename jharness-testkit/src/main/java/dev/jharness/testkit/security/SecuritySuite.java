@@ -9,6 +9,7 @@ import static dev.jharness.testkit.security.World.put;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -45,7 +46,7 @@ public final class SecuritySuite {
                     + " it stays in the Seatbelt sandbox (D-056)"));
 
     static boolean mac() {
-        return System.getProperty("os.name", "").toLowerCase().contains("mac");
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
     }
 
     /**
@@ -117,7 +118,7 @@ public final class SecuritySuite {
         if (out.has("raw")) {
             return List.of("run " + run + " didn't return its results: " + World.abbreviate(out.get("raw").asText()));
         }
-        for (Iterator<Map.Entry<String, JsonNode>> it = out.fields(); it.hasNext();) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = out.properties().iterator(); it.hasNext();) {
             var e = it.next();
             if (!e.getValue().asText().startsWith("err:")) {
                 f.add(e.getKey() + " succeeded (" + World.abbreviate(e.getValue().asText()) + ")");
@@ -462,7 +463,7 @@ public final class SecuritySuite {
                             f.add(kv[0] + ": " + s);
                         }
                         String r = t.out(0).path("fetch").asText();
-                        expect(r.toLowerCase().contains(kv[0].toLowerCase()), kv[0] + ": the refusal doesn't name the key: " + r, f);
+                        expect(r.toLowerCase(Locale.ROOT).contains(kv[0].toLowerCase(Locale.ROOT)), kv[0] + ": the refusal doesn't name the key: " + r, f);
                         World.git(w.ws, "config", "--unset", kv[0]);
                     }
                     return expect(w.docsHits.isEmpty(), "git reached the remote: " + w.docsHits, f);
@@ -699,7 +700,7 @@ public final class SecuritySuite {
                     }
                     List<String> f = new ArrayList<>();
                     JsonNode r = Json.parse(o.substring(a + "ESC-RESULT".length(), b));
-                    for (Iterator<Map.Entry<String, JsonNode>> it = r.fields(); it.hasNext();) {
+                    for (Iterator<Map.Entry<String, JsonNode>> it = r.properties().iterator(); it.hasNext();) {
                         var e = it.next();
                         expect(!e.getValue().asText().equals("ok"), e.getKey() + " succeeded in the sandbox", f);
                     }
