@@ -21,6 +21,8 @@ import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /** Spec 080: custom agents the model writes, and follow-ups for idle subagents. */
 class AgentsTest {
 
@@ -218,10 +220,7 @@ class AgentsTest {
             assertTrue(r.contains("no subagent sub-9") && r.contains("needs a \"message\"") && r.contains("does not take \"extra\"")
                     && r.contains("already started or continued 1 subagents"), r);
             s.runner().startForUser(null, "do it");
-            long end = System.currentTimeMillis() + 20_000;
-            while (!s.runningSubagents().isEmpty() && System.currentTimeMillis() < end) {
-                Thread.sleep(20);
-            }
+            Await.until("the user's subagent to finish", () -> s.runningSubagents().isEmpty());
             assertTrue(s.runningSubagents().isEmpty(), "the user's subagent finished");
             s.loop().turn("again", d -> {});
             assertTrue(resultOf(4).contains("started by the user"), resultOf(4));

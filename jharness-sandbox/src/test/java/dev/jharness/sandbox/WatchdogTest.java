@@ -67,7 +67,7 @@ class WatchdogTest {
         RunClock c = new RunClock();
         c.pause();
         c.pause();
-        Thread.sleep(150);
+        Thread.sleep(150); // real time: RunClock reads the system clock, and paused time must not count
         c.resume();
         assertTrue(c.isPaused());
         c.resume();

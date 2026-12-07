@@ -49,7 +49,7 @@ class SystemOneReviewerTest {
             auth.add(String.valueOf(x.getRequestHeaders().getFirst("Authorization")));
             Reply r = answer.apply(b);
             try {
-                Thread.sleep(r.delayMs());
+                Thread.sleep(r.delayMs()); // real time: a slow reviewer model
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

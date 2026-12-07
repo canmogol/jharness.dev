@@ -29,6 +29,7 @@ import dev.jharness.net.RulesEditor;
 import dev.jharness.net.RulesFile;
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
+import dev.jharness.config.Environment;
 import dev.jharness.config.ConfigException;
 import dev.jharness.config.ModelProfile;
 import dev.jharness.config.UiSettings;
@@ -134,7 +135,7 @@ final class Tui {
     private volatile String talking;
 
     Tui(Terminal terminal, Path historyFile) throws IOException {
-        this(terminal, historyFile, System.getenv());
+        this(terminal, historyFile, Environment.all());
     }
 
     // There is one TUI per process, and the completer that reads copyChoices is static (spec 068).

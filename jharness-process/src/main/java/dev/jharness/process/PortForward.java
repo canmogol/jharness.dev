@@ -64,7 +64,7 @@ public final class PortForward implements AutoCloseable {
             } catch (IOException e) {
                 return;
             }
-            Thread.ofVirtual().start(() -> forward(c));
+            Thread.ofVirtual().name("jharness-port-forward").start(() -> forward(c));
         }
     }
 

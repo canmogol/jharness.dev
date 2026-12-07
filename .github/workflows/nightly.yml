@@ -1,0 +1,102 @@
+# Spec 103, D-136: the slow tests, once a night and by hand. Fuzzing runs each fuzz test for a few minutes and keeps
+# what it finds as an artifact; mutation testing measures how many planted bugs the security modules' tests catch.
+name: nightly
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.test }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { module: jharness-config, test: SettingsFuzzTest }
+          - { module: jharness-net, test: RulesFileFuzzTest }
+          - { module: jharness-process, test: ToolDefinitionFuzzTest }
+          - { module: jharness-agent, test: JsBlocksFuzzTest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: graalvm/setup-graalvm@v1.6.8
+        with:
+          java-version: "25"
+          distribution: graalvm
+          cache: maven
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        run: mvn -B -ntp install -DskipTests -pl ${{ matrix.module }} -am
+
+      # JAZZER_FUZZ=1 turns the replay of the seeds into fuzzing, for the test's maxDuration.
+      - name: Fuzz
+        env:
+          JAZZER_FUZZ: "1"
+        run: mvn -B -ntp -pl ${{ matrix.module }} test -Dtest=${{ matrix.test }} -Dsurefire.failIfNoSpecifiedTests=false
+
+      # A finding is saved as a new input next to the seeds; copying it there makes it a regression test.
+      - name: Findings
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fuzz-${{ matrix.test }}
+          path: |
+            ${{ matrix.module }}/src/test/resources/**/*FuzzTestInputs/**
+            ${{ matrix.module }}/.cifuzz-corpus/**
+          retention-days: 30
+
+  mutation:
+    name: mutation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: graalvm/setup-graalvm@v1.6.8
+        with:
+          java-version: "25"
+          distribution: graalvm
+          cache: maven
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Build
+        run: mvn -B -ntp install -DskipTests
+
+      - name: Mutation testing
+        run: mvn -B -ntp -Pmutation -pl jharness-security,jharness-net,jharness-process org.pitest:pitest-maven:mutationCoverage
+
+      - name: Mutation summary
+        if: always()
+        run: python3 -I scripts/mutation-summary.py . >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Mutation reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mutation
+          path: "*/target/pit-reports/"
+          retention-days: 30

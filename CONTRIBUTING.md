@@ -49,6 +49,37 @@ SHELLCHECK_OPTS="-S warning" actionlint
 ruff check scripts/*.py
 ```
 
+### Property tests, fuzzing and mutation testing (spec 103, D-136)
+
+| Kind | Runs | Where |
+| --- | --- | --- |
+| Property tests (jqwik `@Property`) | every `mvn test` | `*PropertiesTest` |
+| Fuzz seeds (Jazzer `@FuzzTest`) | every `mvn test` replays them | `*FuzzTest`, seeds in `src/test/resources/…/<Test>Inputs/<method>/` |
+| Fuzzing | nightly, 5 minutes per test | `nightly.yml` |
+| Mutation testing (PIT) | nightly; fails below a module's `mutation.threshold` | `jharness-security`, `jharness-net`, part of `jharness-process` |
+| Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | report only |
+
+A failed property prints its seed; fix the bug with that seed, don't retry. To fuzz, measure mutations or coverage locally:
+
+```sh
+JAZZER_FUZZ=1 mvn -pl jharness-config test -Dtest=SettingsFuzzTest
+mvn -Pmutation -pl jharness-security,jharness-net,jharness-process org.pitest:pitest-maven:mutationCoverage
+mvn -Pcoverage install && scripts/coverage-summary.py
+```
+
+A fuzz finding is saved as a file; copy it into the test's `Inputs` folder, then fix the bug, so it stays a regression test.
+
+### Code conventions (spec 103, D-136)
+
+Each is a check, so the build says when one is missed:
+
+| Convention | Check |
+| --- | --- |
+| Read the environment through `dev.jharness.config.Environment`, never `System.getenv` | `ArchitectureTest` "environment" |
+| Give every thread a name: `Thread.ofVirtual().name("jharness-…")`, `Thread.ofPlatform().name(…)`, executors with a named `factory()` | `ArchitectureTest` "thread name" |
+| In tests, wait with `Await.until("what", () -> condition)` (from `jharness-events`' test jar). A sleep that must be real time says why on its line: `// real time: a slow server` | `ArchitectureTest.testsSleepOnlyWithAReason` |
+| Case changes on identifiers use `Locale.ROOT` | Error Prone (spec 102) |
+
 ## Rules that reviewers check
 
 - Agent JavaScript reaches the world only through the `api` facade; only strings and JSON cross the isolate boundary.

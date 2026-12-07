@@ -20,6 +20,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import dev.jharness.testing.Await;
+
 /** Spec 048: the viewer serves only GET, only on loopback, only with its token and a matching Host and Origin. */
 class SessionViewerTest {
 
@@ -144,10 +146,7 @@ class SessionViewerTest {
         try (LogTail _ = LogTail.start(f, feed)) {
             assertEquals(2, feed.size(), "only complete lines");
             Files.writeString(f, "3}\n", java.nio.file.StandardOpenOption.APPEND);
-            long until = System.currentTimeMillis() + 5000;
-            while (feed.size() < 3 && System.currentTimeMillis() < until) {
-                Thread.sleep(50);
-            }
+            Await.until("the third line", () -> feed.size() >= 3);
             assertEquals(3, feed.size());
             List<String> seen = new ArrayList<>();
             feed.attach(seen::add);

@@ -15,6 +15,7 @@
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-sandbox</artifactId></dependency>
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-llm</artifactId></dependency>
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-agent</artifactId></dependency>
+    <dependency><groupId>dev.jharness</groupId><artifactId>jharness-events</artifactId><version>${project.version}</version><type>test-jar</type><scope>test</scope></dependency>
   </dependencies>
 
   <profiles>

@@ -363,7 +363,7 @@ class ChildSandboxTest {
                 script("(sleep 3; touch " + marker + ") & sleep 30"), List.of(), ws, Duration.ofSeconds(1), Map.of());
         assertTrue(r.timedOut());
         assertTrue((System.nanoTime() - t0) / 1_000_000 < 10_000, "returned soon after the timeout");
-        Thread.sleep(3500);
+        Thread.sleep(3500); // real time: past the moment the child would have written its file
         assertFalse(Files.exists(marker), "a child survived the kill");
     }
 

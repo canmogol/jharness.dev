@@ -164,7 +164,7 @@ public final class EgressProxy implements AutoCloseable {
 
     private void relay(SocketChannel c) {
         try (c; Socket up = new Socket(InetAddress.getLoopbackAddress(), server.getLocalPort())) {
-            Thread back = Thread.ofVirtual().start(() -> {
+            Thread back = Thread.ofVirtual().name("egress-proxy-unix-back").start(() -> {
                 try {
                     InputStream in = up.getInputStream();
                     byte[] buf = new byte[16 * 1024];
@@ -294,7 +294,7 @@ public final class EgressProxy implements AutoCloseable {
             out.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
             client.setSoTimeout(0);
-            Thread toUp = Thread.ofVirtual().start(() -> pipe(in, up));
+            Thread toUp = Thread.ofVirtual().name("egress-proxy-tunnel").start(() -> pipe(in, up));
             pipe(up.getInputStream(), client);
             toUp.join(1000);
         } catch (IOException e) {

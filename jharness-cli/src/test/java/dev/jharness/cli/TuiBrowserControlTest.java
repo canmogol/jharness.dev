@@ -27,6 +27,8 @@ import dev.jharness.events.Json;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 
+import dev.jharness.testing.Await;
+
 /** Spec 097: the control link sends messages, answers questions, stops a turn and switches the mode of a live session. */
 @org.junit.jupiter.api.Timeout(value = 60, threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
 class TuiBrowserControlTest {
@@ -114,17 +116,19 @@ class TuiBrowserControlTest {
         void run() throws Exception;
     }
 
+    /** {@link #state()} for a condition that can't throw a checked exception. */
+    private JsonNode stateNow() {
+        try {
+            return state();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** The first waiting question's number, once one waits. */
     private long question() throws Exception {
-        long end = System.nanoTime() + 10_000_000_000L;
-        while (System.nanoTime() < end) {
-            JsonNode q = state().path("questions");
-            if (!q.isEmpty()) {
-                return q.get(0).get("id").asLong();
-            }
-            Thread.sleep(50);
-        }
-        throw new AssertionError("no question waited");
+        Await.until("a waiting question", () -> !stateNow().path("questions").isEmpty());
+        return state().path("questions").get(0).get("id").asLong();
     }
 
     /** AC-03, AC-04: a message from the browser runs a turn, and the browser answers its question; the terminal says so. */
@@ -217,10 +221,7 @@ class TuiBrowserControlTest {
                     assertEquals("jack", st.path("customAgents").get(0).path("name").asText(), st.toString());
                     assertEquals("checks things", st.path("customAgents").get(0).path("description").asText());
                     got.add(act("{\"action\":\"agent.start\",\"agent\":\"jack\",\"task\":\"check the build\"}"));
-                    long end = System.nanoTime() + 10_000_000_000L;
-                    while (System.nanoTime() < end && !state().path("agents").path(0).path("status").asText().equals("done")) {
-                        Thread.sleep(50);
-                    }
+                    Await.until("the agent to be done", () -> stateNow().path("agents").path(0).path("status").asText().equals("done"));
                     got.add(state().path("agents").get(0));
                     got.add(act("{\"action\":\"todo\",\"agent\":\"main\",\"change\":\"add\",\"value\":\"first item\"}"));
                     got.add(act("{\"action\":\"todo\",\"agent\":\"main\",\"change\":\"add\",\"value\":\"second item\"}"));
@@ -239,10 +240,7 @@ class TuiBrowserControlTest {
                     got.add(act("{\"action\":\"undo\"}"));
                     got.add(act("{\"action\":\"clear\"}"));
                     got.add(act("{\"action\":\"compact\"}"));
-                    long end2 = System.nanoTime() + 10_000_000_000L;
-                    while (System.nanoTime() < end2 && state().path("busy").asBoolean()) {
-                        Thread.sleep(50);
-                    }
+                    Await.until("the session to be idle", () -> !stateNow().path("busy").asBoolean());
                     got.add(state());
                 }),
                 (BooleanSupplier) () -> got.size() >= 20, "/exit\r");
@@ -282,13 +280,7 @@ class TuiBrowserControlTest {
     }
 
     private void until(java.util.function.BooleanSupplier ok, String what) throws Exception {
-        long end = System.nanoTime() + 15_000_000_000L;
-        while (!ok.getAsBoolean()) {
-            if (System.nanoTime() > end) {
-                throw new AssertionError("timed out: " + what);
-            }
-            Thread.sleep(50);
-        }
+        Await.until(what, ok);
     }
 
     private JsonNode quietState() {

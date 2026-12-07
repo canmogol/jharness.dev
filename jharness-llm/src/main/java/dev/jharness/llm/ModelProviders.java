@@ -14,7 +14,7 @@ public final class ModelProviders {
     private ModelProviders() {}
 
     public static ModelProvider create(ModelProfile p, EventBus bus, Supplier<Origin> origin) {
-        return create(p, bus, origin, System::getenv);
+        return create(p, bus, origin, dev.jharness.config.Environment::get);
     }
 
     public static ModelProvider create(ModelProfile p, EventBus bus, Supplier<Origin> origin, Function<String, String> env) {

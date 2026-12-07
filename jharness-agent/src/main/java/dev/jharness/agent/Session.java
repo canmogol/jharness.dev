@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
 
+import dev.jharness.config.Environment;
 import dev.jharness.config.ConfigException;
 import dev.jharness.config.ModelProfile;
 import dev.jharness.config.ModelProfiles;
@@ -144,7 +145,7 @@ public final class Session implements AutoCloseable {
     public static Session open(Path home, Path workspace, Settings settings, String profileName, Access access)
             throws ConfigException, IOException {
         ModelProfile p = settings.models().resolve(profileName);
-        Secrets secrets = Secrets.load(home, System::getenv);
+        Secrets secrets = Secrets.load(home, Environment::get);
         Session s = open(home, workspace, settings, access, (bus, turns) -> ModelProviders.create(p, bus, turns, secrets));
         s.secrets = secrets;
         s.profile = p.name();
@@ -161,7 +162,7 @@ public final class Session implements AutoCloseable {
             throws IOException, ConfigException {
         Workspace ws = new Workspace(workspacePath);
         // Before anything starts, so a missing secret leaves nothing running (spec 017).
-        Secrets loaded = Secrets.load(home, System::getenv);
+        Secrets loaded = Secrets.load(home, Environment::get);
         Map<String, String> tokens = gitTokens(settings, loaded);
         String reviewerKey = reviewerKey(settings, loaded);
         SessionState.Resume resume = access.resume();
@@ -229,7 +230,7 @@ public final class Session implements AutoCloseable {
         toolsEvent.put("projectTools", access.trusted() && access.projectTools());
         bus.publish(turns.get(), "tools.loaded", toolsEvent);
         BuildOperations builds = new BuildOperations(runner, ws, settings.timeouts(), access.trusted(), tools, BuildOperations.findOnPath(tools, ws.root()),
-                home, System.getenv("JAVA_HOME"), settings.offline());
+                home, Environment.get("JAVA_HOME"), settings.offline());
         builds.useProcessLimits(settings.processes().max(), settings.processes().outputChars());
         FilePolicy files = new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
         Search search = Search.create(ws, runner, settings.timeouts(), files.denyList());
@@ -599,7 +600,7 @@ public final class Session implements AutoCloseable {
     /** {@code /model NAME}: use another profile for the rest of the session; the conversation is kept (D-032). */
     public synchronized void switchModel(String name) throws ConfigException {
         ModelProfile p = settings.models().resolve(name);
-        Secrets s = secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), System::getenv);
+        Secrets s = secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), Environment::get);
         ModelProvider provider = ModelProviders.create(p, bus, turns, s);
         contextNotice = provider.discoverContext();
         loop.useProvider(provider);

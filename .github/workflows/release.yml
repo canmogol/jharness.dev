@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.8
+      - uses: graalvm/setup-graalvm@v1.6.11
         with:
           java-version: "25"
           distribution: graalvm

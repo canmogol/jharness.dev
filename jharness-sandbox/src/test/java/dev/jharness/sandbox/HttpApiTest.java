@@ -54,7 +54,7 @@ class HttpApiTest {
             hits.incrementAndGet();
             if (x.getRequestURI().getPath().equals("/slow")) {
                 try {
-                    Thread.sleep(1800);
+                    Thread.sleep(1800); // real time: a slow server
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

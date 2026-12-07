@@ -87,7 +87,7 @@ final class ViewCommand implements Callable<Integer> {
             if (hook != null) {
                 hook.accept(v, stop);
             }
-            Thread shutdown = new Thread(stop::countDown);
+            Thread shutdown = Thread.ofPlatform().name("jharness-view-shutdown").unstarted(stop::countDown);
             Runtime.getRuntime().addShutdownHook(shutdown);
             try {
                 stop.await();
@@ -119,7 +119,7 @@ final class ViewCommand implements Callable<Integer> {
         // Spec 073: colored on a terminal, out raw (LogFormat escapes each part).
         LogFormat f = new LogFormat(zone != null ? zone : ZoneId.systemDefault(), false).colored(parent.color);
         PrintStream lineOut = parent.color ? parent.rawOut : out;
-        Thread t = new Thread(() -> {
+        Thread t = Thread.ofPlatform().name("jharness-view-print").daemon(true).unstarted(() -> {
             try {
                 while (true) {
                     String raw = lines.take();
@@ -136,8 +136,7 @@ final class ViewCommand implements Callable<Integer> {
             } catch (InterruptedException done) {
                 feed.detach(listener);
             }
-        }, "jharness-view-print");
-        t.setDaemon(true);
+        });
         t.start();
         feed.attach(listener);
         return t;

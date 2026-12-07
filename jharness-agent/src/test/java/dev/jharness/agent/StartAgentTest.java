@@ -14,6 +14,8 @@ import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /** Spec 072: the user starts a custom agent in the background; its reply is the user's, never the main agent's. */
 class StartAgentTest {
 
@@ -37,9 +39,7 @@ class StartAgentTest {
             assertEquals(java.util.Map.of("jack", "checks things"), java.util.Map.copyOf(s.customAgents()), "only valid agents");
             String name = s.startAgent("jack", "check the build");
             assertEquals("sub-1", name);
-            for (int i = 0; i < 200 && s.subagentReply(name) == null; i++) {
-                Thread.sleep(20);
-            }
+            Await.until("the subagent's reply", () -> s.subagentReply(name) != null);
             assertEquals("Jack checked everything.", s.subagentReply(name));
             assertEquals("plan", s.subagents().getFirst().mode(), "its own mode applies");
             assertFalse(s.runner().deliveryPending(), "nothing for the main agent");

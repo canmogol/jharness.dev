@@ -129,7 +129,7 @@ class ContextProbeTest {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", ex -> {
             try {
-                Thread.sleep(10_000);
+                Thread.sleep(10_000); // real time: a server that hangs
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

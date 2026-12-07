@@ -25,3 +25,7 @@ replay_pid*
 
 # Build output
 target/
+
+# Spec 103: jqwik failure database and Jazzer fuzzing corpus, local only
+.jqwik-database
+.cifuzz-corpus/

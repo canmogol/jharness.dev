@@ -52,7 +52,7 @@ public final class Executables {
 
     /** Resolves from this process's {@code PATH}. */
     public static Optional<Executable> resolve(String name, Path workspace) {
-        return resolve(name, System.getenv("PATH"), workspace);
+        return resolve(name, dev.jharness.config.Environment.get("PATH"), workspace);
     }
 
     /** The local reviewer's model process (spec 075, D-108), shipped next to {@code jharness}. */

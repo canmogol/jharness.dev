@@ -18,6 +18,8 @@ import dev.jharness.events.Json;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter.Answer;
 
+import dev.jharness.testing.Await;
+
 /** Spec 097: the browser answers a held question without the terminal, and only with an answer the question takes. */
 @org.junit.jupiter.api.Timeout(20)
 class TerminalPrompterWebTest {
@@ -35,10 +37,7 @@ class TerminalPrompterWebTest {
         Operation command = new Operation("saveCommand", Operation.Kind.CONFIG, "/c-x", Json.object());
         CompletableFuture<Answer> first = CompletableFuture.supplyAsync(() -> p.ask(write));
         CompletableFuture<Answer> second = CompletableFuture.supplyAsync(() -> p.ask(command));
-        long end = System.nanoTime() + 10_000_000_000L;
-        while (p.waiting().size() < 2 && System.nanoTime() < end) {
-            Thread.sleep(10);
-        }
+        Await.until("two waiting questions", () -> p.waiting().size() >= 2);
         List<TerminalPrompter.Waiting> w = p.waiting();
         assertEquals(2, w.size(), w.toString());
         assertTrue(w.stream().noneMatch(TerminalPrompter.Waiting::asking), "held, not asked in the terminal");
@@ -74,19 +73,13 @@ class TerminalPrompterWebTest {
         // askNow takes the prompter's lock, as while another question is asked: holding it keeps the question let go, unasked.
         synchronized (p) {
             asked = CompletableFuture.supplyAsync(() -> p.ask(write));
-            long end = System.nanoTime() + 10_000_000_000L;
-            while (p.waiting().isEmpty() && System.nanoTime() < end) {
-                Thread.sleep(10);
-            }
+            Await.until("a waiting question", () -> !p.waiting().isEmpty());
             letGo = CompletableFuture.supplyAsync(p::answerHeld);
-            List<TerminalPrompter.Waiting> w = List.of();
-            while (System.nanoTime() < end) {
-                w = p.waiting();
-                if (w.size() == 1 && w.getFirst().asking()) {
-                    break;
-                }
-                Thread.sleep(10);
-            }
+            Await.until("the question to go to the terminal", () -> {
+                List<TerminalPrompter.Waiting> now = p.waiting();
+                return now.size() == 1 && now.getFirst().asking();
+            });
+            List<TerminalPrompter.Waiting> w = p.waiting();
             assertEquals(1, w.size(), "still listed while it waits to be asked: " + w);
             assertTrue(w.getFirst().asking(), "it goes to the terminal next");
             id = w.getFirst().id();

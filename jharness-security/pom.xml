@@ -8,6 +8,11 @@
     <artifactId>jharness-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
   </parent>
+
+  <properties>
+    <!-- Spec 103: the mutation score measured on 2026-12-07; -Pmutation fails below it. Raise it as tests improve. -->
+    <mutation.threshold>70</mutation.threshold>
+  </properties>
   <artifactId>jharness-security</artifactId>
   <name>JHarness security</name>
 

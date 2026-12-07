@@ -86,7 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.8
+      - uses: graalvm/setup-graalvm@v1.6.11
         with:
           java-version: "25"
           distribution: graalvm
@@ -120,7 +120,7 @@ jobs:
           ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
 
       # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
-      - uses: actions/setup-go@v6.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27.4"
           cache: false
@@ -133,8 +133,21 @@ jobs:
           chmod -R o-w "$RUNNER_TOOL_CACHE"
           ls -ld "$(dirname "$(command -v go)")"
 
+      # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
       - name: JVM tests
-        run: mvn -B -ntp install
+        run: mvn -B -ntp install ${{ matrix.target == 'linux-amd64' && '-Pcoverage' || '' }}
+
+      - name: Coverage summary
+        if: matrix.target == 'linux-amd64'
+        run: python3 -I scripts/coverage-summary.py . >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage report
+        if: matrix.target == 'linux-amd64'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage
+          path: "*/target/site/jacoco/"
+          retention-days: 14
 
       - name: Native smoke binary
         run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests
