@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 3c228372c0c759fe4f5caefad7d0040ab5d7e176 -->
+<!-- last-commit: ee29b17d6b7661f2b7ac307ce69edffdffc347c7 -->
+
+## 2026-12-07 · 102 Static analysis in CI
+
+- Fix: with a Turkish system locale, `accept-edits` and every tool definition with a `string` field were refused. Names are now compared without the locale.
+- Every module compiles with all javac lints and Error Prone, and a warning fails the build. `jharness-cli` had been missing these checks.
+- The architecture test now covers every module. It also refuses isolates widened or built outside their two files, shell names, and events built outside the event bus.
+- CI lints the scripts and workflows (shellcheck, actionlint, ruff) and runs CodeQL. Dependabot proposes dependency updates weekly.
+- Decision: static analysis in CI (D-135, Q146).
 
 ## 2026-12-07 · 101 Native builds in the sandbox
 
