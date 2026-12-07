@@ -59,7 +59,16 @@ class ArchitectureTest {
             new Rule("shell name", Pattern.compile("\"(/bin/|/usr/bin/)?(sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|ash|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh)\""),
                     List.of("jharness-process/src/main/java/dev/jharness/process/ToolDefinition.java")),
             new Rule("event construction", Pattern.compile("new\\s+Event\\s*\\("),
-                    List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java")));
+                    List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java")),
+            // Spec 103, AC-07: the environment is read in one place, so every variable JHarness depends on is found there.
+            new Rule("environment", Pattern.compile("System\\s*(\\.|::)\\s*getenv\\b"),
+                    List.of("jharness-config/src/main/java/dev/jharness/config/Environment.java")),
+            // Spec 103, AC-08: every thread has a name, so a thread dump says what it is. Threads come from the
+            // builder with .name(...): no new Thread, no unnamed builder, no executor with the default factory.
+            new Rule("thread name", Pattern.compile("new\\s+Thread\\s*\\(|Thread\\s*\\.\\s*startVirtualThread\\b"
+                    + "|Thread\\s*\\.\\s*of(Virtual|Platform)\\s*\\(\\s*\\)((?!\\.\\s*name\\s*\\()[^;])*?\\.\\s*(start|unstarted|factory)\\s*\\("
+                    + "|Executors\\s*\\.\\s*new\\w+\\s*\\(\\s*\\)|Executors\\s*\\.\\s*new(Fixed|Scheduled)ThreadPool\\s*\\(\\s*[^,()]+\\s*\\)"),
+                    List.of()));
 
     static Path root() {
         Path p = Path.of("").toAbsolutePath();
@@ -144,6 +153,67 @@ class ArchitectureTest {
         Rule event = rule("event construction");
         assertTrue(event.pattern().matcher("var e = new Event(id, now, s, a, t, src, type, body);").find());
         assertEquals(List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java"), event.allowedFiles());
+        Rule env = rule("environment");
+        assertTrue(env.pattern().matcher("String home = System.getenv(\"HOME\");").find());
+        assertTrue(env.pattern().matcher("Map<String, String> all = System.getenv();").find());
+        assertTrue(env.pattern().matcher("Secrets.load(home, System::getenv)").find());
+        Rule thread = rule("thread name");
+        assertEquals(List.of(), thread.allowedFiles(), "every thread has a name");
+        for (String bad : List.of("new Thread(r, \"x\")", "Thread.ofVirtual().start(() -> run())", "Thread.ofPlatform().daemon(true).start(r)",
+                "Thread.startVirtualThread(r)", "Executors.newVirtualThreadPerTaskExecutor()", "Executors.newCachedThreadPool()",
+                "Executors.newFixedThreadPool(4)")) {
+            assertTrue(thread.pattern().matcher(bad).find(), bad);
+        }
+        for (String good : List.of("Thread.ofVirtual().name(\"jharness-x\").start(r)", "Thread.ofPlatform().daemon().name(\"esc\").start(() -> {", "Thread.ofPlatform().name(\"a-\", 0).daemon(true).factory()",
+                "Executors.newFixedThreadPool(4, Thread.ofPlatform().name(\"p-\", 0).factory())")) {
+            assertFalse(thread.pattern().matcher(good).find(), good);
+        }
+    }
+
+    /**
+     * Spec 103, AC-09: a test waits for a condition ({@code Await.until}), not a guessed time. A sleep that is real time
+     * on purpose (a slow fake server, a child that keeps running, proving something never happens) says why on its line.
+     */
+    @Test
+    void testsSleepOnlyWithAReason() throws IOException {
+        Path root = root();
+        List<String> modules = new ArrayList<>(productModules(root));
+        modules.add("jharness-testkit");
+        List<String> unexplained = new ArrayList<>();
+        int scanned = 0;
+        for (String module : modules) {
+            Path src = root.resolve(module).resolve("src/test/java");
+            if (!Files.isDirectory(src)) {
+                continue;
+            }
+            try (Stream<Path> files = Files.walk(src)) {
+                for (Path f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
+                    scanned++;
+                    List<String> lines = Files.readAllLines(f);
+                    for (int i = 0; i < lines.size(); i++) {
+                        if (unexplainedSleep(lines.get(i))) {
+                            unexplained.add(root.relativize(f).toString().replace('\\', '/') + ":" + (i + 1));
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(scanned > 100, "scanned only " + scanned + " test files");
+        assertEquals(List.of(), unexplained, "use Await.until, or say why real time must pass: // real time: <why>");
+    }
+
+    static boolean unexplainedSleep(String line) {
+        return SLEEP.matcher(line).find() && !line.contains("// real time: ");
+    }
+
+    private static final Pattern SLEEP = Pattern.compile("Thread\\s*\\.\\s*sleep\\s*\\(|TimeUnit\\s*\\.\\s*\\w+\\s*\\.\\s*sleep\\s*\\(");
+
+    @Test
+    void theSleepRuleCatchesASleepWithoutAReason() {
+        assertTrue(unexplainedSleep("        Thread." + "sleep(500);"));
+        assertTrue(unexplainedSleep("        TimeUnit.MILLISECONDS." + "sleep(20);"));
+        assertFalse(unexplainedSleep("        Thread." + "sleep(500); // real time: a slow server"));
+        assertFalse(unexplainedSleep("        Await.until(\"x\", () -> done);"));
     }
 
     static Rule rule(String name) {

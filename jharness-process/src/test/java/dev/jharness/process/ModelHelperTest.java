@@ -29,6 +29,8 @@ import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 
+import dev.jharness.testing.Await;
+
 /** Spec 075, AC-04 to AC-06: starting, asking, restarting and stopping the model helper, with a fake process. */
 class ModelHelperTest {
 
@@ -62,7 +64,7 @@ class ModelHelperTest {
             fromChild.connect(childOut);
             thread = Thread.ofPlatform().daemon().start(() -> {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(childIn, StandardCharsets.UTF_8)); OutputStream o = childOut) {
-                    Thread.sleep(s.loadDelayMs());
+                    Thread.sleep(s.loadDelayMs()); // real time: the fake helper loading slowly
                     if (s.load() == null) {
                         return;
                     }
@@ -74,7 +76,7 @@ class ModelHelperTest {
                         if (s.dieAfter() >= 0 && n++ >= s.dieAfter()) {
                             return;
                         }
-                        Thread.sleep(s.answerDelayMs());
+                        Thread.sleep(s.answerDelayMs()); // real time: the fake helper answering slowly
                         JsonNode req = Json.parse(line);
                         String a = "{\"id\":" + req.path("id").asLong() + ",\"answers\":{\"fits\":{\"noul\":0.7}},\"ms\":1}";
                         o.write((a + "\n").getBytes(StandardCharsets.UTF_8));
@@ -285,7 +287,7 @@ class ModelHelperTest {
         }, List.of("serve"), bus, () -> Origin.main(1))) {
             h.start();
             assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
-            Thread.sleep(200);
+            Thread.sleep(200); // real time: the starting thread must still be alive a while later
             assertTrue(starters.getFirst().isAlive(), "the starting thread ended while the helper runs");
             assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
         }
@@ -306,10 +308,7 @@ class ModelHelperTest {
     }
 
     static void waitFor(java.util.function.BooleanSupplier c) throws InterruptedException {
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!c.getAsBoolean() && System.nanoTime() < end) {
-            Thread.sleep(20);
-        }
+        Await.until("the condition", Duration.ofSeconds(5), c);
         assertTrue(c.getAsBoolean(), "timed out");
     }
 }

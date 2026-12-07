@@ -19,6 +19,8 @@ import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /**
  * Specs 027 and 054: background subagents. Each subagent gets its own replay provider, so threads don't race for replies.
  * A turn never waits for one; its reply starts a main turn ({@link Session#deliveryTurn}).
@@ -60,10 +62,7 @@ class BackgroundSubagentTest {
     }
 
     private static void waitIdle(Session s) throws InterruptedException {
-        long end = System.currentTimeMillis() + 20_000;
-        while (!s.runningSubagents().isEmpty() && System.currentTimeMillis() < end) {
-            Thread.sleep(20);
-        }
+        Await.until("background subagents to finish", () -> s.runningSubagents().isEmpty());
         assertTrue(s.runningSubagents().isEmpty(), "background subagents finished");
     }
 
@@ -193,11 +192,8 @@ class BackgroundSubagentTest {
                 Map.of("sub-1", List.of(js("while (true) {}"), "never")))) {
             Thread esc = new Thread(() -> {
                 try {
-                    long end = System.currentTimeMillis() + 20_000;
-                    while (System.currentTimeMillis() < end && s.subagents().isEmpty()) {
-                        Thread.sleep(20);
-                    }
-                    Thread.sleep(500);
+                    Await.until("a background subagent", () -> !s.subagents().isEmpty());
+                    Thread.sleep(500); // real time: let the subagent reach its endless loop, so Esc meets a running one
                 } catch (InterruptedException e) {
                     return;
                 }
@@ -286,10 +282,7 @@ class BackgroundSubagentTest {
     }
 
     private static void waitFor(java.util.function.BooleanSupplier c) throws InterruptedException {
-        long end = System.currentTimeMillis() + 20_000;
-        while (!c.getAsBoolean() && System.currentTimeMillis() < end) {
-            Thread.sleep(20);
-        }
+        Await.until("the condition", c);
         assertTrue(c.getAsBoolean(), "condition reached");
     }
 

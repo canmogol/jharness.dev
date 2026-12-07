@@ -10,10 +10,10 @@ public final class Ticker {
             case "serve" -> {
                 System.out.println("starting");
                 System.out.flush();
-                Thread.sleep(300);
+                Thread.sleep(300); // real time: a child program that starts slowly
                 System.out.println("ready on " + System.getenv("HTTP_PROXY"));
                 System.out.flush();
-                Thread.sleep(30_000);
+                Thread.sleep(30_000); // real time: a child program that keeps running
             }
             case "listen" -> {
                 // Spec 093: a server on the port in JHARNESS_TEST_PORT, inside the sandbox, as a dev server listens.
@@ -36,7 +36,7 @@ public final class Ticker {
                     System.out.println("line " + i);
                 }
                 System.out.flush();
-                Thread.sleep(30_000);
+                Thread.sleep(30_000); // real time: a child program that keeps running
             }
         }
     }

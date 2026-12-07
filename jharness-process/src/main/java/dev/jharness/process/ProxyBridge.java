@@ -97,7 +97,7 @@ public final class ProxyBridge {
             } catch (IOException e) {
                 return;
             }
-            Thread.ofVirtual().start(() -> forward(c, socket));
+            Thread.ofVirtual().name("proxy-bridge-conn").start(() -> forward(c, socket));
         }
     }
 
@@ -110,7 +110,7 @@ public final class ProxyBridge {
             } catch (IOException e) {
                 return;
             }
-            Thread.ofVirtual().start(() -> {
+            Thread.ofVirtual().name("serve-bridge-conn").start(() -> {
                 try (c) {
                     Socket up = null;
                     for (byte[] a : List.of(new byte[] {127, 0, 0, 1}, new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})) {
@@ -135,7 +135,7 @@ public final class ProxyBridge {
 
     /** Copies both ways between a Unix socket and a TCP socket until both sides are done. */
     static void pipe(SocketChannel unix, Socket tcp) throws IOException {
-        Thread back = Thread.ofVirtual().start(() -> {
+        Thread back = Thread.ofVirtual().name("bridge-pipe-back").start(() -> {
             try {
                 InputStream in = tcp.getInputStream();
                 byte[] buf = new byte[16 * 1024];
@@ -178,7 +178,7 @@ public final class ProxyBridge {
     private static void forward(Socket client, Path socket) {
         try (client; SocketChannel up = SocketChannel.open(StandardProtocolFamily.UNIX)) {
             up.connect(UnixDomainSocketAddress.of(socket));
-            Thread back = Thread.ofVirtual().start(() -> {
+            Thread back = Thread.ofVirtual().name("bridge-pipe-back").start(() -> {
                 try {
                     OutputStream out = client.getOutputStream();
                     ByteBuffer b = ByteBuffer.allocate(16 * 1024);

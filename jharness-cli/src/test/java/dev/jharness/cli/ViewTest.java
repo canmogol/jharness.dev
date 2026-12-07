@@ -32,6 +32,8 @@ import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
 import dev.jharness.web.SessionViewer;
 
+import dev.jharness.testing.Await;
+
 /** Spec 048: {@code jharness view} serves a saved session's log; {@code /view} serves the running session live. */
 class ViewTest {
 
@@ -68,10 +70,7 @@ class ViewTest {
     }
 
     private static String waitFor(ByteArrayOutputStream out, String text) throws InterruptedException {
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (!out.toString(java.nio.charset.StandardCharsets.UTF_8).contains(text) && System.nanoTime() < end) {
-            Thread.sleep(20);
-        }
+        Await.until("\"" + text + "\" in the output", () -> out.toString(java.nio.charset.StandardCharsets.UTF_8).contains(text));
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains(text), out.toString(java.nio.charset.StandardCharsets.UTF_8));
         return out.toString(java.nio.charset.StandardCharsets.UTF_8);
     }

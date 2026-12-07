@@ -116,6 +116,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Remote access to the browser view through Tailscale Serve, with a QR pairing code (D-133, spec 100)
 - [x] Native builds in the sandbox: a private `/tmp` on Linux, the user's temp folder on macOS for operations that opt in (D-134, spec 101)
 - [x] Static analysis in CI: all javac lints and Error Prone as errors, more architecture rules, CodeQL, script and workflow linters, Dependabot (D-135, spec 102)
+- [ ] Property tests and fuzzing for the parsers and policies, nightly fuzzing and mutation testing, coverage in CI, and checks for the environment, thread names, test timing, slow terminals and cancellation (D-136, spec 103)
 - [x] Usage tracking (tokens, cost) (spec 049)
 - [x] Evals on real repo tasks (spec 051)
 - [x] Go tool: shipped `go.json` and `gofmt.json`, modules only through the egress proxy and proxy.golang.org, no git, no toolchain downloads (D-092, spec 059)

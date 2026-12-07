@@ -29,5 +29,17 @@
         <excludes><exclude>dev/jharness/events/version.properties</exclude></excludes>
       </resource>
     </resources>
+    <plugins>
+      <!-- Spec 103: the test jar shares Await with the modules above, which can't depend on jharness-testkit. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals><goal>test-jar</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
   </build>
 </project>

@@ -22,6 +22,7 @@
     <dependency><groupId>info.picocli</groupId><artifactId>picocli</artifactId><version>${picocli.version}</version></dependency>
     <dependency><groupId>org.jline</groupId><artifactId>jline-reader</artifactId><version>${jline.version}</version></dependency>
     <dependency><groupId>org.jline</groupId><artifactId>jline-terminal-ffm</artifactId><version>${jline.version}</version></dependency>
+    <dependency><groupId>dev.jharness</groupId><artifactId>jharness-events</artifactId><version>${project.version}</version><type>test-jar</type><scope>test</scope></dependency>
   </dependencies>
 
   <build>

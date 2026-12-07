@@ -45,7 +45,7 @@ class ApprovalsTest {
         List<Event> events = new ArrayList<>();
         Prompter slow = op -> {
             try {
-                Thread.sleep(1500);
+                Thread.sleep(1500); // real time: a slow answer, which must not count toward the wall clock
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

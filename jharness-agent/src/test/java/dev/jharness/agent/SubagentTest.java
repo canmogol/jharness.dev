@@ -18,6 +18,8 @@ import dev.jharness.llm.ChatRequest;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /**
  * Spec 026: api.spawnAgent. Main agent and subagents share one replay provider here, so the replies
  * are listed in the order they are asked for.
@@ -213,11 +215,8 @@ class SubagentTest {
         try (Session s = open(null, List.of(js("api.spawnAgent('spin')"), js("while (true) {}"), "never", "never"))) {
             Thread esc = new Thread(() -> {
                 try {
-                    long end = System.currentTimeMillis() + 20_000;
-                    while (System.currentTimeMillis() < end && replay.requests().size() < 2) {
-                        Thread.sleep(20);
-                    }
-                    Thread.sleep(500);
+                    Await.until("the subagent's first request", () -> replay.requests().size() >= 2);
+                    Thread.sleep(500); // real time: let the subagent reach its endless loop, so Esc meets a running one
                 } catch (InterruptedException e) {
                     return;
                 }

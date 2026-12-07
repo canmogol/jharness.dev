@@ -16,6 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 import dev.jharness.events.Json;
 import dev.jharness.events.SessionLog;
 
+import dev.jharness.testing.Await;
+
 /** Spec 021: {@code jharness log} lists sessions and prints one, with nothing reaching the terminal as a control sequence. */
 class LogCommandTest {
 
@@ -85,7 +87,8 @@ class LogCommandTest {
         assertEquals(0, log());
         assertTrue(out().contains("No sessions for " + ws), out());
         session("first");
-        Thread.sleep(5);
+        long ms = System.currentTimeMillis();
+        Await.until("a later millisecond, so the sessions have an order", () -> System.currentTimeMillis() > ms);
         session("second");
         assertEquals(0, log());
         String o = out();

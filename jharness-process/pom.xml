@@ -8,6 +8,15 @@
     <artifactId>jharness-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
   </parent>
+
+  <properties>
+    <!-- Spec 103: the mutation score measured on 2026-12-07; -Pmutation fails below it. Raise it as tests improve. -->
+    <mutation.threshold>73</mutation.threshold>
+    <!-- Spec 103: mutation testing (-Pmutation) covers the definition checks, argument building and the sandbox's
+         arguments, with the tests for them; the other tests start real processes and would take hours. -->
+    <targetClasses>dev.jharness.process.ToolDefinition*,dev.jharness.process.BuildOperations*,dev.jharness.process.ChildSandbox*</targetClasses>
+    <targetTests>dev.jharness.process.ToolDefinition*,dev.jharness.process.BuildOperations*,dev.jharness.process.ChildSandbox*,dev.jharness.process.ToolArgs*</targetTests>
+  </properties>
   <artifactId>jharness-process</artifactId>
   <name>JHarness process</name>
 
@@ -15,6 +24,7 @@
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-security</artifactId></dependency>
     <!-- Tests run sandboxed clients through the real egress proxy (spec 013). -->
     <dependency><groupId>dev.jharness</groupId><artifactId>jharness-net</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>dev.jharness</groupId><artifactId>jharness-events</artifactId><version>${project.version}</version><type>test-jar</type><scope>test</scope></dependency>
   </dependencies>
 
   <build>

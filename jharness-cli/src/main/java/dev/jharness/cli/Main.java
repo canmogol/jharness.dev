@@ -10,6 +10,7 @@ import org.jline.terminal.TerminalBuilder;
 
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
+import dev.jharness.config.Environment;
 import dev.jharness.config.ConfigException;
 import dev.jharness.config.Settings;
 import dev.jharness.llm.ReplayProvider;
@@ -181,7 +182,7 @@ public final class Main implements Callable<Integer> {
     }
 
     static int run(Main m, String... args) {
-        return run(m, System.getenv(), null, args);
+        return run(m, Environment.all(), null, args);
     }
 
     /**
@@ -508,7 +509,8 @@ public final class Main implements Callable<Integer> {
     }
 
     private int interactive(Path h, Path ws, TrustStore trust) throws ConfigException, IOException {
-        Terminal t = terminal != null ? terminal : TerminalBuilder.builder().system(true).provider("ffm").build();
+        // Spec 103, AC-10: output goes through a buffer, so a terminal that stops reading never stalls the agent.
+        Terminal t = terminal != null ? terminal : BufferedTerminal.around(TerminalBuilder.builder().system(true).provider("ffm").build());
         try {
             Tui tui = new Tui(t, h.resolve(".jharness").resolve("history"));
             var saved = trust.trusted(ws);

@@ -24,6 +24,8 @@ import dev.jharness.events.Origin;
 import dev.jharness.process.ToolDefinition.Source;
 import dev.jharness.security.Workspace;
 
+import dev.jharness.testing.Await;
+
 /** Spec 092: background processes, in the real OS sandbox. */
 class BackgroundProcessesTest {
 
@@ -184,10 +186,7 @@ class BackgroundProcessesTest {
     void anEndIsReportedAndWaitingStopsThere() throws Exception {
         JsonNode p = start("fail", "never printed");
         assertFalse(p.get("matched").asBoolean(), "it ended before the text: " + p);
-        long end = System.nanoTime() + 5_000_000_000L;
-        while (exited.isEmpty() && System.nanoTime() < end) {
-            Thread.sleep(20);
-        }
+        Await.until("the exit to be seen", () -> !exited.isEmpty());
         assertEquals(List.of("p1 3"), exited);
         JsonNode list = Json.parse(ops.processesJson());
         assertEquals("exited", list.get(0).get("status").asText());

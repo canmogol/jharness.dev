@@ -19,6 +19,8 @@ import dev.jharness.llm.ReplayProvider;
 import dev.jharness.process.Executables;
 import dev.jharness.security.PermissionGate;
 
+import dev.jharness.testing.Await;
+
 /** Spec 092: background processes through the agent's api, in a real session. */
 class BackgroundProcessApiTest {
 
@@ -46,10 +48,10 @@ class BackgroundProcessApiTest {
                     }
                     System.out.println("starting");
                     System.out.flush();
-                    Thread.sleep(200);
+                    Thread.sleep(200); // real time: the child program prints "ready" a while after "starting"
                     System.out.println("ready");
                     System.out.flush();
-                    Thread.sleep(60_000);
+                    Thread.sleep(60_000); // real time: the child program keeps running until stopped
                 }
             }
             """;
@@ -111,6 +113,56 @@ class BackgroundProcessApiTest {
                 && e.get("exitCode").asInt() == 3), "the end is logged");
         assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("permission.decided") && e.path("summary").asText().contains("in the background"))
                 || events.stream().anyMatch(e -> e.toString().contains("in the background")), "asked like a tool run, saying it keeps running");
+    }
+
+    /** This JVM's descendants running the ticker, sandbox wrappers included. */
+    private static List<ProcessHandle> tickers() {
+        return ProcessHandle.current().descendants().filter(ProcessHandle::isAlive)
+                .filter(h -> h.info().commandLine().orElse("").contains("Ticker.java")).toList();
+    }
+
+    /** Spec 103, AC-10: Esc stops a process the block is waiting on, with its children, and the log says it was stopped. */
+    @Test
+    void escStopsTheProcessTheBlockWaitsOn() throws Exception {
+        Path ws = workspace();
+        assumeTrue(Executables.resolve("java", tmp).isPresent(), "java is not on PATH");
+        Path log;
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()).trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(js("api.tool('ticker', {op: 'serve', timeoutMs: 60000})"), "after"), bus, turns))) {
+            java.util.Set<String> seen = java.util.concurrent.ConcurrentHashMap.newKeySet();
+            s.bus().subscribe(e -> seen.add(e.type()));
+            var turn = java.util.concurrent.CompletableFuture.supplyAsync(() -> s.loop().turn("go", d -> {}));
+            Await.until("the process to start", () -> seen.contains("process.started"));
+            Await.until("the ticker to run", () -> !tickers().isEmpty());
+            long t0 = System.nanoTime();
+            s.loop().interrupt();
+            TurnResult r = turn.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("interrupted", r.stopReason());
+            Await.until("the ticker and its children to be gone", java.time.Duration.ofSeconds(5), () -> tickers().isEmpty());
+            assertTrue(System.nanoTime() - t0 < 6_000_000_000L, "stopping took too long");
+            log = s.logPath();
+        }
+        List<JsonNode> logged = SessionLog.read(log);
+        assertTrue(logged.stream().anyMatch(e -> e.get("type").asText().equals("process.completed") && e.path("cancelled").asBoolean(false)),
+                "the stopped process is logged as cancelled: " + logged.stream().map(e -> e.get("type").asText()).toList());
+    }
+
+    /** Spec 103, AC-10: background processes outlive Esc by design; closing the session stops them. */
+    @Test
+    void closingTheSessionStopsBackgroundProcesses() throws Exception {
+        Path ws = workspace();
+        assumeTrue(Executables.resolve("java", tmp).isPresent(), "java is not on PATH");
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()).trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(
+                        js("JSON.parse(api.tool('ticker', {op: 'serve', background: true, waitFor: 'ready', timeoutMs: 60000})).status"), "started"),
+                        bus, turns))) {
+            assumeTrue(s.backgroundProcesses() != null);
+            s.loop().turn("go", d -> {});
+            assumeTrue(!resultOf(1).contains("no OS sandbox"), resultOf(1));
+            assertTrue(resultOf(1).contains("running"), resultOf(1));
+            assertTrue(!tickers().isEmpty(), "the ticker runs after the turn");
+        }
+        Await.until("background processes to stop with the session", java.time.Duration.ofSeconds(5), () -> tickers().isEmpty());
     }
 
     /** Spec 093 AC-02: the question names the URL, and the server answers there. */

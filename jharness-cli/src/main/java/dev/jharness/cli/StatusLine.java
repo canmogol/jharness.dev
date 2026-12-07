@@ -26,11 +26,8 @@ final class StatusLine implements AutoCloseable {
     private final Consumer<String> painter;
     private final Consumer<String> notice;
     final StatusState state = new StatusState();
-    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "jharness-status");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("jharness-status").daemon(true).factory());
     /** Spec 078: one paint at a time, each from a render made under it, so an older line never paints over a newer one. */
     private final Object paintLock = new Object();
     private boolean scheduled;

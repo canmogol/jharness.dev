@@ -146,6 +146,7 @@ Last updated: 2026-12-07
 | D-133 | Remote access to the browser view through Tailscale Serve: the viewer stays on `127.0.0.1`, answers the host names in the user's `web.hosts` at their `https` origin, and pairs a device with a one-time code (QR) that gives a cookie for the control page. Amends D-083 | Accepted |
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
+| D-136 | Property tests (jqwik) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
 
 ---
 
@@ -2420,6 +2421,33 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+## D-136 — Property tests, fuzzing, mutation testing and coverage
+
+**Decision.** Spec 103.
+
+- **Property tests.** jqwik tests in every build state rules that hold for any input:
+  - paths stay in the workspace or are refused;
+  - `FilePolicy` never reaches a denied file (compared as files, so case spellings on macOS count), `.jharness/` for writing, or `.git` and the root for deleting;
+  - `Range`, `TerminalSafe` and `Units` against references;
+  - a string field's value reaches argv only if it matches the field's pattern.
+- **Fuzz tests.** Jazzer `@FuzzTest`s for `Settings.parse`, `RulesFile.parse`, `ToolDefinition.parse` and `JsBlocks`. Each may refuse only with its own exception. `mvn test` replays the seeds in `src/test/resources/…/<Test>Inputs/`; a finding is copied there to become a regression test.
+- **Nightly.** `nightly.yml` fuzzes each target for 5 minutes and runs PIT on `jharness-security`, `jharness-net` and the definition, argument and sandbox classes of `jharness-process`. Each module's `mutation.threshold` is its measured score; a lower score fails the job.
+- **Coverage.** The linux-amd64 CI job runs `-Pcoverage` (JaCoCo) and writes line and branch coverage per module to the job summary. It is a report, not a gate.
+- **Rules as checks.** From a review of a list of coding rules, four gaps become checks rather than prose:
+  - `System.getenv` only in `jharness-config`'s `Environment` (`ArchitectureTest`);
+  - every thread and executor has a name (`ArchitectureTest`);
+  - tests poll with a deadline or use a `Clock` instead of sleeping; `Thread.sleep` in tests only on an allowed list (`ArchitectureTest`);
+  - a terminal that stops reading never stalls the agent: `BufferedTerminal` writes the terminal's output from its own thread, dropping whole writes past 8 MiB with one notice;
+  - Esc stops a process the block waits on and logs `process.completed` with `cancelled: true`; background processes and subagents still outlive Esc and stop with the session.
+
+**Why.** The second of four testing specs. The new tests found that a stalled terminal stalled the agent (events print on its thread) and that a process stopped by Esc wasn't logged. The first property run found that a size of `8589934592GB` or more overflowed to a negative byte count, so a heap limit far above the isolate's memory passed the check that it stays below. `Units` now refuses such a size, and the settings name the key.
+
+**Rejected.** A coverage gate: it rewards tests that run code without checking it. A separate rules file: it would compete with the constitution and the decisions. Mutation testing on every pull request: it takes too long. Fuzzing the proxy and viewer request parsing now: their parsing isn't a function of its own yet.
+
+**Source.** User, 2026-12-07 ("I liked your suggestions and points"; "I want all four specs"). Specifying 103-property-tests-and-fuzzing.
+
+---
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2572,6 +2600,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q144 | How is the browser view reached from a phone? | Tailscale Serve to the loopback viewer at a per-project path, with the host names in the user's settings and a one-time QR pairing code that gives a cookie for the control page | SSH port forwards were the only way | D-133 |
 | Q145 | Can the agent build a native executable through JHarness? | Yes: a private `/tmp` on Linux, and on macOS the user's temp folder for operations that opt in with `userTemp`; Maven `native` and Gradle `nativeCompile` ship | `native-image` failed in the sandbox on both systems | D-134 |
 | Q146 | Which static analysis should the build and CI run? | All javac lints and Error Prone as errors, more architecture rules, shellcheck, actionlint, ruff, CodeQL and Dependabot | They found a locale bug that refused `accept-edits` and every tool definition with a string field, and a module the architecture test never read | D-135 |
+| Q147 | How should inputs nobody thought of be tested? | Property tests and fuzz tests in every build, nightly fuzzing and mutation testing, coverage as a CI report | The first property run found a size overflow that let a heap limit above the isolate's memory pass | D-136 |
 
 ---
 

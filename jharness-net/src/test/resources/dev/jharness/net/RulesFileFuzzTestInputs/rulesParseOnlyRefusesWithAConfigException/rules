@@ -1,0 +1,11 @@
+# ~/.jharness/network.rules
+default ask
+allow registry.npmjs.org
+allow repo.maven.apache.org
+allow *.github.com
+allow 10.20.0.0/16
+allow build.internal.example.com:8443   # trailing comment
+deny  169.254.169.254
+deny  *.corp.example.com
+allow [::1]:11434
+deny fc00::/7

@@ -35,12 +35,17 @@ import dev.jharness.net.RulesFile;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /**
  * {@code api.http} and {@code api.fetch} against a local stub, always through the real egress proxy
  * (spec 016). {@code site.test} resolves to the stub on loopback and is allowed by a rule; everything
  * else resolves to a public address and is denied.
  */
 class HttpOperationsTest {
+
+    /** Requests that reached {@code /slow}, so a cancel can wait for one in flight. */
+    static final java.util.concurrent.atomic.AtomicInteger slowHits = new java.util.concurrent.atomic.AtomicInteger();
 
     @TempDir
     Path tmp;
@@ -86,8 +91,9 @@ class HttpOperationsTest {
             reply(x, 302, "text/plain", "");
         });
         server.createContext("/slow", x -> {
+            slowHits.incrementAndGet();
             try {
-                Thread.sleep(3000);
+                Thread.sleep(3000); // real time: a slow server
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -285,7 +291,8 @@ class HttpOperationsTest {
                 result.set(x);
             }
         });
-        Thread.sleep(300);
+        int before = slowHits.get();
+        Await.until("the request at the server", () -> slowHits.get() > before);
         t.interrupt();
         t.join(2000);
         assertFalse(t.isAlive());

@@ -47,11 +47,8 @@ final class StatusScript implements AutoCloseable {
 
     private final String source;
     private final AgentIsolate isolate;
-    private final ExecutorService runner = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "jharness-statusline");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService runner = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().name("jharness-statusline").daemon(true).factory());
     private volatile boolean off;
     private volatile boolean warm;
 

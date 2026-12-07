@@ -165,7 +165,7 @@ class ProxyNetworkTest {
                 c.connect(new java.net.InetSocketAddress(lan, port), 500);
                 connected = true;
             } catch (java.io.IOException e) {
-                Thread.sleep(200);
+                Thread.sleep(200); // real time: the pause between connection attempts while the listener starts
             }
         }
         ProcessResult r = result.get(40, java.util.concurrent.TimeUnit.SECONDS);

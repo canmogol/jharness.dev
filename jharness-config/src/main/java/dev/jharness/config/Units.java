@@ -14,13 +14,19 @@ public final class Units {
 
     private Units() {}
 
-    /** Canonical size text, or null if it is not a size above zero. */
+    /** Canonical size text, or null if it is not a size above zero that fits in a long as bytes (spec 103). */
     static String size(String v) {
         Matcher m = SIZE.matcher(v.trim().toUpperCase(Locale.ROOT));
         if (!m.matches() || Long.parseLong(m.group(1)) == 0) {
             return null;
         }
-        return Long.parseLong(m.group(1)) + m.group(2);
+        String canonical = Long.parseLong(m.group(1)) + m.group(2);
+        try {
+            bytes(canonical);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return canonical;
     }
 
     /** Canonical duration text, or null if it is not a duration above zero. */
@@ -38,12 +44,17 @@ public final class Units {
             throw new IllegalArgumentException(size);
         }
         long n = Long.parseLong(m.group(1));
-        return switch (m.group(2)) {
-            case "B" -> n;
-            case "KB" -> n << 10;
-            case "MB" -> n << 20;
-            default -> n << 30;
+        int shift = switch (m.group(2)) {
+            case "B" -> 0;
+            case "KB" -> 10;
+            case "MB" -> 20;
+            default -> 30;
         };
+        // Spec 103: a shift past 63 bits wrapped to a different, even negative, size.
+        if (n > Long.MAX_VALUE >> shift) {
+            throw new IllegalArgumentException(size + " is too large");
+        }
+        return n << shift;
     }
 
     public static Duration parseDuration(String d) {

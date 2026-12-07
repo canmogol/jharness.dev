@@ -20,6 +20,8 @@ import dev.jharness.llm.ChatMessage;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
 
+import dev.jharness.testing.Await;
+
 /** Spec 043: a session's conversation is saved after each turn; --resume continues it and --fork copies it. */
 class ResumeTest {
 
@@ -121,7 +123,8 @@ class ResumeTest {
         var none = assertThrows(IOException.class, () -> SessionState.find(home, ws, null));
         assertTrue(none.getMessage().contains("no session to resume"), none.getMessage());
         String a = session(null, List.of("A."), s -> s.turn("a", d -> {}));
-        Thread.sleep(5);
+        long ms = System.currentTimeMillis();
+        Await.until("a later millisecond, so the sessions have an order", () -> System.currentTimeMillis() > ms);
         String b = session(null, List.of("B."), s -> s.turn("b", d -> {}));
         assertEquals(b, SessionState.find(home, ws, null).session());
         assertEquals(a, SessionState.find(home, ws, a).session());
