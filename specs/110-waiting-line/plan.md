@@ -39,7 +39,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 - [x] `WaitingLineTest`, CLI and config tests pass
 - [x] `tui-tmux-check.py` (all sizes, waiting row, waiting line) and `tui-pty-check.py` pass on the VPS
-- [ ] The same on the Mac
+- [ ] The same on the Mac (the first run found the waiting line taking the questions' row; fixed: it goes above that row)
 - [ ] CI green
 
 ## Risks

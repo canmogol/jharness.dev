@@ -230,7 +230,7 @@ final class TuiScreen {
     }
 
     /**
-     * Draws the status area's rows: the waiting questions (spec 068), the waiting line (spec 110) and the status line.
+     * Draws the status area's rows: the waiting line (spec 110), the waiting questions (spec 068) and the status line.
      * One draw at a time, so the status thread and the frame thread never put an older set over a newer one.
      */
     private void paintRows() {
@@ -243,13 +243,7 @@ final class TuiScreen {
         String text = statusText;
         List<AttributedString> lines = new java.util.ArrayList<>(3);
         StatusLine sl = statusLine;
-        String row = sl == null ? null : sl.state.waitingRow(tui.terminal.getColumns());
-        if (row != null) {
-            // Spec 068: the waiting questions, in the warning color, above the status line.
-            String r = TerminalSafe.escape(row);
-            lines.add(tui.styler.color() ? new AttributedString(r, AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
-                    : new AttributedString(r));
-        }
+        // Spec 110: the waiting line goes above the row of waiting questions, which stays next to the status line.
         WaitingLine w = waiting;
         String wait = w == null || sl == null ? null
                 : w.render(sl.state.profile, frame, unicode(), tui.terminal.getColumns());
@@ -264,6 +258,13 @@ final class TuiScreen {
             } else {
                 lines.add(new AttributedString(r));
             }
+        }
+        String row = sl == null ? null : sl.state.waitingRow(tui.terminal.getColumns());
+        if (row != null) {
+            // Spec 068: the waiting questions, in the warning color, above the status line.
+            String r = TerminalSafe.escape(row);
+            lines.add(tui.styler.color() ? new AttributedString(r, AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
+                    : new AttributedString(r));
         }
         if (!text.isEmpty()) {
             lines.add(tui.styler.color() ? new AttributedString(text, AttributedStyle.DEFAULT.faint()) : new AttributedString(text));

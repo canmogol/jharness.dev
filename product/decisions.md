@@ -2537,7 +2537,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Why.** The status line's `waiting for the model 3s` is faint and easy to miss; the user asked for something more visible, and chose this example.
 
-**Placement.** In JLine's status area, not above the prompt: `printAbove` only adds lines, so a line that changes eight times a second can't live there without fighting the prompt's redraws. The status area is redrawn in place, keeps the prompt live, and already holds the row of waiting questions (spec 068).
+**Placement.** In JLine's status area, not above the prompt: `printAbove` only adds lines, so a line that changes eight times a second can't live there without fighting the prompt's redraws. The status area is redrawn in place, keeps the prompt live, and already holds the row of waiting questions (spec 068). That row stays next to the status line; the waiting line goes above it, since a question that needs the user matters more.
 
 **Source.** User, 2026-12-08 ("only the status bar shows that we are waiting … maybe an animation"; "I like the example. Do it like that."). Specifying 110-waiting-line.
 

@@ -29,7 +29,7 @@ It says what is waited for (thinking, running code, running a build tool), for h
 | AC-01 | After a request goes out, a row above the status line shows `⠹ PROFILE is thinking · 14s · Esc stops`, the spinner moving about 8 times a second and the time counting. |
 | AC-02 | `running code` while the agent's JavaScript runs, `running EXECUTABLE` while a foreground tool runs (background processes don't count), `waiting to retry` after `model.retry`; each phase's own time. |
 | AC-03 | It goes when text streams (and thinking text, when `ui.thinking` is `show`), while a question waits for the user, and when the run or turn ends. Only the agent the prompt talks to counts (`/switch`). |
-| AC-04 | The prompt takes typing while it animates; the status line stays the last row; nothing is left on screen after it goes. |
+| AC-04 | The prompt takes typing while it animates; the status line stays the last row, and a row of waiting questions (spec 068) stays right above it, with the waiting line above that; nothing is left on screen after it goes. |
 | AC-05 | `"ui": {"waitingLine": false}` turns it off; dumb terminals and `-p` never show it; without UTF-8 the spinner is `| / - \`. |
 | AC-06 | The user guide, `docs/manual-checks.md`, D-144, Q155 and the roadmap say so. |
 

@@ -243,6 +243,8 @@ def check_waiting(args, w, h, tmp):
         plain = rows(capture(False), h)
         if not plain[h - 2].startswith("? 1 waiting: sub-1 (write c.txt"):
             fails.append("the row isn't above the status line: %r" % plain[h - 2])
+        if "Esc stops" in plain[h - 2]:
+            fails.append("the waiting line took the questions' row (spec 110 goes above it)")
         if not plain[h - 1].startswith("replay"):
             fails.append("the status line isn't the last row: %r" % plain[h - 1])
         tmux("send-keys", "-t", "t", "/answer sub-1", "Enter")
