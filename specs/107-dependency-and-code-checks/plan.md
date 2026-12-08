@@ -6,7 +6,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 - **dependency-check** in its own workflow, so it runs only when dependencies change and nightly. `aggregate` at the root scans every module's runtime dependencies in one report. The NVD data is cached weekly; the first download with a key takes minutes.
 - **SpotBugs** after a build in the nightly workflow: `effort=Max`, `threshold=Medium`, FindSecBugs as a plugin, `failOnError=false`. Measured locally: about 2 minutes, 293 findings, no analysis errors on Java 25 bytecode.
-- **Checkstyle** bound to `validate` in the root `pom.xml`, so every module and every local build checks it. The rule set started from the agreed list and kept only rules the code passes after small fixes: LineLength (779 hits, mostly long strings) was dropped; unused imports (12) and one tab and one long lambda in tests were fixed.
+- **Checkstyle** bound to `validate` in the root `pom.xml`, so every module and every local build checks it. The rule set started from the agreed list and kept only rules the code passes after small fixes: LineLength at 130 would hit 1,722 lines (779 in main code, about two thirds of them code rather than long strings), so the limit is 210 for Java code only, with Javadoc, imports, packages and URLs exempt; the 10 code lines over it were wrapped (a long keystore string became a text block). Unused imports (12), one tab and one long lambda in tests were fixed too.
 
 ## Constitution check
 
@@ -36,7 +36,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 ## Checks
 
-- [x] `mvn validate` passes on every module; a file with a tab and an empty statement fails it
+- [x] `mvn validate` passes on every module; a file with a tab and an empty statement fails it; a 238-character code line fails while longer Javadoc and URL lines pass
 - [x] `mvn spotbugs:spotbugs` runs on every module; the summary script reads its reports
 - [x] The dependency-check summary reads a sample report (CVSS v2 and v3)
 - [ ] This PR's `dependencies` run scans and passes (or lists what to fix or suppress)

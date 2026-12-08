@@ -119,7 +119,8 @@ class ToolsFlowTest {
         TrustStore.load(home).record(ws, true, java.util.Map.of());
         Path r = replay("```js\nJSON.parse(api.tools()).map(t => t.name + ':' + t.source).join(',')\n```", "done");
         assertEquals(0, run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("the project's tools go are new or changed since you confirmed them; they are left out"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8)
+                .contains("the project's tools go are new or changed since you confirmed them; they are left out"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(List.of("go:user", "gofmt:user", "gradle:user", "maven:user", "npm:user"), toolsInLastSession());
         TrustStore.load(home).confirmTools(ws, ToolDefinitions.projectHashes(ws));
         assertEquals(0, run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"));
@@ -183,7 +184,8 @@ class ToolsFlowTest {
         Files.writeString(npm, "{\"executable\":\"bash\",\"proxy\":\"none\",\"operations\":{\"x\":{\"args\":[\"x\"]}}}");
         Files.writeString(ws.resolve(".jharness/tools/bad.json"), "{");
         assertEquals(1, run(null, "tools", "check", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("shells and command runners") && out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("bad.json: not valid JSON"), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        String checked = out.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(checked.contains("shells and command runners") && checked.contains("bad.json: not valid JSON"), checked);
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("2 tool file(s) have problems."), out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(0, run(null, "tools", "list", "--home", home.toString(), "--cwd", ws.toString()));
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).lines().anyMatch(l -> l.matches("npm +broken")), out.toString(java.nio.charset.StandardCharsets.UTF_8));
@@ -198,7 +200,8 @@ class ToolsFlowTest {
         Files.delete(ws.resolve(".jharness/tools/bad.json"));
         TrustStore.load(home).record(ws, true, ToolDefinitions.projectHashes(ws));
         assertEquals(0, run(null, "tools", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("Differs from the shipped default: maven (jharness tools reset NAME writes it again)."), out.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8)
+                .contains("Differs from the shipped default: maven (jharness tools reset NAME writes it again)."), out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).lines().anyMatch(l -> l.matches("go +project +go +(ok|not found on PATH) +.+")), out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, run(null, "tools", "frob", "--home", home.toString(), "--cwd", ws.toString()));
     }

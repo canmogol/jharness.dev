@@ -12,7 +12,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 /** The {@code model} and {@code models} sections: named profiles and the default (D-032). */
 public final class ModelProfiles {
 
-    private static final Set<String> KEYS = Set.of("provider", "baseUrl", "model", "apiKeyEnv", "maxTokens", "notes", "retries", "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens");
+    private static final Set<String> KEYS = Set.of("provider", "baseUrl", "model", "apiKeyEnv", "maxTokens", "notes", "retries",
+            "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens");
 
     private final String defaultName;
     private final Map<String, ModelProfile> profiles;

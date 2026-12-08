@@ -151,7 +151,7 @@ Last updated: 2026-12-08
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Accepted |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
-| D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module | Accepted |
+| D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted |
 
 ---
 
@@ -2522,13 +2522,13 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 - **dependency-check.** `dependency-check:aggregate` in `dependencies.yml`: nightly, by hand, and on pull requests that change a pom. CVSS 7 or higher fails the run. Java analyzers only. A suppression in `config/dependency-check-suppressions.xml` needs notes and an `until` date at most 90 days ahead. The NVD key is the `NVD_API_KEY` secret; runs without it skip.
 - **SpotBugs.** With FindSecBugs, `effort=Max`, `threshold=Medium`, nightly, as a report. Its findings join the comparison on 2026-12-14 (D-139); a gate, if any, comes after.
-- **Checkstyle.** `config/checkstyle.xml`, our own and minimal: tabs, trailing whitespace, a final newline, unused, redundant, illegal or star imports (static ones allowed), empty statements and catch blocks, `equals` without `hashCode`, one statement per line, `l` for long, array type style, modifier order, fall-through, string `==` and covariant `equals`. Checked in `validate` in every module.
+- **Checkstyle.** `config/checkstyle.xml`, our own and minimal: tabs, trailing whitespace, a final newline, unused, redundant, illegal or star imports (static ones allowed), empty statements and catch blocks, `equals` without `hashCode`, one statement per line, `l` for long, array type style, modifier order, fall-through, string `==` and covariant `equals`. Lines of Java code stop at 210 characters; Javadoc, imports, packages and URLs have no limit. Checked in `validate` in every module.
 
 **Why.** Error Prone and CodeQL don't look at dependencies' known vulnerabilities, and SpotBugs and FindSecBugs find different patterns in bytecode. The user's own Checkstyle rules are Sun-based and too strict to start with; a small set that the code passes keeps the gate useful.
 
-**Rejected.** sb-contrib: more noise than signal here. LineLength: 779 hits, mostly long strings; reformatting them adds nothing. A SpotBugs gate now: 293 findings nobody has triaged.
+**Rejected.** sb-contrib: more noise than signal here. LineLength at 130: 1,722 lines over it, most only a little; 210 for code catches only the runaway ones. A SpotBugs gate now: 293 findings nobody has triaged.
 
-**Source.** User, 2026-12-07 (the spring-boot-test pom's dependency-check, Checkstyle and SpotBugs; "write our own … to loosen the restrictions at the beginning"; the NVD_API_KEY secret; the recommendations accepted). Specifying 107-dependency-and-code-checks.
+**Source.** User, 2026-12-07 (the spring-boot-test pom's dependency-check, Checkstyle and SpotBugs; "write our own … to loosen the restrictions at the beginning"; the NVD_API_KEY secret; line length 210 for Java code only, 2026-12-08; the recommendations accepted). Specifying 107-dependency-and-code-checks.
 
 ## Questions and answers
 

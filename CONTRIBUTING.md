@@ -40,7 +40,7 @@ mvn -B -Pnative -pl jharness-cli -am package -DskipTests   # the jharness binary
 | actionlint, with shellcheck on `run:` blocks | CI `lint` job | `.github/workflows/` |
 | ruff (`ruff.toml`) | CI `lint` job | `scripts/*.py` |
 | CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
-| Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through and a few more |
+| Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
 | OWASP dependency-check (spec 107) | `dependencies.yml`: nightly, and on pull requests that change a pom | a dependency with a known vulnerability at CVSS 7 or higher |
 
 Reports that never fail a build: SpotBugs with FindSecBugs (nightly, spec 107) and SonarQube Cloud (linux-amd64 CI job, spec 106).
