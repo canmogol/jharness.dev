@@ -132,6 +132,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [ ] TUI waiting line: an animated line above the status line says what the agent waits for, with the time and how to stop it (D-144, spec 110)
 - [ ] Dictation on the prompt: Ctrl+G records, local whisper.cpp transcribes into the prompt (D-145, spec 111)
 - [ ] `/events none` shows only the replies: the code the agent runs is hidden too (D-147, spec 113)
+- [ ] macOS CI in its own run with a 5-minute queue limit on pull requests; merging after a local macOS run when no runner came (D-149, spec 116)
 - [x] GitHub releases with checksums, build attestations, Homebrew tap, install script; the first release follows the other v0.1 items (D-095, spec 062)
 - [x] Capabilities and commands overview in the README and the system prompt (D-096, spec 063)
 - [x] `/clear`: empty the conversation, keep the files and the session (D-097, spec 064)
