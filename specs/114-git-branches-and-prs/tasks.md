@@ -15,6 +15,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T006 `GitHubPullsTest` with a local fake GitHub: body, headers, errors, the token never in results (AC-02, AC-04, AC-05); `RuleChecksTest.pullRequest`
 - [x] T007 `HostApi` tests: asks, plan mode denies, offline refuses, no token fails before asking (AC-03, AC-04)
 
+- [x] T012 `FilePolicy.stage` for `add` and `restore --staged`; `switch`, `pull` (fetch, check, fast-forward) and worktree `restore` refuse to change `.jharness/`; `FilePolicyTest`, `GitOperationsTest`, `GitNetworkTest`, `ApiTest` (AC-08)
+
 ## Group 3 — Checks
 - [ ] T008 Native session on the VPS and the Mac: switch, commit, and `pr` up to the question and its refusals (AC-01, AC-03, AC-04)
 - [ ] T009 A real pull request, by the user (AC-02)
@@ -36,3 +38,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-05 | T002, T006 |
 | AC-06 | T003, T008 |
 | AC-07 | T004, T010 |
+| AC-08 | T012 |

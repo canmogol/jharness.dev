@@ -120,7 +120,7 @@ class ApiTest {
     }
 
     @Test
-    void argumentErrors() {
+    void argumentErrors() throws Exception {
         PermissionGate all = PermissionGate.allowAll();
         assertTrue(run(all, "api.editFile('src/App.java', 'nope', 'x')").error().contains("not found"));
         ok(all, "api.writeFile('d.txt', 'a a')");
@@ -136,6 +136,16 @@ class ApiTest {
         assertTrue(pr.error().contains("network access") || pr.error().contains("GitHub token"), pr.error());
         assertEquals(asked, fx.events.stream().filter(e -> e.type().equals("permission.decided")).count(), "not asked");
         assertTrue(run(all, "api.git({op: 'pr', base: 'main'})").error().contains("title"));
+        // Spec 114: project configuration may be staged and unstaged, never changed; secrets can't be staged.
+        java.nio.file.Files.createDirectories(fx.root.resolve(".jharness"));
+        java.nio.file.Files.writeString(fx.root.resolve(".jharness/network.rules"), "default ask\n");
+        ok(all, "api.git({op: 'add', paths: ['.jharness']})");
+        assertTrue(Json.parse(ok(all, "api.git({op: 'status'})")).get("output").asText().contains("A  .jharness/network.rules"));
+        ok(all, "api.git({op: 'restore', staged: true, paths: ['.jharness']})");
+        assertTrue(run(all, "api.git({op: 'restore', paths: ['.jharness']})").error().contains("project configuration"));
+        assertTrue(run(all, "api.writeFile('.jharness/network.rules', 'default allow')").error().contains("project configuration"));
+        java.nio.file.Files.writeString(fx.root.resolve(".env"), "K=1\n");
+        assertEquals("error", run(all, "api.git({op: 'add', paths: ['.env']})").status());
         assertTrue(run(all, "api.emit({type: 'api.call'})").error().contains("agent.*"));
         assertTrue(run(all, "api.readFile('src')").error().contains("folder"));
         assertTrue(run(all, "api.listFiles('not json')").error().contains("JSON"));

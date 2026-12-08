@@ -663,9 +663,14 @@ public final class HostApi {
             }
             // For fetch, pull and push this reads the remote's URL, and refuses non-HTTPS remotes and offline mode.
             summary = s.git().summary(a);
+            String gitOp = a.path("op").asText();
+            // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
+            boolean stages = gitOp.equals("add") || gitOp.equals("restore") && a.path("staged").asBoolean(false);
             for (JsonNode p : a.path("paths")) {
                 // add and restore change files; every path must pass the file policy.
-                if (kind == Operation.Kind.GIT_WRITE) {
+                if (kind == Operation.Kind.GIT_WRITE && stages) {
+                    s.files().stage(p.asText());
+                } else if (kind == Operation.Kind.GIT_WRITE) {
                     s.files().write(p.asText());
                 } else {
                     s.files().read(p.asText());

@@ -36,6 +36,7 @@ api.git({op: "pr", title: "Move the docs", body: "…", base: "master"});
 | AC-04 | The request goes to `api.github.com` only, through the egress proxy and its rules, with the token mapped to `github.com` in `git.credentials`. Without a mapped token it fails before asking, saying how to add one. The token never reaches the agent, its output, events or logs. |
 | AC-05 | GitHub's errors come back readable: a pull request that already exists, no commits between the branches, a branch not pushed, a token without access. |
 | AC-06 | Events: `switch` emits `api.call` and the `process.*` events like other git ops; `pr` emits `api.call` and `github.pr_created` (repository, number, url, base, head). |
+| AC-08 | `add` and `restore` with `staged` may name `.jharness/`; denied files and mounts stay refused. `restore` of the worktree, `switch` and `pull` are refused when they would change a file under `.jharness/`, before anything changes. Amends D-041. |
 | AC-07 | `api.d.ts`, the examples, the user guide, D-148, Q159 and the roadmap say so; the system prompt's api types list both ops. |
 
 ## Out of scope

@@ -188,4 +188,36 @@ class GitOperationsTest {
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://github.com/a/b/c.git");
         assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)), "not OWNER/REPO");
     }
+
+    /** Spec 114: switching to a branch whose .jharness differs would change project configuration, so it is refused. */
+    @Test
+    void switchRefusesToChangeProjectConfiguration() throws Exception {
+        Executable exe = Executables.resolve("git", ws).orElseThrow();
+        Files.createDirectories(ws.resolve(".jharness"));
+        Files.writeString(ws.resolve(".jharness/network.rules"), "default ask\n");
+        Files.writeString(ws.resolve("A.java"), "class A {}\n");
+        sh(exe.path().toString(), "add", ".");
+        sh(exe.path().toString(), "commit", "-q", "-m", "first");
+        sh(exe.path().toString(), "switch", "-q", "-c", "same");
+        Files.writeString(ws.resolve("A.java"), "class A { int x; }\n");
+        sh(exe.path().toString(), "commit", "-q", "-am", "code only");
+        sh(exe.path().toString(), "switch", "-q", "main");
+        sh(exe.path().toString(), "switch", "-q", "-c", "rules");
+        Files.writeString(ws.resolve(".jharness/network.rules"), "default allow\n");
+        sh(exe.path().toString(), "commit", "-q", "-am", "open the network");
+        sh(exe.path().toString(), "switch", "-q", "main");
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"same\"}")).exitCode(), "only code differs");
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"main\"}")).exitCode());
+        OperationException e = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"rules\"}")));
+        assertTrue(e.getMessage().contains(".jharness/network.rules") && e.getMessage().contains("ask the user"), e.getMessage());
+        assertEquals("default ask\n", Files.readString(ws.resolve(".jharness/network.rules")));
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"new-one\",\"create\":true}")).exitCode(), "a new branch changes no files");
+        Files.writeString(ws.resolve(".jharness/network.rules"), "default deny\n");
+        Files.writeString(ws.resolve("A.java"), "changed\n");
+        OperationException r = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"restore\",\"paths\":[\".\"]}")));
+        assertTrue(r.getMessage().contains("name the files to restore"), r.getMessage());
+        assertEquals("default deny\n", Files.readString(ws.resolve(".jharness/network.rules")), "restoring the workspace leaves .jharness alone");
+        assertEquals(0, git.run(req("{\"op\":\"restore\",\"paths\":[\"A.java\"]}")).exitCode());
+        assertEquals("class A {}\n", Files.readString(ws.resolve("A.java")));
+    }
 }

@@ -51,7 +51,7 @@ Last updated: 2026-12-08
 | D-038 | Session logs live in the user folder, not the project | Accepted; folder and file names changed by D-070 |
 | D-039 | Until the egress proxy (P2), git runs local operations only | Accepted |
 | D-040 | Permanent approvals are saved in the user folder per project, never in the repository | Accepted |
-| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted |
+| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted; amended by D-148 (git may stage `.jharness/`) |
 | D-042 | Secrets come from the environment, then `~/.jharness/secrets` (KEY=value, 0600 only) | Accepted |
 | D-043 | Trust answers in `~/.jharness/trusted.json`; settings layers user, project, session; untrusted projects only tighten | Accepted |
 | D-044 | Checkpoints hold file contents per turn; `/undo` and `/rewind` restore files and the conversation, not git history | Accepted |
@@ -2592,13 +2592,15 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** Spec 114. `api.git({op: "switch", branch, create?})` runs `git switch [-c] BRANCH` with the usual hardening; names are plain branch names. `api.git({op: "pr", title, body?, base, head?, draft?, remote?})` opens a pull request through `POST https://api.github.com/repos/OWNER/REPO/pulls`: the repository comes from the remote's push URL, which must be `https://github.com/OWNER/REPO`; the head defaults to the current branch. Both are git writes (`git-write`, by op): they ask unless a saved rule allows them, plan mode denies them, and offline mode refuses `pr`. The reviewer's rule flags a `pr` the request didn't ask for.
 
+**Project configuration (amends D-041).** `add` and `restore --staged` may name `.jharness/` (the file policy's `stage` check: in the workspace, not denied, not in a mount), since staging records files as they are. Writes to `.jharness/**` stay denied everywhere else: `restore` of the worktree is refused when it covers `.jharness/` and that folder has changes; `switch` is refused when the target branch's `.jharness/` differs; `pull` fetches, is refused when the fetched commit's `.jharness/` differs, then merges fast-forward only. The user runs those.
+
 **Token.** The token mapped to `github.com` in `git.credentials` is also sent, as a bearer token, to `api.github.com`, and only there, only for `pr`. It never enters the isolate, results, events or logs.
 
 **Why.** The user asked the agent to "switch to an initial branch, commit, and push" and to "create a PR"; it could commit and push but had no way to branch or open a pull request. A built-in op needs nothing installed and reuses the token, approvals and proxy the user already has.
 
 **Rejected.** A `gh` tool definition (gh's stored login would have to be readable in the sandbox). The GitHub MCP server (more setup, another process with its own token). A separate `api.github` (one more facade function for one operation; the token and remote checks are git's). Merging, closing or commenting (not asked; more power than needed).
 
-**Source.** User, 2026-12-08 ("Maybe we need to give the agent these abilities: create a branch, commit changes, push. Also, can we give the agent the ability to create a PR?"; chose "Built-in GitHub op (Recommended)"). Specifying 114-git-branches-and-prs.
+**Source.** User, 2026-12-08 ("Maybe we need to give the agent these abilities: create a branch, commit changes, push. Also, can we give the agent the ability to create a PR?"; chose "Built-in GitHub op (Recommended)"). The agent refused to `git add .jharness`; the user agreed staging should work ("My answer is OK to \"The .jharness staging question\""). Specifying 114-git-branches-and-prs.
 
 ## Questions and answers
 

@@ -232,7 +232,8 @@ public final class GitOperations {
             }
             case "restore" -> {
                 a.add("restore");
-                if (bool(req, "staged")) {
+                boolean staged = bool(req, "staged");
+                if (staged) {
                     a.add("--staged");
                 }
                 paths(a, req, true);
@@ -363,6 +364,64 @@ public final class GitOperations {
     /** The time a request may take: its {@code timeoutMs}, within the limit, or the default. */
     public Duration timeout(ObjectNode req) {
         return CallTimeout.of(req, timeout, max);
+    }
+
+    /**
+     * Spec 114: switching to a branch whose {@code .jharness/} differs from the current commit's would change project
+     * configuration, which the agent can't change (D-041); the user switches then.
+     */
+    private void refuseConfigChange(String rev, String doing, String verb, Duration t, Map<String, String> env) {
+        ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "HEAD", rev,
+                "--", ".jharness")), workspace.root(), t, env);
+        if (d.exitCode() != 0) {
+            // No HEAD yet (or no such rev): everything the target holds under .jharness/ would be new.
+            d = runner.run(git, concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")), workspace.root(), t, env);
+            if (d.exitCode() != 0) {
+                return;
+            }
+        }
+        if (!d.full().isBlank()) {
+            throw new OperationException(doing + " would change .jharness/ (" + d.full().strip().lines().findFirst().orElse("")
+                    + "), JHarness project configuration, which the agent can't change; ask the user to " + verb);
+        }
+    }
+
+    /**
+     * Spec 114: restoring a folder that holds {@code .jharness/} (the workspace, say) would undo the user's changes to
+     * project configuration; then the agent names the files to restore, or the user restores.
+     */
+    private void refuseConfigRestore(List<String> paths, Duration t, Map<String, String> env) {
+        boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || ".jharness".startsWith(p.endsWith("/") ? p : p + "/")
+                || p.equals(".jharness"));
+        if (!covers) {
+            return;
+        }
+        ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "--", ".jharness")),
+                workspace.root(), t, env);
+        if (d.exitCode() == 0 && !d.full().isBlank()) {
+            throw new OperationException("restoring " + String.join(" ", paths) + " would change .jharness/ (" + d.full().strip().lines().findFirst().orElse("")
+                    + "), JHarness project configuration, which the agent can't change; name the files to restore, or ask the user");
+        }
+    }
+
+    /**
+     * Spec 114: pull is a fetch, a check that the fetched commit leaves {@code .jharness/} as it is, then a fast-forward
+     * merge; a pull that would change project configuration is the user's.
+     */
+    private ProcessResult pull(ObjectNode req) {
+        Duration t = CallTimeout.of(req, timeout, max);
+        List<String> fetch = new ArrayList<>(List.of("fetch", "--no-recurse-submodules", remote(req)));
+        ref(fetch, req);
+        ProcessResult f = runNetwork("pull", fetch, t);
+        if (f.exitCode() != 0) {
+            return f;
+        }
+        Map<String, String> env = env();
+        refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
+        List<String> argv = new ArrayList<>(HARDENING);
+        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
+        argv.addAll(List.of("merge", "--ff-only", "--no-edit", "FETCH_HEAD"));
+        return runner.run(git, argv, workspace.root(), t, env);
     }
 
     /** Spec 114: the token mapped to {@code github.com}, for the pull request API only; null without one. */
@@ -597,11 +656,20 @@ public final class GitOperations {
             throw new OperationException("git pr opens a pull request through GitHub, not git");
         }
         List<String> args = args(req);
+        if (op(req).equals("pull")) {
+            return pull(req);
+        }
         if (NETWORK_OPS.contains(op(req))) {
             return runNetwork(op(req), args, CallTimeout.of(req, timeout, max));
         }
         Duration t = CallTimeout.of(req, timeout, max);
         Map<String, String> env = env();
+        if (op(req).equals("restore") && !bool(req, "staged")) {
+            refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
+        }
+        if (op(req).equals("switch") && !bool(req, "create")) {
+            refuseConfigChange(args.get(args.size() - 1), "switching to " + args.get(args.size() - 1), "switch", t, env);
+        }
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
         argv.addAll(args);
