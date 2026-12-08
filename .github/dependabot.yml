@@ -7,6 +7,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # D-140: JHarness stays on GraalVM's long-term 25.0 line; 25.1 and later are short-lived Innovation releases.
+    ignore:
+      - dependency-name: "org.graalvm*"
+        versions: [">= 25.1"]
     groups:
       # A dependency goes to the first group it matches.
       graalvm:

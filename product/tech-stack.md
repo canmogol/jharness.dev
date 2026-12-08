@@ -10,7 +10,7 @@ Last updated: 2026-11-24
 | Layer | Choice | Notes |
 | --- | --- | --- |
 | Language | Java 25 (LTS) | Records, sealed types; virtual threads for host I/O |
-| Runtime and compiler | Oracle GraalVM 25.x with Native Image | GFTC license: free redistribution, not for a fee |
+| Runtime and compiler | Oracle GraalVM 25.0.x (the long-term line, D-140) with Native Image | GFTC license: free redistribution, not for a fee |
 | JS engine | GraalJS via `org.graalvm.polyglot:polyglot` + `js-isolate` | One platform classifier per release target |
 | Isolate mode | `engine.IsolateMode=internal` | One process; the engine default, checked at startup, not set (experimental option in polyglot 25.0, D-034) |
 | Sandbox | `SandboxPolicy.UNTRUSTED`, `HostAccess.UNTRUSTED` | Limits listed below |
