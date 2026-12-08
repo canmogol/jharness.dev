@@ -50,7 +50,7 @@ final class Talking {
             tui.terminal.setAttributes(r);
             w = new EscWatcher(tui.terminal.reader(), esc::countDown);
         }
-        tui.styler.reset();
+        tui.newTurn();
         tui.following = name;
         boolean stopped = false;
         try {
@@ -208,7 +208,7 @@ final class Talking {
             w = new EscWatcher(tui.terminal.reader(), () -> session.interruptSubagent(name));
             tui.prompter().watcher = w;
         }
-        tui.styler.reset();
+        tui.newTurn();
         tui.prompter().enter();
         try {
             // Its reply streams through the followed-agent events, so the callback prints nothing.

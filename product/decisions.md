@@ -158,6 +158,7 @@ Last updated: 2026-12-08
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
 | D-146 | The TUI keeps the prompt's thin line under each sent message, printed just before the first text that follows it; never when nothing follows | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
+| D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 
 ---
 
@@ -2609,6 +2610,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("is it available to a user to disable the code and step lines?"; "What do you think about using /events command for showing and hiding the code? I don't want to add the /code command"; "That works. Write spec 113"). Specifying 113-events-none-hides-code.
 
+## D-151 — `/help` wraps for the window; a resize redraws the prompt cleanly
+
+**Decision.** Spec 117. `/help` and Tab on `/` print the help wrapped at word boundaries for the window's width, each continuation indented under its description. On a resize while the prompt reads, when the window's grid changed and the status area shows, the TUI erases from the prompt's row to the end of the screen just before JLine draws the prompt again; the status area's resize draws its rows again after. Before a resize the TUI still resets the scroll region (spec 058), but no longer sends a line feed.
+
+**Why.** Release test findings F-08 and F-10. The terminal cut long help lines mid-word. On a narrower window the terminal rewraps the old prompt; JLine 4.7.1 finds its start for the new width and draws it again, but doesn't clear below, so the old `>` row and the row the rewrapped status line took stayed. The line feed from spec 058 kept a row free under the prompt; JLine's status area now makes that room itself, so the line feed left an empty row between the prompt and the status line.
+
+**Rejected.** Keeping help lines short enough for any window (80 columns still cuts them at 60). Redrawing the whole screen on a resize (it would wipe the scrollback the user is reading). Asking the terminal for the cursor's row to close the gap a width-only shrink leaves (the answer would reach the prompt as keys).
+
+**Source.** Release test findings F-08 and F-10 (spec 104, `findings/v0.1.0-SNAPSHOT.md`); roadmap row. User, 2026-12-08: "Work on the specs. Commit, push, create PRs. Continue working." Specifying 117-tui-help-and-resize.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2773,6 +2784,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
 | Q157 | Should a sent message be set apart from its reply in the scrollback? | Yes: the prompt's thin line stays under it, printed when the first answer text comes | The message ran straight into the reply once the prompt's line moved down | D-146 |
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
+| Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 
 ---
 

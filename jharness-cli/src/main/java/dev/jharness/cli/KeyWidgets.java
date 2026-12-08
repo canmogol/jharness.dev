@@ -20,7 +20,7 @@ final class KeyWidgets {
         var complete = tui.reader.getWidgets().get(LineReader.COMPLETE_WORD);
         tui.reader.getWidgets().put("jharness-tab", () -> {
             if (tui.reader.getBuffer().toString().strip().equals("/")) {
-                tui.reader.printAbove(Tui.HELP.stripTrailing());
+                tui.reader.printAbove(tui.help().stripTrailing());
                 return true;
             }
             return complete.apply();
