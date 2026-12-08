@@ -1,0 +1,264 @@
+package dev.jharness.cli;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.util.List;
+import org.jline.terminal.Attributes;
+import org.jline.terminal.Terminal;
+import org.jline.utils.AttributedString;
+import org.jline.utils.AttributedStyle;
+import org.jline.utils.Status;
+import dev.jharness.agent.Session;
+
+/** Part of {@link Tui} (spec 105). */
+final class TuiScreen {
+
+    private final Tui tui;
+
+    TuiScreen(Tui tui) {
+        this.tui = tui;
+    }
+
+    /**
+     * Spec 078: on a live terminal the screen is cleared before the banner, so "JHarness in …" and "Session log: …" are the
+     * top lines and the input starts at the bottom of an empty screen. A terminal without the capability keeps its screen.
+     */
+    void clearScreen() {
+        if (!tui.live) {
+            return;
+        }
+        tui.out.flush();
+        if (tui.terminal.puts(org.jline.utils.InfoCmp.Capability.clear_screen)) {
+            tui.terminal.flush();
+            StatusLine sl = statusLine;
+            if (sl != null) {
+                sl.refreshNow();
+            }
+        }
+    }
+
+    /** The status line (spec 042); null on dumb terminals, when {@code ui.statusLine} is off, and in {@code -p}. */
+    StatusLine statusLine;
+    Status status;
+    private volatile List<AttributedString> statusLines = List.of();
+
+    /** A status script's load failure, printed with the other start-up lines. */
+    String statusProblem;
+
+    void startStatus(Session session) {
+        List<String> items = session.settings().ui().statusLine();
+        // Spec 068: with ui.statusLine off the status area still starts, for the row of waiting questions; its line is empty.
+        if (tui.terminal.getType().startsWith("dumb")) {
+            return;
+        }
+        StatusScript script = null;
+        try {
+            script = items.isEmpty() ? null : StatusScript.load(session.home(), session.settings().sandbox());
+        } catch (IOException | RuntimeException e) {
+            String why = "~/.jharness/statusline.js " + e.getMessage();
+            session.bus().publish(dev.jharness.events.Origin.main(0), "statusline.failed",
+                    dev.jharness.events.Json.object().put("reason", "file").put("error", why));
+            // Printed after the banner (spec 078), since the screen is cleared after the status line starts.
+            statusProblem = TerminalSafe.escape("Status line script not used: " + why + "; showing the default line");
+        }
+        status = Status.getStatus(tui.terminal);
+        tui.reader.getWidgets().put("jharness-status", () -> {
+            status.update(statusLines);
+            // Called from the status thread while the prompt reads, which flushes only after a key (spec 055).
+            tui.terminal.flush();
+            return true;
+        });
+        // When the prompt isn't reading, a resize is ours to handle; while it reads, JLine resizes the status itself,
+        // after TuiReader's hook.
+        tui.terminal.handle(Terminal.Signal.WINCH, sig -> {
+            keepRoomForStatus();
+            synchronized (tui) {
+                if (status != null) {
+                    status.resize(tui.terminal.getSize());
+                }
+            }
+            StatusLine l = statusLine;
+            if (l != null) {
+                l.request();
+            }
+        });
+        statusLine = new StatusLine(session, items, script, this::paintStatus, this::notice);
+    }
+
+    /**
+     * Before a resize is handled (spec 058): when a window shrinks, terminals such as tmux keep the cursor on the screen,
+     * which can put the prompt on the last row, where the status line then draws over it. A line feed from the cursor
+     * scrolls the screen up only when the cursor is on the last row, and the cursor goes back up; so there is always a
+     * row below the prompt for the status line. The scroll region is reset first, saving and restoring the cursor,
+     * since an old region may no longer fit the screen.
+     */
+    void keepRoomForStatus() {
+        if (status == null) {
+            return;
+        }
+        PrintWriter w = tui.terminal.writer();
+        w.print("\u001b7\u001b[r\u001b8\n\u001b[1A");
+        w.flush();
+    }
+
+    /**
+     * At the start (spec 058): moves the cursor to the row above the status line, so the prompt starts at the bottom and
+     * output pushes the screen up from there. Needs the terminal to report the cursor position; without it nothing moves.
+     */
+    void startAtBottom() {
+        if (!tui.live) {
+            return;
+        }
+        // The status line's first draw sets the scroll region, which can move the cursor; it goes first.
+        StatusLine sl = statusLine;
+        if (sl != null) {
+            sl.refreshNow();
+        }
+        StringBuilder typed = new StringBuilder();
+        Attributes saved = tui.terminal.enterRawMode();
+        try {
+            int row = cursorRow(typed);
+            if (!typed.isEmpty()) {
+                // Keys typed before the answer are read again by the first prompt, Enter included, as if typed then.
+                ((TuiReader) tui.reader).runMacro(typed.toString());
+            }
+            int rows = tui.terminal.getHeight();
+            if (row < 0 || rows <= 0) {
+                return;
+            }
+            // The last row is the status line's (or free without one); the input takes the row above it, and the thin
+            // line above the input (spec 067) the row above that.
+            int target = rows - 3;
+            int down = target - row;
+            if (down > 0) {
+                PrintWriter w = tui.terminal.writer();
+                // The banner ended its line, so the cursor is at the start of one.
+                w.print("\n".repeat(down));
+                w.flush();
+            }
+        } catch (RuntimeException | IOException e) {
+            // A terminal that can't say where the cursor is keeps the prompt where it is.
+        } finally {
+            tui.terminal.setAttributes(saved);
+        }
+    }
+
+    private static final java.util.regex.Pattern CPR = java.util.regex.Pattern.compile("\u001b\\[(\\d+);(\\d+)R");
+    private static final java.util.regex.Pattern CPR_PART = java.util.regex.Pattern.compile("\u001b(\\[[0-9;]*)?");
+
+    /**
+     * Asks the terminal for the cursor position (DSR 6, answered {@code ESC [ row ; col R}) and waits up to 200 ms, so a
+     * terminal that doesn't answer never holds up the start.
+     *
+     * @param typed gets every other key read meanwhile
+     * @return the 0-based row, or -1 without an answer
+     */
+    private int cursorRow(StringBuilder typed) throws IOException {
+        PrintWriter w = tui.terminal.writer();
+        w.print("\u001b[6n");
+        w.flush();
+        var in = tui.terminal.reader();
+        long end = System.nanoTime() + 200_000_000L;
+        StringBuilder seq = new StringBuilder();
+        while (System.nanoTime() < end) {
+            int c = in.read(Math.max(1, (end - System.nanoTime()) / 1_000_000));
+            if (c == org.jline.utils.NonBlockingReader.EOF) {
+                break;
+            }
+            if (c < 0) {
+                continue;
+            }
+            if (seq.isEmpty() && c != 27) {
+                typed.appendCodePoint(c);
+                continue;
+            }
+            seq.appendCodePoint(c);
+            var m = CPR.matcher(seq);
+            if (m.matches()) {
+                return Integer.parseInt(m.group(1)) - 1;
+            }
+            if (!CPR_PART.matcher(seq).matches()) {
+                // Another key sequence, such as an arrow: it is the user's.
+                typed.append(seq);
+                seq.setLength(0);
+            }
+        }
+        typed.append(seq);
+        return -1;
+    }
+
+
+    /** Draws the status line: through a widget while the prompt reads (JLine's lock), else under this TUI's lock. */
+    private void paintStatus(String text) {
+        List<AttributedString> lines = new java.util.ArrayList<>(2);
+        StatusLine sl = statusLine;
+        String row = sl == null ? null : sl.state.waitingRow(tui.terminal.getWidth());
+        if (row != null) {
+            // Spec 068: the waiting questions, in the warning color, above the status line.
+            String r = TerminalSafe.escape(row);
+            lines.add(tui.styler.color() ? new AttributedString(r, AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
+                    : new AttributedString(r));
+        }
+        if (!text.isEmpty()) {
+            lines.add(tui.styler.color() ? new AttributedString(text, AttributedStyle.DEFAULT.faint()) : new AttributedString(text));
+        }
+        statusLines = List.copyOf(lines);
+        if (tui.reader.isReading()) {
+            try {
+                tui.reader.callWidget("jharness-status");
+                return;
+            } catch (IllegalStateException e) {
+                // The prompt just ended; draw it the other way.
+            }
+        }
+        synchronized (tui) {
+            if (status != null) {
+                status.update(statusLines);
+                tui.terminal.flush();
+            }
+        }
+    }
+
+    /** Spec 097: a dim line above the prompt saying what the browser did, from its thread. */
+    void browserNote(String text) {
+        String line = tui.styler.dim(TerminalSafe.escape("▸ from the browser: " + text));
+        if (tui.reader.isReading()) {
+            tui.reader.printAbove(line);
+        } else {
+            synchronized (tui) {
+                tui.raw.println(line);
+                tui.raw.flush();
+            }
+        }
+    }
+
+    /** A line above the prompt, from another thread. */
+    private void notice(String text) {
+        String line = tui.styler.error(TerminalSafe.escape(text));
+        if (tui.reader.isReading()) {
+            tui.reader.printAbove(line);
+        } else {
+            synchronized (tui) {
+                tui.raw.println(line);
+                tui.raw.flush();
+            }
+        }
+    }
+
+    void stopStatus() {
+        StatusLine l = statusLine;
+        statusLine = null;
+        if (l != null) {
+            l.close();
+        }
+        synchronized (tui) {
+            if (status != null) {
+                // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
+                status.update(java.util.Collections.emptyList());
+                status.close();
+                status = null;
+                tui.terminal.flush();
+            }
+        }
+    }
+}

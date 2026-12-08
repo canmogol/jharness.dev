@@ -1,0 +1,504 @@
+package dev.jharness.cli;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import org.jline.reader.EndOfFileException;
+import org.jline.reader.LineReader;
+import org.jline.reader.UserInterruptException;
+import org.jline.utils.Status;
+import dev.jharness.net.EgressProxy;
+import dev.jharness.net.NetworkRules;
+import dev.jharness.net.Rule;
+import dev.jharness.net.RulesEditor;
+import dev.jharness.net.RulesFile;
+import dev.jharness.agent.Session;
+import dev.jharness.config.ConfigException;
+
+/** Part of {@link Tui} (spec 105). */
+final class TuiCommands {
+
+    private final Tui tui;
+
+    TuiCommands(Tui tui) {
+        this.tui = tui;
+    }
+
+    /** {@code /network} (spec 011 AC-09): list, edit and reload the rules files. */
+    void network(Session session, String arg) {
+        EgressProxy p = session.proxy();
+        if (p == null) {
+            tui.out.println("This session has no egress proxy.");
+            return;
+        }
+        List<String> a = arg.isEmpty() ? List.of() : List.of(arg.split("\\s+"));
+        String sub = a.isEmpty() ? "list" : a.getFirst();
+        boolean project = a.contains("--project");
+        List<String> targets = a.stream().skip(1).filter(x -> !x.equals("--project")).toList();
+        NetworkRules r = p.rules();
+        switch (sub) {
+            case "list" -> {
+                listRules("General rules", r.general(), "");
+                listRules("Project rules", r.project(), r.trusted() ? "" : " (project not trusted: only deny lines count)");
+                tui.out.println("Model endpoints, allowed automatically: "
+                        + (r.automatic().isEmpty() ? "none" : String.join(", ", r.automatic().stream().map(x -> x.line().substring(6)).toList())));
+                tui.out.println("Built-in denies (unless an allow names the address): " + String.join(", ", NetworkRules.BUILT_IN_DENY));
+                tui.out.println("Allowed for this session: " + (p.sessionAllows().isEmpty() ? "none" : String.join(", ", p.sessionAllows())));
+            }
+            case "reload" -> {
+                try {
+                    p.reload();
+                    tui.out.println("Network rules reloaded.");
+                } catch (ConfigException e) {
+                    tui.raw.println(tui.styler.error(e.getMessage()));
+                }
+            }
+            case "allow", "deny", "remove" -> {
+                if (targets.size() != 1) {
+                    tui.out.println("Usage: /network " + sub + " HOST|*.SUFFIX|IP|CIDR[:PORT] [--project]");
+                    return;
+                }
+                if (project && !r.trusted()) {
+                    tui.out.println("This project isn't trusted, so its rules file can't be edited with --project; edit the general file instead.");
+                    return;
+                }
+                Path file = project ? r.project().path() : r.general().path();
+                try {
+                    if (sub.equals("remove")) {
+                        int n = RulesEditor.remove(file, targets.getFirst());
+                        tui.out.println(n == 0 ? "No rule names " + targets.getFirst() + " in " + file + "." : "Removed " + n + " line(s) from " + file + ".");
+                    } else {
+                        String line = RulesEditor.add(file, sub.equals("allow") ? Rule.Action.ALLOW : Rule.Action.DENY, targets.getFirst());
+                        tui.out.println("Added \"" + line + "\" to " + file + ".");
+                    }
+                    p.reload();
+                } catch (IllegalArgumentException e) {
+                    tui.raw.println(tui.styler.error(e.getMessage()));
+                } catch (IOException e) {
+                    tui.raw.println(tui.styler.error("cannot write " + file + ": " + e.getMessage()));
+                } catch (ConfigException e) {
+                    tui.raw.println(tui.styler.error(e.getMessage()));
+                }
+            }
+            default -> tui.out.println("Usage: /network [list|allow X|deny X|remove X|reload] [--project]");
+        }
+    }
+
+    private void listRules(String title, RulesFile f, String note) {
+        tui.out.println(title + ": " + f.path() + note);
+        f.defaultAction().ifPresent(d -> tui.out.println("  default " + d.word()));
+        if (f.rules().isEmpty() && f.defaultAction().isEmpty()) {
+            tui.out.println("  (none)");
+        }
+        for (Rule x : f.rules()) {
+            tui.out.println("  " + x.line());
+        }
+    }
+    /** {@code /usage} (spec 049): this session's log added up, so a resumed session counts its earlier runs too. */
+    void usage(Session session) {
+        Usage u;
+        try {
+            u = Usage.ofLog(session.logPath());
+        } catch (IOException | RuntimeException e) {
+            tui.raw.println(tui.styler.error("Can't read the session log: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
+            return;
+        }
+        if (u.total.requests == 0) {
+            tui.out.println("No model requests yet.");
+            return;
+        }
+        tui.out.println("Usage this session:");
+        Usage.table("AGENT", u.agents, u.total).forEach(tui.out::println);
+        Usage.notes(u.total).forEach(tui.out::println);
+    }
+
+    /** Undo would race a running background subagent's writes (spec 027 AC-06). */
+    boolean busy(Session session, String what) {
+        List<String> running = session.runningSubagents();
+        if (running.isEmpty()) {
+            return false;
+        }
+        tui.out.println(what + " waits for the background subagents to end: " + String.join(", ", running)
+                + " still running. Stop them with /stop all.");
+        return true;
+    }
+    /** {@code /mode [NAME]} (spec 069): shows or switches the permission mode; {@code auto} is confirmed first. */
+    void mode(Session session, String name) {
+        if (name.isEmpty()) {
+            tui.out.println("Mode: " + session.permissionMode() + " (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)");
+            return;
+        }
+        if (!Tui.MODES.contains(name)) {
+            tui.out.println("Usage: /mode [ask|accept-edits|plan|auto]");
+            return;
+        }
+        if (name.equals("auto") && !session.permissionMode().equals("auto")) {
+            tui.out.flush();
+            String a;
+            try {
+                tui.reader.setVariable(LineReader.DISABLE_HISTORY, true);
+                a = tui.reader.readLine("Turn on auto mode? Every change then runs without asking you. [y] yes  [n] no: ");
+            } catch (org.jline.reader.UserInterruptException | org.jline.reader.EndOfFileException e) {
+                a = "n";
+            } finally {
+                tui.reader.setVariable(LineReader.DISABLE_HISTORY, false);
+            }
+            if (!a.strip().equalsIgnoreCase("y") && !a.strip().equalsIgnoreCase("yes")) {
+                tui.out.println("The mode stays " + session.permissionMode() + ".");
+                return;
+            }
+        }
+        setMode(session, name);
+    }
+
+    /** Switches the mode and says so; a custom agent that sets the mode refuses (spec 069). */
+    private boolean setMode(Session session, String name) {
+        try {
+            if (!session.mode(name, "user")) {
+                tui.out.println("The mode is already " + name + ".");
+                return false;
+            }
+        } catch (IllegalStateException e) {
+            tui.out.println(e.getMessage());
+            return false;
+        }
+        StatusLine sl = tui.screen.statusLine;
+        if (sl != null) {
+            sl.refreshNow();
+        }
+        return true;
+    }
+    /** Spec 081: one kind of extension: its title, how it is used, its table's headers and what to do when there are none. */
+    private record ExtensionKind(String name, String title, String use, List<String> headers, String none) {}
+
+    private static final List<ExtensionKind> EXTENSION_KINDS = List.of(
+            new ExtensionKind("agents", "Custom agents", "start one with jharness --agent NAME, or /a-NAME TASK",
+                    List.of("Agent", "Description", "Model", "Where"),
+                    "none: add .jharness/agents/NAME/ or ~/.jharness/agents/NAME/ with an agent.json, or ask the agent to write one"),
+            new ExtensionKind("commands", "Commands", "type /c-NAME", List.of("Command", "Description", "Where"),
+                    "none: add NAME.md (a prompt; $ARGUMENTS is what you type after it) or NAME.js (run(args)) to ~/.jharness/commands/,"
+                            + " or ask the agent to write one"),
+            new ExtensionKind("functions", "Functions", "the agent's code calls fn.NAME", List.of("Function", "Description", "File"),
+                    "none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/"),
+            new ExtensionKind("hooks", "Hooks", "run before and after each api call, and when a turn ends", List.of("Hook", "Runs on", "Where"),
+                    "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
+            new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
+                    "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"));
+
+    /** {@code /processes [stop ID|all]} (spec 092): the background processes as a table, or stops them. */
+    void processes(Session session, String arg) {
+        if (arg.startsWith("stop")) {
+            String id = arg.substring(4).strip();
+            if (id.isEmpty()) {
+                tui.out.println("Usage: /processes stop ID|all");
+            } else if (id.equals("all")) {
+                List<String> ids = session.stopProcesses();
+                tui.out.println(ids.isEmpty() ? "No background process is running." : "Stopped " + String.join(", ", ids) + ".");
+            } else {
+                try {
+                    session.stopProcess(id);
+                    tui.out.println("Stopped " + id + ".");
+                } catch (IllegalArgumentException e) {
+                    tui.out.println("/processes: " + e.getMessage());
+                }
+            }
+            tui.out.flush();
+            return;
+        }
+        if (!arg.isEmpty()) {
+            tui.out.println("Usage: /processes [stop ID|all]");
+            tui.out.flush();
+            return;
+        }
+        var list = session.backgroundProcesses();
+        if (list.isEmpty()) {
+            tui.out.println("No background processes. The agent starts one with api.tool(NAME, {op, background: true}).");
+        } else {
+            int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+            Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(),
+                    p.summary() + (p.process().serves() != 0 && p.process().alive() ? " · " + dev.jharness.process.BuildOperations.url(p.process().serves()) : ""), p.agent(),
+                    p.status() + (p.status().equals("exited") ? " (" + p.process().exitCode() + ")" : ""),
+                    duration(p.process().durationMs()))).toList(), width, tui.styler.color()).forEach(tui.raw::println);
+        }
+        tui.out.flush();
+    }
+
+    private static String duration(long ms) {
+        long s = ms / 1000;
+        return s < 60 ? s + "s" : s < 3600 ? s / 60 + "m " + s % 60 + "s" : s / 3600 + "h " + s / 60 % 60 + "m";
+    }
+    /**
+     * {@code /todos [AGENT] [add TEXT | done N | remove N]} (spec 091): shows an agent's todo list, by default the one the
+     * user talks to; with an action, changes it and tells the agent.
+     */
+    void todos(Session session, String arg) {
+        String[] w = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
+        String who = tui.talking == null ? "main" : tui.talking;
+        String rest = arg;
+        if (w.length > 0 && !Tui.TODO_ACTIONS.contains(w[0])) {
+            // Spec 095: a custom agent's name means its subagent, as for /follow.
+            who = tui.subagentFor(session, w[0]);
+            if (who == null) {
+                tui.out.flush();
+                return;
+            }
+            rest = w.length > 1 ? w[1] : "";
+        }
+        if (!rest.isEmpty()) {
+            String[] a = rest.split("\\s+", 2);
+            try {
+                String what = session.changeTodos(who, a[0], a.length > 1 ? a[1] : null);
+                tui.out.println("Changed " + who + "'s todo list: " + what + ". " + (who.equals("main") ? "The agent" : who) + " is told.");
+            } catch (IllegalArgumentException e) {
+                tui.out.println("/todos: " + e.getMessage() + ". Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+                tui.out.flush();
+                return;
+            }
+        }
+        String who0 = who;
+        if (rest.isEmpty() && !who.equals("main") && session.subagents().stream().noneMatch(s -> s.name().equals(who0))) {
+            tui.out.println("/todos: no agent " + who + " in this session. Usage: /todos [AGENT] [add TEXT | done N | remove N]");
+            tui.out.flush();
+            return;
+        }
+        List<String[]> items = session.todos(who);
+        if (items.isEmpty()) {
+            tui.out.println("No todo list" + (who.equals("main") ? "" : " for " + who) + " yet.");
+        }
+        int[] n = {1};
+        tui.printer.todoLines(items).forEach(l -> tui.raw.println(String.format("%3d.", n[0]++) + l));
+        tui.out.flush();
+    }
+
+    /**
+     * {@code /extensions [KIND [NAME]]} (spec 069): each kind as a table (spec 081), the name in yellow, then what didn't load
+     * in red; with a name, that one extension in full.
+     */
+    void extensions(Session session, String arg) {
+        String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
+        String kind = a.length > 0 ? a[0] : "";
+        if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k.name().equals(kind))) {
+            tui.out.println("Usage: /extensions [agents|commands|functions|hooks|mcp] [NAME]");
+            return;
+        }
+        if (a.length > 1) {
+            extension(session, kind, a[1].strip());
+            return;
+        }
+        int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+        for (ExtensionKind k : EXTENSION_KINDS) {
+            if (!kind.isEmpty() && !kind.equals(k.name())) {
+                continue;
+            }
+            Session.Extensions x = session.extensions(k.name());
+            // Spec 088: a blank line, then the kind as a heading and how it is used, dim.
+            tui.out.println();
+            tui.raw.println(tui.styler.heading(k.title()) + tui.styler.dim(" · " + k.use()));
+            if (x.rows().isEmpty() && x.errors().isEmpty()) {
+                tui.raw.println(tui.styler.dim("  " + k.none()));
+            }
+            if (!x.rows().isEmpty()) {
+                Table.render(k.headers(), x.rows(), width, tui.styler.color()).forEach(tui.raw::println);
+            }
+            x.errors().forEach(e -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + e))));
+        }
+        tui.out.flush();
+    }
+
+    /**
+     * Spec 081: one extension in full: its name or signature in yellow, the whole description, the path, and each file as a
+     * numbered code block that {@code /copy N} copies; an MCP server's tools as a table.
+     */
+    private void extension(Session session, String kind, String name) {
+        Session.ExtensionDetail d = session.extension(kind, name);
+        if (d == null) {
+            String singular = switch (kind) {
+                case "agents" -> "custom agent";
+                case "commands" -> "command";
+                case "functions" -> "function";
+                case "hooks" -> "hook";
+                default -> "MCP server";
+            };
+            List<String> names = session.extensionNames(kind);
+            tui.out.println("No " + singular + " " + TerminalSafe.escape(name) + "." + (names.isEmpty() ? ""
+                    : " Known: " + TerminalSafe.escape(String.join(", ", names)) + "."));
+            tui.out.flush();
+            return;
+        }
+        String title = TerminalSafe.escape(d.title());
+        tui.raw.println(tui.styler.color() ? Table.YELLOW + title + Table.RESET : title);
+        tui.out.println(TerminalSafe.escape(d.description()));
+        tui.raw.println(tui.styler.dim(TerminalSafe.escape(d.path())));
+        tui.styler.reset();
+        for (Session.ExtensionFile f : d.files()) {
+            String text = f.text().endsWith("\n") ? f.text().substring(0, f.text().length() - 1) : f.text();
+            // A fence longer than any run of backticks in the file, so the file can't end the block early.
+            int longest = 2;
+            var m = java.util.regex.Pattern.compile("`+").matcher(text);
+            while (m.find()) {
+                longest = Math.max(longest, m.group().length());
+            }
+            String fence = "`".repeat(longest + 1);
+            tui.out.println();
+            tui.out.println(TerminalSafe.escape(f.name()) + ":");
+            tui.raw.println(tui.styler.line(fence + f.lang()));
+            for (String l : text.split("\n", -1)) {
+                tui.raw.println(tui.styler.line(l));
+            }
+            tui.raw.println(tui.styler.line(fence));
+        }
+        if (!d.tools().isEmpty()) {
+            int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+            Table.render(List.of("Tool", "Description"), d.tools(), width, tui.styler.color()).forEach(tui.raw::println);
+        }
+        tui.out.flush();
+    }
+
+    /** {@code /mount [PATH] [--user|--session]} (spec 082): the mounts as a table, or one added now. */
+    void mount(Session session, String arg) {
+        var store = session.mounts();
+        if (arg.isEmpty()) {
+            var list = store.list();
+            if (list.isEmpty()) {
+                tui.out.println("No read-only mounts. /mount PATH adds one; the agent reads its files by their absolute path.");
+            } else {
+                int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+                Table.render(List.of("Mount", "Saved in"), list.stream().map(m -> List.of(m.path().toString(), switch (m.scope()) {
+                    case PROJECT -> ".jharness/settings.json";
+                    case USER -> "~/.jharness/settings.json";
+                    case SESSION -> "this session only";
+                })).toList(), width, tui.styler.color()).forEach(tui.raw::println);
+            }
+            tui.out.flush();
+            return;
+        }
+        var scope = store.defaultScope();
+        // Spec 089: Tab completion writes a space in a folder's name as "\ ".
+        String path = arg.replace("\\ ", " ");
+        if (path.endsWith(" --user")) {
+            scope = dev.jharness.agent.MountStore.Scope.USER;
+            path = path.substring(0, path.length() - 7).strip();
+        } else if (path.endsWith(" --session")) {
+            scope = dev.jharness.agent.MountStore.Scope.SESSION;
+            path = path.substring(0, path.length() - 10).strip();
+        }
+        try {
+            tui.out.println(TerminalSafe.escape(store.add(store.check(path), scope, "user")));
+            if (scope == dev.jharness.agent.MountStore.Scope.SESSION && store.defaultScope() == scope && !arg.endsWith(" --session")) {
+                tui.out.println("This project isn't trusted, so the mount lasts this session; --user saves it for every project.");
+            }
+        } catch (IllegalArgumentException | IOException e) {
+            tui.raw.println(tui.styler.error(TerminalSafe.escape(String.valueOf(e.getMessage()))));
+        }
+        tui.out.flush();
+    }
+
+    void agents(Session session, String name) {
+        List<Session.Subagent> all = session.subagents();
+        if (name.isEmpty()) {
+            if (all.isEmpty()) {
+                tui.out.println("No subagents in this session.");
+                return;
+            }
+            String fmt = "%-8s  %-11s  %5s  %-12s  %-12s  %-12s  %6s  %s%n";
+            tui.out.printf(fmt, "NAME", "STATUS", "STEPS", "MODE", "AGENT", "MODEL", "TIME", "TASK");
+            for (Session.Subagent a : all) {
+                String task = a.task().strip().replaceAll("\\s+", " ");
+                tui.out.printf(fmt, a.name(), a.status() + (a.background() ? "" : "*"), a.steps(), a.mode(), LogFormat.cut(a.customAgent(), 12),
+                        LogFormat.cut(a.model(), 12), (a.durationMs() / 1000) + "s", LogFormat.cut(task, 60));
+            }
+            tui.out.println("* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one.");
+            return;
+        }
+        if (all.stream().noneMatch(a -> a.name().equals(name))) {
+            tui.out.println("No subagent " + name + " in this session." + (all.isEmpty() ? "" : " Subagents: "
+                    + String.join(", ", all.stream().map(Session.Subagent::name).toList()) + "."));
+            return;
+        }
+        List<com.fasterxml.jackson.databind.JsonNode> mine = new java.util.ArrayList<>();
+        try {
+            for (LogCommand.Line l : LogCommand.read(tui.logPath)) {
+                if (l.event() != null && l.event().path("agent").asText().equals(name)) {
+                    mine.add(l.event());
+                }
+            }
+        } catch (IOException ex) {
+            tui.raw.println(tui.styler.error("cannot read " + tui.logPath + ": " + ex.getMessage()));
+            return;
+        }
+        // Spec 072: colored; each part is escaped by LogFormat, so the line goes out raw.
+        LogFormat f = new LogFormat(java.time.ZoneId.systemDefault(), false).colored(tui.styler.color());
+        int from = Math.max(0, mine.size() - 20);
+        tui.out.println("Last " + (mine.size() - from) + " of " + mine.size() + " events of " + name + " (jharness log --agent " + name + " shows all):");
+        for (var ev : mine.subList(from, mine.size())) {
+            tui.raw.println(f.line(ev));
+        }
+    }
+    /**
+     * {@code /copy}, {@code /copy N}, {@code /copy code} (spec 068): puts the text on the clipboard with OSC 52, which the
+     * terminal handles, so it reaches the user's own clipboard over SSH too.
+     */
+    void copy(String arg) {
+        String text;
+        String what;
+        List<Styler.Block> kept = tui.styler.blocks();
+        if (arg.isEmpty()) {
+            text = tui.lastReply;
+            what = "the last reply";
+            if (text == null) {
+                tui.out.println("No reply to copy yet.");
+                return;
+            }
+        } else if (arg.equals("code")) {
+            if (kept.isEmpty()) {
+                tui.out.println("No code block to copy yet.");
+                return;
+            }
+            Styler.Block b = kept.getLast();
+            text = b.text();
+            what = "code " + b.number();
+        } else if (arg.matches("\\d{1,9}")) {
+            int n = Integer.parseInt(arg);
+            Styler.Block b = kept.stream().filter(x -> x.number() == n).findFirst().orElse(null);
+            if (b == null) {
+                tui.out.println(kept.isEmpty() || n > kept.getLast().number() ? "There is no code block " + n + "."
+                        : "Code block " + n + " is gone: /copy keeps the last " + Styler.KEPT_BLOCKS + " blocks.");
+                return;
+            }
+            text = b.text();
+            what = "code " + n;
+        } else {
+            tui.out.println("Usage: /copy [N|code]");
+            return;
+        }
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > Tui.COPY_MAX_BYTES) {
+            tui.out.println(String.format("Too long to copy: %,d bytes; the most is %,d.", bytes.length, Tui.COPY_MAX_BYTES));
+            return;
+        }
+        tui.out.flush();
+        PrintWriter w = tui.terminal.writer();
+        w.print("\u001b]52;c;" + java.util.Base64.getEncoder().encodeToString(bytes) + "\u0007");
+        w.flush();
+        long lines = text.isEmpty() ? 0 : text.chars().filter(c -> c == '\n').count() + (text.endsWith("\n") ? 0 : 1);
+        tui.raw.println(tui.styler.dim("▸ copied " + what + " (" + lines + (lines == 1 ? " line)" : " lines)")));
+        tui.out.flush();
+    }
+
+    /** {@code /stop NAME} and {@code /stop all} (spec 027 AC-08). */
+    void stop(Session session, String name) {
+        if (name.isEmpty()) {
+            tui.out.println("Usage: /stop NAME|all. Running: " + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
+        } else if (name.equals("all")) {
+            List<String> stopped = session.stopSubagents();
+            tui.out.println(stopped.isEmpty() ? "No subagents are running." : "Stopped " + String.join(", ", stopped) + ".");
+        } else if (session.stopSubagent(name)) {
+            tui.out.println("Stopped " + name + ".");
+        } else {
+            tui.out.println(name + " isn't running. Running: " + (session.runningSubagents().isEmpty() ? "none" : String.join(", ", session.runningSubagents())));
+        }
+    }
+
+}

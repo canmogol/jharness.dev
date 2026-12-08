@@ -1,0 +1,107 @@
+package dev.jharness.cli;
+
+import org.jline.keymap.KeyMap;
+import org.jline.reader.Binding;
+import org.jline.reader.LineReader;
+import org.jline.reader.Reference;
+import dev.jharness.agent.Session;
+
+/** Part of {@link Tui} (spec 105). */
+final class KeyWidgets {
+
+    private final Tui tui;
+
+    KeyWidgets(Tui tui) {
+        this.tui = tui;
+    }
+
+    /** Tab on a lone {@code /} prints the help above the prompt (spec 024 AC-01); otherwise it completes as usual. */
+    void slashTab() {
+        var complete = tui.reader.getWidgets().get(LineReader.COMPLETE_WORD);
+        tui.reader.getWidgets().put("jharness-tab", () -> {
+            if (tui.reader.getBuffer().toString().strip().equals("/")) {
+                tui.reader.printAbove(Tui.HELP.stripTrailing());
+                return true;
+            }
+            return complete.apply();
+        });
+        tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-tab"), KeyMap.ctrl('I'));
+    }
+
+    /**
+     * Alt+Enter and Ctrl-J insert a newline; Enter sends (spec 009 AC-01). Shift, Alt and Ctrl+Enter
+     * also do, as {@code modifyOtherKeys} or CSI u sequences (spec 014 AC-02). Dumb terminals have no
+     * raw keys, so they keep one line.
+     */
+    void multiLine() {
+        tui.reader.getWidgets().put("jharness-newline", () -> {
+            tui.reader.getBuffer().write("\n");
+            return true;
+        });
+        KeyMap<Binding> main = tui.reader.getKeyMaps().get(LineReader.MAIN);
+        main.bind(new Reference("jharness-newline"), KeyMap.alt('\r'));
+        main.bind(new Reference("jharness-newline"), KeyMap.ctrl('J'));
+        for (int mod = 2; mod <= 8; mod++) {
+            main.bind(new Reference("jharness-newline"), "\u001b[27;" + mod + ";13~");
+            main.bind(new Reference("jharness-newline"), "\u001b[13;" + mod + "u");
+        }
+        tui.reader.setVariable(LineReader.SECONDARY_PROMPT_PATTERN, ". ");
+    }
+
+    /**
+     * Esc on the prompt stops the running main turn and denies its held question (spec 055 AC-03, AC-04). A lone Esc
+     * also starts Alt keys, so JLine waits briefly to tell them apart.
+     */
+    void escKey() {
+        tui.reader.getWidgets().put("jharness-esc", () -> {
+            Session s = Completion.current;
+            if (tui.busy && s != null) {
+                // Not on this thread: it holds JLine's lock, and stopping the isolate waits for the turn, which may be
+                // printing above the prompt under that lock.
+                TerminalPrompter p = tui.prompter();
+                Thread.ofPlatform().daemon().name("esc").start(() -> {
+                    p.cancelHeld();
+                    s.loop().interrupt();
+                });
+            }
+            return true;
+        });
+        tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-esc"), "\u001b");
+        tui.reader.setVariable(LineReader.AMBIGUOUS_BINDING, 150L);
+    }
+
+    /**
+     * Shift+Tab (spec 069) cycles the permission mode: ask, accept-edits, plan, ask; from auto it goes to ask. What is typed
+     * stays, and the prompt and status line show the new mode at once.
+     */
+    void modeKey() {
+        tui.reader.getWidgets().put("jharness-mode", () -> {
+            Session s = Completion.current;
+            if (s == null) {
+                return true;
+            }
+            String next = Tui.nextMode(s.permissionMode());
+            // The events' own lines would go straight to the terminal, into the prompt being typed; this widget prints
+            // one line above the prompt instead, after setting the new prompt, so JLine draws both in place.
+            tui.quietMode = true;
+            try {
+                s.mode(next, "user");
+            } catch (IllegalStateException e) {
+                tui.reader.printAbove(tui.styler.error(TerminalSafe.escape("▸ " + e.getMessage())));
+                return true;
+            } finally {
+                tui.quietMode = false;
+            }
+            if (tui.reader instanceof org.jline.reader.impl.LineReaderImpl r) {
+                r.setPrompt(tui.promptText());
+            }
+            tui.reader.printAbove(tui.styler.dim(next.equals("plan") ? "▸ plan mode on" : "▸ mode " + next));
+            StatusLine sl0 = tui.screen.statusLine;
+            if (sl0 != null) {
+                sl0.request();
+            }
+            return true;
+        });
+        tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-mode"), "\u001b[Z");
+    }
+}

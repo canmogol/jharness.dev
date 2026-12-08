@@ -118,6 +118,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Static analysis in CI: all javac lints and Error Prone as errors, more architecture rules, CodeQL, script and workflow linters, Dependabot (D-135, spec 102)
 - [ ] Property tests and fuzzing for the parsers and policies, nightly fuzzing and mutation testing, coverage in CI, and checks for the environment, thread names, test timing, slow terminals and cancellation (D-136, spec 103)
 - [ ] Release test on clean machines by a separate tester, with findings in a file (D-137, spec 104)
+- [ ] Split `Tui.java` into parts by concern, with no behaviour change (D-138, spec 105)
 - [ ] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10)
 - [x] Usage tracking (tokens, cost) (spec 049)
 - [x] Evals on real repo tasks (spec 051)
