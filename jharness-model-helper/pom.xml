@@ -18,8 +18,8 @@
   <name>JHarness model helper</name>
 
   <properties>
-    <modeljars.version>0.1.82</modeljars.version>
-    <vectors.version>0.1.46</vectors.version>
+    <modeljars.version>0.1.81</modeljars.version>
+    <vectors.version>0.1.45</vectors.version>
   </properties>
 
   <dependencies>
