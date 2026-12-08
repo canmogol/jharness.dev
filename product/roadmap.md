@@ -120,6 +120,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Release test on clean machines by a separate tester, with findings in a file (D-137, spec 104)
 - [x] Split `Tui.java` into parts by concern, with no behaviour change (D-138, spec 105)
 - [ ] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10)
+- [ ] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106)
 - [x] Usage tracking (tokens, cost) (spec 049)
 - [x] Evals on real repo tasks (spec 051)
 - [x] Go tool: shipped `go.json` and `gofmt.json`, modules only through the egress proxy and proxy.golang.org, no git, no toolchain downloads (D-092, spec 059)
