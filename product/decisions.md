@@ -149,6 +149,7 @@ Last updated: 2026-12-08
 | D-136 | Property tests (jqwik) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
 | D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted |
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
+| D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Accepted |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
 
 ---
@@ -2485,6 +2486,21 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-06 ("I want all four specs"), and 2026-12-07 ("Accept the recommended changes"). Specifying 105-split-tui.
 
+## D-139 — SonarQube Cloud analysis as a report
+
+**Decision.** Spec 106.
+
+- **Where.** The linux-amd64 CI job, after the tests: `mvn sonar:sonar` on the compiled classes and the JaCoCo reports, on pushes to `master` and pull requests from this repository. Organization `canmogol-github`, project `canmogol_jharness.dev`, both in the root `pom.xml`.
+- **Report only.** No quality gate; the step can't fail the job and stops after 15 minutes. Runs without the token (forks, Dependabot) skip with a note.
+- **Automatic Analysis off.** It can't use bytecode or coverage, and SonarQube Cloud refuses a CI analysis while it's on.
+- **Trial.** One week. On 2026-12-14 (2026-12-15 at the latest), what Sonar found is compared with Error Prone and CodeQL (and the SpotBugs reports, if spec 107 has landed), and the user decides: a gate, or drop it.
+
+**Why.** Sonar measures what the build doesn't: duplication, cognitive complexity, maintainability rules, security hotspots and secrets. A week of reports shows whether that's worth a gate before anything fails on it.
+
+**Rejected.** Sonar Vortex: a paid subscription on top of a paid plan, it needs a CI analysis anyway, and it overlaps checks we have. A gate from the start: nobody knows yet what it would block. Automatic Analysis: no bytecode or coverage for Java.
+
+**Source.** User, 2026-12-07 ("implement SonarQube Cloud analysis in CI, as a report … observe it for 1 week … decide whether it earns a gate or gets dropped"); 2026-12-08 (token and project created, Automatic Analysis off). Specifying 106-sonar-report.
+
 ## D-140 — GraalVM release track
 
 **Decision.**
@@ -2654,6 +2670,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q147 | How should inputs nobody thought of be tested? | Property tests and fuzz tests in every build, nightly fuzzing and mutation testing, coverage as a CI report | The first property run found a size overflow that let a heap limit above the isolate's memory pass | D-136 |
 | Q148 | Who tests a release before users get it, and where do the findings go? | A separate tester on clean Linux and macOS machines, installing the CI-built candidate; findings in `findings/vX.Y.Z.md` | Issues filed from the user's account would act in their name; the code's author tests what they expect to work | D-137 |
 | Q149 | How is `Tui.java` (3,361 lines) split without changing what it does? | By concern into package-private classes that hold the `Tui`; moves only, tests unedited, same locks, no file over 1,000 lines | A new module would make shared state public; fixes mixed in would hide behaviour changes | D-138 |
+| Q150 | Should SonarQube Cloud check the code, and should it fail builds? | Yes, in CI on the linux-amd64 job with bytecode and coverage, as a report only for one week; compare with Error Prone and CodeQL on 2026-12-14, then gate or drop | It measures what we don't; a gate before seeing its findings could block on noise | D-139 |
 | Q151 | Which GraalVM release track does JHarness follow? | The long-term 25.0.x line; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them | Innovation releases need an upgrade every few months, and the polyglot libraries must match the GraalVM that builds the image | D-140 |
 
 ---

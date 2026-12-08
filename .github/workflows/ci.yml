@@ -85,6 +85,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          # Spec 106: SonarQube Cloud needs the history for blame and new code; only linux-amd64 analyzes.
+          fetch-depth: ${{ matrix.target == 'linux-amd64' && 0 || 1 }}
 
       - uses: graalvm/setup-graalvm@v1.6.11
         with:
@@ -148,6 +151,22 @@ jobs:
           name: coverage
           path: "*/target/site/jacoco/"
           retention-days: 14
+
+      # Spec 106, D-139: SonarQube Cloud on the classes and coverage above, as a report only: it never fails the job.
+      # Fork and Dependabot runs get no token; they skip with a note.
+      - name: SonarQube Cloud (report only)
+        if: matrix.target == 'linux-amd64'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "SonarQube Cloud skipped: no token in this run (fork or Dependabot)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mvn -B -ntp sonar:sonar -Dsonar.qualitygate.wait=false
+          echo "SonarQube Cloud report: https://sonarcloud.io/project/overview?id=canmogol_jharness.dev" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Native smoke binary
         run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests

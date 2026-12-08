@@ -33,10 +33,15 @@
     <graalvm.polyglot.version>25.0.5</graalvm.polyglot.version>
     <native.maven.plugin.version>1.1.20</native.maven.plugin.version>
     <jackson.version>2.23.0</jackson.version>
-    <junit.version>5.14.5</junit.version>
+    <junit.version>6.1.3</junit.version>
     <jqwik.version>1.10.2</jqwik.version>
     <jazzer.version>0.30.0</jazzer.version>
     <jacoco.version>0.8.16</jacoco.version>
+    <!-- Spec 106, D-139: SonarQube Cloud analysis in CI, as a report only (no quality gate). -->
+    <sonar.plugin.version>5.9.0.7382</sonar.plugin.version>
+    <sonar.organization>canmogol-github</sonar.organization>
+    <sonar.projectKey>canmogol_jharness.dev</sonar.projectKey>
+    <sonar.host.url>https://sonarcloud.io</sonar.host.url>
     <pitest.version>1.30.2</pitest.version>
     <pitest.junit5.version>1.2.3</pitest.junit5.version>
     <!-- Spec 103: JaCoCo's agent goes here under -Pcoverage; empty otherwise, so @{argLine} always resolves. -->
@@ -176,6 +181,12 @@
           <groupId>org.graalvm.buildtools</groupId>
           <artifactId>native-maven-plugin</artifactId>
           <version>${native.maven.plugin.version}</version>
+        </plugin>
+        <!-- Spec 106: run as mvn sonar:sonar in CI (report only). -->
+        <plugin>
+          <groupId>org.sonarsource.scanner.maven</groupId>
+          <artifactId>sonar-maven-plugin</artifactId>
+          <version>${sonar.plugin.version}</version>
         </plugin>
       </plugins>
     </pluginManagement>
