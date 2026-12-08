@@ -28,4 +28,5 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 - [x] `viewer-check.mjs` with the native binary: Chromium, Firefox, WebKit
 - [x] The control link in Chromium: the menu opens and closes, Send, the header's status after a turn; wide (message box = conversation width) and narrow (menu over the page)
-- [ ] The same on the Mac (Safari)
+- [x] WebKit on macOS with the native binary
+- [ ] Safari on the Mac, by the user (safaridriver needs the desktop session)
