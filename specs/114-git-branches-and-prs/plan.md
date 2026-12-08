@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 - [x] Unit tests pass (`GitOperationsTest`, `GitHubPullsTest`, `RuleChecksTest`, `ApiTest`)
 - [ ] A native session on the VPS and the Mac switches, commits and asks for a pull request; a real one, by the user
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

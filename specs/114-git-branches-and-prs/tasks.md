@@ -18,7 +18,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T012 `FilePolicy.stage` for `add` and `restore --staged`; `switch`, `pull` (fetch, check, fast-forward) and worktree `restore` refuse to change `.jharness/`; `FilePolicyTest`, `GitOperationsTest`, `GitNetworkTest`, `ApiTest` (AC-08)
 
 ## Group 3 — Checks
-- [ ] T008 Native session on the VPS and the Mac: switch, commit, and `pr` up to the question and its refusals (AC-01, AC-03, AC-04)
+- [x] T008 Native session on the VPS and the Mac: switch, commit, and `pr` up to the question and its refusals (AC-01, AC-03, AC-04)
 - [ ] T009 A real pull request, by the user (AC-02)
 
 ## Group 4 — Docs
