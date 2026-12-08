@@ -152,6 +152,7 @@ Last updated: 2026-12-08
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Accepted |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
 | D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted |
+| D-142 | Anthropic profiles take their context window from Anthropic's Models API (`max_input_tokens`), capped by the profile's `contextWindow`; 200,000 when it doesn't answer | Accepted |
 | D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
 
 ---
@@ -2531,6 +2532,18 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-07 (the spring-boot-test pom's dependency-check, Checkstyle and SpotBugs; "write our own … to loosen the restrictions at the beginning"; the NVD_API_KEY secret; line length 210 for Java code only, 2026-12-08; the recommendations accepted). Specifying 107-dependency-and-code-checks.
 
+## D-142 — Anthropic context window from the Models API
+
+**Decision.** Spec 109. At start and on `/model`, an `anthropic` profile asks `GET /v1/models/{model}` for `max_input_tokens`. The window is the profile's `contextWindow` when set, capped by Anthropic's number; else Anthropic's; else 200,000. Asked once per base URL and model per process, with a 2-second deadline, through the egress proxy.
+
+**Why.** Claude Opus 5.5 and Sonnet 5.5 take 1,000,000 tokens; a fixed 200,000 compacted long sessions five times too early. Asking the API keeps new models right without a JHarness release, the same way spec 066 asks local servers.
+
+**Trade-off.** Late in a long session each request carries more history, so it costs more; `contextWindow` caps it, and the user guide says so.
+
+**Rejected.** Keeping 200,000 and documenting `contextWindow` (every user of a 1M model would have to find it). A table of windows by model id (goes stale).
+
+**Source.** User, 2026-12-08 ("Do this as a spec"; the default question was left unanswered, so the recommended option was taken and is open to change in review). Specifying 109-anthropic-context-window.
+
 ## D-143 — CI build speed and reliability
 
 **Decision.** Spec 108.
@@ -2704,6 +2717,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q150 | Should SonarQube Cloud check the code, and should it fail builds? | Yes, in CI on the linux-amd64 job with bytecode and coverage, as a report only for one week; compare with Error Prone and CodeQL on 2026-12-14, then gate or drop | It measures what we don't; a gate before seeing its findings could block on noise | D-139 |
 | Q151 | Which GraalVM release track does JHarness follow? | The long-term 25.0.x line; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them | Innovation releases need an upgrade every few months, and the polyglot libraries must match the GraalVM that builds the image | D-140 |
 | Q152 | Which of dependency-check, SpotBugs and Checkstyle should JHarness use, and how strictly? | dependency-check as a gate at CVSS 7 (nightly and on pom changes); SpotBugs with FindSecBugs as a nightly report; a minimal Checkstyle set of our own as a gate | Known vulnerabilities aren't covered by our other checks; untriaged SpotBugs findings and strict style rules would block on noise | D-141 |
+| Q153 | What context window should an `anthropic` profile without `contextWindow` use? | What Anthropic's Models API reports, capped by `contextWindow`; 200,000 if it doesn't answer | A fixed 200,000 compacts 1M-token models far too early; the cap keeps cost in the user's hands | D-142 |
 | Q154 | Which native-image build options should CI use, and how should it survive Maven Central's 429s? | `-Ob` on pull requests only, a nightly `--future-defaults=all` report, `-march` left alone; a cache with a fallback and a retried read of the build | Faster PR feedback without touching what ships; most 429s came from empty caches after pom changes | D-143 |
 
 ---
