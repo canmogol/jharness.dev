@@ -93,11 +93,12 @@ final class TuiScreen {
         statusLine = new StatusLine(session, items, script, this::paintStatus, this::notice);
         if (session.settings().ui().waitingLine()) {
             waiting = new WaitingLine(session.settings().ui().thinking().equals("show"));
-            frames = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
-                    Thread.ofPlatform().name("jharness-waiting").daemon(true).factory());
-            var _ = frames.scheduleAtFixedRate(this::nextFrame, WaitingLine.FRAME_MS, WaitingLine.FRAME_MS,
-                    java.util.concurrent.TimeUnit.MILLISECONDS);
         }
+        // The frames drive the waiting line (spec 110) and dictation's line (spec 111), which is always on.
+        frames = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().name("jharness-waiting").daemon(true).factory());
+        var _ = frames.scheduleAtFixedRate(this::nextFrame, WaitingLine.FRAME_MS, WaitingLine.FRAME_MS,
+                java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     /** Spec 110: one frame of the waiting line while it shows, and one more redraw to take it away. */
@@ -105,11 +106,14 @@ final class TuiScreen {
         try {
             WaitingLine w = waiting;
             StatusLine sl = statusLine;
-            if (w == null || sl == null) {
+            if (sl == null) {
                 return;
             }
-            w.follow(sl.state.agent);
-            boolean on = w.active();
+            if (w != null) {
+                w.follow(sl.state.agent);
+            }
+            Dictation d = tui.dictation;
+            boolean on = w != null && w.active() || d != null && d.active();
             if (on || waitingShown) {
                 frame++;
                 waitingShown = on;
@@ -241,8 +245,22 @@ final class TuiScreen {
 
     private void drawRows() {
         String text = statusText;
-        List<AttributedString> lines = new java.util.ArrayList<>(3);
+        List<AttributedString> lines = new java.util.ArrayList<>(4);
         StatusLine sl = statusLine;
+        // Spec 111: dictation's line goes on top: the user started it and it says how to stop it.
+        Dictation d = tui.dictation;
+        String dict = d == null ? null : d.render(frame, unicode(), tui.terminal.getColumns());
+        if (dict != null) {
+            String r = TerminalSafe.escape(dict);
+            if (tui.styler.color()) {
+                int sp = r.indexOf(' ');
+                lines.add(new org.jline.utils.AttributedStringBuilder()
+                        .styled(AttributedStyle.DEFAULT.foreground(AttributedStyle.RED).bold(), r.substring(0, sp))
+                        .append(r.substring(sp)).toAttributedString());
+            } else {
+                lines.add(new AttributedString(r));
+            }
+        }
         // Spec 110: the waiting line goes above the row of waiting questions, which stays next to the status line.
         WaitingLine w = waiting;
         String wait = w == null || sl == null ? null
@@ -284,6 +302,19 @@ final class TuiScreen {
                 tui.terminal.flush();
             }
         }
+    }
+
+    /** Spec 111: redraws the status area now, when dictation starts or ends, rather than at the next frame. */
+    void redrawRows() {
+        if (statusLine != null) {
+            frame++;
+            paintRows();
+        }
+    }
+
+    /** Spec 111: a dictation notice above the prompt, from the dictation thread. */
+    void dictationNotice(String text) {
+        notice(text);
     }
 
     /** Spec 097: a dim line above the prompt saying what the browser did, from its thread. */

@@ -54,6 +54,11 @@ final class KeyWidgets {
      */
     void escKey() {
         tui.reader.getWidgets().put("jharness-esc", () -> {
+            Dictation d = tui.dictation;
+            if (d != null && d.cancel()) {
+                // Spec 111: Esc while dictating cancels the dictation only.
+                return true;
+            }
             Session s = Completion.current;
             if (tui.busy && s != null) {
                 // Not on this thread: it holds JLine's lock, and stopping the isolate waits for the turn, which may be
@@ -103,5 +108,60 @@ final class KeyWidgets {
             return true;
         });
         tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-mode"), "\u001b[Z");
+    }
+
+    private final java.util.concurrent.atomic.AtomicReference<String> dictated = new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** Spec 111: Ctrl+G starts and stops dictation; the text goes in at the cursor through {@code jharness-dictated}. */
+    void dictationKey() {
+        tui.reader.getWidgets().put("jharness-dictate", () -> {
+            Dictation d = tui.dictation;
+            if (d != null) {
+                d.toggle();
+            }
+            return true;
+        });
+        tui.reader.getWidgets().put("jharness-dictated", () -> {
+            String text = dictated.getAndSet(null);
+            if (text != null) {
+                var buf = tui.reader.getBuffer();
+                int c = buf.cursor();
+                boolean spaceBefore = c > 0 && !Character.isWhitespace(buf.atChar(c - 1));
+                boolean spaceAfter = c < buf.length() && !Character.isWhitespace(buf.atChar(c));
+                buf.write((spaceBefore ? " " : "") + text + (spaceAfter ? " " : ""));
+                tui.reader.callWidget(LineReader.REDISPLAY);
+            }
+            return true;
+        });
+        tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-dictate"), KeyMap.ctrl('G'));
+    }
+
+    /**
+     * Puts dictated text into the prompt from the dictation thread, under JLine's lock. Between two prompts, it waits for
+     * the next one (at most 10 s); if none comes the text is printed so it isn't lost. Never sent on its own.
+     */
+    void insertDictated(String text) {
+        dictated.set(text);
+        for (int i = 0; i < 100; i++) {
+            if (tui.reader.isReading()) {
+                try {
+                    tui.reader.callWidget("jharness-dictated");
+                    return;
+                } catch (IllegalStateException e) {
+                    // The prompt ended between the check and the call; wait for the next one.
+                }
+            }
+            try {
+                // real time: waits for the next prompt to put the text into
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        String left = dictated.getAndSet(null);
+        if (left != null) {
+            tui.screen.dictationNotice("▸ dictated: " + left);
+        }
     }
 }

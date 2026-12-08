@@ -70,12 +70,16 @@ class ModelsCommandTest {
         assertTrue(out().contains("449 MB"), out());
         assertTrue(out().contains("Apache-2.0"), out());
         assertTrue(out().contains("not downloaded"), out());
+        // Spec 111: Whisper for dictation.
+        assertTrue(out().contains("whisper-base-en"), out());
+        assertTrue(out().contains("147 MB") || out().contains("148 MB"), out());
+        assertTrue(out().contains("MIT"), out());
     }
 
     @Test
     void refusesUnknownModelsAndBadUsage() {
         assertEquals(2, run(null, "models", "pull", "qwen", "--home", home.toString()));
-        assertTrue(err().contains("no model qwen (known: laya)"), err());
+        assertTrue(err().contains("no model qwen (known: laya, whisper-base-en)"), err());
         assertEquals(2, run(null, "models", "pull", "--home", home.toString()));
         assertEquals(2, run(null, "models", "frobnicate", "--home", home.toString()));
     }

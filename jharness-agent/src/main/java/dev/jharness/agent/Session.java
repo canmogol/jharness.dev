@@ -69,6 +69,9 @@ public final class Session implements AutoCloseable {
     private dev.jharness.net.review.DecisionReviewer reviewer;
     /** The local reviewer's model process (spec 075), or null. */
     private dev.jharness.process.ModelHelper modelHelper;
+    /** Spec 111: runs whisper-cli for dictation; its events carry the agent name {@code dictation}, not the turn's. */
+    private ProcessRunner dictationRunner;
+    private Path childTmp;
     /** Why the local reviewer can't run (no weights, no helper), or null. */
     private String reviewerMissing;
 
@@ -213,6 +216,7 @@ public final class Session implements AutoCloseable {
         }
         bus.publish(turns.get(), "sandbox.os", os);
         ProcessRunner runner = new ProcessRunner(bus, turns, settings.timeouts().outputChars(), sandbox);
+        ProcessRunner dictationRunner = new ProcessRunner(bus, () -> new dev.jharness.events.Origin("dictation", 0), settings.timeouts().outputChars(), sandbox);
         Optional<Executable> git = Executables.resolve("git", ws.root());
         GitOperations gitOps = git.map(g -> new GitOperations(runner, g, ws, settings.timeouts().process(), settings.timeouts().processMax(),
                 settings.offline(), tokens)).orElse(null);
@@ -381,6 +385,8 @@ public final class Session implements AutoCloseable {
         s.mcp = mcp;
         s.reviewer = reviewer;
         s.modelHelper = modelHelper;
+        s.dictationRunner = dictationRunner;
+        s.childTmp = childTmp;
         s.reviewerMissing = reviewerMissing;
         s.subagents = subagents;
         s.home = home;
@@ -1116,6 +1122,16 @@ public final class Session implements AutoCloseable {
     /** The saved session this one resumed or forked (spec 043), or null for a new one. */
     public SessionState.Resume resumed() {
         return resumed;
+    }
+
+    /** Spec 111: the runner for dictation's whisper-cli, in the session's child sandbox. */
+    public ProcessRunner dictationRunner() {
+        return dictationRunner;
+    }
+
+    /** The children's private temporary folder ({@code TMPDIR}), deleted with the session. */
+    public Path childTmp() {
+        return childTmp;
     }
 
     /** The home folder whose {@code .jharness/} this session uses. */
