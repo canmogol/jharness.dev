@@ -175,7 +175,7 @@ Types: [`GrepQuery`](#grepquery), [`MatchesJson`](#matchesjson)
 api.git(request: GitRequest | string): GitResultJson
 ```
 
-Runs a typed git operation. add, commit, restore, pull, push and clone need approval.
+Runs a typed git operation. add, commit, restore, pull, push, clone, switch and pr need approval.
 
 Types: [`GitRequest`](#gitrequest), [`GitResultJson`](#gitresultjson)
 
@@ -542,7 +542,8 @@ type MatchesJson = string;
 
 ```ts
 /** {"exitCode": number, "output": string, "truncated": boolean, "timedOut": boolean, "durationMs": number}
- *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far */
+ *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far.
+ *   op "pr" returns {"number": number, "url": string, "repository": string, "base": string, "head": string, "draft": boolean} */
 type GitResultJson = string;
 ```
 
@@ -660,6 +661,9 @@ interface HttpRequest {
  * fetch, pull, push and clone use https:// remotes only, through the network rules. remote defaults
  * to "origin"; ref is a branch or tag name (no refspecs); pull is fast-forward only; push never
  * forces. clone's dir defaults to the URL's last segment. They fail at once in offline mode.
+ * switch moves to a branch; create: true makes it from the current commit; git refuses if local changes would be lost.
+ * pr opens a GitHub pull request from head (default: the current branch, pushed first) into base; the remote must be
+ * https://github.com/OWNER/REPO and the user must have mapped a github.com token. It returns {"number", "url", ...}.
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }
@@ -673,7 +677,9 @@ type GitRequest = Timed & (
   | { op: "fetch"; remote?: string; ref?: string; prune?: boolean }
   | { op: "pull"; remote?: string; ref?: string }
   | { op: "push"; remote?: string; ref?: string; setUpstream?: boolean }
-  | { op: "clone"; url: string; dir?: string });
+  | { op: "clone"; url: string; dir?: string }
+  | { op: "switch"; branch: string; create?: boolean }
+  | { op: "pr"; title: string; body?: string; base: string; head?: string; draft?: boolean; remote?: string });
 ```
 
 ### ToolRequest

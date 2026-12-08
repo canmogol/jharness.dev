@@ -131,6 +131,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Ranged and binary reads: `api.readFile` by lines or bytes, `api.readBytes` as base64, hex or a charset (D-094, spec 061)
 - [ ] TUI waiting line: an animated line above the status line says what the agent waits for, with the time and how to stop it (D-144, spec 110)
 - [ ] Dictation on the prompt: Ctrl+G records, local whisper.cpp transcribes into the prompt (D-145, spec 111)
+- [ ] git: create and switch branches, and open GitHub pull requests (D-148, spec 114)
 - [x] GitHub releases with checksums, build attestations, Homebrew tap, install script; the first release follows the other v0.1 items (D-095, spec 062)
 - [x] Capabilities and commands overview in the README and the system prompt (D-096, spec 063)
 - [x] `/clear`: empty the conversation, keep the files and the session (D-097, spec 064)

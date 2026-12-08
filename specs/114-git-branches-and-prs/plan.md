@@ -5,7 +5,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 ## Approach
 
 - `switch` joins `GitOperations` like `commit`: a typed field set (`branch`, `create`), a name check, `git switch --no-guess [-c] BRANCH`, and a place in `WRITES`. With `create`, `--` can't separate a branch name, so the name check refuses a leading `-`.
-- `pr` is a git write that doesn't run git for the request itself. `GitOperations` resolves the remote's push URL (existing `remoteUrl`, HTTPS only) and the current branch (`git rev-parse --abbrev-ref HEAD`); `GitHubPulls` in `jharness-net` posts `/repos/OWNER/REPO/pulls` to `https://api.github.com` with an `HttpClients` client (egress proxy, network rules), `Authorization: Bearer` from the `github.com` credential, `Accept: application/vnd.github+json` and `X-GitHub-Api-Version`.
+- `pr` is a git write that doesn't run git for the request itself. `GitOperations` resolves the remote's push URL (existing `remoteUrl`, HTTPS only) and the current branch (`git rev-parse --abbrev-ref HEAD`); `GitHubPulls` in `jharness-net`, from `HttpOperations.github()` so it uses the session's client, posts `/repos/OWNER/REPO/pulls` to `https://api.github.com` with an `HttpClients` client (egress proxy, network rules), `Authorization: Bearer` from the `github.com` credential, `Accept: application/vnd.github+json` and `X-GitHub-Api-Version`.
 - `HostApi.git` sends `pr` to `GitHubPulls` after the approval; its summary names the repository, `head → base` and the title.
 - The token is read from the secrets the session already holds for git (`git.credentials`), passed to `GitHubPulls` and redacted from errors like git's.
 
@@ -30,7 +30,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 | Piece | Where |
 | --- | --- |
 | `switch`; repository and branch for `pr` | `jharness-process/.../GitOperations.java` |
-| GitHub request | `jharness-net/.../github/GitHubPulls.java` |
+| GitHub request | `jharness-net/.../http/GitHubPulls.java`, reached through `HttpOperations.github()` |
 | Routing, approval summary | `jharness-sandbox/.../HostApi.java`, `ApiServices.java` |
 | Wiring the token | `jharness-agent/.../Session.java` |
 | Types and examples | `api.d.ts`, `examples.md` |
@@ -38,8 +38,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 ## Checks
 
-- [ ] Unit and security tests pass
-- [ ] A native session on the VPS switches, commits, pushes and opens a pull request against a fake GitHub; the real one once, by the user
+- [x] Unit tests pass (`GitOperationsTest`, `GitHubPullsTest`, `RuleChecksTest`, `ApiTest`)
+- [ ] A native session on the VPS and the Mac switches, commits and asks for a pull request; a real one, by the user
 - [ ] CI green
 
 ## Risks

@@ -127,6 +127,15 @@ class ApiTest {
         assertTrue(run(all, "api.editFile('d.txt', 'a', 'b')").error().contains("occurs 2 times"));
         assertTrue(run(all, "api.grep({})").error().contains("pattern"));
         assertTrue(run(all, "api.git({op: 'push'})").error().contains("no remote named \"origin\""));
+        // Spec 114: switch is a git write; a pull request is refused before anyone is asked when it can't be sent.
+        assertTrue(run(new DefaultGate(), "api.git({op: 'switch', branch: 'b1', create: true})").error().contains("needs approval"));
+        ok(all, "api.git({op: 'switch', branch: 'b1', create: true})");
+        assertTrue(Json.parse(ok(all, "api.git({op: 'status'})")).get("output").asText().contains(" b1"));
+        long asked = fx.events.stream().filter(e -> e.type().equals("permission.decided")).count();
+        RunResult pr = run(new DefaultGate(), "api.git({op: 'pr', title: 'T', base: 'main'})");
+        assertTrue(pr.error().contains("network access") || pr.error().contains("GitHub token"), pr.error());
+        assertEquals(asked, fx.events.stream().filter(e -> e.type().equals("permission.decided")).count(), "not asked");
+        assertTrue(run(all, "api.git({op: 'pr', base: 'main'})").error().contains("title"));
         assertTrue(run(all, "api.emit({type: 'api.call'})").error().contains("agent.*"));
         assertTrue(run(all, "api.readFile('src')").error().contains("folder"));
         assertTrue(run(all, "api.listFiles('not json')").error().contains("JSON"));
