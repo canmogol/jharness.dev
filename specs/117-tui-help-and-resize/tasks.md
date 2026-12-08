@@ -11,7 +11,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 2 — Checks
 - [x] T004 `tui-tmux-check.py`: one prompt and one thin line after each resize, a width-only shrink, `/help` at the narrow width (AC-01, AC-02, AC-05)
-- [ ] T005 `tui-tmux-check.py` and the F-10 steps with the native binary on the VPS and the Mac (AC-01 to AC-03)
+- [x] T005 `tui-tmux-check.py` and the F-10 steps with the native binary on the VPS and the Mac (AC-01 to AC-03)
 
 ## Group 3 — Docs
 - [x] T006 Roadmap, D-151, Q162, findings F-08 and F-10 (AC-05)
