@@ -28,4 +28,4 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 - [x] actionlint (`SHELLCHECK_OPTS=-S warning`) and `shellcheck -S warning scripts/*.sh` pass
 - [x] The watchdog with a stand-in `gh`: always queued cancels once; in progress exits without cancelling
-- [ ] This pull request: `ci` and `ci-macos` both run; the watchdog acts or exits
+- [x] This pull request: `ci` and `ci-macos` both run; the watchdog acts or exits
