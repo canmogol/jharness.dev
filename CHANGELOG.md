@@ -1,6 +1,31 @@
 # Changelog
 
-<!-- last-commit: ee29b17d6b7661f2b7ac307ce69edffdffc347c7 -->
+<!-- last-commit: 195c7f4906b002b98b5afafef26b541cb77511f7 -->
+
+## 2026-12-08 · 105 Split Tui.java
+
+- No change in behaviour. The terminal UI's code is split by concern into nine parts, so a change to one part reads and touches only that part.
+- Decision: `Tui.java` split by concern (D-138, Q149).
+
+## 2026-12-08 · 104 Release test on clean machines
+
+- Before a tag, a separate tester installs the CI-built release candidate on a clean Linux x86-64 container, a Linux arm64 VM and a fresh macOS user, and writes findings to `findings/vX.Y.Z.md`. The first dry run found 14; the confirmed ones are fixed below.
+- Fix: Gradle `test` failed on macOS because the test worker couldn't create `~/.gradle/workers`. The shipped Gradle tool may now write it (run `jharness tools reset gradle`), and that error gets the write hint. On macOS 26, Gradle workers that start with a clean environment still can't reach the daemon; macOS 27 doesn't have this limit.
+- Fix: Ctrl-C at an empty prompt says how to quit (Ctrl-D or `/exit`).
+- Fix: the status line no longer stays on screen after you quit.
+- Fix: an unknown permission mode's message lists the modes in order: ask, accept-edits, plan or auto.
+- Fix: `--replay` with a missing file or a file that isn't a recording is a usage error (exit 2) with a clear message.
+- Fix: after answering a question from the main chat, only "Still waiting: …" is printed, and only when something still waits.
+- Fix: `install.sh` suggests `~/.zprofile` for zsh users and warns when another `jharness` comes first on your PATH.
+- Decision: release test on clean machines (D-137, Q148).
+
+## 2026-12-07 · 103 Property tests and fuzzing
+
+- Fix: a size of `8589934592GB` or more overflowed to a negative byte count and passed the heap check. Such a size is now refused as too large.
+- Fix: the agent no longer stalls when the terminal stops reading. Output is buffered up to 8 MiB; beyond that, whole writes are dropped with a notice, and the session log keeps every event.
+- Fix: a process stopped by Esc now logs `process.completed`.
+- Property tests check the path and file-policy rules on generated input. Fuzz tests feed the settings, network rules, tool definition and code-block parsers. A nightly workflow fuzzes longer and runs mutation testing, and CI reports test coverage.
+- Decision: property tests, fuzzing and coverage (D-136, Q147).
 
 ## 2026-12-07 · 102 Static analysis in CI
 
