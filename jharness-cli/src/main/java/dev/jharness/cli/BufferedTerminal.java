@@ -100,7 +100,7 @@ final class BufferedTerminal {
         }
 
         @Override
-        public void setSize(Size size) throws IOException {
+        public void setSize(org.jline.terminal.Sized size) throws IOException {
             real.setSize(size);
         }
 

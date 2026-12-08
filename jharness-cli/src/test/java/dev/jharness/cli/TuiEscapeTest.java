@@ -45,7 +45,7 @@ class TuiEscapeTest {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         return new ExternalTerminal(null, "test", "xterm-256color", input,
-                screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL, false, raw, new org.jline.terminal.Size(200, 50));
+                screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
     }
 
     private Terminal dumb(String input) throws Exception {

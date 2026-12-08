@@ -58,7 +58,7 @@ class TuiBrowserControlTest {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         Terminal t = new ExternalTerminal(null, "test", "xterm-256color", input = new Keys(keys), screen, StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, raw, new org.jline.terminal.Size(200, 50));
+                Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
         tui[0] = new Tui(t, null, java.util.Map.of());
         return tui[0];
     }

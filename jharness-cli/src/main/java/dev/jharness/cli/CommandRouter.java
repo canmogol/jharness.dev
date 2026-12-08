@@ -212,7 +212,7 @@ final class CommandRouter {
         }
         // Its own styler: the main reply may be inside a code block right now.
         Styler st = new Styler(tui.styler.color()).unnumbered();
-        st.width(() -> tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 80);
+        st.width(() -> tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 80);
         StringBuilder b = new StringBuilder();
         for (String l : reply.strip().split("\n", -1)) {
             if (!b.isEmpty()) {
