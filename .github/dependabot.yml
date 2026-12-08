@@ -1,4 +1,6 @@
-# Spec 102, D-135: weekly version updates for the Maven build and the workflows' actions, each in one pull request.
+# Spec 102, D-135: weekly version updates for the Maven build and the workflows' actions.
+# Amended 2026-12-07: a major upgrade comes in its own pull request, and the GraalVM and JLine libraries each move
+# together in theirs, so one upgrade that breaks the build doesn't hold back or hide the others.
 version: 2
 updates:
   - package-ecosystem: maven
@@ -6,8 +8,14 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # A dependency goes to the first group it matches.
+      graalvm:
+        patterns: ["org.graalvm*"]
+      jline:
+        patterns: ["org.jline*"]
       maven:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -15,3 +23,4 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: ["minor", "patch"]

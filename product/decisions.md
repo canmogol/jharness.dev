@@ -2410,6 +2410,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
   - A `lint` job runs shellcheck (warnings and up), actionlint (with shellcheck on `run:` blocks) and ruff (`ruff.toml`). Each is a pinned release with a pinned SHA-256.
   - `codeql.yml` runs the `security-extended` queries on the Java code with `build-mode: none`.
   - Dependabot updates Maven and the actions weekly, one grouped pull request each.
+  - **Amended 2026-12-07** (user: "Accept the recommended changes", after #186 bundled JUnit 6, JLine 4 and GraalVM 25.6 and broke the build): a major upgrade comes in its own pull request, and the GraalVM and JLine libraries each move together in theirs; minor and patch updates stay grouped.
 
 **Why.** "Let's focus on more testing" (user, 2026-12-07); the first of four testing specs. Turning the checks on found real bugs:
 - With a Turkish locale, `accept-edits` and every tool definition with a `string` field were refused, because `"i".toUpperCase()` is `"İ"` there.
