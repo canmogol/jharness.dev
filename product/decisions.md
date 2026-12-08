@@ -153,6 +153,7 @@ Last updated: 2026-12-08
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
 | D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted |
 | D-142 | Anthropic profiles take their context window from Anthropic's Models API (`max_input_tokens`), capped by the profile's `contextWindow`; 200,000 when it doesn't answer | Accepted |
+| D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
 
@@ -2545,6 +2546,21 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("Do this as a spec"; the default question was left unanswered, so the recommended option was taken and is open to change in review). Specifying 109-anthropic-context-window.
 
+## D-143 — CI build speed and reliability
+
+**Decision.** Spec 108.
+
+- **`-Ob` on pull requests.** The smoke and `jharness` images build in quick build mode on pull requests, through `NATIVE_IMAGE_OPTIONS`. `master`, where release candidates come from (spec 104), and `release.yml` stay at `-O2` with ML-inferred PGO. The model helper always builds optimized: its reviewer cases have time limits.
+- **Future defaults.** A nightly job builds both images with `--future-defaults=all` and runs the smoke binary and a headless session. A report only.
+- **Maven.** Every Maven job (ci, nightly, dependencies, release) uses `actions/cache` with a fallback key instead of `setup-graalvm`'s pom-keyed cache, and first runs `scripts/maven-resolve.sh`: `mvn validate`, retried after 30, 60 and 120 s.
+- **`-march`.** Left at the defaults (x86-64-v3, armv8.1-a); never `native` for shipped binaries.
+
+**Why.** Measured on the development VPS, `-Ob` builds the `jharness` image in 165 s instead of 243 s. Maven Central's 429s failed CI on #191, #197 and #203: every pom change (all Dependabot bumps) started from an empty cache, and the resolver's own retries don't cover reading the build (an imported BOM).
+
+**Rejected.** `-Ob` everywhere (release candidates must be the shipped binary). `mvn dependency:go-offline` to pre-fetch (pulls site and report plugins the build never uses). A Maven mirror (more infrastructure for a problem the cache mostly removes).
+
+**Source.** User, 2026-12-08 ("make the `-Ob` and the nightly future-defaults check a small spec (108). We don't need to do anything for `-march`"; on the 429s: "Do what is meaningful, and fold that into spec 108"). Specifying 108-native-build-flags.
+
 ## D-144 — The TUI's waiting line
 
 **Decision.** Spec 110. While the agent the prompt talks to waits, a row in the status area, above the status line, says for what: `⠹ sonnet is thinking · 14s · Esc stops`. Phases come from events: `model.request` (thinking), `model.retry` (waiting to retry), `sandbox.run_started` (running code), a foreground `process.started` (running mvn). It hides on streamed text (and on thinking text when `ui.thinking` is `show`), on `question.waiting`, at the end of a run and of the turn. A braille spinner in bold cyan, 8 frames a second; `| / - \` when the terminal isn't UTF-8. `"ui": {"waitingLine": false}` turns it off.
@@ -2730,6 +2746,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q151 | Which GraalVM release track does JHarness follow? | The long-term 25.0.x line; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them | Innovation releases need an upgrade every few months, and the polyglot libraries must match the GraalVM that builds the image | D-140 |
 | Q152 | Which of dependency-check, SpotBugs and Checkstyle should JHarness use, and how strictly? | dependency-check as a gate at CVSS 7 (nightly and on pom changes); SpotBugs with FindSecBugs as a nightly report; a minimal Checkstyle set of our own as a gate | Known vulnerabilities aren't covered by our other checks; untriaged SpotBugs findings and strict style rules would block on noise | D-141 |
 | Q153 | What context window should an `anthropic` profile without `contextWindow` use? | What Anthropic's Models API reports, capped by `contextWindow`; 200,000 if it doesn't answer | A fixed 200,000 compacts 1M-token models far too early; the cap keeps cost in the user's hands | D-142 |
+| Q154 | Which native-image build options should CI use, and how should it survive Maven Central's 429s? | `-Ob` on pull requests only, a nightly `--future-defaults=all` report, `-march` left alone; a cache with a fallback and a retried read of the build | Faster PR feedback without touching what ships; most 429s came from empty caches after pom changes | D-143 |
 | Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
 

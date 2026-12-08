@@ -27,7 +27,10 @@ Develop and run tests on the JVM. Native builds run in CI and before releases.
 ```sh
 mvn -B install                                     # every module, with its tests
 mvn -B -Pnative -pl jharness-cli -am package -DskipTests   # the jharness binary in jharness-cli/target/
+NATIVE_IMAGE_OPTIONS=-Ob mvn -B -Pnative -pl jharness-cli package -DskipTests   # quick build: about a third faster, slower binary
 ```
+
+Pull requests build the smoke and `jharness` images with `-Ob` (spec 108); `master`, where release candidates come from, and releases build them fully optimized. Every job that uses Maven restores the last Maven cache even after a pom change and reads the build with `scripts/maven-resolve.sh`, which retries Maven Central's 429s.
 
 ### What the build checks (spec 102, D-135)
 
@@ -64,6 +67,7 @@ NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD AP
 | Fuzzing | nightly, 5 minutes per test | `nightly.yml` |
 | Mutation testing (PIT) | nightly; fails below a module's `mutation.threshold` | `jharness-security`, `jharness-net`, part of `jharness-process` |
 | Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | report only |
+| Native images with `--future-defaults=all` (spec 108) | nightly: build, smoke binary, a headless session | report only; shows what the next GraalVM would break |
 
 A failed property prints its seed; fix the bug with that seed, don't retry. To fuzz, measure mutations or coverage locally:
 
