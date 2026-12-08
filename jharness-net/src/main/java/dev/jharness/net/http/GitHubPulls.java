@@ -90,7 +90,7 @@ public final class GitHubPulls {
         String message = answer.path("message").asText("");
         why.append(message.isBlank() ? cut(raw) : message);
         for (JsonNode e : answer.path("errors")) {
-            String m = e.path("message").asText(e.path("code").asText(""));
+            String m = e.path("message").asText((e.path("field").asText("") + " " + e.path("code").asText("")).strip());
             if (!m.isBlank()) {
                 why.append("; ").append(m);
             }
