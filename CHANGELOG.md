@@ -1,6 +1,13 @@
 # Changelog
 
-<!-- last-commit: e6f33085f1ce7e0b49e0e77c15a2706caff1e452 -->
+<!-- last-commit: 68eac76d37f3e44f55c79a6be0be7fa69b7d5a16 -->
+
+## 2026-12-08 · 113 `/events none` hides the agent's code
+
+- `/events none` (or `"ui": {"events": "none"}`) now shows only the replies: the code blocks the agent runs and the step lines are hidden, and so are a hidden step's errors. Diffs of changed files, questions and other code blocks (`json`, `java`) still show.
+- Hidden blocks keep their numbers, so `/copy N` still works.
+- Fix: a reply that ends without a newline (often a closing code fence) ends its line, so the next reply no longer starts in its last column.
+- Decision: `/events none` shows only the replies (D-147, Q158).
 
 ## 2026-12-08 · 111 Dictation on the prompt
 

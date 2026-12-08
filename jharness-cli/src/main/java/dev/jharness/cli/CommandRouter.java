@@ -153,8 +153,8 @@ final class CommandRouter {
                 if (parts.length == 1) {
                     tui.out.println("Events: " + tui.events + " (none, steps or all). Session log: " + session.logPath());
                 } else if (UiSettings.EVENT_LEVELS.contains(parts[1].strip())) {
-                    tui.events = parts[1].strip();
-                    tui.out.println("Events: " + tui.events);
+                    tui.events(parts[1].strip());
+                    tui.out.println("Events: " + tui.events + (tui.events.equals("none") ? " (replies only: no code blocks the agent runs, no steps)" : ""));
                 } else {
                     tui.out.println("Usage: /events [none|steps|all]");
                 }

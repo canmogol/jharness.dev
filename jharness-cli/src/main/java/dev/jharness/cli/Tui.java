@@ -34,7 +34,7 @@ final class Tui {
               /copy [N|code]  copy the last reply, code block N or the last code block to the clipboard
               /diff           show the last turn's file changes
               /events         show the event level and the session log file
-              /events LEVEL   show none, steps or all events
+              /events LEVEL   none (replies only), steps or all
               /exit           quit (also /quit, /q, or Ctrl-D)
               /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), hooks and MCP servers, one kind, or one whole
               /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
@@ -237,13 +237,19 @@ final class Tui {
         return prompter;
     }
 
+    /** Sets the event level ({@code none}, {@code steps}, {@code all}); {@code none} also hides the code the agent runs (spec 113). */
+    void events(String level) {
+        events = level;
+        styler.hideRunCode(level.equals("none"));
+    }
+
     /** {@code --debug} (spec 021 AC-01): start with every event and the thinking shown. */
     void debug() {
         debug = true;
     }
 
     void run(Session session) {
-        events = debug ? "all" : session.settings().ui().events();
+        events(debug ? "all" : session.settings().ui().events());
         showThinking = debug || session.settings().ui().thinking().equals("show");
         session.bus().subscribe(this::onEvent);
         Completion.current = session;
@@ -869,9 +875,12 @@ final class Tui {
         int nl;
         boolean printed = false;
         while ((nl = pending.indexOf("\n")) >= 0) {
-            raw.println(styler.line(pending.substring(0, nl)));
+            String shown = styler.replyLine(pending.substring(0, nl));
             pending.delete(0, nl + 1);
-            printed = true;
+            if (shown != null) {
+                raw.println(shown);
+                printed = true;
+            }
         }
         if (printed) {
             out.flush();
@@ -888,11 +897,21 @@ final class Tui {
         }
     }
 
-    /** @return whether a partial line was printed */
+    /**
+     * Prints the reply's last line when it didn't end with a newline, and ends it: the next reply or step then starts on a
+     * line of its own. Before, a reply ending with a code fence left the closing line open, and at {@code /events none},
+     * with no step line between, the next reply's first letter landed in its last column.
+     *
+     * @return whether a partial line was printed
+     */
     boolean flushPending() {
         if (!pending.isEmpty()) {
-            raw.print(styler.line(pending.toString()));
+            String shown = styler.replyLine(pending.toString());
             pending.setLength(0);
+            if (shown == null) {
+                return false;
+            }
+            raw.println(shown);
             out.flush();
             return true;
         }
