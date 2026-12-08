@@ -31,6 +31,14 @@ final class Styler {
 
     private final boolean color;
     private String fence;
+    /** Spec 113: whether replies hide their js blocks, the code the agent runs ({@code /events none}). */
+    private volatile boolean hideRunCode;
+    /** Spec 113: inside a hidden js block. */
+    private boolean hiding;
+    /** Spec 113: the last shown reply line was blank, so another blank one is dropped while code is hidden. */
+    private boolean lastBlank;
+    /** The labels of the blocks the agent runs, as {@code JsBlocks} reads them. */
+    private static final java.util.Set<String> RUN_LANGS = java.util.Set.of("js", "javascript");
 
     /** A code block of a reply (spec 068): its number for the session, its language and its text as the model wrote it. */
     record Block(int number, String lang, String text) {
@@ -84,9 +92,41 @@ final class Styler {
     }
 
     /** Forgets an open code fence, at the start of each reply. */
-    void reset() {
+    synchronized void reset() {
         fence = null;
+        hiding = false;
+        lastBlank = false;
         endBlock();
+    }
+
+    /** Spec 113: {@code /events none} hides the agent's js blocks in replies; other code blocks still show. */
+    void hideRunCode(boolean on) {
+        hideRunCode = on;
+    }
+
+    /**
+     * One line of a streamed reply, styled as {@link #line(String)}, or null when it is hidden (spec 113): with
+     * {@link #hideRunCode(boolean)} on, a {@code js} or {@code javascript} block's lines, fences included, and a blank line
+     * that would follow another. A hidden block is still numbered and kept, so {@code /copy} takes it.
+     */
+    synchronized String replyLine(String raw) {
+        boolean opening = fence == null && FENCE.matcher(TerminalSafe.text(raw)).matches();
+        String shown = line(raw);
+        if (opening && hideRunCode && RUN_LANGS.contains(blockLang.toLowerCase(java.util.Locale.ROOT))) {
+            hiding = true;
+        }
+        if (hiding) {
+            if (fence == null) {
+                hiding = false;
+            }
+            return null;
+        }
+        boolean blank = raw.isBlank();
+        if (hideRunCode && blank && lastBlank) {
+            return null;
+        }
+        lastBlank = blank;
+        return shown;
     }
 
     private synchronized void startBlock(String lang) {
