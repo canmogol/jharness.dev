@@ -20,7 +20,6 @@ import dev.jharness.events.EventException;
 import dev.jharness.events.Json;
 import dev.jharness.net.http.HttpException;
 import dev.jharness.net.http.HttpOperations;
-import dev.jharness.process.BuildOperations;
 import dev.jharness.process.GitOperations;
 import dev.jharness.process.OperationException;
 import dev.jharness.process.ProcessResult;

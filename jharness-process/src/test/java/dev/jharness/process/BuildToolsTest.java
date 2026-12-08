@@ -206,7 +206,7 @@ class BuildToolsTest {
                 import ("os"; "testing")
 
                 func TestWrite(t *testing.T) {
-                	if err := os.WriteFile(os.Getenv("HOME") + "/%s", []byte("x"), 0o600); err != nil { t.Fatal(err) }
+                \tif err := os.WriteFile(os.Getenv("HOME") + "/%s", []byte("x"), 0o600); err != nil { t.Fatal(err) }
                 }
                 """.formatted(name));
         ProcessResult r = run("go", "{\"op\":\"test\",\"timeoutMs\":300000}");

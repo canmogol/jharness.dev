@@ -129,7 +129,13 @@ class ProxyNetworkTest {
     @Test
     void loopbackGrantListenerIsReachableFromTheLanOnlyOnMacOs() throws Exception {
         java.net.InetAddress lan = java.net.NetworkInterface.networkInterfaces()
-                .filter(i -> { try { return i.isUp() && !i.isLoopback(); } catch (java.net.SocketException e) { return false; } })
+                .filter(i -> {
+                    try {
+                        return i.isUp() && !i.isLoopback();
+                    } catch (java.net.SocketException e) {
+                        return false;
+                    }
+                })
                 .flatMap(java.net.NetworkInterface::inetAddresses)
                 .filter(a -> a instanceof java.net.Inet4Address && !a.isLinkLocalAddress())
                 .findFirst().orElse(null);

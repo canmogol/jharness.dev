@@ -151,6 +151,7 @@ Last updated: 2026-12-08
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Accepted |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
+| D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module | Accepted |
 
 ---
 
@@ -2515,6 +2516,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("Stay on 25.0"), on Dependabot's #194 (polyglot 25.0.5 → 25.6.5.1).
 
+## D-141 — Dependency and code checks
+
+**Decision.** Spec 107.
+
+- **dependency-check.** `dependency-check:aggregate` in `dependencies.yml`: nightly, by hand, and on pull requests that change a pom. CVSS 7 or higher fails the run. Java analyzers only. A suppression in `config/dependency-check-suppressions.xml` needs notes and an `until` date at most 90 days ahead. The NVD key is the `NVD_API_KEY` secret; runs without it skip.
+- **SpotBugs.** With FindSecBugs, `effort=Max`, `threshold=Medium`, nightly, as a report. Its findings join the comparison on 2026-12-14 (D-139); a gate, if any, comes after.
+- **Checkstyle.** `config/checkstyle.xml`, our own and minimal: tabs, trailing whitespace, a final newline, unused, redundant, illegal or star imports (static ones allowed), empty statements and catch blocks, `equals` without `hashCode`, one statement per line, `l` for long, array type style, modifier order, fall-through, string `==` and covariant `equals`. Checked in `validate` in every module.
+
+**Why.** Error Prone and CodeQL don't look at dependencies' known vulnerabilities, and SpotBugs and FindSecBugs find different patterns in bytecode. The user's own Checkstyle rules are Sun-based and too strict to start with; a small set that the code passes keeps the gate useful.
+
+**Rejected.** sb-contrib: more noise than signal here. LineLength: 779 hits, mostly long strings; reformatting them adds nothing. A SpotBugs gate now: 293 findings nobody has triaged.
+
+**Source.** User, 2026-12-07 (the spring-boot-test pom's dependency-check, Checkstyle and SpotBugs; "write our own … to loosen the restrictions at the beginning"; the NVD_API_KEY secret; the recommendations accepted). Specifying 107-dependency-and-code-checks.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2672,6 +2687,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q149 | How is `Tui.java` (3,361 lines) split without changing what it does? | By concern into package-private classes that hold the `Tui`; moves only, tests unedited, same locks, no file over 1,000 lines | A new module would make shared state public; fixes mixed in would hide behaviour changes | D-138 |
 | Q150 | Should SonarQube Cloud check the code, and should it fail builds? | Yes, in CI on the linux-amd64 job with bytecode and coverage, as a report only for one week; compare with Error Prone and CodeQL on 2026-12-14, then gate or drop | It measures what we don't; a gate before seeing its findings could block on noise | D-139 |
 | Q151 | Which GraalVM release track does JHarness follow? | The long-term 25.0.x line; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them | Innovation releases need an upgrade every few months, and the polyglot libraries must match the GraalVM that builds the image | D-140 |
+| Q152 | Which of dependency-check, SpotBugs and Checkstyle should JHarness use, and how strictly? | dependency-check as a gate at CVSS 7 (nightly and on pom changes); SpotBugs with FindSecBugs as a nightly report; a minimal Checkstyle set of our own as a gate | Known vulnerabilities aren't covered by our other checks; untriaged SpotBugs findings and strict style rules would block on noise | D-141 |
 
 ---
 

@@ -2,13 +2,10 @@ package dev.jharness.process;
 
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import dev.jharness.config.Timeouts;
-import dev.jharness.events.EventBus;
-import dev.jharness.events.Origin;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.Workspace;
 

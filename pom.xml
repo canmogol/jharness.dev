@@ -38,6 +38,13 @@
     <jazzer.version>0.30.0</jazzer.version>
     <jacoco.version>0.8.16</jacoco.version>
     <!-- Spec 106, D-139: SonarQube Cloud analysis in CI, as a report only (no quality gate). -->
+    <!-- Spec 107, D-141: dependency and code checks. -->
+    <checkstyle.plugin.version>3.6.0</checkstyle.plugin.version>
+    <checkstyle.version>14.5.0</checkstyle.version>
+    <spotbugs.plugin.version>4.10.5.0</spotbugs.plugin.version>
+    <spotbugs.version>4.10.5</spotbugs.version>
+    <findsecbugs.version>1.14.0</findsecbugs.version>
+    <dependency.check.version>13.0.0</dependency.check.version>
     <sonar.plugin.version>5.9.0.7382</sonar.plugin.version>
     <sonar.organization>canmogol-github</sonar.organization>
     <sonar.projectKey>canmogol_jharness.dev</sonar.projectKey>
@@ -182,6 +189,96 @@
           <artifactId>native-maven-plugin</artifactId>
           <version>${native.maven.plugin.version}</version>
         </plugin>
+        <!-- Spec 107, D-141: a minimal gate, checked in validate on main and test sources. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-checkstyle-plugin</artifactId>
+          <version>${checkstyle.plugin.version}</version>
+          <configuration>
+            <configLocation>${maven.multiModuleProjectDirectory}/config/checkstyle.xml</configLocation>
+            <includeTestSourceDirectory>true</includeTestSourceDirectory>
+            <consoleOutput>true</consoleOutput>
+            <failOnViolation>true</failOnViolation>
+            <violationSeverity>error</violationSeverity>
+          </configuration>
+          <dependencies>
+            <dependency>
+              <groupId>com.puppycrawl.tools</groupId>
+              <artifactId>checkstyle</artifactId>
+              <version>${checkstyle.version}</version>
+            </dependency>
+          </dependencies>
+        </plugin>
+        <!-- Spec 107, D-141: SpotBugs with FindSecBugs, a report only (mvn spotbugs:spotbugs after a build). -->
+        <plugin>
+          <groupId>com.github.spotbugs</groupId>
+          <artifactId>spotbugs-maven-plugin</artifactId>
+          <version>${spotbugs.plugin.version}</version>
+          <configuration>
+            <effort>Max</effort>
+            <threshold>Medium</threshold>
+            <xmlOutput>true</xmlOutput>
+            <failOnError>false</failOnError>
+            <plugins>
+              <plugin>
+                <groupId>com.h3xstream.findsecbugs</groupId>
+                <artifactId>findsecbugs-plugin</artifactId>
+                <version>${findsecbugs.version}</version>
+              </plugin>
+            </plugins>
+          </configuration>
+          <dependencies>
+            <dependency>
+              <groupId>com.github.spotbugs</groupId>
+              <artifactId>spotbugs</artifactId>
+              <version>${spotbugs.version}</version>
+            </dependency>
+          </dependencies>
+        </plugin>
+        <!-- Spec 107, D-141: known vulnerabilities in the dependencies, nightly and on pull requests that change a pom.
+             Java analyzers only; CVSS 7 or higher fails the run unless suppressed with notes and an end date. -->
+        <plugin>
+          <groupId>org.owasp</groupId>
+          <artifactId>dependency-check-maven</artifactId>
+          <version>${dependency.check.version}</version>
+          <configuration>
+            <failBuildOnCVSS>7</failBuildOnCVSS>
+            <nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+            <suppressionFiles>
+              <suppressionFile>${maven.multiModuleProjectDirectory}/config/dependency-check-suppressions.xml</suppressionFile>
+            </suppressionFiles>
+            <formats>
+              <format>HTML</format>
+              <format>JSON</format>
+            </formats>
+            <skipTestScope>true</skipTestScope>
+            <ossindexAnalyzerEnabled>false</ossindexAnalyzerEnabled>
+            <assemblyAnalyzerEnabled>false</assemblyAnalyzerEnabled>
+            <nodeAnalyzerEnabled>false</nodeAnalyzerEnabled>
+            <nodeAuditAnalyzerEnabled>false</nodeAuditAnalyzerEnabled>
+            <yarnAuditAnalyzerEnabled>false</yarnAuditAnalyzerEnabled>
+            <pnpmAuditAnalyzerEnabled>false</pnpmAuditAnalyzerEnabled>
+            <retireJsAnalyzerEnabled>false</retireJsAnalyzerEnabled>
+            <golangDepEnabled>false</golangDepEnabled>
+            <golangModEnabled>false</golangModEnabled>
+            <bundleAuditAnalyzerEnabled>false</bundleAuditAnalyzerEnabled>
+            <pyDistributionAnalyzerEnabled>false</pyDistributionAnalyzerEnabled>
+            <pyPackageAnalyzerEnabled>false</pyPackageAnalyzerEnabled>
+            <pipAnalyzerEnabled>false</pipAnalyzerEnabled>
+            <pipfileAnalyzerEnabled>false</pipfileAnalyzerEnabled>
+            <composerAnalyzerEnabled>false</composerAnalyzerEnabled>
+            <cocoapodsAnalyzerEnabled>false</cocoapodsAnalyzerEnabled>
+            <swiftPackageManagerAnalyzerEnabled>false</swiftPackageManagerAnalyzerEnabled>
+            <nuspecAnalyzerEnabled>false</nuspecAnalyzerEnabled>
+            <nugetconfAnalyzerEnabled>false</nugetconfAnalyzerEnabled>
+            <msbuildAnalyzerEnabled>false</msbuildAnalyzerEnabled>
+            <cmakeAnalyzerEnabled>false</cmakeAnalyzerEnabled>
+            <autoconfAnalyzerEnabled>false</autoconfAnalyzerEnabled>
+            <rubygemsAnalyzerEnabled>false</rubygemsAnalyzerEnabled>
+            <cpanfileAnalyzerEnabled>false</cpanfileAnalyzerEnabled>
+            <dartAnalyzerEnabled>false</dartAnalyzerEnabled>
+          </configuration>
+        </plugin>
         <!-- Spec 106: run as mvn sonar:sonar in CI (report only). -->
         <plugin>
           <groupId>org.sonarsource.scanner.maven</groupId>
@@ -191,6 +288,18 @@
       </plugins>
     </pluginManagement>
     <plugins>
+      <!-- Spec 107, D-141: the Checkstyle gate in every module. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-checkstyle-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>checkstyle</id>
+            <phase>validate</phase>
+            <goals><goal>check</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-enforcer-plugin</artifactId>
