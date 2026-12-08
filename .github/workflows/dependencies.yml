@@ -35,8 +35,19 @@ jobs:
         with:
           java-version: "25"
           distribution: graalvm
-          cache: maven
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
+      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+      - name: Maven cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the build
+        run: scripts/maven-resolve.sh
 
       # The NVD data takes many minutes to download the first time; keep it between runs, refreshed weekly.
       - name: Week

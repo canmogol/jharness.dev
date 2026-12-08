@@ -36,8 +36,19 @@ jobs:
         with:
           java-version: "25"
           distribution: graalvm
-          cache: maven
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
+      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+      - name: Maven cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the build
+        run: scripts/maven-resolve.sh
 
       - name: Build
         run: mvn -B -ntp install -DskipTests -pl ${{ matrix.module }} -am
@@ -73,8 +84,19 @@ jobs:
         with:
           java-version: "25"
           distribution: graalvm
-          cache: maven
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
+      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+      - name: Maven cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the build
+        run: scripts/maven-resolve.sh
 
       - name: Install bubblewrap
         run: |
@@ -116,8 +138,19 @@ jobs:
         with:
           java-version: "25"
           distribution: graalvm
-          cache: maven
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
+      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+      - name: Maven cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the build
+        run: scripts/maven-resolve.sh
 
       - name: Build
         run: mvn -B -ntp install -DskipTests
@@ -136,3 +169,90 @@ jobs:
           name: spotbugs
           path: "*/target/spotbugsXml.xml"
           retention-days: 30
+
+  # Spec 108, D-143: the native images built with the defaults a later GraalVM will switch on (--future-defaults=all),
+  # then the smoke binary and a headless session. A report: it shows early what the next GraalVM would break, and never
+  # fails the run.
+  future-defaults:
+    name: native future defaults
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    env:
+      NATIVE_IMAGE_OPTIONS: --future-defaults=all
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: graalvm/setup-graalvm@v1.6.11
+        with:
+          java-version: "25"
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Maven cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the build
+        run: scripts/maven-resolve.sh
+
+      - name: Install ripgrep and bubblewrap
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ripgrep bubblewrap
+          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Build
+        run: mvn -B -ntp install -DskipTests
+
+      - name: Native smoke binary
+        id: smoke-build
+        run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests
+
+      - name: Run native smoke
+        id: smoke-run
+        run: ./jharness-testkit/target/jharness-smoke | tee smoke-future.jsonl
+
+      - name: Native jharness binary
+        id: cli-build
+        if: always()
+        run: mvn -B -ntp -Pnative -pl jharness-cli package -DskipTests
+
+      - name: Run native jharness
+        id: cli-run
+        run: |
+          bin=jharness-cli/target/jharness
+          "$bin" --version
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/home" "$tmp/ws"
+          echo "hello from the workspace" > "$tmp/ws/a.txt"
+          printf '%s\n' '{"reply":"```js\napi.readFile(\"a.txt\")\n```"}' '{"reply":"The file says hello."}' > "$tmp/replay.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/replay.jsonl" -p "read a.txt" | tee "$tmp/out.txt"
+          grep -q "The file says hello." "$tmp/out.txt"
+          grep -q "\"type\":\"loop.result\".*\"status\":\"ok\"" "$tmp"/home/.jharness/sessions/*/*.jsonl
+
+      - name: Summary
+        if: always()
+        env:
+          SMOKE_BUILD: ${{ steps.smoke-build.outcome }}
+          SMOKE_RUN: ${{ steps.smoke-run.outcome }}
+          CLI_BUILD: ${{ steps.cli-build.outcome }}
+          CLI_RUN: ${{ steps.cli-run.outcome }}
+        run: |
+          {
+            echo "## Native images with --future-defaults=all (report only)"
+            echo
+            echo "| Step | Outcome |"
+            echo "| --- | --- |"
+            echo "| smoke binary build | $SMOKE_BUILD |"
+            echo "| smoke binary run | $SMOKE_RUN |"
+            echo "| jharness build | $CLI_BUILD |"
+            echo "| headless session | $CLI_RUN |"
+          } >> "$GITHUB_STEP_SUMMARY"
