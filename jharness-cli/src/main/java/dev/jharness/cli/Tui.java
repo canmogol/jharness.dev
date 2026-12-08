@@ -403,8 +403,15 @@ final class Tui {
             if (t.isEmpty()) {
                 continue;
             }
+            if (live) {
+                // Spec 112: a rule under the sent line, once something answers it.
+                above.ruleBeforeNext(rule());
+            }
             if (t.startsWith("/")) {
-                if (!router.command(session, t)) {
+                boolean go = router.command(session, t);
+                // A command that printed nothing leaves no rule waiting for unrelated text.
+                above.dropRule();
+                if (!go) {
                     break;
                 }
                 continue;
@@ -790,7 +797,8 @@ final class Tui {
 
     /**
      * The prompt: {@code > }, or {@code sub-2> } while talking to a subagent; the status line shows the mode (spec 071). On a live
-     * terminal a thin dim line across the screen sits above it (spec 067), one column short so it never wraps.
+     * terminal a thin dim line across the screen sits above it (spec 067), one column short so it never wraps; spec 112 puts
+     * the same line under each sent message once something answers it.
      */
     String promptText() {
         String t = talking;
@@ -798,8 +806,12 @@ final class Tui {
         if (!live) {
             return p;
         }
-        int width = Math.max(1, terminal.getColumns() - 1);
-        return styler.dim("─".repeat(width)) + "\n" + p;
+        return rule() + "\n" + p;
+    }
+
+    /** The thin dim line across the screen, one column short so it never wraps (specs 067, 112). */
+    String rule() {
+        return styler.dim("─".repeat(Math.max(1, terminal.getColumns() - 1)));
     }
 
     /** For tests (spec 084): runs just before the prompt starts reading, to hold a read back as a slow machine would. */

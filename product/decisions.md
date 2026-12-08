@@ -156,6 +156,7 @@ Last updated: 2026-12-08
 | D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
+| D-146 | The TUI keeps the prompt's thin line under each sent message, printed just before the first text that follows it; never when nothing follows | Accepted |
 
 ---
 
@@ -2587,6 +2588,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("press a key/key-combination to dictate"; "Let's do whisper.cpp"; chose "Java Sound in the binary", "Ctrl+G", "base.en, 148 MB"). Specifying 111-dictation.
 
+## D-146 — A rule under each sent message
+
+**Decision.** Spec 112. On a live terminal, after a message is sent, the prompt's thin dim line goes out once, just before the first text that follows it (the reply, a step, a notice). Nothing follows, nothing shows: a command that printed nothing drops it, and a newer message's line replaces a waiting one.
+
+**Why.** The line above the prompt moves down with each new prompt, so the sent message ran straight into the reply. Printing the line at once would show two lines in a row while the model thinks (the message's and the new prompt's).
+
+**Rejected.** Printing it right after the message (two lines while waiting). A setting to turn it off (it is the line the prompt already shows).
+
+**Source.** User, 2026-12-08 ("I think we can keep the line. This way, it will look like this", with the layout in spec 112). Specifying 112-message-rule.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2749,6 +2760,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q154 | Which native-image build options should CI use, and how should it survive Maven Central's 429s? | `-Ob` on pull requests only, a nightly `--future-defaults=all` report, `-march` left alone; a cache with a fallback and a retried read of the build | Faster PR feedback without touching what ships; most 429s came from empty caches after pom changes | D-143 |
 | Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
+| Q157 | Should a sent message be set apart from its reply in the scrollback? | Yes: the prompt's thin line stays under it, printed when the first answer text comes | The message ran straight into the reply once the prompt's line moved down | D-146 |
 
 ---
 
