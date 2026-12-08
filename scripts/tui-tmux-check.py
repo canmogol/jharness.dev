@@ -20,7 +20,9 @@ recorded reply that has Markdown, then:
   6. sends Ctrl-D and checks that jharness exited 0.
 
 At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
-above the status line until `/answer` answers it.
+above the status line until `/answer` answers it; and the waiting line (spec 110): against a model server that waits
+6 seconds, an animated `sonnet is thinking` line shows above the status line, the prompt takes typing meanwhile, and
+the line is gone once the reply streams.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
 Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
@@ -260,6 +262,65 @@ def check_waiting(args, w, h, tmp):
     return fails
 
 
+def check_waiting_line(args, w, h, tmp):
+    """Spec 110: while the model hasn't answered, an animated line says so above the status line; then it goes."""
+    fails = []
+    home = os.path.join(tmp, "home-waiting-line")
+    ws = os.path.join(tmp, "ws-waiting-line")
+    os.makedirs(os.path.join(home, ".jharness"))
+    os.makedirs(ws)
+    port_file = os.path.join(tmp, "slow.port")
+    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "jharness-cli", "src", "test", "resources", "slow_model_server.py"),
+                               port_file, "6"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        end = time.time() + 10
+        while time.time() < end and not (os.path.exists(port_file) and open(port_file, encoding="utf-8").read().strip()):
+            time.sleep(0.1)
+        port = open(port_file, encoding="utf-8").read().strip()
+        with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"model": "sonnet", "models": {"sonnet": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:%s/v1" % port,
+                                                                "model": "slow", "contextWindow": 32768}}}, f)
+        cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws])
+        tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+        tmux("set-option", "-t", "t", "remain-on-exit", "on")
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "t", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "t", "Say something.", "Enter")
+        if not wait_for("sonnet is thinking", 5):
+            save(args.out, "waiting-line-none", w, h)
+            return ["no waiting line"]
+        tmux("send-keys", "-t", "t", "typed meanwhile")
+        time.sleep(1.5)
+        save(args.out, "waiting-line", w, h)
+        plain = rows(capture(False), h)
+        if not re.match(r"^. sonnet is thinking \u00b7 \d+s \u00b7 Esc stops", plain[h - 2]):
+            fails.append("the waiting line isn't above the status line: %r" % plain[h - 2])
+        if not plain[h - 1].startswith("sonnet (slow)"):
+            fails.append("the status line isn't the last row: %r" % plain[h - 1])
+        if plain[h - 3].rstrip() != "> typed meanwhile":
+            fails.append("the prompt didn't take typing above the waiting line: %r" % plain[h - 3])
+        first = plain[h - 2][0]
+        time.sleep(0.4)
+        if rows(capture(False), h)[h - 2][0] == first:
+            fails.append("the spinner didn't move")
+        if not wait_for("The answer is here.", 15):
+            save(args.out, "waiting-line-noreply", w, h)
+            return fails + ["no reply"]
+        time.sleep(0.6)
+        save(args.out, "waiting-line-done", w, h)
+        if "is thinking" in capture(False):
+            fails.append("the waiting line stayed after the reply")
+        tmux("send-keys", "-t", "t", "C-u")
+        tmux("send-keys", "-t", "t", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+        server.kill()
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
@@ -298,6 +359,12 @@ def main():
             fails = [str(e)]
         failed = failed or bool(fails)
         print("waiting row %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        try:
+            fails = check_waiting_line(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("waiting line %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

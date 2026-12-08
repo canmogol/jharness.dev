@@ -42,6 +42,14 @@ final class TuiScreen {
     Status status;
     private volatile List<AttributedString> statusLines = List.of();
 
+    /** Spec 110: the animated waiting line, drawn above the status line; null when off or without a status area. */
+    WaitingLine waiting;
+    private java.util.concurrent.ScheduledExecutorService frames;
+    private volatile String statusText = "";
+    private final Object rowsLock = new Object();
+    private long frame;
+    private boolean waitingShown;
+
     /** A status script's load failure, printed with the other start-up lines. */
     String statusProblem;
 
@@ -83,6 +91,33 @@ final class TuiScreen {
             }
         });
         statusLine = new StatusLine(session, items, script, this::paintStatus, this::notice);
+        if (session.settings().ui().waitingLine()) {
+            waiting = new WaitingLine(session.settings().ui().thinking().equals("show"));
+            frames = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().name("jharness-waiting").daemon(true).factory());
+            var _ = frames.scheduleAtFixedRate(this::nextFrame, WaitingLine.FRAME_MS, WaitingLine.FRAME_MS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Spec 110: one frame of the waiting line while it shows, and one more redraw to take it away. */
+    private void nextFrame() {
+        try {
+            WaitingLine w = waiting;
+            StatusLine sl = statusLine;
+            if (w == null || sl == null) {
+                return;
+            }
+            w.follow(sl.state.agent);
+            boolean on = w.active();
+            if (on || waitingShown) {
+                frame++;
+                waitingShown = on;
+                paintRows();
+            }
+        } catch (RuntimeException e) {
+            // A frame that can't draw is skipped; the next one tries again.
+        }
     }
 
     /**
@@ -190,7 +225,23 @@ final class TuiScreen {
 
     /** Draws the status line: through a widget while the prompt reads (JLine's lock), else under this TUI's lock. */
     private void paintStatus(String text) {
-        List<AttributedString> lines = new java.util.ArrayList<>(2);
+        statusText = text;
+        paintRows();
+    }
+
+    /**
+     * Draws the status area's rows: the waiting questions (spec 068), the waiting line (spec 110) and the status line.
+     * One draw at a time, so the status thread and the frame thread never put an older set over a newer one.
+     */
+    private void paintRows() {
+        synchronized (rowsLock) {
+            drawRows();
+        }
+    }
+
+    private void drawRows() {
+        String text = statusText;
+        List<AttributedString> lines = new java.util.ArrayList<>(3);
         StatusLine sl = statusLine;
         String row = sl == null ? null : sl.state.waitingRow(tui.terminal.getColumns());
         if (row != null) {
@@ -198,6 +249,21 @@ final class TuiScreen {
             String r = TerminalSafe.escape(row);
             lines.add(tui.styler.color() ? new AttributedString(r, AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
                     : new AttributedString(r));
+        }
+        WaitingLine w = waiting;
+        String wait = w == null || sl == null ? null
+                : w.render(sl.state.profile, frame, unicode(), tui.terminal.getColumns());
+        if (wait != null) {
+            String r = TerminalSafe.escape(wait);
+            if (tui.styler.color()) {
+                // The spinner in cyan, the words in the normal color: easier to see than the faint status line.
+                int sp = r.indexOf(' ');
+                lines.add(new org.jline.utils.AttributedStringBuilder()
+                        .styled(AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN).bold(), r.substring(0, sp))
+                        .append(r.substring(sp)).toAttributedString());
+            } else {
+                lines.add(new AttributedString(r));
+            }
         }
         if (!text.isEmpty()) {
             lines.add(tui.styler.color() ? new AttributedString(text, AttributedStyle.DEFAULT.faint()) : new AttributedString(text));
@@ -245,7 +311,19 @@ final class TuiScreen {
         }
     }
 
+    /** Whether the terminal takes UTF-8, so the braille spinner and the middle dot show. */
+    private boolean unicode() {
+        java.nio.charset.Charset c = tui.terminal.encoding();
+        return c != null && c.name().toUpperCase(java.util.Locale.ROOT).startsWith("UTF");
+    }
+
     void stopStatus() {
+        var f = frames;
+        frames = null;
+        waiting = null;
+        if (f != null) {
+            f.shutdownNow();
+        }
         StatusLine l = statusLine;
         statusLine = null;
         if (l != null) {

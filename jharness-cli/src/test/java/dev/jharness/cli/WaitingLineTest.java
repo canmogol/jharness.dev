@@ -1,0 +1,124 @@
+package dev.jharness.cli;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import dev.jharness.events.Event;
+import dev.jharness.events.Json;
+
+/** Spec 110: what the waiting line says, when it shows and how it looks. */
+class WaitingLineTest {
+
+    long now = 1_000_000;
+    final WaitingLine line = new WaitingLine(false);
+
+    WaitingLineTest() {
+        line.clock = () -> now;
+    }
+
+    private static Event event(String agent, String type, ObjectNode body) {
+        // Built directly: the bus checks each type's required fields, which these rules don't read.
+        return new Event("e-1", java.time.Instant.EPOCH, "s-test", agent, 1, "host", type, body);
+    }
+
+    private boolean on(String type) {
+        return line.onEvent(event("main", type, Json.object()));
+    }
+
+    @Test
+    void theExampleFromTheRequest() {
+        on("turn.started");
+        assertNull(line.render("sonnet", 0, true, 80), "nothing before the request goes out");
+        assertTrue(on("model.request"));
+        now += 14_000;
+        assertEquals("⠹ sonnet is thinking · 14s · Esc stops", line.render("sonnet", 2, true, 80));
+    }
+
+    @Test
+    void textOnScreenEndsTheWait() {
+        on("model.request");
+        assertTrue(on("model.delta"));
+        assertNull(line.render("opus", 0, true, 80));
+        assertFalse(on("model.delta"), "no change, no redraw");
+    }
+
+    @Test
+    void hiddenThinkingKeepsItShownThinkingEndsIt() {
+        on("model.request");
+        assertFalse(on("model.thinking_delta"));
+        assertTrue(line.active(), "ui.thinking=hide: thinking is still waiting, to the user");
+        WaitingLine shown = new WaitingLine(true);
+        shown.onEvent(event("main", "model.request", Json.object()));
+        assertTrue(shown.onEvent(event("main", "model.thinking_delta", Json.object())));
+        assertFalse(shown.active(), "ui.thinking=show: the thinking text is on screen");
+    }
+
+    @Test
+    void codeAndBuildToolsThenBackToCode() {
+        on("sandbox.run_started");
+        now += 2_000;
+        line.onEvent(event("main", "process.started", Json.object().put("executable", "/usr/bin/mvn")));
+        now += 65_000;
+        assertEquals("⠋ sonnet is running mvn · 1m 05s · Esc stops", line.render("sonnet", 0, true, 80));
+        line.onEvent(event("main", "process.completed", Json.object().put("executable", "/usr/bin/mvn")));
+        assertEquals("⠋ sonnet is running code · 1m 07s · Esc stops", line.render("sonnet", 0, true, 80),
+                "the code run's own time");
+        assertTrue(on("sandbox.run_completed"));
+        assertFalse(line.active());
+    }
+
+    @Test
+    void aBackgroundProcessChangesNothing() {
+        on("sandbox.run_started");
+        assertFalse(line.onEvent(event("main", "process.started", Json.object().put("executable", "npm").put("background", true))));
+        assertEquals("⠋ sonnet is running code · 0s · Esc stops", line.render("sonnet", 0, true, 80));
+    }
+
+    @Test
+    void aQuestionForTheUserHidesItUntilAnswered() {
+        on("sandbox.run_started");
+        assertTrue(on("question.waiting"));
+        assertFalse(line.active(), "the user is the one waited for");
+        assertTrue(on("question.wait_ended"));
+        assertTrue(line.active());
+    }
+
+    @Test
+    void theTurnEndingHidesIt() {
+        on("model.request");
+        assertTrue(on("turn.completed"));
+        assertFalse(line.active());
+        on("model.request");
+        assertTrue(on("loop.result"));
+    }
+
+    @Test
+    void aRetryIsSaid() {
+        on("model.request");
+        on("model.retry");
+        assertEquals("⠋ sonnet is waiting to retry · 0s · Esc stops", line.render("sonnet", 0, true, 80));
+    }
+
+    @Test
+    void otherAgentsDontCountUntilFollowed() {
+        assertFalse(line.onEvent(event("sub-1", "model.request", Json.object())));
+        line.follow("sub-1");
+        assertTrue(line.onEvent(event("sub-1", "model.request", Json.object())));
+        line.follow("main");
+        assertFalse(line.active(), "switching back starts clean");
+    }
+
+    @Test
+    void asciiNarrowAndNameless() {
+        on("model.request");
+        assertEquals("| sonnet is thinking - 0s - Esc stops", line.render("sonnet", 0, false, 80));
+        assertEquals("/ sonnet is thinking - 0s - Esc stops", line.render("sonnet", 1, false, 80), "the next frame");
+        String narrow = line.render("sonnet", 0, true, 20);
+        assertEquals(19, narrow.length());
+        assertTrue(narrow.endsWith("…"), narrow);
+        assertTrue(line.render(null, 0, true, 80).contains(" the model is thinking"));
+    }
+}

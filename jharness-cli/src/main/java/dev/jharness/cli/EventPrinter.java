@@ -18,6 +18,11 @@ final class EventPrinter {
         if (sl != null) {
             sl.onEvent(e);
         }
+        WaitingLine wl = tui.screen.waiting;
+        if (wl != null) {
+            // Spec 110: the frame thread draws the change within one frame.
+            var _ = wl.onEvent(e);
+        }
         // The subagent being followed is shown like the main loop: its reply streams, then its steps (spec 030).
         boolean followed = e.agent().equals(tui.following);
         if (!followed && !e.agent().equals("main") && (tui.background.contains(e.agent())

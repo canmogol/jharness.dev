@@ -152,6 +152,7 @@ Last updated: 2026-12-08
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Accepted |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
 | D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted |
+| D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 
 ---
 
@@ -2530,6 +2531,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-07 (the spring-boot-test pom's dependency-check, Checkstyle and SpotBugs; "write our own … to loosen the restrictions at the beginning"; the NVD_API_KEY secret; line length 210 for Java code only, 2026-12-08; the recommendations accepted). Specifying 107-dependency-and-code-checks.
 
+## D-144 — The TUI's waiting line
+
+**Decision.** Spec 110. While the agent the prompt talks to waits, a row in the status area, above the status line, says for what: `⠹ sonnet is thinking · 14s · Esc stops`. Phases come from events: `model.request` (thinking), `model.retry` (waiting to retry), `sandbox.run_started` (running code), a foreground `process.started` (running mvn). It hides on streamed text (and on thinking text when `ui.thinking` is `show`), on `question.waiting`, at the end of a run and of the turn. A braille spinner in bold cyan, 8 frames a second; `| / - \` when the terminal isn't UTF-8. `"ui": {"waitingLine": false}` turns it off.
+
+**Why.** The status line's `waiting for the model 3s` is faint and easy to miss; the user asked for something more visible, and chose this example.
+
+**Placement.** In JLine's status area, not above the prompt: `printAbove` only adds lines, so a line that changes eight times a second can't live there without fighting the prompt's redraws. The status area is redrawn in place, keeps the prompt live, and already holds the row of waiting questions (spec 068).
+
+**Source.** User, 2026-12-08 ("only the status bar shows that we are waiting … maybe an animation"; "I like the example. Do it like that."). Specifying 110-waiting-line.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2688,6 +2699,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q150 | Should SonarQube Cloud check the code, and should it fail builds? | Yes, in CI on the linux-amd64 job with bytecode and coverage, as a report only for one week; compare with Error Prone and CodeQL on 2026-12-14, then gate or drop | It measures what we don't; a gate before seeing its findings could block on noise | D-139 |
 | Q151 | Which GraalVM release track does JHarness follow? | The long-term 25.0.x line; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them | Innovation releases need an upgrade every few months, and the polyglot libraries must match the GraalVM that builds the image | D-140 |
 | Q152 | Which of dependency-check, SpotBugs and Checkstyle should JHarness use, and how strictly? | dependency-check as a gate at CVSS 7 (nightly and on pom changes); SpotBugs with FindSecBugs as a nightly report; a minimal Checkstyle set of our own as a gate | Known vulnerabilities aren't covered by our other checks; untriaged SpotBugs findings and strict style rules would block on noise | D-141 |
+| Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 
 ---
 
