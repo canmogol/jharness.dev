@@ -93,8 +93,19 @@ jobs:
         with:
           java-version: "25"
           distribution: graalvm
-          cache: maven
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
+      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+      - name: Maven cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the build
+        run: scripts/maven-resolve.sh
 
       # rg backs api.grep and api.listFiles (D-027); the Java fallback is tested without it.
       - name: Install ripgrep
@@ -168,7 +179,12 @@ jobs:
           mvn -B -ntp sonar:sonar -Dsonar.qualitygate.wait=false
           echo "SonarQube Cloud report: https://sonarcloud.io/project/overview?id=canmogol_jharness.dev" >> "$GITHUB_STEP_SUMMARY"
 
+      # Spec 108, D-143: pull requests build these two images in quick build mode (-Ob): the same checks, a faster build.
+      # master (where release candidates come from) and releases stay fully optimized; the model helper always does,
+      # since its reviewer cases have time limits.
       - name: Native smoke binary
+        env:
+          NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
         run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests
 
       - name: Run native smoke
@@ -177,6 +193,8 @@ jobs:
           ./jharness-testkit/target/jharness-smoke | tee smoke-${{ matrix.target }}.jsonl
 
       - name: Native jharness binary
+        env:
+          NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
         run: mvn -B -ntp -Pnative -pl jharness-cli package -DskipTests
 
       # A headless run with a recorded reply: the CLI, session, isolate and api in the native binary.
