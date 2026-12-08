@@ -39,7 +39,7 @@ class TuiTest {
     private Terminal terminal(String input) throws Exception {
         Terminal t = new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
                 screen, StandardCharsets.UTF_8);
-        t.setSize(new org.jline.terminal.Size(200, 50));
+        t.setSize(org.jline.terminal.Size.of(200, 50));
         return t;
     }
 
@@ -53,7 +53,7 @@ class TuiTest {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         return new ExternalTerminal(null, "test", "xterm-256color", input,
-                screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL, false, raw, new org.jline.terminal.Size(200, 50));
+                screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
     }
 
     /** A live TUI on an xterm: each message is sent after the previous turn ended, then /exit (spec 055). */
@@ -172,7 +172,7 @@ class TuiTest {
         java.util.function.BooleanSupplier ready2 = () -> h[0] != null && h[0].reading();
         Keys keys = new Keys(ready, "\u0003", Keys.pause(300), ready2, "typed\u0003", Keys.pause(300), ready2, "/exit\r");
         Terminal t = new ExternalTerminal(null, "test", "xterm-256color", keys, screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL,
-                false, tty, new org.jline.terminal.Size(200, 50));
+                false, tty, org.jline.terminal.Size.of(200, 50));
         Tui tui = new Tui(t, null);
         h[0] = tui;
         try (Session session = Session.open(tmp.resolve("home-ctrlc"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
@@ -467,7 +467,7 @@ class TuiTest {
         var keys = new java.io.PipedOutputStream();
         var in = new java.io.PipedInputStream(keys);
         Terminal t = new DumbTerminal("test", "dumb", in, screen, StandardCharsets.UTF_8);
-        t.setSize(new org.jline.terminal.Size(200, 50));
+        t.setSize(org.jline.terminal.Size.of(200, 50));
         Tui tui = new Tui(t, null);
         try (Session session = Session.open(tmp.resolve("home54d"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(
@@ -552,7 +552,7 @@ class TuiTest {
         var raw = new org.jline.terminal.Attributes();
         raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
         Terminal t = new ExternalTerminal(null, "test", "xterm-256color", new java.io.PipedInputStream(keys), screen, StandardCharsets.UTF_8,
-                Terminal.SignalHandler.SIG_DFL, false, raw, new org.jline.terminal.Size(200, 50));
+                Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(200, 50));
         Tui tui = new Tui(t, null, java.util.Map.of());
         try (Session session = replaySession(tmp.resolve("home58b"), ws, "{}", tui, "unused")) {
             Thread run = new Thread(() -> tui.run(session));
@@ -1050,7 +1050,9 @@ class TuiTest {
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             tui2.run(session);
         }
-        assertTrue(screen().contains("README.md"), "Tab completed the path: " + screen());
+        // JLine 4 writes only the completed part (DME.md after @REA), so compare what the terminal shows, without escapes.
+        String shown = screen().replaceAll("\u001b\\[[0-9;?>=]*[A-Za-z]|\u001b[78=>]|\u001b[()][0-9A-B]", "");
+        assertTrue(shown.contains("@README.md"), "Tab completed the path: " + shown);
     }
 
     /** Spec 089: Tab after /mount offers folders: next to the workspace, then in ~/ or /, going on into the one chosen. */

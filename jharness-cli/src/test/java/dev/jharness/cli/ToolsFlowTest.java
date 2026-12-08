@@ -55,7 +55,7 @@ class ToolsFlowTest {
     private Terminal terminal(String input) throws Exception {
         screen.reset();
         Terminal t = new DumbTerminal("test", "dumb", new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)), screen, StandardCharsets.UTF_8);
-        t.setSize(new org.jline.terminal.Size(200, 50));
+        t.setSize(org.jline.terminal.Size.of(200, 50));
         return t;
     }
 

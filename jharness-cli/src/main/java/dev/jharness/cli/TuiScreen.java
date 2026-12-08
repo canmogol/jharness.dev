@@ -122,7 +122,7 @@ final class TuiScreen {
                 // Keys typed before the answer are read again by the first prompt, Enter included, as if typed then.
                 ((TuiReader) tui.reader).runMacro(typed.toString());
             }
-            int rows = tui.terminal.getHeight();
+            int rows = tui.terminal.getRows();
             if (row < 0 || rows <= 0) {
                 return;
             }
@@ -192,7 +192,7 @@ final class TuiScreen {
     private void paintStatus(String text) {
         List<AttributedString> lines = new java.util.ArrayList<>(2);
         StatusLine sl = statusLine;
-        String row = sl == null ? null : sl.state.waitingRow(tui.terminal.getWidth());
+        String row = sl == null ? null : sl.state.waitingRow(tui.terminal.getColumns());
         if (row != null) {
             // Spec 068: the waiting questions, in the warning color, above the status line.
             String r = TerminalSafe.escape(row);

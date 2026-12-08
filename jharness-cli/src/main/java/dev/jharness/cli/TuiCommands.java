@@ -216,7 +216,7 @@ final class TuiCommands {
         if (list.isEmpty()) {
             tui.out.println("No background processes. The agent starts one with api.tool(NAME, {op, background: true}).");
         } else {
-            int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+            int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
             Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(),
                     p.summary() + (p.process().serves() != 0 && p.process().alive() ? " · " + dev.jharness.process.BuildOperations.url(p.process().serves()) : ""), p.agent(),
                     p.status() + (p.status().equals("exited") ? " (" + p.process().exitCode() + ")" : ""),
@@ -287,7 +287,7 @@ final class TuiCommands {
             extension(session, kind, a[1].strip());
             return;
         }
-        int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+        int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
         for (ExtensionKind k : EXTENSION_KINDS) {
             if (!kind.isEmpty() && !kind.equals(k.name())) {
                 continue;
@@ -350,7 +350,7 @@ final class TuiCommands {
             tui.raw.println(tui.styler.line(fence));
         }
         if (!d.tools().isEmpty()) {
-            int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+            int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
             Table.render(List.of("Tool", "Description"), d.tools(), width, tui.styler.color()).forEach(tui.raw::println);
         }
         tui.out.flush();
@@ -364,7 +364,7 @@ final class TuiCommands {
             if (list.isEmpty()) {
                 tui.out.println("No read-only mounts. /mount PATH adds one; the agent reads its files by their absolute path.");
             } else {
-                int width = tui.terminal.getWidth() > 1 ? tui.terminal.getWidth() : 100;
+                int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
                 Table.render(List.of("Mount", "Saved in"), list.stream().map(m -> List.of(m.path().toString(), switch (m.scope()) {
                     case PROJECT -> ".jharness/settings.json";
                     case USER -> "~/.jharness/settings.json";

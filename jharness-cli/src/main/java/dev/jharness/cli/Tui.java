@@ -165,7 +165,7 @@ final class Tui {
         this.raw = new PrintWriter(above, false);
         this.out = new PrintWriter(new TerminalSafe.SafeWriter(raw), false);
         this.styler = Styler.forTerminal(terminal, env);
-        this.styler.width(() -> terminal.getWidth() > 1 ? terminal.getWidth() : 80);
+        this.styler.width(() -> terminal.getColumns() > 1 ? terminal.getColumns() : 80);
         Completion.copyChoices = () -> {
             List<String> c = new java.util.ArrayList<>(List.of("code"));
             styler.blocks().reversed().forEach(b -> c.add(String.valueOf(b.number())));
@@ -792,7 +792,7 @@ final class Tui {
         if (!live) {
             return p;
         }
-        int width = Math.max(1, terminal.getWidth() - 1);
+        int width = Math.max(1, terminal.getColumns() - 1);
         return styler.dim("─".repeat(width)) + "\n" + p;
     }
 
