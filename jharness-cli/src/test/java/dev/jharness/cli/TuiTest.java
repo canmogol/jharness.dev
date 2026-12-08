@@ -280,6 +280,17 @@ class TuiTest {
         assertTrue(sc.contains("Once sub-4 reports, I can merge the results."), "the reply's line is whole: " + sc);
     }
 
+    /** A reply that ends without a newline (a closing fence) ends its line, so the next reply starts on its own line. */
+    @Test
+    void aReplyEndingWithoutANewlineEndsItsLine() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.stream("Checking.\n\n```js\nconst g = 1;\n```");
+        assertTrue(tui.flushPending());
+        tui.stream("The push worked.\n");
+        String sc = screen().replace("\r", "");
+        assertTrue(sc.contains("```\nThe push worked."), "the next reply starts on its own line: " + sc);
+    }
+
     /** Spec 078, AC-04: a live terminal starts on a cleared screen with the banner on top; a dumb one isn't cleared. */
     @Test
     void aLiveTerminalStartsOnAClearedScreen() throws Exception {
@@ -736,8 +747,9 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws4"));
         Tui tui = new Tui(terminal("one\n/events none\ntwo\n/exit\n"), null);
         try (Session session = replaySession(tmp.resolve("home4"), ws, "{\"ui\":{\"events\":\"all\"}}", tui,
-                "```js\n1\n```", "first done", "```js\n2\n```", "second done")) {
+                "```js\nconst shown = 1;\n```", "first done", "Running it.\n\n```js\nconst hidden = 2;\nthrow new Error('hidden boom');\n```\n", "second done\n\n```json\n{\"kept\": true}\n```")) {
             tui.run(session);
+            assertEquals(3, tui.codeBlocks(), "hidden blocks are still kept for /copy");
         }
         String sc = screen();
         int split = sc.indexOf("Events: none");
@@ -751,6 +763,15 @@ class TuiTest {
         assertTrue(none.contains("second done"), none);
         assertFalse(none.contains("▸ step"), none);
         assertFalse(none.contains("· "), none);
+        // Spec 113: none hides the code the agent runs, and only that.
+        assertTrue(all.contains("const shown = 1;"), all);
+        assertTrue(none.contains("Running it."), none);
+        assertFalse(none.contains("const hidden"), none);
+        assertFalse(none.contains("hidden boom"), "the hidden step's error doesn't show: " + none);
+        assertFalse(none.contains("```js\n"), none);
+        assertFalse(none.contains("code 2 · js"), none);
+        assertTrue(none.contains("\"kept\": true"), "other blocks still show: " + none);
+        assertFalse(none.contains("Running it.\n\n\n"), "no blank lines pile up: " + none);
     }
 
     /** Spec 069 AC-02: /mode shows and switches the mode; auto is confirmed first. */
