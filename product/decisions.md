@@ -156,6 +156,7 @@ Last updated: 2026-12-08
 | D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
+| D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
 
 ---
 
@@ -2587,6 +2588,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("press a key/key-combination to dictate"; "Let's do whisper.cpp"; chose "Java Sound in the binary", "Ctrl+G", "base.en, 148 MB"). Specifying 111-dictation.
 
+## D-147 — `/events none` shows only the replies
+
+**Decision.** Spec 113. At the `none` event level the TUI shows only the replies: no step lines (as before) and none of the agent's `js` or `javascript` blocks, fences included. Those are the code the agent runs: `JsBlocks` runs a reply's first one and tells the model about the rest. Other code blocks still show. A hidden block is still numbered and kept, so `/copy N` takes it; the session log keeps everything. `steps`, the default, and `all` are unchanged.
+
+**Why.** The user wanted to read only the answers. Code and step lines both show the agent's work, so one level hides both, and `/events` already sets how much of it shows.
+
+**Rejected.** A `/code` command or a `ui.code` setting ("it is confusing for the user"). A fourth level with steps but no code (`steps` would change for whoever set it). A one-line stand-in for each hidden block (the user chose replies only).
+
+**Source.** User, 2026-12-08 ("is it available to a user to disable the code and step lines?"; "What do you think about using /events command for showing and hiding the code? I don't want to add the /code command"; "That works. Write spec 113"). Specifying 113-events-none-hides-code.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2749,6 +2760,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q154 | Which native-image build options should CI use, and how should it survive Maven Central's 429s? | `-Ob` on pull requests only, a nightly `--future-defaults=all` report, `-march` left alone; a cache with a fallback and a retried read of the build | Faster PR feedback without touching what ships; most 429s came from empty caches after pom changes | D-143 |
 | Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
+| Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
 
 ---
 

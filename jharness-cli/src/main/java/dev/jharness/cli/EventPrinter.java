@@ -137,7 +137,8 @@ final class EventPrinter {
                     String text = "▸ " + who + "step " + e.body().get("step").asInt() + ": " + status + limit;
                     tui.raw.println(status.equals("ok") ? tui.styler.step(text) : tui.styler.error(text));
                 }
-                if (e.body().has("error")) {
+                // Spec 113: at none the step and its code don't show, so neither does its error; the agent reads it.
+                if (steps && e.body().has("error")) {
                     int line = e.body().path("line").asInt(0);
                     tui.raw.println(tui.styler.error("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()));
                 }
