@@ -40,6 +40,8 @@ Hi! I'm JHarness, working in your jharness.dev project. …
 | AC-03 | Commands get it too when they print (`/help`); dumb terminals and `-p` never show it. |
 | AC-04 | The user guide, `docs/manual-checks.md`, D-146, Q157 and the roadmap say so. |
 | AC-05 | Fix: typing while the waiting line (spec 110) comes or goes no longer leaves a copy of the prompt's line on screen. |
+| AC-06 | Fix: Esc during dictation (spec 111) leaves one line above the prompt, not two; the status area shrinks like the waiting line's (AC-05). |
+| AC-07 | Fix: dictation's transcript is read from the text file whisper-cli writes (`-otxt -of`), so its log lines and OpenMP's warnings never reach the prompt. |
 
 ## Out of scope
 

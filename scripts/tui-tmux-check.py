@@ -365,7 +365,10 @@ def check_dictation(args, w, h, tmp):
         # A stand-in whisper-cli and a model file of the right size: now it records, or says why it can't.
         stand_in = os.path.join(bindir, "whisper-cli")
         with open(stand_in, "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\necho ' stand-in transcript'\n")
+            # Like whisper-cli: log lines on stderr and stdout, the transcript in the -of file (spec 112).
+            f.write("#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do [ \"$1\" = -of ] && out=$2; shift; done\n"
+                    "echo 'read_audio_data: reading audio data' >&2\necho 'OMP: Warning #179: log line'\n"
+                    "echo ' stand-in transcript' > \"$out.txt\"\n")
         os.chmod(stand_in, 0o755)
         models = os.path.join(home, ".cache", "jharness", "models")
         os.makedirs(models)
