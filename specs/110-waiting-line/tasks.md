@@ -12,7 +12,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 2 — Checks
 - [x] T005 `tui-tmux-check.py` waiting-line check with a slow fake model server; passes on the VPS (AC-01, AC-04)
-- [ ] T006 The tmux and PTY checks on the Mac (AC-04)
+- [x] T006 The tmux and PTY checks on the Mac (AC-04)
 
 ## Group 3 — Docs
 - [x] T007 User guide, manual checks, D-144, Q155, roadmap (AC-06)

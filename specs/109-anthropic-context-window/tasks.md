@@ -13,8 +13,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T004 User guide, D-142, Q153, roadmap (AC-05)
 
 ## Group 3 — Check
-- [ ] T005 A real session with a Claude key shows the reported window (AC-03)
-- [ ] T006 CI green (AC-01 to AC-04)
+- [x] T005 A real session with a Claude key shows the reported window (AC-03): `1% of 1M` for claude-sonnet-5-5
+- [x] T006 CI green (AC-01 to AC-04)
 
 ## Traceability
 

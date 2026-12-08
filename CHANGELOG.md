@@ -1,6 +1,50 @@
 # Changelog
 
-<!-- last-commit: 195c7f4906b002b98b5afafef26b541cb77511f7 -->
+<!-- last-commit: e6f33085f1ce7e0b49e0e77c15a2706caff1e452 -->
+
+## 2026-12-08 · 111 Dictation on the prompt
+
+- Ctrl+G on the prompt records from the microphone; Ctrl+G again stops, and local whisper.cpp turns the speech into text at the cursor, for you to edit and send. Esc cancels. Nothing is sent on its own, and the audio never leaves your machine.
+- JHarness records itself, through AudioQueue on macOS and ALSA on Linux; nothing extra to install for recording. It needs `whisper-cli` on `PATH` (`brew install whisper-cpp` on macOS) and the model: `jharness models pull whisper-base-en` (148 MB, MIT).
+- `whisper-cli` runs in the OS sandbox with no network. A red line above the status line shows the recording time, then the transcription.
+- Decision: dictation with local whisper.cpp (D-145, Q156).
+
+## 2026-12-08 · 110 Waiting line
+
+- While the agent you're talking to waits, an animated line above the status line says for what and for how long: `⠹ sonnet is thinking · 14s · Esc stops`, `running code`, or `running mvn`. It goes as soon as text streams, while a question waits for you, and when the turn ends.
+- `"ui": {"waitingLine": false}` turns it off.
+- Decision: the TUI's waiting line (D-144, Q155).
+
+## 2026-12-08 · 109 Anthropic context window from the Models API
+
+- An `anthropic` profile takes its context window from Anthropic's Models API, so Claude Opus 5.5 and Sonnet 5.5 get 1,000,000 tokens instead of 200,000 and long sessions compact much later. A profile's `contextWindow` caps it; 200,000 stays the fallback when the API doesn't answer.
+- Late in a long session each request carries more history and costs more; set `contextWindow` to keep it lower.
+- Decision: Anthropic context window from the Models API (D-142, Q153).
+
+## 2026-12-08 · 108 CI build speed and reliability
+
+- Pull requests build native images in quick build mode (`-Ob`), so checks finish sooner. `master` and releases still build fully optimized.
+- A nightly report builds with `--future-defaults=all`, to show early what the next GraalVM's defaults would break.
+- Maven jobs keep a cache across pom changes and retry reading the build, so a Maven Central rate limit costs a minute instead of a failed job.
+- Decision: CI build speed and reliability (D-143, Q154).
+
+## 2026-12-08 · 107 Dependency and code checks
+
+- OWASP dependency-check runs nightly and on pull requests that change a pom; a dependency with a known vulnerability at CVSS 7 or higher fails the run unless a dated suppression says why it doesn't apply.
+- SpotBugs with FindSecBugs reports bug patterns and security issues nightly.
+- Checkstyle with a minimal configuration checks every module's build.
+- Decision: dependency and code checks (D-141, Q152).
+
+## 2026-12-08 · Dependencies
+
+- JLine 4.7.1, from 3.30.17.
+- JHarness stays on GraalVM's long-term 25.0.x line; Innovation releases (25.1 and later) are skipped (D-140, Q151).
+- JUnit 6.1.3, and the GraalVM polyglot libraries 25.0.5.1.
+
+## 2026-12-08 · 106 SonarQube Cloud analysis as a report
+
+- SonarQube Cloud analyzes every push to `master` and every pull request, as a report only; it never fails CI. After one week its findings are compared with Error Prone, CodeQL and SpotBugs, and it becomes a gate or is dropped.
+- Decision: SonarQube Cloud as a report (D-139, Q150).
 
 ## 2026-12-08 · 105 Split Tui.java
 
