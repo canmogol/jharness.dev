@@ -72,6 +72,9 @@ final class TuiScreen {
         status = Status.getStatus(tui.terminal);
         tui.reader.getWidgets().put("jharness-status", () -> {
             status.update(statusLines);
+            if (tui.reader instanceof TuiReader r) {
+                r.statusDrawn(status.size());
+            }
             // Called from the status thread while the prompt reads, which flushes only after a key (spec 055).
             tui.terminal.flush();
             return true;
