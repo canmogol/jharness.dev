@@ -39,6 +39,7 @@ Hi! I'm JHarness, working in your jharness.dev project. …
 | AC-02 | No line shows when nothing follows: a command that printed nothing leaves none waiting, and a newer message's line replaces a waiting one, so lines never double. While the model is still thinking, only the prompt's own line shows under the message. |
 | AC-03 | Commands get it too when they print (`/help`); dumb terminals and `-p` never show it. |
 | AC-04 | The user guide, `docs/manual-checks.md`, D-146, Q157 and the roadmap say so. |
+| AC-05 | Fix: typing while the waiting line (spec 110) comes or goes no longer leaves a copy of the prompt's line on screen. |
 
 ## Out of scope
 
