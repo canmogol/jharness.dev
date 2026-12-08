@@ -31,6 +31,7 @@ Status: Draft · Phase: After v0.1 · Created: 2026-12-08
 | AC-03 | Hiding a block leaves no pile of blank lines: a blank line after another is dropped while code is hidden. |
 | AC-04 | `steps` and `all` show what they show today; switching level takes effect from the next line. `/events none` says what it hides. |
 | AC-05 | `/help`, the README, the user guide, D-147, Q158 and the roadmap say so. |
+| AC-06 | Fix: a reply that ends without a newline (often a closing fence) ends its line, so the next reply never starts in the last column of the fence's line, as the user saw at `none`. |
 
 ## Out of scope
 

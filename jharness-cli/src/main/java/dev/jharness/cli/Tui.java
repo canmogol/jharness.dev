@@ -897,7 +897,13 @@ final class Tui {
         }
     }
 
-    /** @return whether a partial line was printed */
+    /**
+     * Prints the reply's last line when it didn't end with a newline, and ends it: the next reply or step then starts on a
+     * line of its own. Before, a reply ending with a code fence left the closing line open, and at {@code /events none},
+     * with no step line between, the next reply's first letter landed in its last column.
+     *
+     * @return whether a partial line was printed
+     */
     boolean flushPending() {
         if (!pending.isEmpty()) {
             String shown = styler.replyLine(pending.toString());
@@ -905,7 +911,7 @@ final class Tui {
             if (shown == null) {
                 return false;
             }
-            raw.print(shown);
+            raw.println(shown);
             out.flush();
             return true;
         }

@@ -280,6 +280,17 @@ class TuiTest {
         assertTrue(sc.contains("Once sub-4 reports, I can merge the results."), "the reply's line is whole: " + sc);
     }
 
+    /** A reply that ends without a newline (a closing fence) ends its line, so the next reply starts on its own line. */
+    @Test
+    void aReplyEndingWithoutANewlineEndsItsLine() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.stream("Checking.\n\n```js\nconst g = 1;\n```");
+        assertTrue(tui.flushPending());
+        tui.stream("The push worked.\n");
+        String sc = screen().replace("\r", "");
+        assertTrue(sc.contains("```\nThe push worked."), "the next reply starts on its own line: " + sc);
+    }
+
     /** Spec 078, AC-04: a live terminal starts on a cleared screen with the banner on top; a dumb one isn't cleared. */
     @Test
     void aLiveTerminalStartsOnAClearedScreen() throws Exception {
