@@ -1,6 +1,7 @@
 package dev.jharness.llm;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -124,6 +125,48 @@ final class ContextProbe {
         }
         asks.forEach(a -> a.cancel(true));
         return best;
+    }
+
+    /**
+     * Spec 109: asks Anthropic's Models API ({@code GET /v1/models/{model}}) for the model's {@code max_input_tokens}. Null
+     * when it doesn't answer with a usable number before the deadline: no key, an unknown model, an error or a timeout.
+     */
+    static Found anthropic(HttpClient http, ModelProfile p, String apiKey, Duration deadline) {
+        if (apiKey == null) {
+            return null;
+        }
+        String url = p.baseUrl().replaceAll("/+$", "") + "/v1/models/" + URLEncoder.encode(p.model(), StandardCharsets.UTF_8);
+        HttpRequest r;
+        try {
+            r = HttpRequest.newBuilder(URI.create(url)).timeout(deadline).header("accept", "application/json")
+                    .header("x-api-key", apiKey).header("anthropic-version", AnthropicProvider.VERSION).GET().build();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        CompletableFuture<JsonNode> ask = send(http, r);
+        try {
+            int n = ask.get(deadline.toNanos(), TimeUnit.NANOSECONDS).path("max_input_tokens").asInt(0);
+            return n >= ModelProfile.MIN_CONTEXT_WINDOW && n <= ModelProfile.MAX_CONTEXT_WINDOW ? new Found("Anthropic", n) : null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            return null;
+        } finally {
+            ask.cancel(true);
+        }
+    }
+
+    /**
+     * Spec 066 and 109: the window to use. The profile's contextWindow when set, else what the server reported, else the
+     * profile's default. A server reporting less than the profile says wins, since longer requests would fail.
+     */
+    static int window(ModelProfile p, Found f) {
+        int reported = f == null ? 0 : f.tokens();
+        if (p.contextWindowSet()) {
+            return reported > 0 ? Math.min(reported, p.contextWindow()) : p.contextWindow();
+        }
+        return reported > 0 ? reported : p.contextWindow();
     }
 
     private static int firstInt(JsonNode n, String... fields) {
