@@ -92,6 +92,11 @@ public final class RuleChecks {
                 return m.isPresent() || to.isEmpty() ? m : files(to, false, false, text, words);
             }
             case "git" -> {
+                if (d.path("op").asText().equals("pr")) {
+                    // Spec 114: opening a pull request publishes; the request must ask for one.
+                    return text.contains("pull request") || words.contains("pr") || words.contains("prs")
+                            ? Optional.empty() : Optional.of(new Match("pr", "this opens a pull request, and the request doesn't ask for one"));
+                }
                 if (!d.path("op").asText().equals("push")) {
                     return Optional.empty();
                 }

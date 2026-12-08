@@ -63,6 +63,16 @@ const c = JSON.parse(api.git({op: "commit", message: "Fix answer to return 42"})
 c.exitCode === 0 ? "committed" : c.output;
 ```
 
+Put the work on a new branch, push it and open a pull request:
+
+```js
+api.git({op: "switch", branch: "fix-answer", create: true});
+api.git({op: "add", paths: ["src/App.java"]});
+api.git({op: "commit", message: "Fix answer to return 42"});
+const p = JSON.parse(api.git({op: "push", ref: "fix-answer", setUpstream: true}));
+p.exitCode !== 0 ? p.output : api.git({op: "pr", title: "Fix answer to return 42", body: "The answer was 41.", base: "main"});
+```
+
 Read a documentation page and keep only the part you need:
 
 ```js

@@ -28,6 +28,7 @@ public final class EventTypes {
         HOST.put("checkpoints.pruned", List.of("sessions", "bytes", "days"));
         HOST.put("settings.ignored", List.of("keys"));
         HOST.put("api.call", List.of("api", "status"));
+        HOST.put("github.pr_created", List.of("repository", "number", "url", "base", "head"));
         HOST.put("permission.decided", List.of("api", "kind", "allowed"));
         HOST.put("permission.asked", List.of("api", "kind", "summary"));
         HOST.put("permission.rule_added", List.of("kind"));

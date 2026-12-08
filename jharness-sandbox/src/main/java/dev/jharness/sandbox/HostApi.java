@@ -675,6 +675,9 @@ public final class HostApi {
             return reject("git", e);
         }
         String op = a.path("op").asText();
+        if (op.equals("pr")) {
+            return pullRequest(a, kind, summary);
+        }
         return call("git", kind, summary, a, () -> {
             List<Path> restored = new java.util.ArrayList<>();
             if (s.checkpoints() != null && kind == Operation.Kind.GIT_WRITE) {
@@ -692,6 +695,30 @@ public final class HostApi {
             String r = GitOperations.toJson(outsideRunClock(() -> s.git().run(a)));
             restored.forEach(p -> s.checkpoints().afterChange(turn(), p));
             return r;
+        });
+    }
+
+    /**
+     * Spec 114: {@code api.git({op: "pr"})} opens a GitHub pull request. The request was checked and its summary built
+     * (repository, branches, title) before this; it asks as a git write, then posts through the session's HTTP client.
+     */
+    private String pullRequest(ObjectNode a, Operation.Kind kind, String summary) {
+        GitOperations.PullRequest p;
+        try {
+            if (s.http() == null) {
+                throw new IllegalArgumentException("pull requests need network access, which this session doesn't have");
+            }
+            p = s.git().pullRequest(a);
+        } catch (RuntimeException e) {
+            return reject("git", e);
+        }
+        return call("git", kind, summary, a, () -> {
+            ObjectNode r = outsideRunClock(() -> s.http().github().create(
+                    new dev.jharness.net.http.GitHubPulls.Request(p.owner(), p.repo(), p.title(), p.body(), p.base(), p.head(), p.draft()),
+                    s.git().githubToken(), s.git().timeout(a)));
+            s.bus().publish(s.origin().get(), "github.pr_created", Json.object().put("repository", r.get("repository").asText())
+                    .put("number", r.get("number").asInt()).put("url", r.get("url").asText()).put("base", p.base()).put("head", p.head()));
+            return Json.write(r);
         });
     }
 
