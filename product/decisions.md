@@ -154,6 +154,7 @@ Last updated: 2026-12-08
 | D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted |
 | D-142 | Anthropic profiles take their context window from Anthropic's Models API (`max_input_tokens`), capped by the profile's `contextWindow`; 200,000 when it doesn't answer | Accepted |
 | D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
+| D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 
 ---
 
@@ -2559,6 +2560,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("make the `-Ob` and the nightly future-defaults check a small spec (108). We don't need to do anything for `-march`"; on the 429s: "Do what is meaningful, and fold that into spec 108"). Specifying 108-native-build-flags.
 
+## D-144 — The TUI's waiting line
+
+**Decision.** Spec 110. While the agent the prompt talks to waits, a row in the status area, above the status line, says for what: `⠹ sonnet is thinking · 14s · Esc stops`. Phases come from events: `model.request` (thinking), `model.retry` (waiting to retry), `sandbox.run_started` (running code), a foreground `process.started` (running mvn). It hides on streamed text (and on thinking text when `ui.thinking` is `show`), on `question.waiting`, at the end of a run and of the turn. A braille spinner in bold cyan, 8 frames a second; `| / - \` when the terminal isn't UTF-8. `"ui": {"waitingLine": false}` turns it off.
+
+**Why.** The status line's `waiting for the model 3s` is faint and easy to miss; the user asked for something more visible, and chose this example.
+
+**Placement.** In JLine's status area, not above the prompt: `printAbove` only adds lines, so a line that changes eight times a second can't live there without fighting the prompt's redraws. The status area is redrawn in place, keeps the prompt live, and already holds the row of waiting questions (spec 068). That row stays next to the status line; the waiting line goes above it, since a question that needs the user matters more.
+
+**Source.** User, 2026-12-08 ("only the status bar shows that we are waiting … maybe an animation"; "I like the example. Do it like that."). Specifying 110-waiting-line.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2719,6 +2730,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q152 | Which of dependency-check, SpotBugs and Checkstyle should JHarness use, and how strictly? | dependency-check as a gate at CVSS 7 (nightly and on pom changes); SpotBugs with FindSecBugs as a nightly report; a minimal Checkstyle set of our own as a gate | Known vulnerabilities aren't covered by our other checks; untriaged SpotBugs findings and strict style rules would block on noise | D-141 |
 | Q153 | What context window should an `anthropic` profile without `contextWindow` use? | What Anthropic's Models API reports, capped by `contextWindow`; 200,000 if it doesn't answer | A fixed 200,000 compacts 1M-token models far too early; the cap keeps cost in the user's hands | D-142 |
 | Q154 | Which native-image build options should CI use, and how should it survive Maven Central's 429s? | `-Ob` on pull requests only, a nightly `--future-defaults=all` report, `-march` left alone; a cache with a fallback and a retried read of the build | Faster PR feedback without touching what ships; most 429s came from empty caches after pom changes | D-143 |
+| Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 
 ---
 

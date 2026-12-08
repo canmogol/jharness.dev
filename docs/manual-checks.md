@@ -54,6 +54,8 @@ node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chr
 4. resizes the window larger, then smaller, and checks the status line again;
 5. sends Ctrl-D and checks that JHarness exited 0.
 
+At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply.
+
 Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `cat` one to see it) and as text. It needs `tmux` (`apt install tmux`, `brew install tmux`).
 
 ```bash
