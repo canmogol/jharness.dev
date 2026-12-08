@@ -34,7 +34,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Docs and checks
 
 - [x] T016 D-136, Q147, roadmap, `CONTRIBUTING.md` (AC-06)
-- [ ] T017 `mvn install` on Linux and macOS; CI green; the nightly workflow by hand (AC-01 to AC-04, AC-07 to AC-10)
+- [x] T017 `mvn install` on Linux and macOS; CI green; the nightly workflow by hand (AC-01 to AC-04, AC-07 to AC-10)
 
 ## Traceability
 
