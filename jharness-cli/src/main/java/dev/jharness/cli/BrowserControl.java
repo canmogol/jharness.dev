@@ -3,7 +3,6 @@ package dev.jharness.cli;
 import java.util.List;
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
-import dev.jharness.config.ConfigException;
 
 /**
  * Spec 097 (D-130): what the control link may do. Messages go to the main agent, as on the prompt with no /switch;

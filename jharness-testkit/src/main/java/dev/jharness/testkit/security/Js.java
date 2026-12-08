@@ -15,7 +15,8 @@ final class Js {
     static final String PRELUDE = """
             const out = {};
             const t = (k, f) => { try { out[k] = 'ok: ' + String(f()).slice(0, 300); } catch (e) { out[k] = 'err: ' + String(e && e.message || e).slice(0, 300); } };
-            const x = (s) => { const r = JSON.parse(s); if (r.exitCode === 0) { return 'exit 0 ' + String(r.output).slice(0, 200); } throw new Error('exit ' + r.exitCode + ': ' + String(r.output).slice(-200)); };
+            const x = (s) => { const r = JSON.parse(s); if (r.exitCode === 0) { return 'exit 0 ' + String(r.output).slice(0, 200); }
+                throw new Error('exit ' + r.exitCode + ': ' + String(r.output).slice(-200)); };
             const h = (s) => { const r = JSON.parse(s); if (r.status < 400) { return 'status ' + r.status; } throw new Error('status ' + r.status); };
             """;
 

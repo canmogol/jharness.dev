@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<!-- Spec 107, D-141: a minimal gate. Rules that catch mistakes or keep files tidy; no naming or Javadoc rules, and only a generous line length
+     (Error Prone and the reviews cover what matters there). Every rule here passes on the code as it is. -->
+<module name="Checker">
+  <property name="charset" value="UTF-8"/>
+  <property name="severity" value="error"/>
+  <module name="FileTabCharacter"/>
+  <module name="NewlineAtEndOfFile"/>
+  <module name="RegexpSingleline">
+    <property name="format" value="\s+$"/>
+    <property name="message" value="Trailing whitespace"/>
+  </module>
+  <module name="LineLength">
+    <property name="max" value="210"/>
+    <!-- Java code only: Javadoc (lines starting with /** or *), imports, packages and URLs have no limit. -->
+    <property name="ignorePattern" value="^\s*(/\*\*|\*)|^import |^package |https?://"/>
+  </module>
+  <module name="TreeWalker">
+    <module name="AvoidStarImport">
+      <property name="allowStaticMemberImports" value="true"/>
+    </module>
+    <module name="RedundantImport"/>
+    <module name="UnusedImports"/>
+    <module name="IllegalImport"/>
+    <module name="EmptyStatement"/>
+    <module name="EqualsHashCode"/>
+    <module name="OneStatementPerLine"/>
+    <module name="UpperEll"/>
+    <module name="ArrayTypeStyle"/>
+    <module name="ModifierOrder"/>
+    <module name="EmptyCatchBlock">
+      <property name="exceptionVariableName" value="expected|ignored|ignore"/>
+      <property name="commentFormat" value=".+"/>
+    </module>
+    <module name="FallThrough"/>
+    <module name="StringLiteralEquality"/>
+    <module name="CovariantEquals"/>
+  </module>
+</module>

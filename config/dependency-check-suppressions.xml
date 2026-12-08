@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Spec 107, D-141: suppressions for OWASP dependency-check. Each one needs:
+     - <notes>: why it doesn't apply to JHarness (the vulnerable code path isn't used, a fix isn't released yet, ...);
+     - until="YYYY-MM-DDZ": a date at most 90 days ahead, after which the finding comes back and is looked at again.
+     Example:
+     <suppress until="2027-03-01Z">
+       <notes>CVE-XXXX-NNNN is in the HTTP server module of foo, which JHarness doesn't load.</notes>
+       <packageUrl regex="true">^pkg:maven/org\.example/foo@.*$</packageUrl>
+       <cve>CVE-XXXX-NNNN</cve>
+     </suppress>
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+  <suppress until="2027-03-08Z">
+    <notes>False positive (CPE name match). CVE-2024-7776 is a path traversal in the ONNX Python package's model-hub download
+      (onnx before 1.17). com.integrallis:models-backend-onnx is a pure-Java library of ONNX operator kernels used by
+      jharness-model-helper; it contains no Python and no hub download. Added 2026-12-08, spec 107.</notes>
+    <packageUrl regex="true">^pkg:maven/com\.integrallis/models-backend-onnx@.*$</packageUrl>
+    <cve>CVE-2024-7776</cve>
+  </suppress>
+</suppressions>

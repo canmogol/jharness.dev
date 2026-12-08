@@ -198,7 +198,8 @@ class LogCommandTest {
         assertTrue(out().contains("line 2: not JSON") && out().contains("prompt=after"), out());
 
         assertEquals(2, log("s-2026-11-23T100003Z-a"));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("matches 2 sessions") && err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("s-2026-11-23T100003Z-abbb"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(e.contains("matches 2 sessions") && e.contains("s-2026-11-23T100003Z-abbb"), e);
         assertEquals(2, log("s-9"));
         assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("no session s-9"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, log("a;b"));

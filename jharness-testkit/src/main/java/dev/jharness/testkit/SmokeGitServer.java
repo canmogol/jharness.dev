@@ -30,7 +30,26 @@ final class SmokeGitServer implements AutoCloseable {
     static final String HOST = "git.test";
 
     /** PKCS12, password {@code changeit}: an EC key and its self-signed certificate. */
-    private static final String KEYSTORE = "MIID5gIBAzCCA5AGCSqGSIb3DQEHAaCCA4EEggN9MIIDeTCCASAGCSqGSIb3DQEHAaCCAREEggENMIIBCTCCAQUGCyqGSIb3DQEMCgECoIG9MIG6MGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBTkEQxYysWNrsgS7JdEe9vLjKm2WgICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEBmeyFECdHSrxktrPosafzkEUGzvavxX50Bii4vGbd4LGbyAG0S+lvW/FpFzCm91XYCHkDnpiwwIFZCYMku18SHGWv51WDVEA30ZsNKwmd7TMT+6QppQ8bKNLefHk8TO5IQFMTYwEQYJKoZIhvcNAQkUMQQeAgBzMCEGCSqGSIb3DQEJFTEUBBJUaW1lIDE3OTUzNjU1ODQ1MzUwggJRBgkqhkiG9w0BBwagggJCMIICPgIBADCCAjcGCSqGSIb3DQEHATBmBgkqhkiG9w0BBQ0wWTA4BgkqhkiG9w0BBQwwKwQUXsDHzTJRfUzJ2CLv9AwDr1jUFjACAicQAgEgMAwGCCqGSIb3DQIJBQAwHQYJYIZIAWUDBAEqBBDL2+UtnU85A42gYKUTPm1DgIIBwHKkKyAKjyEvfW9oNw2ioXXSIlEGRAIO7ovTR0PTdDRdjjmjX59OFNLJyJzyGFoHez1tYyy5DPzSkZXLZcnIg85vvUPjp+a8vkFKY7k4BFt8STMicJrAlqAuUsbgOavc3xtFnCevuucUyODpGbuMe0s7e8QojXytqnCAKpFZ/Z/dQZWmLpmccOnr+BXETDS49g9+SVPm+kk5EOWDtixldt4/vgXoM1jEaVykgdJFXJNZ8ostuvFfmMt36MZMprPA6ichRvrhrgjMGmI7uI5gFSxxCVg42uRGiDvT8r8JBf4KydPl+Z/v0xWi7+I5EcqdaEx0k/OB3IhQxKhb99KMWMuTYUxRL7H/mLqcXe7Y7Tdu+Ow9k6Kk2j8O5AdhuCVrnui6PSHsjaERZF0OprWLv1VqQardgE7SKGgn0Ljp+5hQYhPVZh4tUlaqBRh/HbwjFDjQEDXHTDfkE3cr7lqUo5lIKavdTOwszTz01swJhPqGh7P4V90BGeFxMbjNH20KiWw/xpO1ScTy8Qw6+3El2+vOpeAMzH4HV55ugr8P8sosV7PbHbr3hfcOeEectFkPugEPYjqmyhjYr5ea+aXXeJcwTTAxMA0GCWCGSAFlAwQCAQUABCB8uTiKJd3VqJ0+MwfariBdYsQGsiA70M9ZH+vX/w437gQUOJWGiu/3K4lghYmCFscn4uTPTEICAicQ";
+    private static final String KEYSTORE = """
+            MIID5gIBAzCCA5AGCSqGSIb3DQEHAaCCA4EEggN9MIIDeTCCASAGCSqGSIb3DQEHAaCCAREEggEN
+            MIIBCTCCAQUGCyqGSIb3DQEMCgECoIG9MIG6MGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDAr
+            BBTkEQxYysWNrsgS7JdEe9vLjKm2WgICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoE
+            EBmeyFECdHSrxktrPosafzkEUGzvavxX50Bii4vGbd4LGbyAG0S+lvW/FpFzCm91XYCHkDnpiwwI
+            FZCYMku18SHGWv51WDVEA30ZsNKwmd7TMT+6QppQ8bKNLefHk8TO5IQFMTYwEQYJKoZIhvcNAQkU
+            MQQeAgBzMCEGCSqGSIb3DQEJFTEUBBJUaW1lIDE3OTUzNjU1ODQ1MzUwggJRBgkqhkiG9w0BBwag
+            ggJCMIICPgIBADCCAjcGCSqGSIb3DQEHATBmBgkqhkiG9w0BBQ0wWTA4BgkqhkiG9w0BBQwwKwQU
+            XsDHzTJRfUzJ2CLv9AwDr1jUFjACAicQAgEgMAwGCCqGSIb3DQIJBQAwHQYJYIZIAWUDBAEqBBDL
+            2+UtnU85A42gYKUTPm1DgIIBwHKkKyAKjyEvfW9oNw2ioXXSIlEGRAIO7ovTR0PTdDRdjjmjX59O
+            FNLJyJzyGFoHez1tYyy5DPzSkZXLZcnIg85vvUPjp+a8vkFKY7k4BFt8STMicJrAlqAuUsbgOavc
+            3xtFnCevuucUyODpGbuMe0s7e8QojXytqnCAKpFZ/Z/dQZWmLpmccOnr+BXETDS49g9+SVPm+kk5
+            EOWDtixldt4/vgXoM1jEaVykgdJFXJNZ8ostuvFfmMt36MZMprPA6ichRvrhrgjMGmI7uI5gFSxx
+            CVg42uRGiDvT8r8JBf4KydPl+Z/v0xWi7+I5EcqdaEx0k/OB3IhQxKhb99KMWMuTYUxRL7H/mLqc
+            Xe7Y7Tdu+Ow9k6Kk2j8O5AdhuCVrnui6PSHsjaERZF0OprWLv1VqQardgE7SKGgn0Ljp+5hQYhPV
+            Zh4tUlaqBRh/HbwjFDjQEDXHTDfkE3cr7lqUo5lIKavdTOwszTz01swJhPqGh7P4V90BGeFxMbjN
+            H20KiWw/xpO1ScTy8Qw6+3El2+vOpeAMzH4HV55ugr8P8sosV7PbHbr3hfcOeEectFkPugEPYjqm
+            yhjYr5ea+aXXeJcwTTAxMA0GCWCGSAFlAwQCAQUABCB8uTiKJd3VqJ0+MwfariBdYsQGsiA70M9Z
+            H+vX/w437gQUOJWGiu/3K4lghYmCFscn4uTPTEICAicQ
+            """;
 
     static final String CA_PEM = """
             -----BEGIN CERTIFICATE-----
@@ -63,7 +82,7 @@ final class SmokeGitServer implements AutoCloseable {
         ca = dir.resolve("ca.pem");
         Files.writeString(ca, CA_PEM);
         KeyStore ks = KeyStore.getInstance("PKCS12");
-        ks.load(new ByteArrayInputStream(Base64.getDecoder().decode(KEYSTORE)), "changeit".toCharArray());
+        ks.load(new ByteArrayInputStream(Base64.getMimeDecoder().decode(KEYSTORE)), "changeit".toCharArray());
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, "changeit".toCharArray());
         SSLContext tls = SSLContext.getInstance("TLS");

@@ -89,7 +89,9 @@ public final class SampleRepo {
                 "```js\napi.readFile(\"" + CALCULATOR + "\")\n```",
                 "`add` subtracts. Fixing it:\n```js\napi.editFile(\"" + CALCULATOR + "\", \"" + BUGGY_LINE + "\", \"" + FIXED_LINE
                         + "\");\nJSON.parse(api.git({op: \"diff\"})).output\n```",
-                "```js\napi.git({op: \"add\", paths: [\"" + CALCULATOR + "\"]});\nconst c = JSON.parse(api.git({op: \"commit\", message: \"Fix Calculator.add to add\"}));\nc.exitCode === 0 ? \"committed\" : c.output\n```",
+                "```js\napi.git({op: \"add\", paths: [\"" + CALCULATOR + "\"]});\n"
+                        + "const c = JSON.parse(api.git({op: \"commit\", message: \"Fix Calculator.add to add\"}));\n"
+                        + "c.exitCode === 0 ? \"committed\" : c.output\n```",
                 "Fixed `Calculator.add`: it returned `a - b`; it now returns `a + b`. Committed as \"Fix Calculator.add to add\".");
     }
 }

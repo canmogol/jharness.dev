@@ -1,0 +1,77 @@
+# Spec 107, D-141: known vulnerabilities in the Maven dependencies (OWASP dependency-check), nightly and on pull
+# requests that change a pom or the suppressions. CVSS 7 or higher fails the run unless suppressed in
+# config/dependency-check-suppressions.xml with notes and an end date.
+name: dependencies
+
+on:
+  pull_request:
+    paths: ["**/pom.xml", "config/dependency-check-suppressions.xml", ".github/workflows/dependencies.yml"]
+  schedule:
+    - cron: "53 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-check:
+    name: dependency-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: graalvm/setup-graalvm@v1.6.11
+        with:
+          java-version: "25"
+          distribution: graalvm
+          cache: maven
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The NVD data takes many minutes to download the first time; keep it between runs, refreshed weekly.
+      - name: Week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: dependency-check-data-${{ steps.week.outputs.week }}
+          restore-keys: dependency-check-data-
+
+      # Fork and Dependabot runs get no NVD key; without one the NVD download takes hours, so they skip with a note.
+      - name: Dependency check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then
+            echo "Dependency check skipped: no NVD key in this run (fork or Dependabot). The nightly run checks master." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mvn -B -ntp -DskipTests -Dcheckstyle.skip package dependency-check:aggregate
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f target/dependency-check-report.json ]; then
+            python3 -I scripts/dependency-check-summary.py target/dependency-check-report.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Report
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dependency-check
+          path: target/dependency-check-report.*
+          if-no-files-found: ignore
+          retention-days: 30

@@ -100,3 +100,39 @@ jobs:
           name: mutation
           path: "*/target/pit-reports/"
           retention-days: 30
+
+  # Spec 107, D-141: SpotBugs with FindSecBugs on every module, as a report (it never fails the run).
+  spotbugs:
+    name: spotbugs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: graalvm/setup-graalvm@v1.6.11
+        with:
+          java-version: "25"
+          distribution: graalvm
+          cache: maven
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        run: mvn -B -ntp install -DskipTests
+
+      - name: SpotBugs
+        run: mvn -B -ntp spotbugs:spotbugs
+
+      - name: SpotBugs summary
+        if: always()
+        run: python3 -I scripts/spotbugs-summary.py . >> "$GITHUB_STEP_SUMMARY"
+
+      - name: SpotBugs reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: spotbugs
+          path: "*/target/spotbugsXml.xml"
+          retention-days: 30
