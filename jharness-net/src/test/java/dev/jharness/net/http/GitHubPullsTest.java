@@ -33,7 +33,7 @@ class GitHubPullsTest {
 
     @BeforeEach
     void start() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", ex -> {
             seen.add(Map.of("method", ex.getRequestMethod(), "path", ex.getRequestURI().getPath(),
                     "auth", String.valueOf(ex.getRequestHeaders().getFirst("Authorization")),
