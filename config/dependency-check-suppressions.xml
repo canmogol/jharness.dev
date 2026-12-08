@@ -10,4 +10,11 @@
      </suppress>
 -->
 <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+  <suppress until="2027-03-08Z">
+    <notes>False positive (CPE name match). CVE-2024-7776 is a path traversal in the ONNX Python package's model-hub download
+      (onnx before 1.17). com.integrallis:models-backend-onnx is a pure-Java library of ONNX operator kernels used by
+      jharness-model-helper; it contains no Python and no hub download. Added 2026-12-08, spec 107.</notes>
+    <packageUrl regex="true">^pkg:maven/com\.integrallis/models-backend-onnx@.*$</packageUrl>
+    <cve>CVE-2024-7776</cve>
+  </suppress>
 </suppressions>
