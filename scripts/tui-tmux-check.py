@@ -30,6 +30,7 @@ Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
 import argparse
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -276,9 +277,9 @@ def check_waiting_line(args, w, h, tmp):
                                port_file, "6"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         end = time.time() + 10
-        while time.time() < end and not (os.path.exists(port_file) and open(port_file, encoding="utf-8").read().strip()):
+        while time.time() < end and not (os.path.exists(port_file) and pathlib.Path(port_file).read_text(encoding="utf-8").strip()):
             time.sleep(0.1)
-        port = open(port_file, encoding="utf-8").read().strip()
+        port = pathlib.Path(port_file).read_text(encoding="utf-8").strip()
         with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
             json.dump({"model": "sonnet", "models": {"sonnet": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:%s/v1" % port,
                                                                 "model": "slow", "contextWindow": 32768}}}, f)
