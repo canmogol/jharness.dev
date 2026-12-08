@@ -35,6 +35,11 @@ jobs:
     permissions:
       actions: write
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: scripts/macos-watchdog.sh
+          sparse-checkout-cone-mode: false
+
       - name: Cancel the run if no macOS runner takes the job within 5 minutes
         env:
           GH_TOKEN: ${{ github.token }}
