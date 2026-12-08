@@ -80,5 +80,17 @@ fi
 echo "Installed $("$dir/jharness" --version 2>/dev/null || echo jharness) to $dir/jharness"
 case ":$PATH:" in
   *":$dir:"*) ;;
-  *) echo "$dir isn't on your PATH; add it, for example: echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile" ;;
+  *)
+    # The file the user's login shell reads: zsh (macOS's default) never reads ~/.profile.
+    case "${SHELL:-}" in
+      */zsh) rc=.zprofile ;;
+      *) rc=.profile ;;
+    esac
+    echo "$dir isn't on your PATH; add it, for example: echo 'export PATH=\"$dir:\$PATH\"' >> ~/$rc" ;;
 esac
+# Another jharness earlier on PATH (an older install, Homebrew's) would run instead of this one.
+first=$(command -v jharness 2>/dev/null || true)
+if [ -n "$first" ] && [ "$first" != "$dir/jharness" ]; then
+  echo "Note: $first comes first on your PATH ($("$first" --version 2>/dev/null || echo "unknown version")), so \`jharness\` runs that one."
+  echo "      Remove it, or put $dir before it on your PATH."
+fi

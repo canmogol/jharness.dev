@@ -375,6 +375,16 @@ jobs:
           LC_ALL: en_US.UTF-8
         run: scripts/release-check.sh jharness-cli/target/jharness "${{ matrix.target }}" jharness-model-helper/target/jharness-model-helper
 
+      # Spec 104: the archive a release candidate is made of, exactly as this run built and checked it.
+      - name: Candidate archive
+        run: scripts/package.sh jharness-cli/target/jharness "${{ matrix.target }}" candidate jharness-model-helper/target/jharness-model-helper
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: candidate-${{ matrix.target }}
+          path: candidate/jharness-${{ matrix.target }}.tar.gz
+          retention-days: 14
+
       - name: P3 gate
         run: scripts/p3-gate.sh jharness-cli/target/jharness
 

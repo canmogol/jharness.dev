@@ -24,9 +24,10 @@ It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER
 
 ### Setup
 
-Playwright is not part of the build or CI; install it once per machine:
+Playwright is not part of the build or CI; install it once per machine. It needs Node 20 or newer (Ubuntu 24.04's own `nodejs` is 18: use NodeSource or nvm), and `npm install -g` needs a prefix you can write without sudo:
 
 ```bash
+npm config set prefix ~/.local     # once, if npm's global folder is root's
 npm install -g playwright
 npx playwright install chromium firefox webkit
 sudo "$(command -v npx)" playwright install-deps   # Linux: the browsers' system libraries

@@ -191,6 +191,10 @@ def check_size(args, w, h, tmp):
         elif dead[1:] != ["0"]:
             fails.append("jharness exited %s" % " ".join(dead[1:]))
         save(args.out, "exit", w, h)
+        # Release test finding F-02 (spec 104): quitting clears the status line, so the shell's output isn't printed over it.
+        left = [r for r in capture(False).split("\n") if "· ask ·" in r]
+        if left:
+            fails.append("the status line stayed on screen after quitting: %r" % left[0])
     finally:
         tmux("kill-server", check=False)
     return fails

@@ -23,6 +23,25 @@ out=$(JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin" sh 
 echo "$out"
 "$work/bin/jharness" --version | grep -q "^jharness " || { echo "release-check: the installed binary doesn't run" >&2; exit 1; }
 echo "$out" | grep -q "isn't on your PATH" || { echo "release-check: no PATH hint" >&2; exit 1; }
+# Release test finding F-13 (spec 104): the hint names the file the user's login shell reads.
+for case in "/bin/zsh:.zprofile" "/bin/bash:.profile" "/bin/sh:.profile"; do
+  sh_path=${case%%:*}
+  rc=${case#*:}
+  o=$(SHELL="$sh_path" JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin" sh "$root/scripts/install.sh")
+  echo "$o" | grep -q ">> ~/$rc\$" || { echo "release-check: with SHELL=$sh_path the PATH hint doesn't name ~/$rc: $o" >&2; exit 1; }
+done
+# Release test finding F-14: another jharness earlier on PATH is named, since it would run instead.
+mkdir -p "$work/other"
+printf '#!/bin/sh\necho jharness 0.0.1\n' > "$work/other/jharness"
+chmod 755 "$work/other/jharness"
+o=$(PATH="$work/other:$work/bin:$PATH" JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin" sh "$root/scripts/install.sh")
+echo "$o" | grep -q "$work/other/jharness comes first on your PATH" \
+  || { echo "release-check: no warning about $work/other/jharness: $o" >&2; exit 1; }
+o=$(PATH="$work/bin:$work/other:$PATH" JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin" sh "$root/scripts/install.sh")
+if echo "$o" | grep -q "comes first on your PATH"; then
+  echo "release-check: a warning though the installed jharness comes first: $o" >&2
+  exit 1
+fi
 if [ -n "$helper" ]; then
   # Installed next to jharness; without weights it reports a load error as its first line and exits 2.
   [ -x "$work/bin/jharness-model-helper" ] || { echo "release-check: the model helper wasn't installed" >&2; exit 1; }

@@ -157,6 +157,33 @@ class TuiTest {
         assertTrue(screen().contains("/help for commands"));
     }
 
+    /** Release test finding F-01 (spec 104): Ctrl-C at an empty prompt keeps JHarness running and says how to quit. */
+    @Test
+    void ctrlCAtAnEmptyPromptSaysHowToQuit() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-ctrlc"));
+        // A tty's line discipline: ISIG on, so Ctrl-C (VINTR) is an interrupt, not a character.
+        var tty = new org.jline.terminal.Attributes();
+        tty.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
+        tty.setLocalFlag(org.jline.terminal.Attributes.LocalFlag.ISIG, true);
+        tty.setControlChar(org.jline.terminal.Attributes.ControlChar.VINTR, 3);
+        Tui[] h = new Tui[1];
+        java.util.function.BooleanSupplier atPrompt = Keys.pause(300);
+        java.util.function.BooleanSupplier ready = () -> atPrompt.getAsBoolean() && h[0] != null && h[0].reading();
+        java.util.function.BooleanSupplier ready2 = () -> h[0] != null && h[0].reading();
+        Keys keys = new Keys(ready, "\u0003", Keys.pause(300), ready2, "typed\u0003", Keys.pause(300), ready2, "/exit\r");
+        Terminal t = new ExternalTerminal(null, "test", "xterm-256color", keys, screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL,
+                false, tty, new org.jline.terminal.Size(200, 50));
+        Tui tui = new Tui(t, null);
+        h[0] = tui;
+        try (Session session = Session.open(tmp.resolve("home-ctrlc"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+        }
+        keys.check();
+        String sc = screen();
+        assertEquals(1, sc.split("Ctrl-D or /exit quits", -1).length - 1, "once, for the empty prompt only: " + sc);
+    }
+
     private Session replaySession(Path home, Path ws, String settingsJson, Tui tui, String... replies) throws Exception {
         return Session.open(home, ws, Settings.parse(settingsJson, "t"), Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(replies), bus, turns));

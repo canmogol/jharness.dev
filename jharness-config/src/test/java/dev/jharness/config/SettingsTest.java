@@ -220,6 +220,9 @@ class SettingsTest {
         assertEquals("ask", Settings.defaults().permissions().mode());
         assertEquals("plan", Settings.parse("{\"permissions\":{\"mode\":\"plan\"}}", "s").permissions().mode());
         assertTrue(bad("{\"permissions\":{\"mode\":\"yolo\"}}").getMessage().contains("permissions.mode"));
+        // Release test finding F-03 (spec 104): the message lists the modes that are accepted, as --mode does.
+        assertTrue(bad("{\"permissions\":{\"mode\":\"autoo\"}}").getMessage().endsWith("expected ask, accept-edits, plan or auto"),
+                bad("{\"permissions\":{\"mode\":\"autoo\"}}").getMessage());
         assertTrue(bad("{\"permissions\":{\"level\":\"ask\"}}").getMessage().contains("permissions.level"));
         Settings f = Settings.parse("{\"files\":{\"mounts\":[\"" + docs + "\"],\"deny\":[\"secrets/**\"]}}", "s");
         assertEquals(java.util.List.of(docs.toRealPath()), f.files().mounts());

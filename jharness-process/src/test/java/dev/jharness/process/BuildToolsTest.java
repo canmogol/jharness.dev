@@ -252,6 +252,36 @@ class BuildToolsTest {
     }
 
     /**
+     * Release test finding F-12 (spec 104): Gradle's {@code test} task runs tests in a worker process, and workers keep
+     * their folders in {@code ~/.gradle/workers}. A process-isolated work action starts the same kind of worker without
+     * downloading a test framework.
+     */
+    @Test
+    void gradleWorkerProcessesRunInTheSandbox() throws Exception {
+        // macOS 26's Seatbelt doesn't count ::ffff:127.0.0.1 as localhost. Gradle starts these workers with a clean
+        // environment, so JAVA_TOOL_OPTIONS (-Djava.net.preferIPv4Stack=true) doesn't reach them, and their connection
+        // back to the daemon is refused. macOS 27 matches it.
+        assumeTrue(!macOsBefore(27), "macOS " + System.getProperty("os.version") + " refuses mapped loopback in the sandbox");
+        Files.writeString(root.resolve("settings.gradle"), "rootProject.name = 't'\n");
+        Files.writeString(root.resolve("build.gradle"), """
+                import org.gradle.workers.WorkParameters
+                plugins { id 'base' }
+                abstract class Hello implements WorkAction<WorkParameters.None> {
+                    void execute() { println 'hello from a worker process' }
+                }
+                abstract class Work extends DefaultTask {
+                    @Inject abstract WorkerExecutor getWorkers()
+                    @TaskAction void go() { workers.processIsolation().submit(Hello) {} }
+                }
+                tasks.register('work', Work)
+                tasks.named('assemble') { dependsOn 'work' }
+                """);
+        ProcessResult r = run("gradle", "{\"op\":\"build\",\"timeoutMs\":300000}");
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("hello from a worker process"), r.output());
+    }
+
+    /**
      * Connects to the proxy from {@code npm_config_https_proxy}, tunnels to the stub with CONNECT and
      * reads its body ("proxied ok"), then tries the stub directly ("direct-failed ...").
      */
@@ -292,5 +322,13 @@ class BuildToolsTest {
                 let once = false;
                 proxied((a) => { if (once) return; once = true; console.log(a); if (a !== 'proxied ok') process.exitCode = 1; direct((b) => console.log(b)); });
                 """;
+    }
+
+    static boolean macOsBefore(int major) {
+        if (!System.getProperty("os.name").startsWith("Mac")) {
+            return false;
+        }
+        String v = System.getProperty("os.version");
+        return Integer.parseInt(v.contains(".") ? v.substring(0, v.indexOf('.')) : v) < major;
     }
 }

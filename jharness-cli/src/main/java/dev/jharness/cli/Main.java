@@ -319,11 +319,23 @@ public final class Main implements Callable<Integer> {
         return Settings.layered(h, ws, trusted, session);
     }
 
+    /** A recording for {@code --replay}; a missing or malformed one is a usage error (release test finding F-04). */
+    private static ReplayProvider replay(Path file, dev.jharness.events.EventBus bus, java.util.function.Supplier<dev.jharness.events.Origin> turns)
+            throws IOException {
+        try {
+            return ReplayProvider.load(file, bus, turns);
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new IOException("--replay " + file + ": no such file", e);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("--replay " + file + ": not a recording: each line is a JSON object with \"reply\" or \"error\"", e);
+        }
+    }
+
     private Session open(Path h, Path ws, Settings.Layered layered, Session.Access access) throws ConfigException, IOException {
         Session s;
         if (replay != null) {
             Path file = replay.toAbsolutePath();
-            s = Session.open(h, ws, layered.settings(), access, (bus, turns) -> ReplayProvider.load(file, bus, turns));
+            s = Session.open(h, ws, layered.settings(), access, (bus, turns) -> replay(file, bus, turns));
         } else {
             s = Session.open(h, ws, layered.settings(), null, access);
         }

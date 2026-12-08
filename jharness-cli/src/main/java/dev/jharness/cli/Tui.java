@@ -958,6 +958,8 @@ final class Tui {
         }
         synchronized (this) {
             if (status != null) {
+                // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
+                status.update(java.util.Collections.emptyList());
                 status.close();
                 status = null;
                 terminal.flush();
@@ -996,6 +998,9 @@ final class Tui {
                     // Keys typed after the wake was sent but before it arrived stay in the prompt.
                     restoreBuffer = e.getPartialLine();
                     keepTyping = true;
+                } else if (!delivering && (e.getPartialLine() == null || e.getPartialLine().isEmpty())) {
+                    // Ctrl-C clears the line, as in a shell; at an empty prompt it says how to quit (release test F-01).
+                    reader.printAbove(styler.dim("▸ Ctrl-D or /exit quits"));
                 }
                 continue;
             } catch (EndOfFileException e) {
@@ -1069,6 +1074,11 @@ final class Tui {
     /** Whether no main turn runs (spec 055); for tests. */
     boolean idle() {
         return !busy;
+    }
+
+    /** Whether the prompt is reading keys; for tests. */
+    boolean reading() {
+        return reader.isReading();
     }
 
     /** Under {@link #turns}: marks the TUI busy and starts the worker with a message, or with null for an automatic turn. */
@@ -2803,7 +2813,13 @@ final class Tui {
             }
         }
         List<String> more = prompter().holding() ? plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
-        out.println(more.isEmpty() ? "Back to the main chat." : "Back to the main chat. Still waiting: " + String.join(", ", more) + " (/answer).");
+        // The main agent's own question never left the main chat (release test finding F-07): only what still waits.
+        String waiting = more.isEmpty() ? "" : "Still waiting: " + String.join(", ", more) + " (/answer).";
+        if (!n.equals("main")) {
+            out.println(waiting.isEmpty() ? "Back to the main chat." : "Back to the main chat. " + waiting);
+        } else if (!waiting.isEmpty()) {
+            out.println(waiting);
+        }
         out.flush();
     }
 

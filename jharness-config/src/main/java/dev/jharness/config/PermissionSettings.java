@@ -8,7 +8,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 /** The {@code permissions} section: {@code mode} is {@code ask} (default), {@code accept-edits}, {@code plan} or {@code bypass} (D-041). */
 public record PermissionSettings(String mode) {
 
-    public static final Set<String> MODES = Set.of("ask", "accept-edits", "plan", "auto");
+    /** The modes in the order the user guide and {@code --mode} list them. */
+    static final java.util.List<String> MODE_ORDER = java.util.List.of("ask", "accept-edits", "plan", "auto");
+    public static final Set<String> MODES = Set.copyOf(MODE_ORDER);
 
     public static PermissionSettings defaults() {
         return new PermissionSettings("ask");
@@ -28,7 +30,7 @@ public record PermissionSettings(String mode) {
             }
             if (!e.getValue().isTextual() || !MODES.contains(e.getValue().asText())) {
                 throw new ConfigException(source + ": permissions.mode=" + e.getValue().asText()
-                        + ": expected ask, accept-edits, plan or bypass");
+                        + ": expected " + String.join(", ", MODE_ORDER.subList(0, MODE_ORDER.size() - 1)) + " or " + MODE_ORDER.getLast());
             }
             mode = e.getValue().asText();
         }
