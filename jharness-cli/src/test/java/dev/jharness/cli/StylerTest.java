@@ -127,4 +127,24 @@ class StylerTest {
         assertEquals(4, t.split("\n", -1).length, "the newlines stay");
         assertEquals("", s.thinking(""));
     }
+
+    /** Spec 113: with run code hidden, a reply's js blocks go, fences and all, but stay numbered and kept. */
+    @Test
+    void hiddenRunCode() {
+        Styler s = new Styler(true);
+        s.width(() -> 40);
+        s.hideRunCode(true);
+        List<String> shown = new java.util.ArrayList<>();
+        for (String l : new String[] {"Checking.", "", "```JavaScript", "api.readFile('a');", "```", "", "", "```json", "{}", "```", "Done."}) {
+            String r = s.replyLine(l);
+            if (r != null) {
+                shown.add(r.replaceAll("\u001b\\[[0-9;]*m", ""));
+            }
+        }
+        assertEquals(List.of("Checking.", "", "── code 2 · json ──────────────────────────".substring(0, 39), "{}", "─".repeat(39), "Done."), shown);
+        assertEquals(2, s.blocks().size());
+        assertEquals("api.readFile('a');\n", s.blocks().get(0).text());
+        s.hideRunCode(false);
+        assertNotNull(s.replyLine("```js"), "shown again once turned off");
+    }
 }

@@ -25,7 +25,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/context` | Show how full the model's context is |
 | `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
-| `/events [LEVEL]` | Show or set the event level (none, steps, all) and the session log file |
+| `/events [LEVEL]` | Show or set the event level (none: replies only; steps; all) and the session log file |
 | `/extensions [KIND]` | List custom agents, slash commands, hooks and MCP servers, or one kind |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
 | `/follow [NAME]` | Watch a background subagent live |
