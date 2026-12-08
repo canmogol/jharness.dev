@@ -33,7 +33,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 ## Checks
 
 - [x] `StylerTest`, `TuiTest` and the CLI tests pass
-- [ ] The native binary at `/events none` on the VPS and the Mac
+- [x] The native binary at `/events none` on the VPS and the Mac
 - [ ] CI green
 
 ## Risks

@@ -10,7 +10,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T003 `StylerTest.hiddenRunCode`; `TuiTest.eventLevels` extended (AC-01 to AC-04)
 
 ## Group 2 — Checks
-- [ ] T004 The native binary at `/events none` on the VPS and the Mac (AC-01, AC-02)
+- [x] T004 The native binary at `/events none` on the VPS and the Mac (AC-01, AC-02)
 
 ## Group 3 — Docs
 - [x] T005 `/help`, README, user guide, D-147, Q158, roadmap (AC-05)
