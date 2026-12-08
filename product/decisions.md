@@ -157,6 +157,7 @@ Last updated: 2026-12-08
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
+| D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 
 ---
 
@@ -2598,6 +2599,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("is it available to a user to disable the code and step lines?"; "What do you think about using /events command for showing and hiding the code? I don't want to add the /code command"; "That works. Write spec 113"). Specifying 113-events-none-hides-code.
 
+## D-150 — The browser view's menu and header
+
+**Decision.** Spec 115.
+
+- **Menu.** A menu on the left holds the view filters (agent, thinking, every event) and, with the control link, the session's mode, model, Last diff, Undo turn, Compact and Clear, then the Agents, Todos, Commands and Processes panels. The ☰ button in the header opens and closes it; a wide window remembers the choice in the browser's local storage, and a narrow one (860 px or less) opens it over the page.
+- **Message box.** As wide as the conversation (980 px at most), with Send and Stop as icon buttons inside it. The hint names this computer's shortcut: ⌘+Enter on a Mac, Ctrl+Enter elsewhere (both work).
+- **Header.** The session, the folder, trusted or not, and the status. A watch link builds the status from events: the model (`session.started`, then `session.model_changed`, which also shows as a step) and the turn. A control link shows the terminal's status items from `control/state` (`status`): model, context, agent, mode, agents, cache, cost and turn, without the workspace and without a status script.
+
+**Why.** The page showed the model only from `session.started`, so after `/model` it named the old one ("the top bar shows … qwen3.5-9b-mlx … the jharness cli shows sonnet (claude-sonnet-5-5)"), and the user wanted the rest of the status line too. The controls filled a bottom bar under a narrow message box, and the hint said Ctrl+Enter on a Mac.
+
+**Rejected.** A status endpoint for the watch link (it would widen what a shared link reads; the events already carry the model and turn). The status script's line (it runs in the terminal's own environment; the browser gets the built-in items). Separate pages for the panels (more navigation for the same controls).
+
+**Source.** User, 2026-12-08 ("Let's create a menu on the left and move Agents, Todos, Commands, and Processes from the bottom bar. The menu can be collapsible …"; "The input field at the bottom can be the same size as the text above"; "The model is wrong"; "I'm on a Mac; Command + Enter sends"). Specifying 115-web-ui-menu. Follows D-130, D-131, D-132.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2761,6 +2776,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
+| Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 
 ---
 

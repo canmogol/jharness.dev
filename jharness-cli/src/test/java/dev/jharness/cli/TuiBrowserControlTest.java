@@ -205,6 +205,24 @@ class TuiBrowserControlTest {
         assertFalse(sc.contains("Never."), "stopping dropped the queued message: " + sc);
     }
 
+    /** Spec 115 AC-04: the state carries the terminal's status items for the page's header, and they follow the mode. */
+    @Test
+    void theStateCarriesTheStatusItems() throws Exception {
+        live("/view\r", shows("Control: "),
+                browser(() -> {
+                    replies.add(state().path("status").asText());
+                    post("mode", "{\"mode\":\"plan\"}");
+                    replies.add(state().path("status").asText());
+                }),
+                (BooleanSupplier) () -> replies.size() == 2, "/exit\r");
+        try (Session s = open("status", "Never.")) {
+            tui[0].run(s);
+        }
+        assertTrue(replies.get(0).contains(" · ask"), replies.get(0));
+        assertTrue(replies.get(1).contains(" · plan") && !replies.get(1).contains(" · ask"), replies.get(1));
+        assertFalse(replies.get(0).contains("ws-status"), "the workspace is in the header already: " + replies.get(0));
+    }
+
     private JsonNode act(String json) throws Exception {
         return Json.parse(post("act", json).body());
     }

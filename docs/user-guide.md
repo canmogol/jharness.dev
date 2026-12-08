@@ -284,12 +284,14 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
 - **The browser view.**
   - `jharness view [ID]`, or `/view` for the running session, prints an address such as `http://127.0.0.1:49731/?t=…`.
   - The page shows each turn's prompt, the streamed reply as Markdown, steps, approvals, diffs, subagents and, on request, the thinking and every event.
-  - `/view` prints two links. **Watch** only shows the session; share it for a demo. **Control** also sends messages to the main agent (queued while a turn runs), answers its questions (once, always or no, with the diff), stops the running turn and switches the mode. Above the message box, the control link has panels (specs 098 and 099):
+  - The header shows the session, its folder and its status: the current model (after `/model` too) and the turn; with the control link, the terminal's status items, such as `sonnet (claude-sonnet-5-5) · 2% of 1M · main · ask · cache 19K read · $0.1300 · turn 2`.
+  - The menu on the left (the ☰ button opens and closes it; a wide window remembers) holds the view filters: the agent, thinking and every event.
+  - `/view` prints two links. **Watch** only shows the session; share it for a demo. **Control** also sends messages to the main agent (queued while a turn runs), answers its questions (once, always or no, with the diff), stops the running turn and switches the mode. The message box is as wide as the conversation, with Send and Stop inside it; ⌘+Enter on a Mac (Ctrl+Enter elsewhere) sends. The control link adds to the menu (specs 098, 099 and 115):
     - **Agents** lists the subagents with their status; Show filters the timeline to one, Stop ends it, and Start runs one of your custom agents on a task, as `/a-NAME TASK` does.
     - **Todos** shows each agent's list; Add, Done and Remove change it, as `/todos` does.
     - **Processes** shows each background process with its last output and its server's address; Stop ends one, Stop all ends them all.
     - **Model** switches the model between turns; **Last diff** shows the last turn's changes; **Undo turn**, **Compact** and **Clear** ask first, then do what `/undo`, `/compact` and `/clear` do; messages sent during a compact wait for it. Undo is never forced from the browser.
-    - **To** beside Send picks the main agent or an open subagent to talk to, as `/switch NAME` does. A background subagent's question shows with its name and is answered in the page, as `/answer` would.
+    - **To** above the message box picks the main agent or an open subagent to talk to, as `/switch NAME` does. A background subagent's question shows with its name and is answered in the page, as `/answer` would.
     - **Commands** runs your `/c-` commands with arguments, and **Rewind** goes back to before a turn, as `/rewind` does (never forced; it asks first).
     - **Mode** has `auto` too; the page asks first, and the terminal says that every change now runs without asking.
 
