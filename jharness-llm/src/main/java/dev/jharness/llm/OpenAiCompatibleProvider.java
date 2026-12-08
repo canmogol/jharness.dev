@@ -49,12 +49,7 @@ public final class OpenAiCompatibleProvider extends HttpProvider {
      */
     @Override
     public int contextWindow() {
-        ContextProbe.Found f = REPORTED.get(key());
-        int reported = f == null ? 0 : f.tokens();
-        if (profile.contextWindowSet()) {
-            return reported > 0 ? Math.min(reported, profile.contextWindow()) : profile.contextWindow();
-        }
-        return reported > 0 ? reported : profile.contextWindow();
+        return ContextProbe.window(profile, REPORTED.get(key()));
     }
 
     @Override
