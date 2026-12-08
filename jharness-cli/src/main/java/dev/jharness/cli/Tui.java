@@ -111,6 +111,8 @@ final class Tui {
     final TuiCommands commands = new TuiCommands(this);
     final TuiScreen screen = new TuiScreen(this);
     final TrustQuestions trust = new TrustQuestions(this);
+    /** Spec 111: Ctrl+G dictation; null on dumb terminals and without a status area. */
+    volatile Dictation dictation;
     private final StringBuilder pending = new StringBuilder();
     TerminalPrompter prompter;
     String events = UiSettings.defaults().events();
@@ -173,6 +175,7 @@ final class Tui {
         if (live) {
             keys.multiLine();
             keys.escKey();
+            keys.dictationKey();
         keys.modeKey();
         }
         keys.slashTab();
@@ -248,6 +251,10 @@ final class Tui {
         // Spec 078: the status line starts before the screen is cleared, so its first draw reserves the last row on an
         // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line away.
         screen.startStatus(session);
+        if (live && screen.status != null) {
+            // Spec 111: Ctrl+G dictates; it shows in the status area, so it needs one.
+            dictation = new Dictation(Dictation.forTui(this, session), Recorder::forThisSystem);
+        }
         screen.clearScreen();
         out.println("JHarness in " + session.workspace().root() + " · model " + CommandRouter.modelName(session)
                 + (session.agent() != null ? " · agent " + session.agent().name() : "")

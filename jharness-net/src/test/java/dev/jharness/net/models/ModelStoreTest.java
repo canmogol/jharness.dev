@@ -141,7 +141,16 @@ class ModelStoreTest {
         assertTrue(l.url().contains("/resolve/845f314dd047fc2444a5289a4d50c1e1d59e27e1/"), l.url());
         assertEquals(64, l.sha256().length());
         assertEquals("449 MB", l.size());
-        assertEquals(List.of(l), LocalModels.all());
+        assertEquals(List.of(l, LocalModels.WHISPER_BASE_EN), LocalModels.all());
+    }
+
+    @Test
+    void whisperIsPinned() {
+        LocalModel w = LocalModels.find("whisper-base-en").orElseThrow();
+        assertTrue(w.url().startsWith("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"), w.url());
+        assertEquals("a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", w.sha256());
+        assertEquals(147_964_211L, w.bytes());
+        assertEquals("MIT", w.license());
     }
 
     List<String> types() {

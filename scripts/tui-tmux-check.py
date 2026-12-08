@@ -323,6 +323,70 @@ def check_waiting_line(args, w, h, tmp):
     return fails
 
 
+def check_dictation(args, w, h, tmp):
+    """Spec 111: Ctrl+G says what dictation lacks; with a stand-in whisper-cli and model it records or says why not."""
+    fails = []
+    home = os.path.join(tmp, "home-dictation")
+    ws = os.path.join(tmp, "ws-dictation")
+    bindir = os.path.join(tmp, "bin-dictation")
+    os.makedirs(os.path.join(home, ".jharness"))
+    os.makedirs(ws)
+    os.makedirs(bindir)
+    with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+        json.dump({"model": "local", "models": {"local": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:9/v1",
+                                                          "model": "none", "contextWindow": 32768}}}, f)
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws])
+    path = bindir + ":/usr/bin:/bin"
+    try:
+        tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color PATH=" + path + " " + cmd)
+        tmux("set-option", "-t", "t", "remain-on-exit", "on")
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "t", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "t", "C-g")
+        if not wait_for("dictation needs whisper.cpp", 5):
+            save(args.out, "dictation-no-whisper", w, h)
+            fails.append("Ctrl+G without whisper-cli didn't say so")
+        # A stand-in whisper-cli and a model file of the right size: now it records, or says why it can't.
+        stand_in = os.path.join(bindir, "whisper-cli")
+        with open(stand_in, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\necho ' stand-in transcript'\n")
+        os.chmod(stand_in, 0o755)
+        models = os.path.join(home, ".cache", "jharness", "models")
+        os.makedirs(models)
+        with open(os.path.join(models, "ggml-base.en.bin"), "wb") as f:
+            f.truncate(147964211)
+        tmux("send-keys", "-t", "t", "C-g")
+        time.sleep(1.5)
+        screen = capture(False)
+        if "recording" in screen:
+            save(args.out, "dictation-recording", w, h)
+            tmux("send-keys", "-t", "t", "typed while recording")
+            time.sleep(0.5)
+            if "typed while recording" not in capture(False):
+                fails.append("the prompt didn't take typing while recording")
+            tmux("send-keys", "-t", "t", "C-g")
+            if not wait_for("▸ dictation", 15) and "stand-in transcript" not in capture(False):
+                fails.append("stopping the recording said nothing")
+        elif "dictation: " not in screen:
+            fails.append("Ctrl+G with whisper-cli and a model neither recorded nor said why")
+        save(args.out, "dictation-done", w, h)
+        if "internal error" in capture(False):
+            fails.append("dictation crashed: " + " ".join(l.strip() for l in rows(capture(False), h) if "internal error" in l or "Error" in l))
+        print("  dictation: " + " | ".join(l.strip() for l in rows(capture(False), h) if "dictat" in l or "transcript" in l), flush=True)
+        tmux("send-keys", "-t", "t", "still live")
+        time.sleep(0.5)
+        if "still live" not in capture(False):
+            fails.append("the prompt stopped taking typing")
+        tmux("send-keys", "-t", "t", "C-u")
+        tmux("send-keys", "-t", "t", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
@@ -367,6 +431,12 @@ def main():
             fails = [str(e)]
         failed = failed or bool(fails)
         print("waiting line %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        try:
+            fails = check_dictation(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("dictation %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

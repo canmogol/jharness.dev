@@ -23,6 +23,10 @@ final class EventPrinter {
             // Spec 110: the frame thread draws the change within one frame.
             var _ = wl.onEvent(e);
         }
+        if (e.agent().equals("dictation")) {
+            // Spec 111: dictation says what it does in the status area and its own notices; its whisper-cli run isn't a step.
+            return;
+        }
         // The subagent being followed is shown like the main loop: its reply streams, then its steps (spec 030).
         boolean followed = e.agent().equals(tui.following);
         if (!followed && !e.agent().equals("main") && (tui.background.contains(e.agent())

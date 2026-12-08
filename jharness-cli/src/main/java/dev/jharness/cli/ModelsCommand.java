@@ -29,7 +29,8 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
 /**
- * {@code jharness models [list|pull NAME|remove NAME]} (spec 075, AC-02): the models the local action reviewer uses.
+ * {@code jharness models [list|pull NAME|remove NAME]} (spec 075, AC-02): the models the local action reviewer (Laya) and
+ * dictation (Whisper, spec 111) use.
  * A pull asks first, adds the allow rules it needs to {@code ~/.jharness/network.rules}, and downloads through the
  * egress proxy. Its events go to a log in the models folder ({@code jharness log --cwd ~/.cache/jharness/models}).
  * Exit codes: 0; 1 when a download fails; 2 for a bad argument or a refused question.
@@ -158,7 +159,9 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
                 Path p = store.pull(m, HttpClients.create(), bus, o, progress::update);
                 progress.done();
                 out.println("Downloaded " + m.name() + " to " + p + ".");
-                out.println("Turn on the local reviewer in ~/.jharness/settings.json: \"reviewer\": {\"enabled\": true, \"model\": \"local\"}");
+                out.println(m.equals(LocalModels.WHISPER_BASE_EN)
+                        ? "Press Ctrl+G on the prompt to dictate; it needs whisper.cpp's whisper-cli on PATH (brew install whisper-cpp on macOS)."
+                        : "Turn on the local reviewer in ~/.jharness/settings.json: \"reviewer\": {\"enabled\": true, \"model\": \"local\"}");
                 return 0;
             } finally {
                 HttpClients.stopProxy(proxy.address());
