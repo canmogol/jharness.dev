@@ -1,7 +1,17 @@
 # Release test on clean machines
 
-Spec 104, D-137. Before a release is tagged, a tester installs the release candidate on clean machines and uses it the
-way a new user would. The tester is a separate agent session or a person, never the session that wrote the release. It
+Spec 104, D-137, D-156. Before a release is tagged, a tester installs the release candidate on clean machines and uses it
+the way a new user would.
+
+When it runs (D-156):
+- before every release tag;
+- after a batch of merged changes that alter what a user sees or installs, as a dry run on a candidate from `master`'s CI
+  (`gh run list --workflow ci --branch master`). Findings go to `findings/vX.Y.Z-SNAPSHOT-N.md`, `N` counting the
+  rounds before that release.
+
+Not for each pull request.
+
+ The tester is a separate agent session or a person, never the session that wrote the release. It
 gets only:
 - this page;
 - [user-guide.md](user-guide.md);
