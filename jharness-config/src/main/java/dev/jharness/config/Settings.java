@@ -212,4 +212,55 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             }
         }
     }
+
+    /**
+     * Spec 121: sets one key of a section in {@code <home>/.jharness/settings.json}, such as {@code ui.theme}, and keeps every
+     * other key. The file is written again as indented JSON, through a temporary file and a move, with the old file's
+     * permissions; a file that doesn't parse, or a value the settings refuse, leaves it as it was. When settings.json is a
+     * symbolic link, the file it points to is written and the link kept; a dangling link is refused.
+     */
+    public static void setUserValue(Path home, String section, String key, JsonNode value) throws ConfigException {
+        Path f = userFile(home);
+        // A settings.json that is a link (dotfiles kept in a repository) stays one: the file it points to is written, with
+        // the temporary file beside it so the move stays atomic. A link to nothing is refused rather than replaced.
+        if (Files.isSymbolicLink(f)) {
+            try {
+                f = f.toRealPath();
+            } catch (IOException e) {
+                String to;
+                try {
+                    to = String.valueOf(Files.readSymbolicLink(userFile(home)));
+                } catch (IOException | UnsupportedOperationException x) {
+                    to = "?";
+                }
+                throw new ConfigException(userFile(home) + " is a link to " + to + ", which doesn't exist; not written");
+            }
+        }
+        ObjectNode root = read(f);
+        JsonNode s = root.get(section);
+        if (s != null && !s.isObject()) {
+            throw new ConfigException(f + ": \"" + section + "\" must be an object");
+        }
+        root.withObjectProperty(section).set(key, value);
+        parse(root, f.toString(), false);
+        try {
+            Files.createDirectories(f.getParent());
+            Path tmp = Files.createTempFile(f.getParent(), "settings", ".tmp");
+            try {
+                if (Files.exists(f)) {
+                    try {
+                        Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(f));
+                    } catch (UnsupportedOperationException e) {
+                        // Not a POSIX file system: the new file keeps the default permissions.
+                    }
+                }
+                Files.writeString(tmp, Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n", StandardCharsets.UTF_8);
+                Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        } catch (IOException e) {
+            throw new ConfigException("cannot write " + f + ": " + e.getMessage());
+        }
+    }
 }

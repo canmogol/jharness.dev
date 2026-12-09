@@ -30,6 +30,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/rewind N` | Undo every turn after turn N, files included |
 | `/stop NAME\|all` | Stop a running background subagent, or all of them |
 | `/switch NAME` | Talk to a subagent (`/switch main` goes back) |
+| `/theme [NAME]` | List the color themes, or switch to one and save it (`ui.theme`) |
 | `/thinking` | Show or hide the model's thinking |
 | `/todos` | Show or change an agent's todo list (`/todos sub-2`, `/todos add TEXT`, `done N`, `remove N`) |
 | `/processes` | List the background processes the agent started, or stop them (`/processes stop ID\|all`) |

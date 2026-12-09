@@ -11,17 +11,26 @@ import com.fasterxml.jackson.databind.JsonNode;
  * {@code all}); {@code thinking}, whether it shows the model's thinking text ({@code hide}, {@code show});
  * {@code statusLine}, the status line's items in order (spec 042): {@code true} for all of them, {@code false}
  * (an empty list) for no status line, or a list of item names; {@code waitingLine}, whether the animated line that
- * says what the agent waits for shows above the status line (spec 110).
+ * says what the agent waits for shows above the status line (spec 110); {@code theme}, the colors of the TUI and the browser
+ * view (spec 121): {@code default}, the terminal's own colors, one of the built-in {@link #THEMES}, or the name of a file in
+ * {@code ~/.jharness/themes/} ({@link Themes}; a missing or broken one falls back to {@code default} when the session starts).
  */
-public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine) {
+public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme) {
 
     public static final List<String> EVENT_LEVELS = List.of("none", "steps", "all");
     public static final List<String> THINKING = List.of("hide", "show");
     /** The status line's built-in items, in their default order. */
     public static final List<String> STATUS_ITEMS = List.of("model", "context", "agent", "mode", "agents", "cache", "cost", "turn", "workspace");
+    /** Spec 121: the built-in themes, the default first, then the dark ones, then the light ones. */
+    public static final List<String> THEMES = List.of("default", "dracula", "night-owl", "catppuccin-mocha", "catppuccin-latte",
+            "ayu-light", "solarized-light");
 
     public UiSettings {
         statusLine = List.copyOf(statusLine);
+    }
+
+    public UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine) {
+        this(events, thinking, statusLine, waitingLine, "default");
     }
 
     public UiSettings(String events, String thinking, List<String> statusLine) {
@@ -33,7 +42,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
     }
 
     public static UiSettings defaults() {
-        return new UiSettings("steps", "hide", STATUS_ITEMS, true);
+        return new UiSettings("steps", "hide", STATUS_ITEMS, true, "default");
     }
 
     static UiSettings parse(JsonNode section, String source) throws ConfigException {
@@ -47,6 +56,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
         String thinking = defaults().thinking();
         List<String> status = STATUS_ITEMS;
         boolean waitingLine = true;
+        String theme = "default";
         for (Map.Entry<String, JsonNode> e : section.properties()) {
             JsonNode v = e.getValue();
             if (e.getKey().equals("statusLine")) {
@@ -60,10 +70,19 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                 waitingLine = v.asBoolean();
                 continue;
             }
+            if (e.getKey().equals("theme")) {
+                if (!v.isTextual() || !Theme.NAME.matcher(v.asText()).matches()) {
+                    throw new ConfigException(source + ": ui.theme=" + v + ": expected a theme's name (" + String.join(", ", THEMES)
+                            + ", or a file's in ~/.jharness/themes/)");
+                }
+                theme = v.asText();
+                continue;
+            }
             List<String> allowed = switch (e.getKey()) {
                 case "events" -> EVENT_LEVELS;
                 case "thinking" -> THINKING;
-                default -> throw new ConfigException(source + ": ui." + e.getKey() + " is not a known setting (known: events, thinking, statusLine, waitingLine)");
+                default -> throw new ConfigException(source + ": ui." + e.getKey()
+                        + " is not a known setting (known: events, thinking, statusLine, waitingLine, theme)");
             };
             if (!v.isTextual() || !allowed.contains(v.asText())) {
                 throw new ConfigException(source + ": ui." + e.getKey() + "=" + v + ": expected one of " + String.join(", ", allowed));
@@ -74,7 +93,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                 thinking = v.asText();
             }
         }
-        return new UiSettings(events, thinking, status, waitingLine);
+        return new UiSettings(events, thinking, status, waitingLine, theme);
     }
 
     private static List<String> statusLine(JsonNode v, String source) throws ConfigException {

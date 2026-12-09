@@ -1,0 +1,20 @@
+{
+  "name": "ayu-light",
+  "title": "Ayu Light",
+  "kind": "light",
+  "source": "ayu, github.com/ayu-theme/ayu-colors and github.com/ayu-theme/vscode-ayu (MIT)",
+  "colors": {
+    "background": "#fcfcfc",
+    "text": "#5c6166",
+    "dim": "#8a9199",
+    "step": "#22a4e6",
+    "heading": "#22a4e6",
+    "code": "#fa8532",
+    "added": "#6cbf43",
+    "removed": "#e65050",
+    "error": "#e65050",
+    "warning": "#f29718",
+    "line": "#eaecee",
+    "card": "#ebeef0"
+  }
+}

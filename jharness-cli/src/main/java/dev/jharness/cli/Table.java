@@ -22,6 +22,12 @@ final class Table {
      * @return the lines, header and separator first
      */
     static List<String> render(List<String> headers, List<List<String>> rows, int width, boolean color) {
+        return render(headers, rows, width, color ? YELLOW : null);
+    }
+
+    /** Spec 121: the first column in {@code first}, the theme's code color, or plain when it is null. */
+    static List<String> render(List<String> headers, List<List<String>> rows, int width, String first) {
+        boolean color = first != null;
         int n = headers.size();
         List<List<String>> cells = new ArrayList<>();
         cells.add(headers.stream().map(Table::cell).toList());
@@ -68,7 +74,7 @@ final class Table {
             for (int i = 0; i < n; i++) {
                 String t = fit(cells.get(r).get(i), w[i]);
                 String padded = t + " ".repeat(w[i] - t.length());
-                b.append(' ').append(color && i == 0 && r > 0 ? YELLOW + padded + RESET : padded).append(" |");
+                b.append(' ').append(color && i == 0 && r > 0 ? first + padded + RESET : padded).append(" |");
             }
             out.add(b.toString());
             if (r == 0) {
