@@ -432,6 +432,13 @@ public final class Main implements Callable<Integer> {
                 }
                 String t = prompt;
                 // A slash command from ~/.jharness/commands/ works in -p too (spec 035), as /c-NAME (spec 069).
+                // Spec 122: /s-NAME [ARGS] asks the agent to use a skill.
+                if (t.startsWith("/s-") && s.skills() != null) {
+                    String[] p = t.strip().split("\\s+", 2);
+                    if (s.skills().skills().containsKey(p[0].substring(3))) {
+                        t = s.skills().invoke(p[0].substring(3), p.length > 1 ? p[1] : "");
+                    }
+                }
                 if (t.startsWith("/c-")) {
                     String[] p = t.strip().split("\\s+", 2);
                     var runner = s.commands();
@@ -534,7 +541,8 @@ public final class Main implements Callable<Integer> {
             Tui tui = new Tui(t, h.resolve(".jharness").resolve("history"));
             var saved = trust.trusted(ws);
             Map<String, String> hashes = ToolDefinitions.projectHashes(ws);
-            boolean trusted = saved.orElseGet(() -> tui.askTrust(ws, ToolDefinitions.describeProject(h, ws), dev.jharness.agent.Session.projectHooks(ws)));
+            boolean trusted = saved.orElseGet(() -> tui.askTrust(ws, ToolDefinitions.describeProject(h, ws), dev.jharness.agent.Session.projectHooks(ws),
+                    dev.jharness.agent.Session.projectSkills(ws)));
             boolean projectTools = true;
             if (saved.isEmpty()) {
                 trust.record(ws, trusted, hashes);

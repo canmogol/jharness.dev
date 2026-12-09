@@ -36,7 +36,7 @@ final class Tui {
               /events         show the event level and the session log file
               /events LEVEL   none (replies only), steps or all
               /exit           quit (also /quit, /q, or Ctrl-D)
-              /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), hooks and MCP servers, one kind, or one whole
+              /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks and MCP servers, one kind, or one whole
               /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
@@ -319,6 +319,10 @@ final class Tui {
         return trust.askTrust(workspace, tools, hooks);
     }
 
+    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills) {
+        return trust.askTrust(workspace, tools, hooks, skills);
+    }
+
     boolean askProjectTools(List<dev.jharness.process.ToolDefinitions.ProjectTool> changed) {
         return trust.askProjectTools(changed);
     }
@@ -462,6 +466,17 @@ final class Tui {
     }
 
 
+    /**
+     * Spec 123 (release test F-04): whether {@code e} says the terminal is gone: JLine's "Terminal has been closed", or an
+     * I/O error writing to it (EIO once the window closed). An interrupted read isn't one.
+     */
+    static boolean terminalGone(Throwable e) {
+        if (e instanceof IllegalStateException) {
+            return "Terminal has been closed".equals(e.getMessage());
+        }
+        return e instanceof java.io.IOError && e.getCause() instanceof IOException c && !(c instanceof java.io.InterruptedIOException);
+    }
+
     /** Set when a finished subagent woke the prompt (spec 054), so the interrupt isn't Ctrl+C. */
     private volatile boolean delivering;
 
@@ -499,6 +514,12 @@ final class Tui {
                 }
                 continue;
             } catch (EndOfFileException e) {
+                break;
+            } catch (java.io.IOError | IllegalStateException e) {
+                if (!terminalGone(e)) {
+                    throw e;
+                }
+                // Spec 123 (release test F-04): the window was closed while the prompt read; a normal end, not a crash.
                 break;
             } finally {
                 // A finished subagent may have woken the prompt (spec 054); the wake is spent either way.

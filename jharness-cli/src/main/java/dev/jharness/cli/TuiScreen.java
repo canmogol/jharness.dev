@@ -388,7 +388,10 @@ final class TuiScreen {
                     s.update(java.util.Collections.emptyList());
                     s.close();
                     tui.terminal.flush();
-                } catch (java.io.IOError | java.io.UncheckedIOException | IllegalStateException e) {
+                } catch (java.io.IOError | IllegalStateException e) {
+                    if (!Tui.terminalGone(e)) {
+                        throw e;
+                    }
                     // Spec 123 (release test F-04): the window was closed, which ended the prompt's input; there is no
                     // screen left to clean, and closing a window is a normal way to leave, not a crash.
                 }

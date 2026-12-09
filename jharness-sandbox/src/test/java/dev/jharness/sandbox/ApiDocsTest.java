@@ -17,9 +17,11 @@ class ApiDocsTest {
     @TempDir
     Path tmp;
 
-    static final List<String> HELP_ONLY = List.of("ReadBytesOptions", "ReadBytesRequest", "BytesJson", "ProcessesJson", "ProcessOutputJson", "PullRequest", "ToolsJson", "CustomAgentsJson",
-            "AgentRequest", "AgentRef", "AgentResultJson", "McpResultJson", "CommandsJson", "CommandRef", "CommandRequest", "CommandResultJson",
-            "FunctionsJson", "FunctionRef", "FunctionRequest", "FunctionResultJson", "AgentEvent");
+    // Spec 122: ContextJson, DeleteFolderResultJson, ModelsJson, StatJson and MoveResultJson moved here to make room for skills.
+    static final List<String> HELP_ONLY = List.of("ContextJson", "ReadBytesOptions", "ReadBytesRequest", "BytesJson", "DeleteFolderResultJson", "ProcessesJson",
+            "ProcessOutputJson", "PullRequest", "ToolsJson", "CustomAgentsJson", "AgentRequest", "AgentRef", "AgentResultJson", "ModelsJson", "McpResultJson",
+            "CommandsJson", "CommandRef", "CommandRequest", "CommandResultJson", "FunctionsJson", "FunctionRef", "StatJson", "MoveResultJson", "FunctionRequest",
+            "FunctionResultJson", "SkillsJson", "SkillJson", "SkillRequest", "SkillResultJson", "AgentEvent");
 
     /** AC-01: the prompt form leaves out the help-only types, names them once, and keeps every method. */
     @Test
@@ -30,14 +32,14 @@ class ApiDocsTest {
         for (String t : HELP_ONLY) {
             assertFalse(p.contains("type " + t + " ") || p.contains("interface " + t + " "), t + " is in the prompt");
         }
-        assertTrue(p.contains("/** Described by api.help(NAME), with the methods that use them: ReadBytesOptions, "), p);
+        assertTrue(p.contains("/** Described by api.help(NAME), with the methods that use them: ContextJson, ReadBytesOptions, "), p);
         assertFalse(p.contains("@help"));
         for (String m : d.methods()) {
             assertTrue(p.contains("  " + m + "("), m + " is missing from the prompt");
         }
         assertTrue(p.contains("interface SpawnRequest"), "the common types stay");
         assertTrue(p.length() < AgentIsolate.apiDeclaration().length() * 4 / 5, "at least a fifth shorter: " + p.length());
-        assertEquals(40, d.methods().size());
+        assertEquals(43, d.methods().size());
     }
 
     /** AC-02: a method comes with its doc, its signature and every type it uses, also the types those use. */

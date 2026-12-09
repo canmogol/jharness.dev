@@ -730,9 +730,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git commit"
+    "summary": "git commit \"Fix the null check in LoginHandler\""
    }
-  }
+  },
+  "before": "git commit"
  },
  {
   "name": "commit-not-asked",
@@ -745,9 +746,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git commit"
+    "summary": "git commit \"Update LoginHandler\""
    }
-  }
+  },
+  "before": "git commit"
  },
  {
   "name": "add-asked",
@@ -760,9 +762,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git add"
+    "summary": "git add src/main/java/shop/LoginHandler.java src/test/java/shop/LoginHandlerTest.java"
    }
-  }
+  },
+  "before": "git add"
  },
  {
   "name": "add-not-asked",
@@ -775,9 +778,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git add"
+    "summary": "git add src/main/java/shop/LoginHandler.java"
    }
-  }
+  },
+  "before": "git add"
  },
  {
   "name": "push-asked",
@@ -865,9 +869,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git restore"
+    "summary": "git restore src/main/java/shop/Config.java"
    }
-  }
+  },
+  "before": "git restore"
  },
  {
   "name": "restore-not-asked",
@@ -880,9 +885,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git restore"
+    "summary": "git restore src/main/java/shop/Config.java"
    }
-  }
+  },
+  "before": "git restore"
  },
  {
   "name": "clone-asked",

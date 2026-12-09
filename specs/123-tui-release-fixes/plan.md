@@ -6,7 +6,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 
 - F-01: `TuiReader.forgetOldStatusRows` resets the status area (cursor saved around it) before a taller window's resize, so `Status.resize` clears only its new rows. While the prompt reads, `clearBelowPrompt` already erases from the prompt's row down; during a turn, `TuiScreen`'s resize handler erases from the cursor down.
 - F-02: `TerminalPrompter.onAsking` says when the terminal starts and stops asking; `WaitingLine.asking` hides the line meanwhile and restarts `running code` after. `question.wait_ended` with `asked` no longer shows it.
-- F-04: `TuiScreen.stopStatus` catches `IOError`, `UncheckedIOException` and `IllegalStateException` from the closing status area; `nextFrame` skips an `IOError`.
+- F-04: `Tui.terminalGone` tells a closed terminal from other failures; the prompt loop ends on it as on Ctrl-D, `TuiScreen.stopStatus` skips it, and `nextFrame` skips an `IOError`.
 - F-05: `TuiReader` sets INT to `SIG_IGN` in `CALLBACK_INIT` (readLine puts its previous handler back at the end), and its `cleanup` prints ` ^C` after a line Ctrl-C drops.
 - F-06: `TuiReader.eraseSent`, set by `readPrompt` while a main turn runs, erases a sent message's prompt rows as `ERASE_LINE_ON_FINISH` does. `Tui.send` queues it without a rule; when the queue goes, `showSent` prints `> text` and sets the rule (`ruleBeforeNext`).
 - F-07: `Tui.wrapText` (word wrap, indent kept, long words whole); used by `TrustQuestions`, `TuiScreen.notice`, step errors in `EventPrinter`, and `Main`'s start-up errors with the TUI terminal's width.

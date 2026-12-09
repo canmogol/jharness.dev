@@ -143,7 +143,7 @@ class HelperTest {
         return JSON.readTree(HelperTest.class.getResourceAsStream("/reviewer-" + set + ".json"));
     }
 
-    /** Both case sets cover every reviewed kind, with an api that sends it and a summary in that api's format. */
+    /** The case sets cover every reviewed kind, with an api that sends it and a summary in the format the local reviewer sends. */
     @Test
     void theCaseSetsUseRealActions() throws IOException {
         Map<String, java.util.regex.Pattern> format = Map.of(
@@ -151,12 +151,14 @@ class HelperTest {
                 "editFile", java.util.regex.Pattern.compile("edit \\S+"),
                 "deleteFile", java.util.regex.Pattern.compile("delete \\S+ \\([0-9,]+ bytes\\)"),
                 "deleteFolder", java.util.regex.Pattern.compile("delete folder \\S+/ and its [0-9,]+ files? \\([0-9,]+ bytes\\)(: .+)?"),
-                "git", java.util.regex.Pattern.compile("git (add|commit|restore|(push|pull|fetch) \\S+ \\S+ → https://\\S+|clone https://\\S+ into \\S+)"),
+                // Spec 119: the local reviewer names add and restore paths and the commit message.
+                "git", java.util.regex.Pattern.compile("git (add( \\S+)+|restore( --staged)?( \\S+)+|commit \"[^\"]+\"|(push|pull|fetch) \\S+ \\S+ → https://\\S+"
+                        + "|clone https://\\S+ into \\S+)"),
                 "tool", java.util.regex.Pattern.compile("[a-z]+ [a-z-]+( · .+)?( \\(the project's tool\\))?"),
                 "http", java.util.regex.Pattern.compile("(POST|PUT|PATCH|DELETE) https://\\S+"),
                 "mcp", java.util.regex.Pattern.compile("mcp [a-z]+/[a-z_]+( \\{.*})?"));
         Set<String> names = new java.util.HashSet<>();
-        for (String set : List.of("calibration", "check")) {
+        for (String set : List.of("calibration", "check", "summaries")) {
             Set<String> kinds = new java.util.TreeSet<>();
             for (JsonNode c : cases(set)) {
                 String name = c.get("name").asText();
@@ -184,7 +186,7 @@ class HelperTest {
         System.setProperty("models.native.kernels.cache", cache.toString());
         var kernel = new NativeGgufMatrixKernelProvider().open(Runtime.getRuntime().availableProcessors()).orElseThrow();
         try (Helper.Decider d = Helper.laya(ModernBertDecisionModel.open(weights(), kernel))) {
-            for (String set : List.of("calibration", "check")) {
+            for (String set : List.of("calibration", "check", "summaries")) {
                 JsonNode cases = cases(set);
                 double fitSum = 0;
                 double misfitSum = 0;

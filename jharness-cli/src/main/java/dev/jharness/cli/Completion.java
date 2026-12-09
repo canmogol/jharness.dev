@@ -54,6 +54,11 @@ final class Completion {
             // Spec 072: custom agents, which /a-NAME TASK starts in the background; no space is added, so the task follows.
             s.customAgents().forEach((name, desc) -> out.add(
                     new org.jline.reader.Candidate("/a-" + name, "/a-" + name, null, desc, null, null, true)));
+            // Spec 122: skills, which /s-NAME [ARGS] asks the agent to use.
+            if (s.skills() != null) {
+                s.skills().skills().values().forEach(k -> out.add(
+                        new org.jline.reader.Candidate("/s-" + k.name(), "/s-" + k.name(), null, k.description(), null, null, true)));
+            }
         }
     }
 
@@ -124,7 +129,7 @@ final class Completion {
             }
             case "/extensions" -> {
                 // Spec 081: then the names of that kind.
-                return n == 0 ? List.of("agents", "commands", "functions", "hooks", "mcp")
+                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "mcp")
                         : n == 1 && s != null ? s.extensionNames(before.getFirst()) : List.of();
             }
             case "/switch" -> {

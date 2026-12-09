@@ -323,7 +323,7 @@ jobs:
           key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
 
       # jharness models pull goes through the native binary's egress proxy and checks the SHA-256. The helper then
-      # answers both reviewer case sets (spec 076), and a native session with "model": "local" starts it next to jharness, in the
+      # answers the reviewer case sets (specs 076 and 119), and a native session with "model": "local" starts it next to jharness, in the
       # sandbox with no network, and reviews a write with it.
       - name: Native local reviewer
         run: |
@@ -334,7 +334,7 @@ jobs:
           "$bin" models | tee models.txt
           grep -Eq "^laya +449 MB +Apache-2.0 +downloaded" models.txt
           weights="$HOME/.cache/jharness/models/laya-q8_0.gguf"
-          for set in calibration check; do
+          for set in calibration check summaries; do
             python3 -I scripts/helper-cases.py "$helper" "$weights" --cases "jharness-model-helper/src/test/resources/reviewer-$set.json" \
               --rounds 1 --check --json "helper-cases-$set-${{ inputs.target }}.json"
           done
