@@ -91,6 +91,11 @@ function record(bin, tmp) {
   const ws = path.join(tmp, "ws");
   fs.mkdirSync(home);
   fs.mkdirSync(ws);
+  // Spec 121: a user theme the page must follow: its colors come as data and are set as custom properties.
+  fs.mkdirSync(path.join(home, ".jharness", "themes"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".jharness", "themes", "viewcheck.json"), JSON.stringify({
+    name: "viewcheck", kind: "light", colors: { background: "#fafaf0", text: "#202020" } }));
+  fs.writeFileSync(path.join(home, ".jharness", "settings.json"), JSON.stringify({ ui: { theme: "viewcheck" } }));
   const replay = path.join(tmp, "replay.jsonl");
   fs.writeFileSync(replay, JSON.stringify({ reply: REPLY }) + "\n");
   const p = spawnSync(bin, ["--home", home, "--cwd", ws, "--replay", replay, "-p", "Show some Markdown."],
@@ -139,6 +144,8 @@ function pageFacts() {
     table: !!(md && md.querySelector("table")),
     link: a ? a.href : "",
     rawMarkdownLeft: md ? /\*\*|```/.test(md.textContent) : true,
+    theme: document.body.dataset.theme || "",
+    background: getComputedStyle(document.body).backgroundColor,
     csp: window.__cspViolations || [],
   };
 }
@@ -157,6 +164,9 @@ function judge(f) {
   if (!f.table) fails.push("no <table>");
   if (!/^https:\/\/example\.com\/docs$/.test(f.link)) fails.push("no <a> to https://example.com/docs (" + (f.link || "none") + ")");
   if (f.rawMarkdownLeft) fails.push("raw ** or ``` left in the reply");
+  if (f.theme !== "custom" || f.background !== "rgb(250, 250, 240)") {
+    fails.push("the page didn't follow the terminal's user theme (" + f.theme + ", " + f.background + ")");
+  }
   for (const v of f.csp) fails.push("CSP violation: " + v);
   return fails;
 }
@@ -189,6 +199,11 @@ async function withPlaywright(pw, name, url, shot, timeout) {
       if (!loaded.has(f)) fails.push(f + " not loaded");
     }
     fails.push(...judge(await page.evaluate(pageFacts)));
+    // Spec 121: the menu's theme picker; the choice is this browser's.
+    await page.selectOption("#theme", "dracula");
+    const picked = await page.evaluate(() => [document.body.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+    if (picked[0] !== "dracula" || picked[1] !== "rgb(40, 42, 54)") fails.push("picking Dracula gave " + picked.join(", "));
+    await page.selectOption("#theme", "");
     // Playwright's WebKit screenshot injects a <style> (to hide the caret) that the page's CSP refuses, which would show
     // as a console error; the page is judged before the screenshot.
     const judged = [...fails];

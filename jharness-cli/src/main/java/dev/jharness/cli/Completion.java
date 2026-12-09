@@ -77,6 +77,10 @@ final class Completion {
             case "/events" -> {
                 return n == 0 ? List.copyOf(UiSettings.EVENT_LEVELS) : List.of();
             }
+            case "/theme" -> {
+                return n == 0 ? s == null ? List.copyOf(UiSettings.THEMES)
+                        : dev.jharness.config.Themes.list(s.home()).themes().stream().map(dev.jharness.config.Theme::name).toList() : List.of();
+            }
             case "/model" -> {
                 return n == 0 && s != null ? List.copyOf(s.models().all().keySet()) : List.of();
             }

@@ -28,6 +28,11 @@
     return s.length > n ? s.slice(0, n) + "…" : s;
   }
 
+  // Spec 123 (release test F-10): "1 line", "2 lines".
+  function count(n, noun) {
+    return n + " " + noun + (n === 1 ? "" : "s");
+  }
+
   function box(ev) {
     if (!turnBox || ev.turn !== turnNo) {
       turnNo = ev.turn;
@@ -139,6 +144,52 @@
   });
   narrow.addEventListener("change", () => { document.body.classList.remove("menu-open"); syncMenu(); });
   syncMenu();
+  // Spec 121: the theme. "terminal's" follows the TUI's ui.theme (session.started, then ui.theme events); another choice is
+  // this browser's and is remembered. A built-in theme's colors come from the stylesheet's body[data-theme] rules; a user's
+  // theme comes as data, and only #rrggbb values are set, as custom properties through the CSSOM.
+  const themeSel = document.getElementById("theme");
+  const themeTerm = document.getElementById("themeTerm");
+  const themes = Array.from(themeSel.options).map(o => o.value).filter(Boolean);
+  const themeVars = { background: "--bg", text: "--fg", dim: "--dim", line: "--line", card: "--card", added: "--add",
+    removed: "--del", heading: "--accent", warning: "--warn", code: "--code" };
+  const hex = /^#[0-9a-fA-F]{6}$/;
+  let terminalTheme = "default";
+  let terminalColors = null;
+  function dark(c) {
+    const n = parseInt(c.slice(1), 16);
+    return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 128;
+  }
+  function applyTheme() {
+    const t = themeSel.value || terminalTheme;
+    themeTerm.textContent = "terminal's (" + terminalTheme + ")";
+    const style = document.body.style;
+    for (const v of Object.values(themeVars)) style.removeProperty(v);
+    style.removeProperty("color-scheme");
+    if (themes.includes(t)) {
+      if (t === "default") delete document.body.dataset.theme;
+      else document.body.dataset.theme = t;
+    } else if (terminalColors) {
+      document.body.dataset.theme = "custom";
+      for (const [role, v] of Object.entries(themeVars)) style.setProperty(v, terminalColors[role]);
+      style.setProperty("color-scheme", dark(terminalColors.background) ? "dark" : "light");
+    } else {
+      delete document.body.dataset.theme;
+    }
+  }
+  const savedTheme = stored("jharness.theme");
+  if (savedTheme && themes.includes(savedTheme)) themeSel.value = savedTheme;
+  themeSel.addEventListener("change", () => { store("jharness.theme", themeSel.value); applyTheme(); });
+  // A user's theme counts only with every color given as #rrggbb; anything else shows the default.
+  function followTheme(name, colors) {
+    terminalTheme = typeof name === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(name) ? name : "default";
+    terminalColors = null;
+    if (!themes.includes(terminalTheme) && colors && typeof colors === "object"
+        && Object.keys(themeVars).every(r => typeof colors[r] === "string" && hex.test(colors[r]))) {
+      terminalColors = colors;
+    }
+    applyTheme();
+  }
+  applyTheme();
   // The menu and the conversation start under the header, whose height follows the window's width.
   const header = document.querySelector("header");
   const headerHeight = () => document.documentElement.style.setProperty("--header", header.offsetHeight + "px");
@@ -166,6 +217,11 @@
         where.textContent = [ev.workspace, ev.trusted ? "trusted" : "not trusted", ev.offline ? "offline" : ""].filter(Boolean).join(" · ");
         watched.model = ev.model || "";
         watchStatus();
+        followTheme(ev.theme, ev.themeColors);
+        break;
+      case "ui.theme":
+        followTheme(ev.theme, ev.colors);
+        step(ev, "theme: " + ev.theme);
         break;
       case "session.model_changed":
         watched.model = !ev.profile || ev.profile === ev.model ? ev.model : ev.profile + " (" + ev.model + ")";
@@ -207,7 +263,7 @@
         break;
       case "loop.code":
         replies.delete(ev.agent);
-        step(ev, "step " + ev.step + ": running " + ev.lines + " lines");
+        step(ev, "step " + ev.step + ": running " + count(ev.lines, "line"));
         break;
       case "loop.result":
         step(ev, "step " + ev.step + ": " + ev.status + (ev.error ? " — " + cut(ev.error, 400) : ""), ev.status === "ok" ? "" : "bad");
@@ -232,7 +288,7 @@
         step(ev, "started" + (ev.background ? " in the background" : "") + ": " + cut(ev.task, 200));
         break;
       case "subagent.completed":
-        step(ev, ev.stopReason + " after " + ev.steps + " steps", ev.stopReason === "done" ? "" : "bad");
+        step(ev, ev.stopReason + " after " + count(ev.steps, "step"), ev.stopReason === "done" ? "" : "bad");
         break;
       case "context.compacted":
         step(ev, "context compacted: " + ev.tokensBefore + " → " + ev.tokensAfter + " tokens");
@@ -245,7 +301,7 @@
         break;
       case "turn.completed":
         replies.delete(ev.agent);
-        step(ev, "turn " + ev.turn + " " + ev.stopReason + " after " + ev.steps + " steps" + (ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
+        step(ev, "turn " + ev.turn + " " + ev.stopReason + " after " + count(ev.steps, "step") + (ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
         break;
       case "result":
         step(ev, "result: " + ev.stopReason + ", exit " + ev.exitCode, ev.exitCode === 0 ? "" : "bad");
@@ -380,7 +436,7 @@
         document.getElementById("agents").replaceChildren(...(st.agents.length ? [] : [none]), ...st.agents.map(a => {
           const row = el("div", "item");
           row.appendChild(el("span", "who", a.name));
-          row.appendChild(el("span", "", (a.customAgent !== "default" ? a.customAgent + " · " : "") + a.status + " · " + a.steps + " steps · " + a.task));
+          row.appendChild(el("span", "", (a.customAgent !== "default" ? a.customAgent + " · " : "") + a.status + " · " + count(a.steps, "step") + " · " + a.task));
           row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
           if (a.status === "running" || a.status === "waiting") row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
           return row;

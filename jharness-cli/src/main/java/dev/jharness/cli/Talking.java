@@ -34,7 +34,7 @@ final class Talking {
         Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
         String task = a.task().strip().replaceAll("\\s+", " ");
         boolean keys = !tui.terminal.getType().startsWith("dumb");
-        tui.out.println("Following " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ", " + a.steps() + " steps so far)."
+        tui.out.println("Following " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ", " + EventPrinter.count(a.steps(), "step") + " so far)."
                 + (keys ? " Esc stops following; " + name + " keeps running." : ""));
         tui.out.flush();
         java.util.concurrent.CountDownLatch esc = new java.util.concurrent.CountDownLatch(1);

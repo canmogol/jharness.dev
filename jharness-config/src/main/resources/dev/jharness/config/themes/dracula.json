@@ -1,0 +1,20 @@
+{
+  "name": "dracula",
+  "title": "Dracula",
+  "kind": "dark",
+  "source": "Dracula, draculatheme.com/spec (MIT); card from Dracula for Visual Studio Code",
+  "colors": {
+    "background": "#282a36",
+    "text": "#f8f8f2",
+    "dim": "#6272a4",
+    "step": "#8be9fd",
+    "heading": "#bd93f9",
+    "code": "#f1fa8c",
+    "added": "#50fa7b",
+    "removed": "#ff5555",
+    "error": "#ff5555",
+    "warning": "#ffb86c",
+    "line": "#44475a",
+    "card": "#21222c"
+  }
+}

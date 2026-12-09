@@ -12,6 +12,11 @@ final class EventPrinter {
         this.tui = tui;
     }
 
+    /** Spec 123 (release test F-10): {@code 1 line}, {@code 2 lines}. */
+    static String count(int n, String noun) {
+        return n + " " + noun + (n == 1 ? "" : "s");
+    }
+
     /** Called only by {@link Tui#onEvent}, which holds the Tui's lock, as before the split. */
     void onEvent(Event e) {
         StatusLine sl = tui.screen.statusLine;
@@ -85,7 +90,7 @@ final class EventPrinter {
                         tui.out.println();
                     }
                     String stop = e.body().get("stopReason").asText();
-                    String text = "▸ " + who + stop + " after " + e.body().get("steps").asInt() + " steps";
+                    String text = "▸ " + who + stop + " after " + count(e.body().get("steps").asInt(), "step");
                     tui.raw.println(stop.equals("done") ? tui.styler.step(text) : tui.styler.error(text));
                 }
             }
@@ -118,7 +123,7 @@ final class EventPrinter {
             case "loop.code" -> {
                 if (steps) {
                     tui.out.println();
-                    tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + e.body().get("lines").asInt() + " lines"));
+                    tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + count(e.body().get("lines").asInt(), "line")));
                 }
             }
             case "folder.deleted" -> tui.raw.println(tui.styler.step(TerminalSafe.escape("▸ " + who + "deleted folder " + e.body().get("path").asText()
@@ -144,7 +149,8 @@ final class EventPrinter {
                 // Spec 113: at none the step and its code don't show, so neither does its error; the agent reads it.
                 if (steps && e.body().has("error")) {
                     int line = e.body().path("line").asInt(0);
-                    tui.raw.println(tui.styler.error("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()));
+                    // Spec 123 (F-07): wrapped at word boundaries for the window.
+                    tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()))));
                 }
             }
             case "process.started" -> {
@@ -268,6 +274,11 @@ final class EventPrinter {
      * body dim; each part is escaped, so the line goes out raw. Without, the plain line, which the caller escapes.
      */
     static String eventLine(Event e, boolean color) {
+        return eventLine(e, color ? Styler.Codes.DEFAULT : null);
+    }
+
+    /** Spec 121: the event line in a theme's colors ({@code codes}), or plain when {@code codes} is null. */
+    static String eventLine(Event e, Styler.Codes codes) {
         com.fasterxml.jackson.databind.JsonNode body = e.body();
         if (e.type().equals("model.completed") && body.has("thinking")) {
             var b = ((com.fasterxml.jackson.databind.node.ObjectNode) body).deepCopy();
@@ -275,18 +286,22 @@ final class EventPrinter {
             b.remove("thinkingCut");
             body = b;
         }
-        if (!color) {
+        return eventLine(e, body, codes);
+    }
+
+    private static String eventLine(Event e, com.fasterxml.jackson.databind.JsonNode body, Styler.Codes c) {
+        if (c == null) {
             return "· [" + e.agent() + "] " + e.type() + " " + body;
         }
         String reset = "\u001b[0m";
         String type = TerminalSafe.escape(e.type());
-        return "\u001b[2m·" + reset + " \u001b[36m[" + TerminalSafe.escape(e.agent()) + "]" + reset + " "
-                + (LogFormat.failed(e.type(), e.body()) ? "\u001b[31m" + type + reset : type) + " \u001b[2m" + TerminalSafe.escape(body.toString()) + reset;
+        return c.dim() + "·" + reset + " " + c.step() + "[" + TerminalSafe.escape(e.agent()) + "]" + reset + " "
+                + (LogFormat.failed(e.type(), e.body()) ? c.error() + type + reset : type) + " " + c.dim() + TerminalSafe.escape(body.toString()) + reset;
     }
 
     /** Spec 073: an event line for {@code /events all}, colored when the terminal has color. */
     private String shownEventLine(Event e) {
-        return tui.styler.color() ? eventLine(e, true) : tui.styler.dim(eventLine(e));
+        return tui.styler.color() ? eventLine(e, tui.styler.codes()) : tui.styler.dim(eventLine(e));
     }
 
     /** Streamed chunks of a reply or of thinking (spec 068): never an event line. */
@@ -339,7 +354,7 @@ final class EventPrinter {
             }
             case "subagent.completed" -> {
                 String stop = e.body().get("stopReason").asText();
-                String t = "▸ " + who + stop + " after " + e.body().get("steps").asInt() + " steps (/agents " + e.agent() + " shows its events)";
+                String t = "▸ " + who + stop + " after " + count(e.body().get("steps").asInt(), "step") + " (/agents " + e.agent() + " shows its events)";
                 String head = stop.equals("done") ? tui.styler.step(t) : tui.styler.error(t);
                 yield tui.router.userStarted.remove(e.agent()) ? head + "\n" + tui.router.userReply(e.agent()) : head;
             }

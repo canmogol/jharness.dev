@@ -86,6 +86,37 @@ class WaitingLineTest {
         assertTrue(line.active());
     }
 
+    /**
+     * Spec 123 (release test F-02): a held question let go to the terminal ("asked") is asked there next, so the line stays
+     * hidden while the terminal asks it, and comes back, counting from then, once it was answered.
+     */
+    @Test
+    void aQuestionAskedInTheTerminalHidesItUntilAnswered() {
+        on("sandbox.run_started");
+        on("question.waiting");
+        assertFalse(line.onEvent(event("main", "question.wait_ended", Json.object().put("outcome", "asked"))),
+                "the terminal asks it next");
+        assertFalse(line.active());
+        line.asking(true);
+        now += 9_000;
+        assertFalse(line.active(), "the user is the one waited for");
+        assertNull(line.render("sonnet", 0, true, 80));
+        line.asking(false);
+        assertEquals("⠋ sonnet is running code · 0s · Esc stops", line.render("sonnet", 0, true, 80), "counting again from the answer");
+    }
+
+    /** Spec 123 (F-02): a question asked at once (not held first), as on the main chat during a turn, hides it too. */
+    @Test
+    void aQuestionAskedAtOnceHidesIt() {
+        on("sandbox.run_started");
+        line.asking(true);
+        assertNull(line.render("sonnet", 0, true, 80));
+        line.onEvent(event("main", "process.started", Json.object().put("executable", "git")));
+        assertNull(line.render("sonnet", 0, true, 80), "nothing shows while the question waits");
+        line.asking(false);
+        assertTrue(line.active());
+    }
+
     @Test
     void theTurnEndingHidesIt() {
         on("model.request");

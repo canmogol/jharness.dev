@@ -1,0 +1,20 @@
+{
+  "name": "catppuccin-mocha",
+  "title": "Catppuccin Mocha",
+  "kind": "dark",
+  "source": "Catppuccin, github.com/catppuccin/palette (MIT)",
+  "colors": {
+    "background": "#1e1e2e",
+    "text": "#cdd6f4",
+    "dim": "#9399b2",
+    "step": "#94e2d5",
+    "heading": "#89b4fa",
+    "code": "#f9e2af",
+    "added": "#a6e3a1",
+    "removed": "#f38ba8",
+    "error": "#f38ba8",
+    "warning": "#fab387",
+    "line": "#313244",
+    "card": "#181825"
+  }
+}

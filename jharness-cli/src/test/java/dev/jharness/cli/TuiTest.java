@@ -90,7 +90,8 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("Writing it."), sc);
-        assertTrue(sc.contains("▸ step 1: running 1 lines"), sc);
+        assertTrue(sc.contains("▸ step 1: running 1 line"), sc);
+        assertFalse(sc.contains("running 1 lines"), sc);
         assertTrue(sc.contains("Allow writeFile: write a.txt"), sc);
         assertTrue(sc.contains("Please answer y, a or n."), sc);
         assertTrue(sc.contains("▸ step 1: ok"), sc);
@@ -161,10 +162,10 @@ class TuiTest {
     @Test
     void ctrlCAtAnEmptyPromptSaysHowToQuit() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-ctrlc"));
-        // A tty's line discipline: ISIG on, so Ctrl-C (VINTR) is an interrupt, not a character.
+        // Spec 123 (F-05): as JLine 4 reads a system terminal: raw mode with ISIG off, so Ctrl-C (VINTR) reaches the
+        // prompt as a character (its INT signal is ignored while the prompt reads).
         var tty = new org.jline.terminal.Attributes();
         tty.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-        tty.setLocalFlag(org.jline.terminal.Attributes.LocalFlag.ISIG, true);
         tty.setControlChar(org.jline.terminal.Attributes.ControlChar.VINTR, 3);
         Tui[] h = new Tui[1];
         java.util.function.BooleanSupplier atPrompt = Keys.pause(300);
@@ -182,6 +183,42 @@ class TuiTest {
         keys.check();
         String sc = screen();
         assertEquals(1, sc.split("Ctrl-D or /exit quits", -1).length - 1, "once, for the empty prompt only: " + sc);
+    }
+
+    /**
+     * Spec 123 (release test F-05): JLine 4's system terminal reads in raw mode with ISIG off, and for Ctrl-C both raises
+     * INT (its software signals) and passes the character on. The read took both: the typed line ended twice, the second
+     * time empty, which printed the quit hint. Now the character alone ends the read, once. The dropped line is marked
+     * with ^C, as in a shell, so it doesn't look like a sent message.
+     */
+    @Test
+    void ctrlCOnATypedLineEndsItOnceAndMarksIt() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-ctrlc2"));
+        Tui[] h = new Tui[1];
+        java.util.function.BooleanSupplier ready = () -> h[0] != null && h[0].reading();
+        // What the system terminal does for Ctrl-C: the INT signal and the character. When the signal ended the read
+        // first, the character then ended the next one, empty, which is when the quit hint showed.
+        java.util.function.BooleanSupplier signal = () -> {
+            h[0].terminal.raise(Terminal.Signal.INT);
+            return true;
+        };
+        Keys keys = new Keys(Keys.pause(300), ready, "draft words", Keys.pause(200), signal, Keys.pause(500), "\u0003", Keys.pause(500), ready,
+                "/exit\r");
+        var tty = new org.jline.terminal.Attributes();
+        tty.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
+        tty.setControlChar(org.jline.terminal.Attributes.ControlChar.VINTR, 3);
+        Tui tui = new Tui(new ExternalTerminal(null, "test", "xterm-256color", keys, screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL,
+                false, tty, org.jline.terminal.Size.of(200, 50)), null);
+        h[0] = tui;
+        try (Session session = Session.open(tmp.resolve("home-ctrlc2"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+        }
+        keys.check();
+        String sc = screen();
+        assertFalse(sc.contains("Ctrl-D or /exit quits"), "one Ctrl-C on a typed line clears it, nothing more: " + sc);
+        String shown = sc.replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>])", "");
+        assertTrue(shown.contains("> draft words ^C"), "the dropped line is marked: " + shown);
     }
 
     private Session replaySession(Path home, Path ws, String settingsJson, Tui tui, String... replies) throws Exception {
@@ -220,7 +257,8 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] started as reviewer: Find the bug"), sc);
         assertTrue(sc.contains("▸ [sub-1] step 1: running 2 lines"), sc);
-        assertTrue(sc.contains("▸ [sub-1] done after 1 steps"), sc);
+        assertTrue(sc.contains("▸ [sub-1] done after 1 step"), sc);
+        assertFalse(sc.contains("after 1 steps"), sc);
     }
 
     /** Spec 080, AC-06: a follow-up for a subagent says so, in the foreground and in the background. */
@@ -260,7 +298,7 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-2] started in the background: Scan"), sc);
         assertFalse(sc.contains("running 2 lines"), sc);
-        assertTrue(sc.contains("▸ [sub-2] stopped after 1 steps (/agents sub-2 shows its events)"), sc);
+        assertTrue(sc.contains("▸ [sub-2] stopped after 1 step (/agents sub-2 shows its events)"), sc);
     }
 
     /**
@@ -384,12 +422,13 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("No subagent sub-9 in this session. Running: sub-1."), sc);
-        int follow = sc.indexOf("Following sub-1 (count to two, 1 steps so far).");
+        int follow = sc.indexOf("Following sub-1 (count to two, 1 step so far).");
         assertTrue(follow > 0, sc);
         String watched = sc.substring(follow);
         assertTrue(watched.contains("▸ [sub-1] step 1: ok"), watched);
         assertTrue(watched.contains("Sub says hi.\nAll done."), "its reply streams like the main loop's: " + watched);
-        assertTrue(watched.contains("▸ [sub-1] done after 1 steps"), watched);
+        assertTrue(watched.contains("▸ [sub-1] done after 1 step"), sc);
+        assertFalse(sc.contains("after 1 steps"), watched);
         assertTrue(watched.contains("sub-1 has ended; /agents sub-1 shows its events."), watched);
         assertTrue(watched.contains("sub-1 isn't running; /agents sub-1 shows its events."), watched);
         assertFalse(sc.substring(0, follow).contains("Sub says hi."), "not shown before /follow");
@@ -1083,12 +1122,51 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/mount", "/network", "/processes", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
+                "/mode", "/model", "/mount", "/network", "/processes", "/rewind", "/stop", "/switch",
+                "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
         assertTrue(Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view") && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"), Tui.HELP);
         assertEquals("list model profiles", Tui.COMMANDS.get("/model"));
         assertEquals("quit (also /quit, /q, or Ctrl-D)", Tui.COMMANDS.get("/exit"));
+    }
+
+    /** Spec 121 AC-04, AC-07, AC-10: /theme lists, switches, saves, logs ui.theme; a broken theme falls back with a notice. */
+    @Test
+    void themeCommand() throws Exception {
+        Path home = tmp.resolve("home121");
+        Path ws = Files.createDirectories(tmp.resolve("ws121"));
+        Path themes = Files.createDirectories(home.resolve(".jharness/themes"));
+        Files.writeString(themes.resolve("mine.json"), "{\"name\": \"mine\", \"kind\": \"dark\", \"colors\": {\"text\": \"#eeeeee\"}}");
+        Files.writeString(themes.resolve("faint.json"), "{\"name\": \"faint\", \"kind\": \"light\", \"colors\": {\"background\": \"#ffffff\", \"text\": \"#cccccc\"}}");
+        Files.writeString(themes.resolve("broken.json"), "{\"name\": \"broken\", \"kind\": \"dark\", \"colors\": {\"text\": \"red\"}}");
+        Settings st = Settings.parse("{\"ui\": {\"theme\": \"broken\"}}", "t");
+        Tui tui = new Tui(terminal("/theme\n/theme nope\n/theme mine\n/theme faint\n/theme catppuccin-latte\n/exit\n"), null);
+        Path log;
+        try (Session session = Session.open(home, ws, st, Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            log = session.logPath();
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Theme broken is unavailable, so the default is used: ") && sc.contains("colors.text must be a color"), sc);
+        assertTrue(sc.contains("* default") && sc.contains("dracula            built-in dark") && sc.contains("mine               yours    dark"), sc);
+        assertTrue(sc.contains("faint              yours    light · text 1.6:1 on its background, under WCAG AA's 4.5:1"), sc);
+        assertTrue(sc.contains("Can't use " + themes.resolve("broken.json")), sc);
+        assertTrue(sc.contains("Can't use theme nope: no theme nope"), sc);
+        assertTrue(sc.contains("Theme: mine (dark), saved in ~/.jharness/settings.json. The terminal keeps its own background: use a dark one."), sc);
+        assertTrue(sc.contains("Theme: catppuccin-latte (light), saved in"), sc);
+        assertTrue(sc.contains("Colors are off"), "a dumb terminal: " + sc);
+        assertEquals("catppuccin-latte", Settings.load(home).ui().theme());
+        var events = dev.jharness.events.SessionLog.read(log);
+        var started = events.stream().filter(e -> e.get("type").asText().equals("session.started")).findFirst().orElseThrow();
+        assertEquals("default", started.get("theme").asText());
+        assertFalse(started.has("themeColors"));
+        var changes = events.stream().filter(e -> e.get("type").asText().equals("ui.theme")).toList();
+        assertEquals(List.of("mine", "faint", "catppuccin-latte"), changes.stream().map(e -> e.get("theme").asText()).toList());
+        assertEquals("default", changes.getFirst().get("before").asText());
+        assertEquals("#eeeeee", changes.getFirst().get("colors").get("text").asText());
+        assertEquals("#eff1f5", changes.getLast().get("colors").get("background").asText());
     }
 
     /** Spec 039 AC-02, AC-05: /context shows the count and threshold; /compact summarizes between turns. */
@@ -1580,5 +1658,87 @@ class TuiTest {
                 + "                  chat"), at100);
         assertEquals(Tui.HELP, Tui.wrapHelp(Tui.HELP, 0), "a dumb terminal gets it as it is");
         assertEquals(Tui.HELP, Tui.wrapHelp(Tui.HELP, 400));
+    }
+
+    /** Spec 123 (release test F-07): prose wraps at word boundaries, keeps its indent, and leaves a long word whole. */
+    @Test
+    void wrapTextKeepsWordsWhole() {
+        String text = "Trusting it lets its .jharness/settings.json loosen JHarness rules (permission mode, sandbox limits, mounts, models).";
+        for (int cols : new int[] {30, 50, 60, 100}) {
+            String wrapped = Tui.wrapText(text, cols);
+            wrapped.lines().forEach(l -> assertTrue(l.length() <= cols - 1, cols + " columns: " + l));
+            assertEquals(java.util.Arrays.asList(text.split(" ")), java.util.Arrays.asList(wrapped.split("[ \n]")), "the same words at " + cols);
+        }
+        assertEquals("  line 3: a b\n  c d", Tui.wrapText("  line 3: a b c d", 14), "a continuation keeps the indent");
+        String path = "/home/someone/" + "x".repeat(80) + "/s.jsonl";
+        assertEquals("Session log:\n" + path, Tui.wrapText("Session log: " + path, 60), "a path stays whole");
+        assertEquals(text, Tui.wrapText(text, 0), "a dumb terminal gets it as it is");
+    }
+
+    /** Spec 123 (F-07): the trust question at 100 columns, as in the finding, breaks between words. */
+    @Test
+    void theTrustQuestionWrapsForTheWindow() throws Exception {
+        Terminal t = xterm("n\r");
+        t.setSize(org.jline.terminal.Size.of(100, 30));
+        Tui tui = new Tui(t, null);
+        assertFalse(tui.askTrust(tmp));
+        String sc = screen();
+        // One column is kept free, so the line never reaches the last column (where the terminal cut "mo" / "unts").
+        assertTrue(sc.contains("loosen JHarness rules (permission mode, sandbox\nlimits, mounts, models)."), sc);
+    }
+
+    /** Spec 123 (F-07): a start-up error after the trust question wraps too, as the TUI's terminal has a width. */
+    @Test
+    void aStartUpErrorWrapsForTheWindow() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Terminal t = xterm("n\r");
+        t.setSize(org.jline.terminal.Size.of(100, 30));
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Main m = new Main();
+        m.out = new java.io.PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8);
+        m.err = new java.io.PrintStream(err, true, StandardCharsets.UTF_8);
+        m.terminal = t;
+        assertEquals(2, Main.run(m, "--home", home.toString(), "--cwd", ws.toString()));
+        String e = err.toString(StandardCharsets.UTF_8);
+        assertTrue(e.contains("jharness: no model selected"), e);
+        e.lines().forEach(l -> assertTrue(l.length() <= 99, "longer than the window: " + l));
+        assertTrue(e.contains("profiles are\ndefined in"), "cut between words, not in one: " + e);
+    }
+
+    /**
+     * Spec 123 (release test F-04): closing the window ends the prompt's input, and clearing the status area then fails:
+     * the terminal is closed, or writing to it gives an I/O error. That is a normal end, not a crash.
+     */
+    @Test
+    void stoppingTheStatusAfterTheTerminalWentAwayIsQuiet() throws Exception {
+        boolean[] broken = {false};
+        java.io.OutputStream tty = new java.io.OutputStream() {
+            @Override
+            public void write(int b) throws java.io.IOException {
+                if (broken[0]) {
+                    throw new java.io.IOException("Input/output error");
+                }
+            }
+        };
+        var raw = new org.jline.terminal.Attributes();
+        Terminal t = new ExternalTerminal(null, "test", "xterm-256color", new ByteArrayInputStream(new byte[0]), tty, StandardCharsets.UTF_8,
+                Terminal.SignalHandler.SIG_DFL, false, raw, org.jline.terminal.Size.of(80, 24));
+        Tui tui = new Tui(t, null);
+        tui.screen.status = org.jline.utils.Status.getStatus(t);
+        tui.screen.status.update(List.of(new org.jline.utils.AttributedString("status")));
+        broken[0] = true;
+        assertDoesNotThrow(tui.screen::stopStatus, "an I/O error");
+        assertNull(tui.screen.status);
+        Terminal closed = xterm("");
+        Tui other = new Tui(closed, null);
+        other.screen.status = org.jline.utils.Status.getStatus(closed);
+        other.screen.status.update(List.of(new org.jline.utils.AttributedString("status")));
+        closed.close();
+        assertDoesNotThrow(other.screen::stopStatus, "a closed terminal");
+        assertTrue(Tui.terminalGone(new java.io.IOError(new java.io.IOException("Input/output error"))));
+        assertTrue(Tui.terminalGone(new IllegalStateException("Terminal has been closed")));
+        assertFalse(Tui.terminalGone(new java.io.IOError(new java.io.InterruptedIOException())), "an interrupted read");
+        assertFalse(Tui.terminalGone(new IllegalStateException("something else")), "a real failure is still reported");
     }
 }

@@ -1,7 +1,6 @@
 package dev.jharness.cli;
 
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.util.List;
 import org.jline.terminal.Attributes;
 import org.jline.terminal.Terminal;
@@ -28,8 +27,12 @@ final class TuiScreen {
             return;
         }
         tui.out.flush();
-        if (tui.terminal.puts(org.jline.utils.InfoCmp.Capability.clear_screen)) {
+        boolean[] cleared = {false};
+        tui.toTerminal(() -> {
+            cleared[0] = tui.terminal.puts(org.jline.utils.InfoCmp.Capability.clear_screen);
             tui.terminal.flush();
+        });
+        if (cleared[0]) {
             StatusLine sl = statusLine;
             if (sl != null) {
                 sl.refreshNow();
@@ -49,6 +52,9 @@ final class TuiScreen {
     private final Object rowsLock = new Object();
     private long frame;
     private boolean waitingShown;
+    /** The window's rows at the last resize, and whether the last resize made it taller (spec 123). */
+    private int statusRows;
+    private volatile boolean taller;
 
     /** A status script's load failure, printed with the other start-up lines. */
     String statusProblem;
@@ -70,6 +76,7 @@ final class TuiScreen {
             statusProblem = TerminalSafe.escape("Status line script not used: " + why + "; showing the default line");
         }
         status = Status.getStatus(tui.terminal);
+        statusRows = tui.terminal.getSize().getRows();
         tui.reader.getWidgets().put("jharness-status", () -> {
             status.update(statusLines);
             if (tui.reader instanceof TuiReader r) {
@@ -85,7 +92,17 @@ final class TuiScreen {
             keepRoomForStatus();
             synchronized (tui) {
                 if (status != null) {
-                    status.resize(tui.terminal.getSize());
+                    tui.toTerminal(() -> {
+                        org.jline.terminal.Size now = tui.terminal.getSize();
+                        if (taller) {
+                            // Spec 123 (F-01): a taller window during a turn. The status resize then clears only its new
+                            // rows; the old ones, which the terminal may have moved down, are below the cursor, where output
+                            // goes next.
+                            TuiReader.forgetOldStatusRows(tui.terminal, status);
+                            tui.terminal.writer().print("\u001b[J");
+                        }
+                        status.resize(now);
+                    });
                 }
             }
             StatusLine l = statusLine;
@@ -122,8 +139,9 @@ final class TuiScreen {
                 waitingShown = on;
                 paintRows();
             }
-        } catch (RuntimeException e) {
-            // A frame that can't draw is skipped; the next one tries again.
+        } catch (RuntimeException | java.io.IOError e) {
+            // A frame that can't draw is skipped; the next one tries again. Spec 123 (F-04): an I/O error when the window
+            // was closed, too.
         }
     }
 
@@ -137,9 +155,11 @@ final class TuiScreen {
         if (status == null) {
             return;
         }
-        PrintWriter w = tui.terminal.writer();
-        w.print("\u001b7\u001b[r\u001b8");
-        w.flush();
+        int rows = tui.terminal.getSize().getRows();
+        taller = statusRows > 0 && rows > statusRows;
+        statusRows = rows;
+        tui.direct.print("\u001b7\u001b[r\u001b8");
+        tui.direct.flush();
     }
 
     /**
@@ -172,10 +192,9 @@ final class TuiScreen {
             int target = rows - 3;
             int down = target - row;
             if (down > 0) {
-                PrintWriter w = tui.terminal.writer();
                 // The banner ended its line, so the cursor is at the start of one.
-                w.print("\n".repeat(down));
-                w.flush();
+                tui.direct.print("\n".repeat(down));
+                tui.direct.flush();
             }
         } catch (RuntimeException | IOException e) {
             // A terminal that can't say where the cursor is keeps the prompt where it is.
@@ -195,9 +214,8 @@ final class TuiScreen {
      * @return the 0-based row, or -1 without an answer
      */
     private int cursorRow(StringBuilder typed) throws IOException {
-        PrintWriter w = tui.terminal.writer();
-        w.print("\u001b[6n");
-        w.flush();
+        tui.direct.print("\u001b[6n");
+        tui.direct.flush();
         var in = tui.terminal.reader();
         long end = System.nanoTime() + 200_000_000L;
         StringBuilder seq = new StringBuilder();
@@ -257,7 +275,7 @@ final class TuiScreen {
             if (tui.styler.color()) {
                 int sp = r.indexOf(' ');
                 lines.add(new org.jline.utils.AttributedStringBuilder()
-                        .styled(AttributedStyle.DEFAULT.foreground(AttributedStyle.RED).bold(), r.substring(0, sp))
+                        .styled(tui.styler.rowStyle("error", AttributedStyle.DEFAULT.foreground(AttributedStyle.RED)).bold(), r.substring(0, sp))
                         .append(r.substring(sp)).toAttributedString());
             } else {
                 lines.add(new AttributedString(r));
@@ -273,7 +291,7 @@ final class TuiScreen {
                 // The spinner in cyan, the words in the normal color: easier to see than the faint status line.
                 int sp = r.indexOf(' ');
                 lines.add(new org.jline.utils.AttributedStringBuilder()
-                        .styled(AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN).bold(), r.substring(0, sp))
+                        .styled(tui.styler.rowStyle("step", AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN)).bold(), r.substring(0, sp))
                         .append(r.substring(sp)).toAttributedString());
             } else {
                 lines.add(new AttributedString(r));
@@ -283,11 +301,11 @@ final class TuiScreen {
         if (row != null) {
             // Spec 068: the waiting questions, in the warning color, above the status line.
             String r = TerminalSafe.escape(row);
-            lines.add(tui.styler.color() ? new AttributedString(r, AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
+            lines.add(tui.styler.color() ? new AttributedString(r, tui.styler.rowStyle("warning", AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW)).bold())
                     : new AttributedString(r));
         }
         if (!text.isEmpty()) {
-            lines.add(tui.styler.color() ? new AttributedString(text, AttributedStyle.DEFAULT.faint()) : new AttributedString(text));
+            lines.add(tui.styler.color() ? new AttributedString(text, tui.styler.rowStyle("dim", AttributedStyle.DEFAULT.faint())) : new AttributedString(text));
         }
         statusLines = List.copyOf(lines);
         if (tui.reader.isReading()) {
@@ -298,10 +316,25 @@ final class TuiScreen {
                 // The prompt just ended; draw it the other way.
             }
         }
+        // The TUI's lock, then JLine's (the order the TUI's own output takes): a prompt can't start while the rows are drawn.
         synchronized (tui) {
-            if (status != null) {
+            if (status == null) {
+                return;
+            }
+            Runnable draw = () -> {
                 status.update(statusLines);
                 tui.terminal.flush();
+            };
+            if (!(tui.reader instanceof TuiReader r)) {
+                draw.run();
+            } else if (!r.whenNotReading(draw)) {
+                // The prompt started meanwhile: draw through it.
+                try {
+                    tui.reader.callWidget("jharness-status");
+                } catch (IllegalStateException e) {
+                    // ... and ended again: drawn now, under the lock.
+                    r.whenNotReading(draw);
+                }
             }
         }
     }
@@ -334,7 +367,8 @@ final class TuiScreen {
 
     /** A line above the prompt, from another thread. */
     private void notice(String text) {
-        String line = tui.styler.error(TerminalSafe.escape(text));
+        // Spec 123 (F-07): wrapped at word boundaries, as the dictation notices are long.
+        String line = tui.styler.error(tui.wrap(TerminalSafe.escape(text)));
         if (tui.reader.isReading()) {
             tui.reader.printAbove(line);
         } else {
@@ -364,12 +398,23 @@ final class TuiScreen {
             l.close();
         }
         synchronized (tui) {
-            if (status != null) {
-                // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
-                status.update(java.util.Collections.emptyList());
-                status.close();
-                status = null;
-                tui.terminal.flush();
+            Status s = status;
+            status = null;
+            if (s != null) {
+                try {
+                    // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
+                    tui.toTerminal(() -> {
+                        s.update(java.util.Collections.emptyList());
+                        s.close();
+                        tui.terminal.flush();
+                    });
+                } catch (java.io.IOError | IllegalStateException e) {
+                    if (!Tui.terminalGone(e)) {
+                        throw e;
+                    }
+                    // Spec 123 (release test F-04): the window was closed, which ended the prompt's input; there is no
+                    // screen left to clean, and closing a window is a normal way to leave, not a crash.
+                }
             }
         }
     }

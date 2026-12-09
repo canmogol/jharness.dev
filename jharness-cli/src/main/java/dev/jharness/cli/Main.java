@@ -104,6 +104,12 @@ public final class Main implements Callable<Integer> {
     /** Tests only: runs once the session is open, before the first turn. */
     java.util.function.Consumer<Session> afterOpen;
 
+    /**
+     * Spec 123 (release test F-07): the terminal's width once the interactive TUI started, so its start-up errors wrap at
+     * word boundaries; 0 (no wrapping) for {@code -p} and the subcommands, whose output may go to a file.
+     */
+    private int errColumns;
+
     private volatile Session current;
     private volatile Path homeDir;
     /** The running command, for crashes on other threads. */
@@ -269,11 +275,11 @@ public final class Main implements Callable<Integer> {
             }
             return interactive(h, ws, trust);
         } catch (ConfigException e) {
-            err.println("jharness: " + e.getMessage());
+            err.println(Tui.wrapText("jharness: " + e.getMessage(), errColumns));
             startFailed(e.getMessage());
             return 2;
         } catch (IOException | java.io.UncheckedIOException e) {
-            err.println("jharness: " + e.getMessage());
+            err.println(Tui.wrapText("jharness: " + e.getMessage(), errColumns));
             startFailed(e.getMessage());
             if (debug) {
                 e.printStackTrace(err);
@@ -530,6 +536,7 @@ public final class Main implements Callable<Integer> {
         // Spec 103, AC-10: output goes through a buffer, so a terminal that stops reading never stalls the agent.
         Terminal t = terminal != null ? terminal : BufferedTerminal.system();
         try {
+            errColumns = t.getType().startsWith("dumb") ? 0 : t.getColumns();
             Tui tui = new Tui(t, h.resolve(".jharness").resolve("history"));
             var saved = trust.trusted(ws);
             Map<String, String> hashes = ToolDefinitions.projectHashes(ws);
