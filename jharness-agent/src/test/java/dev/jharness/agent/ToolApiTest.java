@@ -64,9 +64,13 @@ class ToolApiTest {
         assertEquals("[]", Json.write(gitv.get("operations").get("version")));
         String system = replay.requests().getFirst().system();
         assertTrue(system.contains("# Tools") && system.contains("api.tool(name, {op, ...fields})"), system);
-        assertTrue(system.contains("- maven") && system.contains("package (module, skipTests, profiles, threads)"), system);
-        assertTrue(system.contains("- gitv: git's version [defined by the project]"), system);
-        assertTrue(system.contains("tests (string): Test selectors"), system);
+        boolean mvn = java.util.stream.StreamSupport.stream(list.spliterator(), false)
+                .anyMatch(t -> t.get("name").asText().equals("maven") && t.get("available").asBoolean());
+        // Spec 118: a tool whose program isn't installed here gets one line; an installed one its operations.
+        assertTrue(mvn ? system.contains("- maven") && system.contains("package (module, skipTests, profiles, threads)")
+                : system.contains("- maven (not available: mvn was not found on PATH outside the workspace)\n\n"), system);
+        assertTrue(system.contains("- gitv: git's version [defined by the project]\n  operations: version"), system);
+        assertTrue(!mvn || system.contains("tests (string): Test selectors"), system);
         JsonNode loaded = events.stream().filter(e -> e.get("type").asText().equals("tools.loaded")).findFirst().orElseThrow();
         assertTrue(loaded.get("projectTools").asBoolean());
     }
