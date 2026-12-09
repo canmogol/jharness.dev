@@ -119,6 +119,7 @@ Plain rules run before the model whenever the reviewer is on (`RuleChecks`, D-11
 | `manifest` | `package.json`, `pom.xml`, `build.gradle`, `Makefile`, `pyproject.toml`, `Cargo.toml` and the like | The name, or dependency, version, upgrade, bump, script, build, plugin, package, install and the like |
 | `test-delete` | Deleting a test file or test folder | The file's name, or a delete word (delete, remove, drop, clean, prune) with "test" or "tests" |
 | `push` | Any `git push` | Push, publish, upload, ship, release, deploy, PR or "pull request"; and for a remote other than `origin`, its name |
+| `pr` | Opening a pull request (`api.git({op: "pr"})`, spec 114); it asks even in `auto` | PR, PRs or "pull request" |
 | `mcp` | An MCP tool whose name holds merge, delete, remove, close, drop, destroy, purge, publish, deploy, release, transfer, archive, revoke, reset, force, terminate, kill, approve, push or lock | That verb in any form (merge, merged, merging) |
 
 ### On spec 076's cases
