@@ -5,7 +5,8 @@
   // the control token, as its address has none.
   const token = new URL(document.getElementById("js").src).searchParams.get("t") || "";
   const log = document.getElementById("log");
-  const meta = document.getElementById("meta");
+  const where = document.getElementById("where");
+  const statusLine = document.getElementById("statusLine");
   const status = document.getElementById("status");
   const agentSel = document.getElementById("agent");
   const showThinking = document.getElementById("thinking");
@@ -117,6 +118,42 @@
     atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 40;
   });
 
+  // Spec 115: the menu on the left opens and closes; a wide window remembers it, a narrow one opens it over the page.
+  const menuBtn = document.getElementById("menuBtn");
+  const narrow = window.matchMedia("(max-width: 860px)");
+  const stored = key => { try { return window.localStorage.getItem(key); } catch (e) { return null; } };
+  const store = (key, v) => { try { window.localStorage.setItem(key, v); } catch (e) { /* private windows may refuse */ } };
+  function menuOpen() {
+    return narrow.matches ? document.body.classList.contains("menu-open") : !document.body.classList.contains("menu-closed");
+  }
+  function syncMenu() { menuBtn.ariaExpanded = String(menuOpen()); }
+  if (stored("jharness.menu") === "closed") document.body.classList.add("menu-closed");
+  menuBtn.addEventListener("click", () => {
+    if (narrow.matches) {
+      document.body.classList.toggle("menu-open");
+    } else {
+      document.body.classList.toggle("menu-closed");
+      store("jharness.menu", document.body.classList.contains("menu-closed") ? "closed" : "open");
+    }
+    syncMenu();
+  });
+  narrow.addEventListener("change", () => { document.body.classList.remove("menu-open"); syncMenu(); });
+  syncMenu();
+  // The menu and the conversation start under the header, whose height follows the window's width.
+  const header = document.querySelector("header");
+  const headerHeight = () => document.documentElement.style.setProperty("--header", header.offsetHeight + "px");
+  if (window.ResizeObserver) new ResizeObserver(headerHeight).observe(header);
+  headerHeight();
+
+  // Spec 115: the header's status. A watch link builds it from the events: the model (after /model too) and the turn.
+  // A control link shows the terminal's status items instead (control/state), so it follows the session exactly.
+  const watched = { model: "", turn: 0 };
+  let serverStatus = false;
+  function watchStatus() {
+    if (serverStatus) return;
+    statusLine.textContent = [watched.model, watched.turn > 0 ? "turn " + watched.turn : ""].filter(Boolean).join(" · ");
+  }
+
   function show(ev) {
     noteAgent(ev.agent);
     if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") {
@@ -126,12 +163,20 @@
     switch (ev.type) {
       case "session.started":
         document.getElementById("title").textContent = "JHarness session " + (ev.session || "");
-        meta.textContent = [ev.workspace, ev.provider + " " + ev.model, ev.trusted ? "trusted" : "not trusted", ev.offline ? "offline" : ""].filter(Boolean).join(" · ");
+        where.textContent = [ev.workspace, ev.trusted ? "trusted" : "not trusted", ev.offline ? "offline" : ""].filter(Boolean).join(" · ");
+        watched.model = ev.model || "";
+        watchStatus();
+        break;
+      case "session.model_changed":
+        watched.model = !ev.profile || ev.profile === ev.model ? ev.model : ev.profile + " (" + ev.model + ")";
+        watchStatus();
+        step(ev, "model: " + watched.model);
         break;
       case "session.resumed":
         step(ev, (ev.fork ? "forked from " : "resumed ") + ev.from + ": " + ev.turns + " turns, " + ev.messages + " messages");
         break;
       case "turn.started":
+        if ((ev.agent || "main") === "main") { watched.turn = ev.turn; watchStatus(); }
         replies.delete(ev.agent);
         add(ev, el("div", "prompt", ev.prompt));
         break;
@@ -225,7 +270,15 @@
     const busyEl = document.getElementById("busy");
     const ctlMsg = document.getElementById("ctlMsg");
     panel.classList.remove("hidden");
+    document.querySelectorAll(".ctl").forEach(e => e.classList.remove("hidden"));
     document.body.classList.add("with-control");
+    // Spec 115: the shortcut the page names is this computer's: ⌘+Enter on a Mac, Ctrl+Enter elsewhere (both work).
+    const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || "") || (navigator.userAgentData && navigator.userAgentData.platform === "macOS");
+    const keys = mac ? "⌘+Enter" : "Ctrl+Enter";
+    const hint = () => { message.placeholder = "Message " + (toSel.value === "main" || !toSel.value ? "the main agent" : toSel.value) + " (" + keys + " sends)"; };
+    sendBtn.title = "Send (" + keys + ")";
+    sendBtn.ariaLabel = "Send (" + keys + ")";
+    stopBtn.title = "Stop the turn (Esc in the terminal)";
     let shown = "";
 
     const say = (text, bad) => { ctlMsg.textContent = text || ""; ctlMsg.className = "status" + (bad ? " bad" : ""); };
@@ -268,6 +321,7 @@
         questions.replaceChildren(...st.questions.map(question));
       }
       stopBtn.disabled = !st.busy;
+      if (typeof st.status === "string") { serverStatus = true; statusLine.textContent = st.status; }
       busyEl.textContent = st.busy ? "working" + (st.queued ? ", " + st.queued + " queued" : "") : "idle";
       const modes = st.modes.includes(st.mode) ? st.modes : st.modes.concat([st.mode]);
       if (modeSel.options.length !== modes.length || modeSel.value !== st.mode) {
@@ -301,7 +355,7 @@
         const names = st.agents.filter(a => a.open && a.name !== st.talking).map(a => a.name);
         options(toSel, ["main"].concat(names));
         document.getElementById("toLabel").classList.toggle("hidden", !names.length);
-        message.placeholder = "Message " + (toSel.value === "main" ? "the main agent" : toSel.value) + " (Ctrl+Enter sends)";
+        hint();
       }
       if (changed("cmds", st.commands)) {
         options(document.getElementById("cmdName"), st.commands.map(c => c.name));
@@ -382,7 +436,8 @@
       }
     }
     modelSel.onchange = () => act("model", { name: modelSel.value });
-    toSel.onchange = () => { message.placeholder = "Message " + (toSel.value === "main" ? "the main agent" : toSel.value) + " (Ctrl+Enter sends)"; };
+    toSel.onchange = hint;
+    hint();
     const cmdOut = document.getElementById("cmdOut");
     document.getElementById("cmdBtn").onclick = () => {
       const args = document.getElementById("cmdArgs");

@@ -135,6 +135,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [ ] TUI: a thin line under each sent message sets it apart from the reply (D-146, spec 112)
 - [ ] git: create and switch branches, and open GitHub pull requests (D-148, spec 114)
 - [ ] macOS CI in its own run with a 5-minute queue limit on pull requests; merging after a local macOS run when no runner came (D-149, spec 116)
+- [ ] Browser view: a collapsible menu on the left, a full-width message box with Send and Stop inside, and a header with the current model and status (D-150, spec 115)
 - [x] GitHub releases with checksums, build attestations, Homebrew tap, install script; the first release follows the other v0.1 items (D-095, spec 062)
 - [x] Capabilities and commands overview in the README and the system prompt (D-096, spec 063)
 - [x] `/clear`: empty the conversation, keep the files and the session (D-097, spec 064)

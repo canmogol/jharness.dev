@@ -160,6 +160,7 @@ Last updated: 2026-12-08
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
 | D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes that ask; no merge, close or other hosts | Accepted |
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
+| D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 
 ---
@@ -2641,6 +2642,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("we already ran this on the [local Mac], so we don't have to wait for the macOS CI runner, and we can merge the PR"; "I agree"; "I think it should be 5 minutes"). Specifying 116-macos-ci-queue-limit. Amends D-117.
 
+## D-150 — The browser view's menu and header
+
+**Decision.** Spec 115.
+
+- **Menu.** A menu on the left holds the view filters (agent, thinking, every event) and, with the control link, the session's mode, model, Last diff, Undo turn, Compact and Clear, then the Agents, Todos, Commands and Processes panels. The ☰ button in the header opens and closes it; a wide window remembers the choice in the browser's local storage, and a narrow one (860 px or less) opens it over the page.
+- **Message box.** As wide as the conversation (980 px at most), with Send and Stop as icon buttons inside it. The hint names this computer's shortcut: ⌘+Enter on a Mac, Ctrl+Enter elsewhere (both work).
+- **Header.** The session, the folder, trusted or not, and the status. A watch link builds the status from events: the model (`session.started`, then `session.model_changed`, which also shows as a step) and the turn. A control link shows the terminal's status items from `control/state` (`status`): model, context, agent, mode, agents, cache, cost and turn, without the workspace and without a status script.
+
+**Why.** The page showed the model only from `session.started`, so after `/model` it named the old one ("the top bar shows … qwen3.5-9b-mlx … the jharness cli shows sonnet (claude-sonnet-5-5)"), and the user wanted the rest of the status line too. The controls filled a bottom bar under a narrow message box, and the hint said Ctrl+Enter on a Mac.
+
+**Rejected.** A status endpoint for the watch link (it would widen what a shared link reads; the events already carry the model and turn). The status script's line (it runs in the terminal's own environment; the browser gets the built-in items). Separate pages for the panels (more navigation for the same controls).
+
+**Source.** User, 2026-12-08 ("Let's create a menu on the left and move Agents, Todos, Commands, and Processes from the bottom bar. The menu can be collapsible …"; "The input field at the bottom can be the same size as the text above"; "The model is wrong"; "I'm on a Mac; Command + Enter sends"). Specifying 115-web-ui-menu. Follows D-130, D-131, D-132.
+
 ## D-151 — `/help` wraps for the window; a resize redraws the prompt cleanly
 
 **Decision.** Spec 117. `/help` and Tab on `/` print the help wrapped at word boundaries for the window's width, each continuation indented under its description. On a resize while the prompt reads, when the window's grid changed and the status area shows, the TUI erases from the prompt's row to the end of the screen just before JLine draws the prompt again; the status area's resize draws its rows again after. Before a resize the TUI still resets the scroll region (spec 058), but no longer sends a line feed.
@@ -2817,6 +2832,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
 | Q159 | How should the agent make branches and open pull requests? | A typed `switch` op, and a built-in `pr` op calling GitHub's API through the proxy; not `gh` or an MCP server | Asked to branch, commit, push and open a PR, the agent found no way to branch or open one | D-148 |
 | Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
+| Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 
 ---

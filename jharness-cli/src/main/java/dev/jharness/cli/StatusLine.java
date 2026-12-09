@@ -133,6 +133,19 @@ final class StatusLine implements AutoCloseable {
         }
     }
 
+    /**
+     * Spec 115: the built-in line with {@code items}, as plain text (not escaped for a terminal), for the browser's header.
+     * The status script, if any, is the terminal's only.
+     */
+    String plain(List<String> items) {
+        String mode = session.permissionMode();
+        synchronized (state) {
+            state.mode = mode;
+            state.plan = mode.equals("plan");
+        }
+        return state.line(items);
+    }
+
     /** The line: the script's, or the built-in one when there is no script or it failed. */
     String render() {
         String mode = session.permissionMode();
