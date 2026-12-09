@@ -47,14 +47,30 @@ final class TerminalPrompter implements Prompter {
         boolean go;
         boolean cancelled;
         boolean done;
-        /** Spec 097: the browser's answer, which the question takes without the terminal. */
-        Answer web;
+        /** Spec 097: the browser's answer, which the question takes without the terminal; spec 120: claimed once. */
+        Claim web;
 
         Ticket(Operation op, long id) {
             this.op = op;
             this.id = id;
         }
     }
+
+    /** Spec 120 (D-154): an answer and who gave it ({@code terminal}, {@code browser}); a question takes one, the first. */
+    record Claim(Answer answer, String by) {
+
+        String word() {
+            return answer == Answer.ONCE ? "yes" : answer == Answer.ALWAYS ? "always" : "no";
+        }
+    }
+
+    /** Spec 120: the claims of questions that ended, newest last, so a late answer is told who answered; guarded by {@code held}. */
+    private final java.util.LinkedHashMap<Long, Claim> answered = new java.util.LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<Long, Claim> e) {
+            return size() > 64;
+        }
+    };
 
     /** Spec 097: question numbers, so the browser names the one it answers. */
     private final java.util.concurrent.atomic.AtomicLong ids = new java.util.concurrent.atomic.AtomicLong();
@@ -76,7 +92,8 @@ final class TerminalPrompter implements Prompter {
     private Asking asking;
     /** Spec 097: held questions let go that wait for {@link #askNow} to ask them; the browser can still answer them. */
     private final java.util.List<Ticket> released = new java.util.ArrayList<>();
-    private volatile Answer webAnswer;
+    /** Spec 120: the claim on the question asked in the terminal now, by whichever side came first; guarded by {@code held}. */
+    private Claim claimed;
     /** Ends the terminal's read of the question asked now, so it takes the browser's answer; set by the TUI. */
     volatile java.util.function.Consumer<Thread> wake = Thread::interrupt;
 
@@ -138,14 +155,20 @@ final class TerminalPrompter implements Prompter {
                 released.add(t);
             }
         }
-        Answer web = t.cancelled ? null : t.web;
+        Claim web = t.cancelled ? null : t.web;
         try {
             if (web != null) {
                 holds.ended(op, "answered");
                 answeredInBrowser(op, web);
-                return web;
+                dev.jharness.security.AnsweredBy.set(web.by());
+                return web.answer();
             }
             holds.ended(op, go ? "asked" : "stopped");
+            if (!go) {
+                synchronized (held) {
+                    answered.put(t.id, new Claim(Answer.DENY, "stop"));
+                }
+            }
             return go ? askNow(op, t.id, t) : Answer.DENY;
         } finally {
             synchronized (held) {
@@ -220,43 +243,73 @@ final class TerminalPrompter implements Prompter {
         return w;
     }
 
+    /** Spec 097: the browser answers question {@code id}; see {@link #answer(long, Answer, String)}. */
+    void answer(long id, Answer a) {
+        answer(id, a, "browser");
+    }
+
     /**
-     * Spec 097: the browser answers question {@code id}. A held question takes the answer without the terminal; the one
-     * asked in the terminal now has its read ended, and takes it.
+     * Spec 097: {@code by} answers question {@code id}. A held question takes the answer without the terminal; the one
+     * asked in the terminal now has its read ended, and takes it. Spec 120 (D-154): the answer claims the question under
+     * this lock; only the first claim, from any side, counts. It never waits for the terminal.
      *
      * @throws IllegalArgumentException for an answer the question doesn't take
-     * @throws IllegalStateException when no such question waits (it was answered, or it ended)
+     * @throws IllegalStateException when the question was answered already (the message says by whom and how), or ended
      */
-    void answer(long id, Answer a) {
+    void answer(long id, Answer a, String by) {
         if (a != Answer.ONCE && a != Answer.ALWAYS && a != Answer.DENY) {
             throw new IllegalArgumentException("answer y, a or n");
         }
+        Claim mine = new Claim(a, by);
         synchronized (held) {
             for (Ticket t : held) {
-                if (t.id == id && !t.go && !t.cancelled && t.web == null) {
+                if (t.id == id && !t.go && !t.cancelled) {
+                    if (t.web != null) {
+                        throw late(t.web);
+                    }
                     check(new Waiting(id, t.op, false), a);
-                    t.web = a;
+                    t.web = mine;
+                    answered.put(id, mine);
                     held.notifyAll();
                     return;
                 }
             }
             for (Ticket t : released) {
-                if (t.id == id && t.web == null) {
+                if (t.id == id) {
+                    if (t.web != null) {
+                        throw late(t.web);
+                    }
                     // askNow takes it instead of asking in the terminal.
                     check(new Waiting(id, t.op, true), a);
-                    t.web = a;
+                    t.web = mine;
+                    answered.put(id, mine);
                     return;
                 }
             }
             Asking now = asking;
-            if (now == null || now.id() != id || webAnswer != null) {
-                throw new IllegalStateException("question " + id + " isn't waiting any more");
+            if (now != null && now.id() == id) {
+                if (claimed != null) {
+                    throw late(claimed);
+                }
+                check(new Waiting(id, now.op(), true), a);
+                // askNow holds this object's lock while it asks, so the claim is handed over through a field, then the read ends.
+                claimed = mine;
+                answered.put(id, mine);
+                wake.accept(now.thread());
+                return;
             }
-            check(new Waiting(id, now.op(), true), a);
-            // askNow holds this object's lock while it asks, so the answer is handed over through a field, then the read ends.
-            webAnswer = a;
-            wake.accept(now.thread());
+            Claim before = answered.get(id);
+            if (before != null) {
+                throw late(before);
+            }
+            throw new IllegalStateException("question " + id + " isn't waiting any more");
         }
+    }
+
+    /** Spec 120: a late answer, told who answered and how. */
+    private static IllegalStateException late(Claim c) {
+        return new IllegalStateException(c.by().equals("stop") ? "That question was stopped."
+                : "Already answered in the " + c.by() + ": " + c.word() + ".");
     }
 
     private static void check(Waiting w, Answer a) {
@@ -265,8 +318,8 @@ final class TerminalPrompter implements Prompter {
         }
     }
 
-    private void answeredInBrowser(Operation op, Answer a) {
-        out.println("Answered in the browser: " + op.api() + ": " + (a == Answer.ONCE ? "yes" : a == Answer.ALWAYS ? "always" : "no"));
+    private void answeredInBrowser(Operation op, Claim c) {
+        out.println("Answered in the " + c.by() + ": " + op.api() + ": " + c.word());
         out.flush();
     }
 
@@ -278,10 +331,11 @@ final class TerminalPrompter implements Prompter {
                 released.remove(ticket);
                 if (ticket.web != null) {
                     answeredInBrowser(op, ticket.web);
-                    return ticket.web;
+                    dev.jharness.security.AnsweredBy.set(ticket.web.by());
+                    return ticket.web.answer();
                 }
             }
-            webAnswer = null;
+            claimed = null;
             asking = new Asking(id, op, Thread.currentThread());
         }
         EscWatcher w = watcher;
@@ -295,16 +349,35 @@ final class TerminalPrompter implements Prompter {
         // Spec 067: y, a and n are answers, not messages, so they stay out of the prompt's history.
         Object history = reader.getVariable(LineReader.DISABLE_HISTORY);
         reader.setVariable(LineReader.DISABLE_HISTORY, true);
+        Claim won = null;
         try {
-            return question(op);
+            // Null when the read ended without a line: the browser's answer woke it, or Ctrl+C (no).
+            Answer typed = question(op);
+            synchronized (held) {
+                // Spec 120: the terminal's answer claims the question too; a browser that claimed first wins.
+                if (claimed == null) {
+                    claimed = new Claim(typed == null ? Answer.DENY : typed, "terminal");
+                    answered.put(id, claimed);
+                }
+                won = claimed;
+            }
+            if (!won.by().equals("terminal")) {
+                answeredInBrowser(op, won);
+            }
+            dev.jharness.security.AnsweredBy.set(won.by());
+            return won.answer();
         } finally {
             synchronized (held) {
                 asking = null;
-                if (webAnswer != null) {
+                if (claimed != null && !claimed.by().equals("terminal")) {
                     // The browser's answer ended the read with an interrupt; it is spent.
                     Thread.interrupted();
                 }
-                webAnswer = null;
+                if (won == null && claimed == null) {
+                    // The read failed: no one can answer it any more.
+                    answered.put(id, new Claim(Answer.DENY, "stop"));
+                }
+                claimed = null;
             }
             reader.setVariable(LineReader.DISABLE_HISTORY, history == null ? false : history);
             if (o != null) {
@@ -320,15 +393,6 @@ final class TerminalPrompter implements Prompter {
         }
     }
 
-    /** The read ended: the browser's answer if it sent one (spec 097), else no, as Ctrl+C always was. */
-    private Answer fromBrowser(Operation op) {
-        Answer a = webAnswer;
-        if (a == null) {
-            return Answer.DENY;
-        }
-        answeredInBrowser(op, a);
-        return a;
-    }
 
     private Answer question(Operation op) {
         out.println();
@@ -346,7 +410,8 @@ final class TerminalPrompter implements Prompter {
                 try {
                     line = reader.readLine("Leave plan mode and carry out this plan? [y] yes  [n] no, keep planning: ");
                 } catch (UserInterruptException | EndOfFileException e) {
-                    return fromBrowser(op);
+                    // The browser's answer (spec 097), or Ctrl+C, which is no; askNow decides (spec 120).
+                    return null;
                 }
                 switch (line.strip().toLowerCase(java.util.Locale.ROOT)) {
                     case "y", "yes" -> {
@@ -387,7 +452,8 @@ final class TerminalPrompter implements Prompter {
             try {
                 line = reader.readLine(config ? "[y] yes  [n] no: " : "[y] once  [a] always for this project  [n] no: ");
             } catch (UserInterruptException | EndOfFileException e) {
-                return fromBrowser(op);
+                // The browser's answer (spec 097), or Ctrl+C, which is no; askNow decides (spec 120).
+                return null;
             }
             switch (line.strip().toLowerCase(java.util.Locale.ROOT)) {
                 case "y", "yes" -> {

@@ -356,7 +356,7 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
     - **Commands** runs your `/c-` commands with arguments, and **Rewind** goes back to before a turn, as `/rewind` does (never forced; it asks first).
     - **Mode** has `auto` too; the page asks first, and the terminal says that every change now runs without asking.
 
-    `/copy`, `/mount`, `/network`, `/extensions`, `/follow`, `/view` and `/exit` stay in the terminal. The terminal notes each thing the browser does (`▸ from the browser: …`), a question is answered by whichever of the two answers first, and the log records `web.control`. Anyone with the control link can approve what the agent does, so keep it to yourself.
+    `/copy`, `/mount`, `/network`, `/extensions`, `/follow`, `/view` and `/exit` stay in the terminal. The terminal notes each thing the browser does (`▸ from the browser: …`), a question is answered by whichever of the two answers first: the other side is told who answered and how (`Answered in the browser: writeFile: no` in the terminal, `Already answered in the terminal: yes.` in the page), and the log records `web.control` and, on `permission.decided` and `plan.decided`, `by` (`terminal` or `browser`). Anyone with the control link can approve what the agent does, so keep it to yourself.
   - `jharness view` of a log, and `/view` on a terminal without raw keys, print the watch link only.
   - It listens on `127.0.0.1` only and needs the token. From another device, use Tailscale (below) or an SSH port forward.
   - `jharness view` follows a running session until Ctrl-C and prints each event as `jharness log` does (`--quiet` prints only the address); `/view` stops when you quit.

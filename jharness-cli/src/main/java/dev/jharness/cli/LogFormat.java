@@ -75,7 +75,7 @@ final class LogFormat {
             Map.entry("loop.result", List.of("step", "status", "limit", "error")),
             Map.entry("api.call", List.of("api", "status", "summary")),
             Map.entry("permission.asked", List.of("api", "kind", "summary")),
-            Map.entry("permission.decided", List.of("api", "allowed", "reason", "summary")),
+            Map.entry("permission.decided", List.of("api", "allowed", "reason", "summary", "by")),
             Map.entry("permission.rule_added", List.of("kind", "path", "op")),
             Map.entry("process.started", List.of("process", "executable", "args", "serves")),
             Map.entry("process.completed", List.of("process", "executable", "exitCode", "durationMs", "timedOut", "stopped")),

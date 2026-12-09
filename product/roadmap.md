@@ -194,3 +194,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - Test memory protection keys on a Linux machine that has them; make `auto` the default if it works (D-036)
 - IDE integration
 - Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053)
+- [x] One answer per question across the terminal and the browser (D-154, spec 120)
