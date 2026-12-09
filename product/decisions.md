@@ -2481,9 +2481,9 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-07 (a separate session or subagent that tests every release; "Let's do the findings go to a file"; "I want all four specs"). Specifying 104-release-check.
 
----
-
 **Amended by D-156.** When it runs: before every tag, and after each batch of user-visible changes.
+
+---
 
 ## D-138 — Tui.java split by concern
 
