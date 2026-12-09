@@ -127,7 +127,7 @@ Last updated: 2026-12-08
 | D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
 | D-115 | Mounts without a restart: `/mount`, `/unmount` change the session's read-only mounts at once and save them (project when trusted, else the session; `--user`); `api.requestMount` always asks the user; `/`, home and `~/.jharness` refused | Accepted |
 | D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
-| D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted |
+| D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted; amended by D-149 (macOS in its own run) |
 | D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 | D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
 | D-120 | Command help in sections with headings, actions one per line; a download's progress is one line redrawn in place on a terminal | Accepted |
@@ -158,6 +158,7 @@ Last updated: 2026-12-08
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
 | D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes that ask; no merge, close or other hosts | Accepted |
+| D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
 
 ---
 
@@ -2613,6 +2614,21 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("Maybe we need to give the agent these abilities: create a branch, commit changes, push. Also, can we give the agent the ability to create a PR?"; chose "Built-in GitHub op (Recommended)"). The agent refused to `git add .jharness`; the user agreed staging should work ("My answer is OK to \"The .jharness staging question\""). Specifying 114-git-branches-and-prs.
 
+## D-149 — macOS CI: a 5-minute queue limit and local runs
+
+**Decision.** Spec 116.
+
+- **Split.** The build steps move to `build.yml`, a reusable workflow. `ci.yml` calls it for linux-amd64 and linux-aarch64; `ci-macos.yml` calls it for macos-aarch64, in a run of its own, so cancelling that run leaves the Linux jobs alone (GitHub cancels whole runs, not jobs).
+- **Watchdog.** On a pull request (not a `release-*` branch), a small Linux job in `ci-macos.yml` watches the macOS job. If it is still queued after 5 minutes, the watchdog cancels the run and says why in the run summary. Pushes to `master`, release branches and manual runs wait as long as GitHub allows (15 minutes).
+- **Merging without the macOS job.** A pull request may be merged when its macOS job never started (cancelled while queued, not failed) if: every other check is green (Sonar reports only); a local macOS run of the exact head commit, from a clean tree, passed `mvn verify`, plus a native build and `tui-pty-check.py` when the change touches the native build, its metadata or resources; and the commit and results are reported to the user before merging. A macOS job that ran and failed is never overruled. `master`'s own macOS run checks after the merge; if it fails, fixing it comes before the next merge.
+- **Release candidates.** `scripts/release-candidate.sh` takes the macOS archive from the successful `ci-macos` run of the same commit.
+
+**Why.** GitHub's macOS arm64 runners are scarce: on 2026-12-08 the macOS job of #210 sat queued for exactly 15 minutes twice and was cancelled with no steps run, and `master`'s run after #208 was cancelled the same way. The user asked whether a local macOS run could stand in, and to stop waiting after 5 minutes.
+
+**Rejected.** Waiting the full 15 minutes (the user: "We don't need to wait for a macOS runner for 15 minutes"). A watchdog in `ci.yml` (cancelling the run would cancel the Linux jobs). Dropping macOS from CI (release archives are built and attested there). Moving to `macos-15` (D-117).
+
+**Source.** User, 2026-12-08 ("we already ran this on the [local Mac], so we don't have to wait for the macOS CI runner, and we can merge the PR"; "I agree"; "I think it should be 5 minutes"). Specifying 116-macos-ci-queue-limit. Amends D-117.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2777,6 +2793,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
 | Q159 | How should the agent make branches and open pull requests? | A typed `switch` op, and a built-in `pr` op calling GitHub's API through the proxy; not `gh` or an MCP server | Asked to branch, commit, push and open a PR, the agent found no way to branch or open one | D-148 |
+| Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
 
 ---
 

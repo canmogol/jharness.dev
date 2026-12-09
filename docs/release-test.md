@@ -20,10 +20,10 @@ The candidate is what a CI run built and checked, not a new build. On the releas
 
 ```sh
 gh run list --workflow ci --branch release-vX.Y.Z --limit 1     # the run's id
-scripts/release-candidate.sh RUN_ID candidate/
+scripts/release-candidate.sh RUN_ID candidate/                  # the macOS archive: the ci-macos run of the same commit
 ```
 
-`candidate/` then holds the three archives, `SHA256SUMS`, `install.sh` and `CANDIDATE` (the run and the commit). Its
+`candidate/` then holds the three archives, `SHA256SUMS`, `install.sh` and `CANDIDATE` (the runs and the commit). Its
 layout is a GitHub release's, so `install.sh` installs from it as it would from the release.
 
 ## 2. The machines
