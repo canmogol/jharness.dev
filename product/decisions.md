@@ -162,7 +162,7 @@ Last updated: 2026-12-09
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
-| D-154 | Web companion: every answer claims its question once, from any side; an opt-in HTTPS listener on one private LAN address with a local name-constrained CA installed once per device; one-time QR pairing gives a device its own cookie and token; a device can't answer `always`, choose `auto` or rewrite history. Amends D-053, D-083, D-133 and Article V | Proposed |
+| D-154 | One answer per question: the terminal, the control link and Tailscale-paired browsers each claim a question under the prompter's lock; the first wins, a late answer is told who answered and how (`409` in the browser), and `permission.decided` and `plan.decided` carry `by`. No LAN listener, local CA or self-signed certificate: remote access stays Tailscale's (D-133) | Accepted |
 
 ---
 
@@ -2667,24 +2667,24 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** Release test findings F-08 and F-10 (spec 104, `findings/v0.1.0-SNAPSHOT.md`); roadmap row. User, 2026-12-08: "Work on the specs. Commit, push, create PRs. Continue working." Specifying 117-tui-help-and-resize.
 
-## D-154 — Web companion: answers from any device, and LAN access with TLS
+## D-154 — One answer per question across the terminal and the browser
 
-**Status.** Proposed: spec 120 is a design for review; the open questions in its spec come first.
+**Decision.** Spec 120. Completes D-130's "first answer wins"; closes D-053's companion item together with D-130 to D-133.
 
-**Decision.** Spec 120. Closes D-053's companion UI; amends D-083 (where the viewer listens), D-133 (what a paired device may do) and Article V (names the listener).
+- **One claim.** Every answer, from the terminal, the control link or a browser paired through Tailscale, claims its question once under the prompter's lock. The first claim wins. A line typed in the terminal after the browser's claim is not used.
+- **Late answers are told.** A late browser answer gets `409` with who answered and how (`Already answered in the terminal: yes.`); a late terminal read prints `Answered in the browser: writeFile: no`. Subagents' held questions do the same.
+- **Who answered.** `permission.decided` and `plan.decided` gain `by` (`terminal` or `browser`) when a person answered; `web.control` logs a refused late answer as `late`.
+- **Remote access.** Unchanged: D-133's Tailscale Serve path with pairing.
 
-- **One answer per question.** Every answer, from the terminal, the control link or a paired device, claims the question once under the prompter's lock; the first wins and the others are told who answered. `permission.decided` gets `by`.
-- **LAN listener.** Off by default. `/remote on` in the TUI starts an HTTPS listener (JDK `HttpsServer`, TLS 1.3 only) on one private address (`web.lan.address`, user settings only; never wildcard, loopback or public) for this session. It stops on `/remote off`, at quit and after 60 idle minutes. The loopback viewer is unchanged.
-- **TLS.** A local CA (P-256, name constraints to private addresses and `.local`) in `~/.jharness/web/` (0600), made with our own DER writer over the public JCA API; no dependency, no `keytool`. Each device trusts it once after comparing the fingerprint `/remote` prints; leaves name the bound address and `HOSTNAME.local`.
-- **Pairing.** A one-time QR code as in D-133 (40 bits, 10 minutes, 5 tries, 1 try a second). A device gets an ID, a `__Host-` cookie and its own header token, stored as hashes, bound to its address, for 24 hours; `/remote revoke` ends it at once. Ten refusals a minute block an address for 5 minutes.
-- **Roles.** Watch, control (the local control link, unchanged) and device. A device messages, answers `y` or `n`, stops and switches between `ask`, `accept-edits` and `plan`; it can't answer `always`, choose `auto`, rewind, undo, clear, compact, change the model or run `/c-` commands. The gate checks the role from the credential.
-- **Events.** `web.lan`, and `web.control` for device actions, pairing, revocation and blocking; no secret in any event.
+**Why.** The roadmap's companion item asked for approval answers from the browser and phone access with real authentication and TLS (D-053). Answers from the browser existed (D-130 to D-132), but the terminal's answer could still win after the browser was told "Answered.", and a second answer was told only that the question had ended. The user: "We don't need an HTTPS listener, a local certificate authority (CA), or a self-signed certificate. We will use the machine's Tailscale URL. Tailscale provides HTTPS, because we enabled MagicDNS and HTTPS Certificates. And that's good enough." and "Ship the fix." (2026-12-09).
 
-**Why.** The roadmap's remaining companion item: "prompts and approval answers from the browser; phone and tablet access with real authentication and TLS" (D-053). Approvals from the browser exist (D-130 to D-132), but the terminal's answer could win after the browser was told it had answered. Tailscale (D-133) needs Tailscale on every device; a LAN listener with a CA the device trusts gives real TLS without it, and a device that can't widen permissions limits what a stolen phone or cookie can do.
+**Rejected.**
+- An HTTPS listener on the LAN, with a local CA installed on each device or a self-signed certificate (the first draft of spec 120): Tailscale with MagicDNS and HTTPS certificates is enough, and a listener adds an attack surface the user doesn't want.
+- Public certificates through ACME, a password or PIN, passkeys and client certificates for remote access (same reason).
+- Carrying who answered in `Prompter.Answer` (every prompter and wrapper would change; a thread-local on the asking thread needs none).
+- Refusing browser answers while the terminal is asking (answering in the browser the question the terminal shows is D-130's point).
 
-**Rejected.** A self-signed certificate trusted on first use (warnings each session; phone browsers hide the fingerprint). Tailscale only (no LAN access without it; kept as the path away from home). Plain HTTP with encryption in the page (no WebCrypto outside a secure context). ACME certificates (a domain, DNS credentials, outbound calls). A password or PIN (reusable, guessable). Passkeys (no IP address as relying party). Client certificates (hard to install on a phone). A pairing confirmation in the terminal (it would take the main prompt, D-088). `sun.security.x509`, `keytool` or BouncyCastle for certificates. Binding to `0.0.0.0`.
-
-**Source.** Roadmap item "Web companion UI for a running session" (After v0.1); D-053. The user chose the full scope (approvals and LAN access with TLS and authentication) and asked for the design first. Specifying 120-web-companion.
+**Source.** User, 2026-12-09 (quoted above). Roadmap item "Web companion UI for a running session" (After v0.1); D-053, D-130. Specifying 120-web-companion.
 
 ## Questions and answers
 
@@ -2854,7 +2854,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
-| Q165 | How should a phone or tablet answer approvals and reach a running session on the LAN, with real TLS and authentication? | Proposed: every answer claims its question once; an opt-in HTTPS listener on one private address, a local name-constrained CA installed once per device, a one-time QR pairing code per device, and a device role that can't widen permissions. Awaiting the user's answers to spec 120's open questions | The roadmap's companion item; the browser could be told it answered when the terminal's answer won | D-154 (Proposed) |
+| Q165 | How should approvals be answered from the browser and a phone, and should JHarness serve phones on the LAN with its own TLS? | Every answer claims its question once; a late one is told who answered; the log says `by`. No LAN listener, CA or self-signed certificate: Tailscale with MagicDNS and HTTPS certificates is enough | The terminal's answer could win after the browser was told it had answered; the companion item asked for TLS and authentication | D-154 |
 
 ---
 

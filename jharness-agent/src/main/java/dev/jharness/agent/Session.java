@@ -1044,9 +1044,17 @@ public final class Session implements AutoCloseable {
         return subagents.answer(name);
     }
 
-    /** Spec 099: the browser's answer to a subagent's held question; false if it holds none now. */
-    public boolean answerSubagent(String name, dev.jharness.security.Prompter.Answer a) {
+    /**
+     * Spec 099: the browser's answer to a subagent's held question. Spec 120: null if it took it, else why not (answered
+     * already, and how; asked in the terminal; none).
+     */
+    public String answerSubagent(String name, dev.jharness.security.Prompter.Answer a) {
         return subagents.answerWith(name, a);
+    }
+
+    /** Spec 120: why {@code name}'s held question can't take the browser's answer now (answered already, and how), or null. */
+    public String subagentAnswerRefusal(String name) {
+        return subagents.refusal(name);
     }
 
     /** Spec 099: each subagent's held question in full, oldest first. */
