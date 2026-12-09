@@ -5,6 +5,7 @@
   "proxy": "env",
   "env": {
     "PIP_CACHE_DIR": "~/.cache/pip",
+    "PIP_ONLY_BINARY": ":all:",
     "PIP_REQUIRE_VIRTUALENV": "1",
     "PIP_DISABLE_PIP_VERSION_CHECK": "1",
     "PIP_NO_INPUT": "1",
@@ -24,8 +25,9 @@
       "type": "string",
       "pattern": "[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){0,4}",
       "default": "requirements.txt",
+      "check": "pip-requirements",
       "args": ["{}"],
-      "description": "A requirements file in the project; default requirements.txt"
+      "description": "A requirements file in the project that only names packages (no options, paths or URLs); default requirements.txt"
     }
   }
 }

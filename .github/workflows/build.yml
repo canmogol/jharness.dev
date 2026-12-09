@@ -77,8 +77,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           npm install -g --ignore-scripts pnpm@10.34.9 yarn@1.22.22
+          # Into the home, as a user's own pipx puts them: the image points pipx at /opt, whose folders JHarness may
+          # refuse as writable by others (spec 015), which skipped the uv and pytest cases.
+          export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
           pipx install uv==0.13.13
           pipx install pytest==9.2.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           pnpm --version; yarn --version; uv --version; pytest --version
           pip3 --version || true
           cargo --version || true
@@ -120,8 +124,12 @@ jobs:
           for c in E.parse(sys.argv[1]).getroot().iter("testcase"):
               s = c.find("skipped")
               if s is not None:
-                  print("skipped:", c.get("name"), "-", s.get("message"))' "$f"
+                  print("skipped:", c.get("name"), "-", s.get("message") or (s.text or "").strip()[:300])' "$f"
           fi
+          for t in mvn gradle uv pytest pip3 cargo pnpm yarn; do
+            p=$(command -v "$t" || true)
+            if [ -n "$p" ]; then ls -ld "$(dirname "$p")" "$(readlink -f "$p")" "$(dirname "$(readlink -f "$p")")"; else echo "$t: not on PATH"; fi
+          done
 
       - name: Coverage summary
         if: inputs.target == 'linux-amd64'
