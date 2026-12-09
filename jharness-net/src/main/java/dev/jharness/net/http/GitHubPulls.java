@@ -1,0 +1,129 @@
+package dev.jharness.net.http;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.function.Supplier;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import dev.jharness.events.Json;
+
+/**
+ * Spec 114: opens a GitHub pull request through the REST API ({@code POST /repos/OWNER/REPO/pulls}). The request goes
+ * through a client from {@link HttpClients}, so through the egress proxy and its network rules, to
+ * {@code api.github.com} only. The token is sent as a bearer token and never appears in a result or an error.
+ */
+public final class GitHubPulls {
+
+    /** The only host this sends to. */
+    public static final URI API = URI.create("https://api.github.com");
+    static final String API_VERSION = "2022-11-28";
+    /** GitHub's error bodies are short; anything longer is cut. */
+    private static final int ERROR_CHARS = 1_000;
+
+    private final Supplier<HttpClient> client;
+    private final URI base;
+
+    /** The session's client ({@link HttpOperations#github()}); tests pass a local stand-in for {@code api.github.com}. */
+    GitHubPulls(Supplier<HttpClient> client, URI base) {
+        this.client = client;
+        this.base = base;
+    }
+
+    /** What to open; names are checked by the caller ({@code GitOperations.pullRequest}). */
+    public record Request(String owner, String repo, String title, String body, String base, String head, boolean draft) {}
+
+    /**
+     * Opens the pull request.
+     *
+     * @return {@code {"number": N, "url": "https://github.com/…/pull/N", "repository": "OWNER/REPO", "base": …, "head": …, "draft": …}}
+     * @throws HttpException with GitHub's reason, readable, when it refuses
+     */
+    public ObjectNode create(Request r, String token, Duration timeout) {
+        if (token == null || token.isBlank()) {
+            throw new HttpException("no GitHub token: map one to github.com in git.credentials");
+        }
+        ObjectNode body = Json.object().put("title", r.title()).put("head", r.head()).put("base", r.base()).put("draft", r.draft());
+        if (r.body() != null) {
+            body.put("body", r.body());
+        }
+        URI uri = base.resolve("/repos/" + r.owner() + "/" + r.repo() + "/pulls");
+        HttpRequest req = HttpRequest.newBuilder(uri)
+                .timeout(timeout)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", API_VERSION)
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<String> res;
+        try {
+            res = client.get().send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new HttpException(redact("GitHub didn't answer: " + e.getMessage(), token));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new HttpException("interrupted while opening the pull request");
+        }
+        JsonNode answer = parse(res.body());
+        if (res.statusCode() == 201) {
+            String url = answer.path("html_url").asText("");
+            int number = answer.path("number").asInt(0);
+            if (number <= 0 || !url.startsWith("https://")) {
+                throw new HttpException("GitHub answered 201 without a pull request number or URL");
+            }
+            return Json.object().put("number", number).put("url", url).put("repository", r.owner() + "/" + r.repo())
+                    .put("base", r.base()).put("head", r.head()).put("draft", answer.path("draft").asBoolean(r.draft()));
+        }
+        throw new HttpException(redact(reason(res.statusCode(), answer, res.body(), r), token));
+    }
+
+    /** GitHub's reason in words: its message and each error's message, with a hint for the usual cases. */
+    static String reason(int status, JsonNode answer, String raw, Request r) {
+        StringBuilder why = new StringBuilder();
+        String message = answer.path("message").asText("");
+        why.append(message.isBlank() ? cut(raw) : message);
+        for (JsonNode e : answer.path("errors")) {
+            String m = e.path("message").asText((e.path("field").asText("") + " " + e.path("code").asText("")).strip());
+            if (!m.isBlank()) {
+                why.append("; ").append(m);
+            }
+        }
+        String text = why.toString();
+        String hint = switch (status) {
+            case 401 -> " (the token mapped to github.com was refused; check it hasn't expired)";
+            case 403 -> " (the token can't open pull requests on " + r.owner() + "/" + r.repo() + "; it needs pull request write access)";
+            case 404 -> " (no repository " + r.owner() + "/" + r.repo() + " the token can see)";
+            case 422 -> text.contains("already exists") ? " (a pull request from " + r.head() + " to " + r.base() + " is already open)"
+                    : text.contains("No commits between") ? " (" + r.head() + " has no commits that " + r.base() + " lacks)"
+                    : text.contains("head") || text.contains("Head") ? " (push " + r.head() + " first: api.git({op: \"push\", ref: \"" + r.head()
+                            + "\", setUpstream: true}))"
+                    : "";
+            default -> "";
+        };
+        return "GitHub refused the pull request (HTTP " + status + "): " + text + hint;
+    }
+
+    private static JsonNode parse(String body) {
+        try {
+            return body == null || body.isBlank() ? Json.object() : Json.parse(body);
+        } catch (RuntimeException e) {
+            return Json.object();
+        }
+    }
+
+    private static String cut(String s) {
+        String one = s == null ? "" : s.strip().replaceAll("\\s+", " ");
+        return one.length() <= ERROR_CHARS ? one : one.substring(0, ERROR_CHARS) + "…";
+    }
+
+    static String redact(String text, String token) {
+        return token == null || token.isEmpty() ? text : text.replace(token, "***");
+    }
+}

@@ -124,4 +124,100 @@ class GitOperationsTest {
         assertEquals(Operation.Kind.GIT_WRITE, GitOperations.kind(req("{\"op\":\"commit\",\"message\":\"m\"}")));
         assertEquals(Operation.Kind.GIT_WRITE, GitOperations.kind(req("{\"op\":\"restore\",\"paths\":[\"a\"]}")));
     }
+
+    /** Spec 114, AC-01: switch makes and moves between branches; names are plain branch names. */
+    @Test
+    void switchMakesAndMovesBetweenBranches() throws Exception {
+        Files.writeString(ws.resolve("A.java"), "class A {}\n");
+        git.run(req("{\"op\":\"add\",\"paths\":[\"A.java\"]}"));
+        assertEquals(0, git.run(req("{\"op\":\"commit\",\"message\":\"first\"}")).exitCode());
+        assertEquals(List.of("switch", "-c", "docs-move"), git.args(req("{\"op\":\"switch\",\"branch\":\"docs-move\",\"create\":true}")));
+        assertEquals(List.of("switch", "main"), git.args(req("{\"op\":\"switch\",\"branch\":\"main\"}")));
+        ProcessResult made = git.run(req("{\"op\":\"switch\",\"branch\":\"docs-move\",\"create\":true}"));
+        assertEquals(0, made.exitCode(), made.output());
+        assertTrue(git.run(req("{\"op\":\"branch\"}")).output().contains("* docs-move"));
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"main\"}")).exitCode());
+        assertNotEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"nowhere\"}")).exitCode(), "a missing branch without create fails");
+        assertEquals("git switch -c x", git.summary(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":true}")));
+        assertEquals(Operation.Kind.GIT_WRITE, GitOperations.kind(req("{\"op\":\"switch\",\"branch\":\"x\"}")));
+        for (String bad : List.of("-x", "--orphan", "a..b", "x.lock", "a:b", "+x", "x/", "a@{1}", "a b", "", "x.")) {
+            assertThrows(OperationException.class, () -> git.args(req("{\"op\":\"switch\",\"branch\":" + "\"" + bad + "\"" + "}")), bad);
+        }
+        assertThrows(OperationException.class, () -> git.args(req("{\"op\":\"switch\"}")));
+        assertThrows(OperationException.class, () -> git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"create\":\"yes\"}")));
+        assertThrows(OperationException.class, () -> git.args(req("{\"op\":\"switch\",\"branch\":\"x\",\"start\":\"HEAD\"}")));
+    }
+
+    private GitOperations withToken(boolean offline) {
+        Executable exe = Executables.resolve("git", ws).orElseThrow();
+        return new GitOperations(new ProcessRunner(new EventBus("s-pr"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws)), exe, new Workspace(ws),
+                Duration.ofSeconds(30), Duration.ofMinutes(10), offline, java.util.Map.of("github.com", "tok-123"));
+    }
+
+    /** Spec 114, AC-02 to AC-04: a pull request's repository comes from the push URL, its head from the current branch. */
+    @Test
+    void pullRequestsAreCheckedBeforeAnythingIsSent() throws Exception {
+        Executable exe = Executables.resolve("git", ws).orElseThrow();
+        Files.writeString(ws.resolve("A.java"), "class A {}\n");
+        sh(exe.path().toString(), "add", "A.java");
+        sh(exe.path().toString(), "commit", "-q", "-m", "first");
+        sh(exe.path().toString(), "switch", "-q", "-c", "docs-move");
+        String pr = "{\"op\":\"pr\",\"title\":\"Move the docs\",\"body\":\"Why\",\"base\":\"main\"}";
+        OperationException noToken = assertThrows(OperationException.class, () -> git.pullRequest(req(pr)));
+        assertTrue(noToken.getMessage().contains("\"github.com\": \"GITHUB_TOKEN\""), noToken.getMessage());
+        GitOperations gh = withToken(false);
+        assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)), "no remote");
+        sh(exe.path().toString(), "remote", "add", "origin", "https://gitlab.com/o/r.git");
+        OperationException other = assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)));
+        assertTrue(other.getMessage().contains("https://github.com/OWNER/REPO"), other.getMessage());
+        sh(exe.path().toString(), "remote", "set-url", "origin", "https://github.com/canmogol/menu.stream.git");
+        GitOperations.PullRequest p = gh.pullRequest(req(pr));
+        assertEquals(new GitOperations.PullRequest("canmogol", "menu.stream", "Move the docs", "Why", "main", "docs-move", false), p);
+        assertEquals("GitHub pull request on canmogol/menu.stream: docs-move → main: Move the docs", gh.summary(req(pr)));
+        assertEquals("tok-123", gh.githubToken());
+        assertEquals("other", gh.pullRequest(req("{\"op\":\"pr\",\"title\":\"T\",\"base\":\"main\",\"head\":\"other\",\"draft\":true}")).head());
+        for (String bad : List.of("{\"op\":\"pr\",\"base\":\"main\"}", "{\"op\":\"pr\",\"title\":\" \",\"base\":\"main\"}", "{\"op\":\"pr\",\"title\":\"T\"}",
+                "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"-main\"}", "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"docs-move\"}",
+                "{\"op\":\"pr\",\"title\":\"" + "x".repeat(GitOperations.TITLE_MAX + 1) + "\",\"base\":\"main\"}",
+                "{\"op\":\"pr\",\"title\":\"T\",\"base\":\"main\",\"repo\":\"other/repo\"}")) {
+            assertThrows(OperationException.class, () -> gh.pullRequest(req(bad)), bad);
+        }
+        assertThrows(OperationException.class, () -> gh.run(req(pr)), "pr never runs git");
+        OperationException offline = assertThrows(OperationException.class, () -> withToken(true).pullRequest(req(pr)));
+        assertTrue(offline.getMessage().contains("offline"), offline.getMessage());
+        sh(exe.path().toString(), "remote", "set-url", "origin", "https://github.com/a/b/c.git");
+        assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)), "not OWNER/REPO");
+    }
+
+    /** Spec 114: switching to a branch whose .jharness differs would change project configuration, so it is refused. */
+    @Test
+    void switchRefusesToChangeProjectConfiguration() throws Exception {
+        Executable exe = Executables.resolve("git", ws).orElseThrow();
+        Files.createDirectories(ws.resolve(".jharness"));
+        Files.writeString(ws.resolve(".jharness/network.rules"), "default ask\n");
+        Files.writeString(ws.resolve("A.java"), "class A {}\n");
+        sh(exe.path().toString(), "add", ".");
+        sh(exe.path().toString(), "commit", "-q", "-m", "first");
+        sh(exe.path().toString(), "switch", "-q", "-c", "same");
+        Files.writeString(ws.resolve("A.java"), "class A { int x; }\n");
+        sh(exe.path().toString(), "commit", "-q", "-am", "code only");
+        sh(exe.path().toString(), "switch", "-q", "main");
+        sh(exe.path().toString(), "switch", "-q", "-c", "rules");
+        Files.writeString(ws.resolve(".jharness/network.rules"), "default allow\n");
+        sh(exe.path().toString(), "commit", "-q", "-am", "open the network");
+        sh(exe.path().toString(), "switch", "-q", "main");
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"same\"}")).exitCode(), "only code differs");
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"main\"}")).exitCode());
+        OperationException e = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"switch\",\"branch\":\"rules\"}")));
+        assertTrue(e.getMessage().contains(".jharness/network.rules") && e.getMessage().contains("ask the user"), e.getMessage());
+        assertEquals("default ask\n", Files.readString(ws.resolve(".jharness/network.rules")));
+        assertEquals(0, git.run(req("{\"op\":\"switch\",\"branch\":\"new-one\",\"create\":true}")).exitCode(), "a new branch changes no files");
+        Files.writeString(ws.resolve(".jharness/network.rules"), "default deny\n");
+        Files.writeString(ws.resolve("A.java"), "changed\n");
+        OperationException r = assertThrows(OperationException.class, () -> git.run(req("{\"op\":\"restore\",\"paths\":[\".\"]}")));
+        assertTrue(r.getMessage().contains("name the files to restore"), r.getMessage());
+        assertEquals("default deny\n", Files.readString(ws.resolve(".jharness/network.rules")), "restoring the workspace leaves .jharness alone");
+        assertEquals(0, git.run(req("{\"op\":\"restore\",\"paths\":[\"A.java\"]}")).exitCode());
+        assertEquals("class A {}\n", Files.readString(ws.resolve("A.java")));
+    }
 }

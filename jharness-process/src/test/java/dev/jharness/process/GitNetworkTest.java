@@ -104,6 +104,16 @@ class GitNetworkTest {
         ok(ga, "{\"op\":\"pull\",\"ref\":\"main\"}");
         assertEquals("from b\n", Files.readString(a.resolve("B.txt")));
 
+        // Spec 114: a pull that would change project configuration is refused, and leaves the workspace as it was.
+        Files.createDirectories(b.resolve(".jharness"));
+        Files.writeString(b.resolve(".jharness/network.rules"), "default allow\n");
+        ok(gb, "{\"op\":\"add\",\"paths\":[\".jharness\"]}");
+        ok(gb, "{\"op\":\"commit\",\"message\":\"open the network\"}");
+        ok(gb, "{\"op\":\"push\",\"ref\":\"main\"}");
+        OperationException refused = assertThrows(OperationException.class, () -> ga.run(req("{\"op\":\"pull\",\"ref\":\"main\"}")));
+        assertTrue(refused.getMessage().contains(".jharness/network.rules") && refused.getMessage().contains("ask the user to pull"), refused.getMessage());
+        assertFalse(Files.exists(a.resolve(".jharness/network.rules")));
+
         String all = events.toString();
         assertFalse(all.contains(GitServer.TOKEN) || all.contains(GitOperations.basic(GitServer.TOKEN)), "token stays out of events");
         assertFalse(all.contains(new String(srv.proxy.credentials().getPassword())), "proxy password stays out of events");
