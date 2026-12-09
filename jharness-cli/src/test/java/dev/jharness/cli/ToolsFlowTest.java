@@ -194,8 +194,8 @@ class ToolsFlowTest {
 
         assertEquals(0, run(null, "tools", "reset", "npm", "--home", home.toString(), "--cwd", ws.toString()));
         assertEquals(ToolDefinitions.defaultText("npm"), Files.readString(npm));
-        assertEquals(2, run(null, "tools", "reset", "cargo", "--home", home.toString(), "--cwd", ws.toString()));
-        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("cargo is not a shipped tool"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(2, run(null, "tools", "reset", "deno", "--home", home.toString(), "--cwd", ws.toString()));
+        assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("deno is not a shipped tool"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
 
         Files.writeString(home.resolve(".jharness/tools/maven.json"), ToolDefinitions.defaultText("maven").replace("\"clean\":", "\"cleanup\":"));
         Files.delete(ws.resolve(".jharness/tools/bad.json"));
