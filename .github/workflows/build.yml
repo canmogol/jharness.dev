@@ -102,13 +102,13 @@ jobs:
           pipx install uv==0.13.13
           pipx install pytest==9.2.0
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # The runner image ships rustup; no install script is downloaded and run.
           if ! command -v rustup; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
-            sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable --no-modify-path
-          else
-            rustup toolchain install stable --profile minimal
-            rustup default stable
+            echo "::error::rustup is missing from the macOS runner image"
+            exit 1
           fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.cargo/bin:$PATH"
           for t in node pnpm yarn uv pytest pip3 cargo; do
