@@ -156,6 +156,7 @@ Last updated: 2026-12-08
 | D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
+| D-146 | The TUI keeps the prompt's thin line under each sent message, printed just before the first text that follows it; never when nothing follows | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
 | D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes that ask; no merge, close or other hosts | Accepted |
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
@@ -2590,6 +2591,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("press a key/key-combination to dictate"; "Let's do whisper.cpp"; chose "Java Sound in the binary", "Ctrl+G", "base.en, 148 MB"). Specifying 111-dictation.
 
+## D-146 — A rule under each sent message
+
+**Decision.** Spec 112. On a live terminal, after a message is sent, the prompt's thin dim line goes out once, just before the first text that follows it (the reply, a step, a notice). Nothing follows, nothing shows: a command that printed nothing drops it, and a newer message's line replaces a waiting one.
+
+**Why.** The line above the prompt moves down with each new prompt, so the sent message ran straight into the reply. Printing the line at once would show two lines in a row while the model thinks (the message's and the new prompt's).
+
+**Rejected.** Printing it right after the message (two lines while waiting). A setting to turn it off (it is the line the prompt already shows).
+
+**Source.** User, 2026-12-08 ("I think we can keep the line. This way, it will look like this", with the layout in spec 112). Specifying 112-message-rule.
+
 ## D-147 — `/events none` shows only the replies
 
 **Decision.** Spec 113. At the `none` event level the TUI shows only the replies: no step lines (as before) and none of the agent's `js` or `javascript` blocks, fences included. Those are the code the agent runs: `JsBlocks` runs a reply's first one and tells the model about the rest. Other code blocks still show. A hidden block is still numbered and kept, so `/copy N` takes it; the session log keeps everything. `steps`, the default, and `all` are unchanged.
@@ -2791,6 +2802,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q154 | Which native-image build options should CI use, and how should it survive Maven Central's 429s? | `-Ob` on pull requests only, a nightly `--future-defaults=all` report, `-march` left alone; a cache with a fallback and a retried read of the build | Faster PR feedback without touching what ships; most 429s came from empty caches after pom changes | D-143 |
 | Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
+| Q157 | Should a sent message be set apart from its reply in the scrollback? | Yes: the prompt's thin line stays under it, printed when the first answer text comes | The message ran straight into the reply once the prompt's line moved down | D-146 |
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
 | Q159 | How should the agent make branches and open pull requests? | A typed `switch` op, and a built-in `pr` op calling GitHub's API through the proxy; not `gh` or an MCP server | Asked to branch, commit, push and open a PR, the agent found no way to branch or open one | D-148 |
 | Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |

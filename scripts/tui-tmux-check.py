@@ -22,7 +22,7 @@ recorded reply that has Markdown, then:
 At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
 above the status line until `/answer` answers it; and the waiting line (spec 110): against a model server that waits
 6 seconds, an animated `sonnet is thinking` line shows above the status line, the prompt takes typing meanwhile, and
-the line is gone once the reply streams.
+the line is gone once the reply streams; then a thin line stays under the sent message (spec 112).
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
 Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
@@ -53,6 +53,8 @@ REPLY = "\n".join([
     "Done.",
 ])
 SGR = re.compile(r"\x1b\[[0-9;]*m")
+# A thin line; tmux may show the box-drawing character as "q" (its line-drawing set).
+RULE = re.compile(r"^(\u2500|q){20,}$")
 
 
 def tmux(*args, check=True):
@@ -305,6 +307,8 @@ def check_waiting_line(args, w, h, tmp):
             fails.append("the status line isn't the last row: %r" % plain[h - 1])
         if plain[h - 3].rstrip() != "> typed meanwhile":
             fails.append("the prompt didn't take typing above the waiting line: %r" % plain[h - 3])
+        if not RULE.match(plain[h - 4].rstrip()) or plain[h - 5].rstrip() != "> Say something.":
+            fails.append("while thinking, one line (the prompt's) should be under the sent message: %r" % plain[h - 6:h - 3])
         first = plain[h - 2][0]
         time.sleep(0.4)
         if rows(capture(False), h)[h - 2][0] == first:
@@ -316,6 +320,14 @@ def check_waiting_line(args, w, h, tmp):
         save(args.out, "waiting-line-done", w, h)
         if "is thinking" in capture(False):
             fails.append("the waiting line stayed after the reply")
+        done = [r.rstrip() for r in rows(capture(False), h)]
+        if "> Say something." not in done:
+            fails.append("the sent message isn't on screen after the reply")
+        else:
+            i = done.index("> Say something.")
+            after = done[i + 1:i + 3]
+            if len(after) < 2 or not RULE.match(after[0]) or not after[1].startswith("The answer"):
+                fails.append("no thin line between the sent message and the reply (spec 112): %r" % after)
         tmux("send-keys", "-t", "t", "C-u")
         tmux("send-keys", "-t", "t", "C-d")
     finally:
@@ -353,7 +365,10 @@ def check_dictation(args, w, h, tmp):
         # A stand-in whisper-cli and a model file of the right size: now it records, or says why it can't.
         stand_in = os.path.join(bindir, "whisper-cli")
         with open(stand_in, "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\necho ' stand-in transcript'\n")
+            # Like whisper-cli: log lines on stderr and stdout, the transcript in the -of file (spec 112).
+            f.write("#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do [ \"$1\" = -of ] && out=$2; shift; done\n"
+                    "echo 'read_audio_data: reading audio data' >&2\necho 'OMP: Warning #179: log line'\n"
+                    "echo ' stand-in transcript' > \"$out.txt\"\n")
         os.chmod(stand_in, 0o755)
         models = os.path.join(home, ".cache", "jharness", "models")
         os.makedirs(models)

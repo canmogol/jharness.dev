@@ -32,4 +32,14 @@ final class TuiReader extends LineReaderImpl {
         }
         super.handleSignal(signal);
     }
+
+    /**
+     * Spec 112: the status area was just drawn with {@code rows} rows while the prompt reads, from a widget. Status keeps
+     * the cursor on its line when the area grows or shrinks, so the next redisplay mustn't take the change for a scroll:
+     * JLine then returns to the line's start and draws the whole prompt from there, which with the two-line prompt (the
+     * thin line, then {@code > }) left a copy of the thin line on screen each time the waiting line came or went.
+     */
+    void statusDrawn(int rows) {
+        lastStatusSize = rows;
+    }
 }
