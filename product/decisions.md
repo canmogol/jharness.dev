@@ -147,7 +147,7 @@ Last updated: 2026-12-09
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
 | D-136 | Property tests (jqwik) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
-| D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted |
+| D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted; amended by D-156 |
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Accepted |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
@@ -163,6 +163,7 @@ Last updated: 2026-12-09
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 | D-154 | One answer per question: the terminal, the control link and Tailscale-paired browsers each claim a question under the prompter's lock; the first wins, a late answer is told who answered and how (`409` in the browser), and `permission.decided` and `plan.decided` carry `by`. No LAN listener, local CA or self-signed certificate: remote access stays Tailscale's (D-133) | Accepted |
+| D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
 
 ---
 
@@ -2481,6 +2482,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-07 (a separate session or subagent that tests every release; "Let's do the findings go to a file"; "I want all four specs"). Specifying 104-release-check.
 
+**Amended by D-156.** When it runs: before every tag, and after each batch of user-visible changes.
+
 ---
 
 ## D-138 — Tui.java split by concern
@@ -2686,6 +2689,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-09 (quoted above). Roadmap item "Web companion UI for a running session" (After v0.1); D-053, D-130. Specifying 120-web-companion.
 
+## D-156 — When the release test runs (amends D-137)
+
+**Decision.** The release test of D-137 runs:
+- before every release tag, as D-137 already requires;
+- after a batch of merged changes that alter what a user sees or installs (the TUI, the browser view, commands, settings, the installer, the archives), on a candidate built from `master`'s CI. Such a round is a dry run: the version is `X.Y.Z-SNAPSHOT`, and its findings go to `findings/vX.Y.Z-SNAPSHOT-N.md`, `N` counting the rounds before that release.
+
+It doesn't run for each pull request.
+
+**Why.** Round 1 (2026-12-07) found 14 problems that the developer's own checks had passed, three of them on the installer and macOS. Specs 110 to 117 changed the TUI, git and CI after it, and testing that batch before the tag finds problems while they are still fresh, not all at once before a release.
+
+**Rejected.** A round for every pull request (it needs clean machines and a separate tester; too slow for each change). Only before a tag (findings pile up, and a late one can hold the release).
+
+**Source.** User, 2026-12-09 ("I think we should run the release test: Always before a release tag, and after a batch of changes that alter what a user sees or installs.").
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2855,6 +2872,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 | Q165 | How should approvals be answered from the browser and a phone, and should JHarness serve phones on the LAN with its own TLS? | Every answer claims its question once; a late one is told who answered; the log says `by`. No LAN listener, CA or self-signed certificate: Tailscale with MagicDNS and HTTPS certificates is enough | The terminal's answer could win after the browser was told it had answered; the companion item asked for TLS and authentication | D-154 |
+| Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
 
 ---
 

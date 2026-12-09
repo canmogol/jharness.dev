@@ -12,7 +12,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 `TuiReader.statusDrawn`: no stale copy of the prompt's line when the status area changes size (AC-05)
 - [x] T009 Esc while recording leaves one line: checked in tmux with a silent ALSA device, `master` against this branch (AC-06)
 - [x] T010 `Dictation`: the transcript from `speech.txt`; `DictationTest`; the tmux check's stand-in whisper-cli logs on both streams (AC-07)
-- [ ] T011 A real dictation by the user: only the spoken words reach the prompt (AC-07)
+- [x] T011 A real dictation by the user: only the spoken words reach the prompt (AC-07): the user, 2026-12-09, "it works as expected"
 
 ## Group 2 — Checks
 - [x] T004 `tui-tmux-check.py`: the line under the sent message after the reply, one line while waiting with typing; passes on the VPS (AC-01, AC-02, AC-05)
