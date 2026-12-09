@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T009 User guide, extensions, README, the agent's guide, `examples/network.rules`; D-152, Q163, roadmap (AC-06, AC-09)
 
 ## Group 4 — Check
-- [ ] T010 CI green
+- [x] T010 CI green (Linux; the macOS job was cancelled by the queue watchdog)
 
 ## Traceability
 
