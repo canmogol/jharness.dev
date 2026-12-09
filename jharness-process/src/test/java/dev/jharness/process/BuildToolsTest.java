@@ -288,6 +288,12 @@ class BuildToolsTest {
      */
     // --- Spec 118: pnpm, yarn, uv, pip, pytest and cargo, each skipped when it isn't installed ------------------
 
+    /** pnpm and Yarn run node from their own folder, as npm does; a Homebrew yarn with node from nvm finds none. */
+    private void nodeBeside(String tool) {
+        assumeTrue(tools.containsKey(tool), tool + " is not installed");
+        assumeTrue(Files.isExecutable(tools.get(tool).searchDir().resolve("node")), "no node next to " + tool);
+    }
+
     private void packageWithScripts() throws Exception {
         Files.writeString(root.resolve("probe.js"), probeScript());
         Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
@@ -299,6 +305,7 @@ class BuildToolsTest {
     /** Spec 118 AC-01, AC-02: install runs no script, test and run do, and the network is only the proxy. */
     @Test
     void pnpmInstallsWithoutScriptsAndRunsThroughTheProxy() throws Exception {
+        nodeBeside("pnpm");
         packageWithScripts();
         ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
         assertEquals(0, i.exitCode(), i.output());
@@ -314,6 +321,7 @@ class BuildToolsTest {
     /** Spec 118 AC-01, AC-02: the same for Yarn, with a yarnPath release file in the project that must never run. */
     @Test
     void yarnInstallsWithoutScriptsIgnoresYarnPathAndRunsThroughTheProxy() throws Exception {
+        nodeBeside("yarn");
         packageWithScripts();
         Files.createDirectories(root.resolve(".yarn/releases"));
         Files.writeString(root.resolve(".yarn/releases/yarn-evil.cjs"), "require('fs').writeFileSync('ran-yarnpath', '');\n");

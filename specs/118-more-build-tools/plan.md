@@ -7,9 +7,10 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 - **Definitions.** `examples/.jharness/tools/{pnpm,yarn,uv,pip,pytest,cargo}.json`, packed as shipped defaults; `ToolDefinitions.DEFAULTS` names them. Existing users get them with `jharness tools reset NAME`, and the start names them once (spec 060).
 - **Proxy.** pnpm, uv, pip and Cargo use the existing `npm` and `env` methods. `Proxy.YARN` sets the npm variables and `YARN_HTTP_PROXY`, `YARN_HTTPS_PROXY`; `ProcessRunner.ENV_NAMES` allows those two; `ToolDefinition.ENV_DENIED` refuses them, `PIP_PROXY` and `CARGO_HTTP_PROXY` in a definition.
 - **Wrappers.** `ToolDefinition.wrapperFile`: up to four `/`-separated segments, each `[A-Za-z0-9._][A-Za-z0-9._+-]{0,63}`, none `.` or `..`. `BuildOperations.wrapper` already resolves it inside the workspace and refuses links out and non-executables.
+- **Multi-call binaries.** `Executables.resolve`: when the resolved file's name doesn't contain the tool's name and the `PATH` entry is a link (rustup's `cargo`), `Executable.launchPath()` is the link; `verify()` also checks the link still resolves to the pinned file; a link folder others can write is skipped. `ProcessRunner` starts `launchPath()`.
 - **Prompt.** `SystemPrompt.tools` stops after the reason when it ends with "was not found on PATH outside the workspace".
 - **CI.** The Linux job installs pnpm 10.34.9 and Yarn 1.22.22 with npm (before the npm folders lose their write bit) and uv 0.13.13 and pytest 9.2.0 with pipx; the runner image has pip and Cargo.
-- **Tests.** `MoreBuildToolsTest` (argv, refused values, environment, offline, wrappers, proxy variables, the shipped list); `BuildToolsTest` with the real tools; `SystemPromptTest.toolsThatArentInstalledGetOneLine`; the shipped-tool lists in `ToolDefinitionTest`, `ToolApiTest` and `ToolsFlowTest`.
+- **Tests.** `ExecutablesTest.aMultiCallBinaryStartsThroughItsLink`; `MoreBuildToolsTest` (argv, refused values, environment, offline, wrappers, proxy variables, the shipped list); `BuildToolsTest` with the real tools; `SystemPromptTest.toolsThatArentInstalledGetOneLine`; the shipped-tool lists in `ToolDefinitionTest`, `ToolApiTest` and `ToolsFlowTest`.
 
 ## Constitution check
 

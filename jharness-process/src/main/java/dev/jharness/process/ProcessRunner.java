@@ -112,7 +112,7 @@ public final class ProcessRunner {
             throw ex;
         }
         List<String> argv = new ArrayList<>(args.size() + 1);
-        argv.add(exe.path().toString());
+        argv.add(exe.launchPath().toString());
         argv.addAll(args);
         ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants))
                 .directory(cwd.toFile())
@@ -251,7 +251,7 @@ public final class ProcessRunner {
         checkEnv(env);
         exe.verify();
         List<String> argv = new ArrayList<>(args.size() + 1);
-        argv.add(exe.path().toString());
+        argv.add(exe.launchPath().toString());
         argv.addAll(args);
         ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants)).directory(cwd.toFile());
         Map<String, String> e = pb.environment();
@@ -462,7 +462,7 @@ public final class ProcessRunner {
             throw ex;
         }
         List<String> argv = new ArrayList<>(args.size() + 1);
-        argv.add(exe.path().toString());
+        argv.add(exe.launchPath().toString());
         argv.addAll(args);
         // Spec 093: a served port is checked, and on Linux listened on, before anything starts.
         Served served = serve(grants);
