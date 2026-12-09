@@ -43,4 +43,5 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 | Risk | Response |
 | --- | --- |
 | A question's answer hides and leaves "asked:" alone | An answered decision carries `by` and stays |
-| A hidden line was the only sign of a problem | Only successes hide: denials, non-zero exits, timeouts and non-ok calls always show |
+| A hidden line was the only sign of a problem | Only successes hide: denials, timeouts, non-ok calls and non-zero exits always show, except exit 1 with no output, which is "nothing found" (`git config --get-regexp`, `rg`) |
+| Exit 1 with no output was a real failure | Rare (failing tools print why); **details** and **every event** still show it |

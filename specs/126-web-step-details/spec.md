@@ -26,7 +26,8 @@ What the TUI (`EventPrinter`, `/events steps`) shows for these events, and the b
 | `permission.decided`, allowed after a question (`by`) | The question and its answer | Shown |
 | `permission.decided`, denied | The question, or the step's error | Shown |
 | `process.completed`, exit 0, foreground | Nothing (the step shows) | Hidden |
-| `process.completed`, non-zero or timed out | The step's error | Shown |
+| `process.completed`, exit 1 with no output, foreground (nothing found: `git config --get-regexp` safety queries, `rg`) | Nothing | Hidden |
+| `process.completed`, other non-zero, exit 1 with output, timed out or stopped | Nothing (the step's error, if any) | Shown |
 | `process.completed`, background (`process`) | `p1 (npm) ended with exit code 0` | Shown |
 | `api.call`, `ok` | Nothing | Hidden |
 | `api.call`, other status | The step's error | Shown |
@@ -42,7 +43,7 @@ What the TUI (`EventPrinter`, `/events steps`) shows for these events, and the b
 | ID | Criterion |
 | --- | --- |
 | AC-01 | The menu's View section has a **details** checkbox, off by default; the browser remembers it in local storage (`jharness.details`), on the watch link and the control link alike. |
-| AC-02 | Off, the page hides an allowed `permission.decided` without `by`, a `process.completed` with exit 0, not timed out and without `process`, and an `api.call` whose status is `ok`. |
+| AC-02 | Off, the page hides an allowed `permission.decided` without `by`, a `process.completed` without `process`, not timed out, with exit 0 or exit 1 and no output, and an `api.call` whose status is `ok`. |
 | AC-03 | Every other line in the mapping shows whatever the checkbox says. |
 | AC-04 | On, the page shows today's full list. A change re-filters the lines already on the page, with no reload. |
 | AC-05 | Events, the session log, **every event**, the TUI and the CSP don't change; no markup is built from event text. |

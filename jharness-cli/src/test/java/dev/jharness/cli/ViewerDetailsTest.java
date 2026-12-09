@@ -63,6 +63,8 @@ class ViewerDetailsTest {
         assertTrue(detail("{\"type\":\"permission.decided\",\"allowed\":true,\"reason\":\"read-only\",\"summary\":\"git log\"}"));
         assertTrue(detail("{\"type\":\"process.completed\",\"executable\":\"git\",\"exitCode\":0,\"durationMs\":15}"));
         assertTrue(detail("{\"type\":\"api.call\",\"api\":\"git\",\"status\":\"ok\",\"summary\":\"git log\"}"));
+        assertTrue(detail("{\"type\":\"process.completed\",\"executable\":\"git\",\"exitCode\":1,\"output\":\"\"}"),
+                "git's config query found nothing: an answer, not a failure");
     }
 
     /** AC-03: what needs attention, and what the TUI shows, stays. */
@@ -70,7 +72,9 @@ class ViewerDetailsTest {
     void whatNeedsAttentionStays() {
         assertFalse(detail("{\"type\":\"permission.decided\",\"allowed\":false,\"reason\":\"denied by the user\"}"), "denied");
         assertFalse(detail("{\"type\":\"permission.decided\",\"allowed\":true,\"by\":\"terminal\"}"), "the answer to a question");
-        assertFalse(detail("{\"type\":\"process.completed\",\"executable\":\"mvn\",\"exitCode\":1}"), "non-zero exit");
+        assertFalse(detail("{\"type\":\"process.completed\",\"executable\":\"mvn\",\"exitCode\":1,\"output\":\"BUILD FAILURE\"}"), "exit 1 with output");
+        assertFalse(detail("{\"type\":\"process.completed\",\"executable\":\"git\",\"exitCode\":128,\"output\":\"\"}"), "another exit");
+        assertFalse(detail("{\"type\":\"process.completed\",\"executable\":\"mvn\",\"exitCode\":-1,\"cancelled\":true}"), "stopped");
         assertFalse(detail("{\"type\":\"process.completed\",\"executable\":\"mvn\",\"exitCode\":0,\"timedOut\":true}"), "timed out");
         assertFalse(detail("{\"type\":\"process.completed\",\"executable\":\"npm\",\"exitCode\":0,\"process\":\"p1\"}"), "a background process");
         assertFalse(detail("{\"type\":\"api.call\",\"api\":\"writeFile\",\"status\":\"denied\"}"), "a non-ok api call");

@@ -1,12 +1,13 @@
 // JHarness read-only session viewer (spec 048). Text is only ever set with textContent: event text can't become markup.
 "use strict";
 
-// Spec 126: the routine lines the terminal doesn't show: an allowed decision nobody was asked about, an exit 0 of a
-// foreground process, an api call that went fine. The menu's "details" shows them; everything that needs attention stays.
+// Spec 126: the routine lines the terminal doesn't show: an allowed decision nobody was asked about, a foreground
+// process's exit 0, or its exit 1 with no output (nothing found: git's config queries, rg), an api call that went fine. The menu's "details" shows them; everything that needs attention stays.
 function jharnessDetail(ev) {
   switch (ev.type) {
     case "permission.decided": return !!ev.allowed && !ev.by;
-    case "process.completed": return ev.exitCode === 0 && !ev.timedOut && !ev.process;
+    case "process.completed":
+      return !ev.timedOut && !ev.process && (ev.exitCode === 0 || (ev.exitCode === 1 && !String(ev.output || "").trim()));
     case "api.call": return !ev.status || ev.status === "ok";
     default: return false;
   }

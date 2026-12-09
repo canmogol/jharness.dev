@@ -135,7 +135,8 @@ function startView(bin, s, timeout) {
 
 // Runs in the page: what loaded and what rendered.
 function pageFacts() {
-  const md = document.querySelector(".reply .md");
+  const mds = document.querySelectorAll(".reply .md");
+  const md = mds[mds.length - 1]; // the last reply: the first is the step's (spec 126)
   const a = md && md.querySelector("a");
   const header = document.querySelector("header");
   return {
@@ -155,6 +156,7 @@ function pageFacts() {
     detailsShown: [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length,
     stepsShown: [...document.querySelectorAll(".step:not(.detail)")].filter(e => !e.classList.contains("hidden")).length,
     detailsBox: !!(document.getElementById("details") || {}).checked,
+    badShown: [...document.querySelectorAll(".step.bad")].filter(e => !e.classList.contains("hidden")).map(e => e.textContent),
     background: getComputedStyle(document.body).backgroundColor,
     csp: window.__cspViolations || [],
   };
@@ -181,6 +183,8 @@ function judge(f) {
     fails.push("details: " + f.details + " routine lines, " + f.detailsShown + " shown, " + f.stepsShown + " step lines shown, box "
       + (f.detailsBox ? "on" : "off") + "; want some, none shown, at least 3 step lines, off");
   }
+  // git's config query that finds nothing exits 1 with no output: not a failure to show.
+  for (const b of f.badShown) fails.push("a failure shown for a step that went fine: " + b);
   for (const v of f.csp) fails.push("CSP violation: " + v);
   return fails;
 }
