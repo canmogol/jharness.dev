@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -63,6 +64,45 @@ class BufferedTerminalTest {
     /** A JLine terminal whose output goes through the buffer, as the real one's pty output does. */
     static Terminal dumb(OutputStream out) throws IOException {
         return new DumbTerminal("test", "dumb", new ByteArrayInputStream(new byte[0]), out, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Spec 125: the terminal {@code Main} builds, on a real pty that nobody reads, takes the agent's writes without
+     * waiting. Since JLine 4.7.1 the system terminal stopped being a {@code PosixSysTerminal}, {@code around} left it
+     * unbuffered, and these writes hung.
+     */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+    void theSystemTerminalOnAStalledPtyDoesNotStallTheAgent() throws Exception {
+        Path result = tmp.resolve("result.txt");
+        String jvm = ProcessHandle.current().info().command().orElseThrow();
+        // python3's pty module gives the child a real pty and copies its output to a pipe this test never reads, so
+        // once the pipe and the pty fill, the terminal has stopped reading, like a paused SSH session.
+        ProcessBuilder pb = new ProcessBuilder("python3", "-I", "-c", "import pty, sys; pty.spawn(sys.argv[1:])", jvm,
+                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), StalledPtyChild.class.getName(),
+                result.toString());
+        pb.environment().put("TERM", "xterm-256color");
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        try {
+            Await.until("the child to build its terminal", Duration.ofSeconds(30), () -> read(result).contains("terminal "));
+            assertTrue(!read(result).contains("DumbTerminal"), "the child got no system terminal: " + read(result));
+            Await.until("the agent's writes to return while the terminal reads nothing, on " + read(result).strip(), Duration.ofSeconds(20),
+                    () -> read(result).contains("wrote "));
+            String wrote = read(result).lines().filter(l -> l.startsWith("wrote ")).findFirst().orElseThrow();
+            assertTrue(Long.parseLong(wrote.substring(6)) < 5_000, wrote);
+        } finally {
+            p.descendants().forEach(ProcessHandle::destroyForcibly);
+            p.destroyForcibly();
+        }
+    }
+
+    private static String read(Path p) {
+        try {
+            return java.nio.file.Files.exists(p) ? java.nio.file.Files.readString(p) : "";
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     @Test

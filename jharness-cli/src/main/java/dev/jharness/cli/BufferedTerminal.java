@@ -35,6 +35,11 @@ final class BufferedTerminal {
 
     private BufferedTerminal() {}
 
+    /** The system terminal JHarness runs in, as {@code Main} builds it, with its output buffered. */
+    static Terminal system() throws IOException {
+        return around(org.jline.terminal.TerminalBuilder.builder().system(true).provider("ffm").build());
+    }
+
     /**
      * The same terminal as {@code sys}, with its output buffered: a new JLine terminal over {@code sys}'s pty, so
      * {@code Status} and everything else JLine offers still work. {@code sys} is only used for its pty; closing the
