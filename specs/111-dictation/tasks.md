@@ -13,7 +13,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 2 — Checks
 - [x] T006 Native binary on Linux and macOS: Ctrl+G with and without whisper-cli and a model; the prompt stays live (AC-01, AC-02, AC-05)
-- [ ] T007 A real dictation with a microphone (the user) (AC-01, AC-02)
+- [x] T007 A real dictation with a microphone (the user) (AC-01, AC-02): the user, 2026-12-09, "it works as expected"
 
 ## Group 3 — Docs
 - [x] T008 User guide, D-145, Q156, roadmap (AC-07, AC-08)
