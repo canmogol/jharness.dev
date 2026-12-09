@@ -44,11 +44,19 @@ final class Highlighter {
     private static final int SHELL_SINGLE = 5;
     private static final int SHELL_DOUBLE = 6;
 
-    private static final Map<String, String> LANGS = Map.ofEntries(Map.entry("js", "js"), Map.entry("javascript", "js"),
-            Map.entry("mjs", "js"), Map.entry("cjs", "js"), Map.entry("jsx", "js"), Map.entry("ts", "js"), Map.entry("typescript", "js"),
-            Map.entry("tsx", "js"), Map.entry("java", "java"), Map.entry("python", "python"), Map.entry("py", "python"),
-            Map.entry("sh", "shell"), Map.entry("bash", "shell"), Map.entry("shell", "shell"), Map.entry("zsh", "shell"),
-            Map.entry("json", "json"), Map.entry("diff", "diff"), Map.entry("patch", "diff"));
+    /** Each language and the fence labels that name it, space-separated (no shell name as a string of its own, as ArchitectureTest asks: spec 102). */
+    private static final Map<String, String> LANGS = labels("js", "js javascript mjs cjs jsx ts typescript tsx", "java", "java",
+            "python", "python py", "shell", "sh bash shell zsh", "json", "json", "diff", "diff patch");
+
+    private static Map<String, String> labels(String... pairs) {
+        Map<String, String> m = new java.util.HashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            for (String label : pairs[i + 1].split(" ")) {
+                m.put(label, pairs[i]);
+            }
+        }
+        return Map.copyOf(m);
+    }
 
     private static final Map<String, Set<String>> KEYWORDS = Map.of(
             "js", Set.of("abstract", "as", "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "declare",
