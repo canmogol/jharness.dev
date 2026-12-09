@@ -160,6 +160,7 @@ Last updated: 2026-12-08
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
 | D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes that ask; no merge, close or other hosts | Accepted |
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
+| D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 
 ---
 
@@ -2640,6 +2641,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("we already ran this on the [local Mac], so we don't have to wait for the macOS CI runner, and we can merge the PR"; "I agree"; "I think it should be 5 minutes"). Specifying 116-macos-ci-queue-limit. Amends D-117.
 
+## D-151 — `/help` wraps for the window; a resize redraws the prompt cleanly
+
+**Decision.** Spec 117. `/help` and Tab on `/` print the help wrapped at word boundaries for the window's width, each continuation indented under its description. On a resize while the prompt reads, when the window's grid changed and the status area shows, the TUI erases from the prompt's row to the end of the screen just before JLine draws the prompt again; the status area's resize draws its rows again after. Before a resize the TUI still resets the scroll region (spec 058), but no longer sends a line feed.
+
+**Why.** Release test findings F-08 and F-10. The terminal cut long help lines mid-word. On a narrower window the terminal rewraps the old prompt; JLine 4.7.1 finds its start for the new width and draws it again, but doesn't clear below, so the old `>` row and the row the rewrapped status line took stayed. The line feed from spec 058 kept a row free under the prompt; JLine's status area now makes that room itself, so the line feed left an empty row between the prompt and the status line.
+
+**Rejected.** Keeping help lines short enough for any window (80 columns still cuts them at 60). Redrawing the whole screen on a resize (it would wipe the scrollback the user is reading). Asking the terminal for the cursor's row to close the gap a width-only shrink leaves (the answer would reach the prompt as keys).
+
+**Source.** Release test findings F-08 and F-10 (spec 104, `findings/v0.1.0-SNAPSHOT.md`); roadmap row. User, 2026-12-08: "Work on the specs. Commit, push, create PRs. Continue working." Specifying 117-tui-help-and-resize.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2806,6 +2817,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
 | Q159 | How should the agent make branches and open pull requests? | A typed `switch` op, and a built-in `pr` op calling GitHub's API through the proxy; not `gh` or an MCP server | Asked to branch, commit, push and open a PR, the agent found no way to branch or open one | D-148 |
 | Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
+| Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 
 ---
 

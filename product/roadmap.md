@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-02
+Last updated: 2026-12-08
 
 ---
 
@@ -119,7 +119,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Property tests and fuzzing for the parsers and policies, nightly fuzzing and mutation testing, coverage in CI, and checks for the environment, thread names, test timing, slow terminals and cancellation (D-136, spec 103)
 - [x] Release test on clean machines by a separate tester, with findings in a file (D-137, spec 104)
 - [x] Split `Tui.java` into parts by concern, with no behaviour change (D-138, spec 105)
-- [ ] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10)
+- [ ] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10; D-151, spec 117)
 - [ ] CI build speed and reliability: `-Ob` native builds on pull requests, a nightly `--future-defaults=all` report, a Maven cache with a fallback and retries for Maven Central's 429s (D-143, spec 108)
 - [ ] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106)
 - [ ] Dependency and code checks: dependency-check gate, SpotBugs and FindSecBugs reports, minimal Checkstyle gate (D-141, spec 107)

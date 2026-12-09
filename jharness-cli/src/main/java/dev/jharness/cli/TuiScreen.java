@@ -128,18 +128,17 @@ final class TuiScreen {
     }
 
     /**
-     * Before a resize is handled (spec 058): when a window shrinks, terminals such as tmux keep the cursor on the screen,
-     * which can put the prompt on the last row, where the status line then draws over it. A line feed from the cursor
-     * scrolls the screen up only when the cursor is on the last row, and the cursor goes back up; so there is always a
-     * row below the prompt for the status line. The scroll region is reset first, saving and restoring the cursor,
-     * since an old region may no longer fit the screen.
+     * Before a resize is handled (spec 058): the scroll region is reset, saving and restoring the cursor, since an old
+     * region may no longer fit the screen. Spec 117 (F-10): no line feed any more. JLine 4's status makes room for itself
+     * on a resize, so the line feed that once kept a row free under the prompt left an empty row between the prompt and
+     * the status line after every shrink.
      */
     void keepRoomForStatus() {
         if (status == null) {
             return;
         }
         PrintWriter w = tui.terminal.writer();
-        w.print("\u001b7\u001b[r\u001b8\n\u001b[1A");
+        w.print("\u001b7\u001b[r\u001b8");
         w.flush();
     }
 

@@ -16,7 +16,8 @@ recorded reply that has Markdown, then:
      fences are a numbered line and a closing line, with nothing before the code (spec 068), and `/copy 1` copies it;
      Shift+Tab cycles the mode through accept-edits and plan back to ask (spec 069);
   4. checks that the status line is on the last row and nothing else is;
-  5. resizes the window and checks that the status line moved to the new last row;
+  5. resizes the window and checks that the status line moved to the new last row, with one prompt and one thin line
+     above it (spec 117), and that /help keeps its words whole at the narrow width;
   6. sends Ctrl-D and checks that jharness exited 0.
 
 At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
@@ -96,6 +97,37 @@ def status_row_ok(height, fails, when):
     copies = sum(1 for r in plain if r.startswith("replay ·") or r.strip() == "replay")
     if copies > 1:
         fails.append("%s: %d status lines on the screen" % (when, copies))
+
+
+def prompt_ok(height, fails, when):
+    """Spec 117 (F-10): one empty prompt row on the screen, with one thin line right above it and none right below."""
+    plain = rows(capture(False), height)
+    empty = [i for i, r in enumerate(plain) if r.rstrip() == ">"]
+    if len(empty) != 1:
+        fails.append("%s: %d empty prompt rows on the screen" % (when, len(empty)))
+        return
+    i = empty[0]
+    if i == 0 or not RULE.match(plain[i - 1].rstrip()):
+        fails.append("%s: no thin line right above the prompt" % when)
+    elif i > 1 and RULE.match(plain[i - 2].rstrip()):
+        fails.append("%s: a second thin line above the prompt" % when)
+
+
+def help_ok(height, fails, when):
+    """Spec 117 (F-08): /help wraps at word boundaries; each row it shows is indented or a heading, so none is a cut word."""
+    plain = rows(capture(False), height)
+    if not any(r.startswith("  Shift+Tab") for r in plain):
+        fails.append("%s: /help didn't show its commands" % when)
+        return
+    # The help is taller than the window; what is on the screen is checked, from its "Commands:" row when it shows.
+    stripped = [r.rstrip() for r in plain]
+    start = stripped.index("Commands:") + 1 if "Commands:" in stripped else 0
+    for r in plain[start:]:
+        if RULE.match(r.rstrip()) or r.startswith(">"):
+            break
+        if r.strip() and not r.startswith(" ") and not r.rstrip().endswith(":"):
+            fails.append("%s: a /help row starts in the first column, as a cut word does: %r" % (when, r))
+            return
 
 
 def save(out, name, w, h):
@@ -180,12 +212,20 @@ def check_size(args, w, h, tmp):
             save(args.out, "shifttab", w, h)
             fails.append("Shift+Tab left %d more lines above the input" % (rules - before))
         status_row_ok(h, fails, "%dx%d" % (w, h))
-        # A resize: wider and taller, then narrower and shorter.
-        for nw, nh in ((w + 20, h + 6), (max(40, w - 20), max(12, h - 6))):
+        # A resize: wider and taller, then narrower and shorter, then only narrower (spec 117, F-10).
+        small = (max(40, w - 20), max(12, h - 6))
+        for nw, nh in ((w + 20, h + 6), small, (small[0] - 10, small[1])):
             tmux("resize-window", "-t", "t", "-x", str(nw), "-y", str(nh))
             time.sleep(0.8)
             save(args.out, "resized-%dx%d" % (nw, nh), w, h)
             status_row_ok(nh, fails, "resized to %dx%d" % (nw, nh))
+            prompt_ok(nh, fails, "resized to %dx%d" % (nw, nh))
+        # Spec 117 (F-08): /help at this width keeps its words whole.
+        tmux("send-keys", "-t", "t", "/help", "Enter")
+        time.sleep(1.0)
+        save(args.out, "help-%dx%d" % (nw, nh), w, h)
+        help_ok(nh, fails, "/help at %dx%d" % (nw, nh))
+        prompt_ok(nh, fails, "after /help at %dx%d" % (nw, nh))
         tmux("send-keys", "-t", "t", "C-d")
         end = time.time() + 10
         while time.time() < end and tmux("display-message", "-p", "-t", "t", "#{pane_dead}").strip() != "1":

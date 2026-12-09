@@ -56,6 +56,10 @@ final class EventPrinter {
         }
         boolean flushed = tui.flushPending();
         boolean steps = !tui.events.equals("none");
+        if (steps) {
+            // Step lines start on a line of their own, as they did before spec 113.
+            tui.lineOpen = false;
+        }
         // A subagent's lines say whose they are (spec 026).
         String who = e.agent().equals("main") ? "" : "[" + e.agent() + "] ";
         switch (e.type()) {
