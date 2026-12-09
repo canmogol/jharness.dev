@@ -25,6 +25,9 @@ import dev.jharness.security.Workspace;
 /** Spec 118: the pnpm, yarn, uv, pip, pytest and cargo definitions: argv, refused values, environment, wrappers. */
 class MoreBuildToolsTest {
 
+    /** pnpm's own version switching, off on the command line, where the project's .npmrc and pnpm-workspace.yaml can't turn it on. */
+    static final String M = "--config.manage-package-manager-versions=false";
+
     @TempDir
     Path tmp;
     Path root;
@@ -76,14 +79,12 @@ class MoreBuildToolsTest {
     @Test
     void pnpmAndYarnOperations() throws Exception {
         Files.writeString(root.resolve("package.json"), "{\"scripts\":{\"lint\":\"eslint .\",\"test\":\"vitest\"}}");
-        assertEquals(List.of("install", "--ignore-scripts"), args("pnpm", "{\"op\":\"install\"}"));
-        assertEquals(List.of("install", "--ignore-scripts", "--frozen-lockfile", "--prod"),
+        assertEquals(List.of(M, "install", "--ignore-scripts", "--ignore-pnpmfile"), args("pnpm", "{\"op\":\"install\"}"));
+        assertEquals(List.of(M, "install", "--ignore-scripts", "--ignore-pnpmfile", "--frozen-lockfile", "--prod"),
                 args("pnpm", "{\"op\":\"install\",\"frozen\":true,\"prod\":true}"));
-        assertEquals(List.of("test"), args("pnpm", "{\"op\":\"test\"}"));
-        assertEquals(List.of("run", "lint"), args("pnpm", "{\"op\":\"run\",\"script\":\"lint\"}"));
-        assertEquals(List.of("run", "dev", "--port", "5180"), args("pnpm", "{\"op\":\"dev\",\"port\":5180}"));
-        assertEquals(List.of("install"), args("yarn", "{\"op\":\"install\"}"));
-        assertEquals(List.of("install", "--frozen-lockfile"), args("yarn", "{\"op\":\"install\",\"frozen\":true}"));
+        assertEquals(List.of(M, "test"), args("pnpm", "{\"op\":\"test\"}"));
+        assertEquals(List.of(M, "run", "lint"), args("pnpm", "{\"op\":\"run\",\"script\":\"lint\"}"));
+        assertEquals(List.of(M, "run", "dev", "--port", "5180"), args("pnpm", "{\"op\":\"dev\",\"port\":5180}"));
         assertEquals(List.of("run", "lint"), args("yarn", "{\"op\":\"run\",\"script\":\"lint\"}"));
         assertEquals(List.of("run", "dev", "--port", "5173"), args("yarn", "{\"op\":\"dev\"}"));
         for (String t : List.of("pnpm", "yarn")) {
@@ -121,13 +122,13 @@ class MoreBuildToolsTest {
         assertNull(y.get("HTTPS_PROXY"));
         BuildOperations off = ops(true);
         assertEquals("true", env(off, "pnpm").get("npm_config_offline"));
-        assertEquals("true", env(off, "yarn").get("YARN_OFFLINE"));
+        assertNull(env(off, "yarn").get("YARN_OFFLINE"), "Yarn Berry refuses YARN_OFFLINE as an unknown setting");
         assertEquals("true", env(off, "yarn").get("YARN_ENABLE_OFFLINE_MODE"));
     }
 
     /** AC-03: uv, pip and pytest operations as argv; values that start with "-" are refused. */
     @Test
-    void pythonOperations() {
+    void pythonOperations() throws Exception {
         assertEquals(List.of("sync"), args("uv", "{\"op\":\"sync\"}"));
         assertEquals(List.of("sync", "--locked", "--no-dev"), args("uv", "{\"op\":\"sync\",\"locked\":true,\"noDev\":true}"));
         assertEquals(List.of("lock"), args("uv", "{\"op\":\"lock\"}"));
@@ -136,6 +137,8 @@ class MoreBuildToolsTest {
         assertEquals(List.of("run", "--locked", "pytest", "-k", "parse and not slow", "-x", "tests/test_api.py::test_get[a-1]"),
                 args("uv", "{\"op\":\"test\",\"locked\":true,\"keyword\":\"parse and not slow\",\"exitFirst\":true,"
                         + "\"tests\":\"tests/test_api.py::test_get[a-1]\"}"));
+        Files.writeString(root.resolve("requirements.txt"), "requests\n");
+        Files.writeString(Files.createDirectories(root.resolve("requirements")).resolve("dev.txt"), "pytest\n");
         assertEquals(List.of("install", "--only-binary=:all:", "-r", "requirements.txt"), args("pip", "{\"op\":\"install\"}"));
         assertEquals(List.of("install", "--only-binary=:all:", "-r", "requirements/dev.txt"),
                 args("pip", "{\"op\":\"install\",\"requirements\":\"requirements/dev.txt\"}"));
@@ -246,5 +249,88 @@ class MoreBuildToolsTest {
                 List.copyOf(ToolDefinitions.defaults().tools().keySet()));
         assertFalse(ToolDefinitions.DEFAULTS.contains("make"));
         assertFalse(ToolDefinitions.DEFAULTS.contains("docker"));
+    }
+
+    /** AC-10: install flags that keep project code from running: pnpm's pnpmfile, Yarn Berry's own install scripts. */
+    @Test
+    void installsSkipProjectHooks() {
+        assertEquals(List.of(M, "install", "--ignore-scripts", "--ignore-pnpmfile"), args("pnpm", "{\"op\":\"install\"}"));
+        assertEquals(List.of("install", "--mode=skip-build"), args("yarn", "{\"op\":\"install\"}"));
+        assertEquals(List.of("install", "--mode=skip-build", "--frozen-lockfile"), args("yarn", "{\"op\":\"install\",\"frozen\":true}"));
+        assertEquals(":all:", env(ops(false), "pip").get("PIP_ONLY_BINARY"), "pip's default is wheels only too, ahead of any pip.conf");
+    }
+
+    /** AC-10: a requirements file may only name packages; options, paths, URLs and includes are refused before pip starts. */
+    @Test
+    void requirementsFilesMayOnlyNamePackages() throws Exception {
+        for (String ok : List.of("", "# comment\n\n", "requests\n", "requests==2.32.3\n", "Django>=4.2,<5 # web\n", "uvicorn[standard]~=0.30\n",
+                "pkg[a, b] (>=1.0)\n", "numpy==2.1.0 ; python_version >= \"3.10\"\n", "tomli>=1.1 ; python_version < '3.11' and sys_platform != 'win32'\n",
+                "six==1.16.0 \\\n    --hash=sha256:" + "a".repeat(64) + " \\\n    --hash=sha256:" + "b".repeat(64) + "\n", "zope.interface===5.0\n")) {
+            assertNull(ProjectChecks.requirementsError(ok), ok);
+        }
+        for (String bad : List.of("./evil\n", "evil/\n", "-e ./evil\n", "-e .\n", "--no-binary :all:\nevil\n", "--no-binary=evil\n", "--only-binary=:none:\n",
+                "-f dist\nevil\n", "--find-links=./dist\n", "-i https://evil.example/simple\nx\n", "--extra-index-url https://x\n", "--index-url=x\n",
+                "-r more.txt\n", "-c c.txt\n", "--pre\nx\n", "evil @ file:///tmp/evil\n", "evil@https://x/evil.zip\n", "https://x/evil-1.0.tar.gz\n",
+                "git+https://x/evil.git\n", "../evil.zip\n", "/abs/evil\n", "C:\\\\evil\n", "${HOME}/evil\n",
+                "x ; python_version >= \"3\" @ file:///y\n", "x==1.0 --config-settings=a=b\n", "x==1.0 --global-option=--x\n",
+                "x \\\n -e ./evil\n", "x==1.0; os_name == 'a:b'\n")) {
+            assertNotNull(ProjectChecks.requirementsError(bad), bad);
+        }
+        assertTrue(ProjectChecks.requirementsError("ok\n\n-e .\n").startsWith("line 3 "), "names the line");
+        Files.writeString(root.resolve("requirements.txt"), "-e .\n");
+        OperationException e = assertThrows(OperationException.class, () -> args("pip", "{\"op\":\"install\"}"));
+        assertTrue(e.getMessage().contains("requirements.txt line 1 is not a requirement by name"), e.getMessage());
+        Files.writeString(root.resolve("requirements.txt"), "requests==2.32.3\n");
+        assertEquals(List.of("install", "--only-binary=:all:", "-r", "requirements.txt"), args("pip", "{\"op\":\"install\"}"));
+        assertTrue(assertThrows(OperationException.class, () -> args("pip", "{\"op\":\"install\",\"requirements\":\"missing.txt\"}")).getMessage()
+                .contains("not a file in the project"));
+        Path outside = Files.writeString(tmp.resolve("outside.txt"), "requests\n");
+        Files.createSymbolicLink(root.resolve("linked.txt"), outside);
+        assertThrows(OperationException.class, () -> args("pip", "{\"op\":\"install\",\"requirements\":\"linked.txt\"}"), "a link out of the project");
+    }
+
+    /** AC-10: a .yarnrc.yml that loads plugins is refused for every yarn operation; other settings are fine. */
+    @Test
+    void yarnPluginsAreRefused() throws Exception {
+        Files.writeString(root.resolve("package.json"), "{\"scripts\":{\"lint\":\"x\"}}");
+        Files.writeString(root.resolve(".yarnrc.yml"), "nodeLinker: node-modules\nenableScripts: true\n");
+        assertEquals(List.of("test"), args("yarn", "{\"op\":\"test\"}"));
+        for (String rc : List.of("plugins:\n  - path: .yarn/plugins/x.cjs\n", "nodeLinker: pnp\n\"plugins\": [{path: x.cjs}]\n", "  plugins :\n  - x\n")) {
+            Files.writeString(root.resolve(".yarnrc.yml"), rc);
+            for (String op : List.of("{\"op\":\"install\"}", "{\"op\":\"test\"}", "{\"op\":\"run\",\"script\":\"lint\"}")) {
+                assertTrue(assertThrows(OperationException.class, () -> args("yarn", op)).getMessage().contains("loads Yarn plugins"), rc + op);
+            }
+        }
+        assertThrows(OperationException.class, () -> ops(false).check("yarn", req("{\"op\":\"install\"}")), "refused before anyone is asked");
+        assertEquals(List.of(M, "test"), args("pnpm", "{\"op\":\"test\"}"), "only yarn checks plugins");
+    }
+
+    /** AC-10: the checks a definition may name. */
+    @Test
+    void definitionChecks() throws Exception {
+        String base = "{\"executable\":\"yarn\",\"proxy\":\"yarn\",\"operations\":{\"x\":{\"args\":[\"x\"]}},\"checks\":CHECKS}";
+        assertEquals(List.of("yarn-plugins"), ToolDefinition.parse("t", base.replace("CHECKS", "[\"yarn-plugins\"]"), Source.PROJECT, "x", "h").checks());
+        for (String bad : List.of("[\"nope\"]", "\"yarn-plugins\"", "[1]")) {
+            assertThrows(DefinitionException.class, () -> ToolDefinition.parse("t", base.replace("CHECKS", bad), Source.USER, "x", "h"), bad);
+        }
+        String field = "{\"executable\":\"pip\",\"proxy\":\"env\",\"operations\":{\"x\":{\"args\":[\"{r}\"]}},\"fields\":{\"r\":{\"type\":\"TYPE\","
+                + "\"pattern\":\"[a-z.]+\",\"min\":1,\"max\":2,\"args\":[\"{}\"],\"check\":\"pip-requirements\"}}}";
+        assertThrows(DefinitionException.class, () -> ToolDefinition.parse("t", field.replace("TYPE", "integer").replace("\"pattern\":\"[a-z.]+\",", ""),
+                Source.USER, "x", "h"), "only on a string field");
+        assertTrue(ToolDefinitions.defaults().get("yarn").checks().contains("yarn-plugins"));
+        assertEquals("pip-requirements", ToolDefinitions.defaults().get("pip").fields().get("requirements").check());
+    }
+
+    /** AC-06: make and gmake run their recipes through /bin/sh, so a definition may never name them, from any folder. */
+    @Test
+    void makeIsRefused() {
+        for (String exe : List.of("make", "gmake")) {
+            String d = "{\"description\":\"make\",\"executable\":\"" + exe + "\",\"proxy\":\"none\",\"operations\":{\"build\":{\"args\":[\"all\"]}}}";
+            for (Source src : Source.values()) {
+                DefinitionException e = assertThrows(DefinitionException.class, () -> ToolDefinition.parse("make", d, src, "make.json", "h"), exe);
+                assertTrue(e.getMessage().contains("shells and command runners are never run"), e.getMessage());
+            }
+            assertThrows(IllegalArgumentException.class, () -> Executables.resolve(exe, "/usr/bin:/bin", root), exe);
+        }
     }
 }

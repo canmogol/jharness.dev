@@ -126,6 +126,9 @@ public final class BuildOperations {
 
     /** The checked field values of a request, by field name (flags only when true). */
     private Map<String, JsonNode> values(ToolDefinition d, String op, ObjectNode req) {
+        if (d.checks().contains("yarn-plugins")) {
+            ProjectChecks.yarnPlugins(workspace);
+        }
         List<String> takes = d.fieldsOf(op);
         for (Iterator<String> it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
@@ -160,6 +163,9 @@ public final class BuildOperations {
             }
             if ("npm-script".equals(f.check()) && !scripts().contains(v.asText())) {
                 throw new OperationException("package.json has no script \"" + v.asText() + "\" (scripts: " + String.join(", ", new TreeSet<>(scripts())) + ")");
+            }
+            if ("pip-requirements".equals(f.check())) {
+                ProjectChecks.pipRequirements(workspace, v.asText());
             }
             out.put(name, v);
         }

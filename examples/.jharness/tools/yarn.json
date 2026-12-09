@@ -1,5 +1,5 @@
 {
-  "description": "Yarn (classic or Berry). Install scripts never run, and a yarnPath release file in the project is never run; run executes a script from package.json.",
+  "description": "Yarn (classic or Berry). Install scripts never run, a yarnPath release file in the project is never run, and a project whose .yarnrc.yml loads plugins is refused; run executes a script from package.json.",
   "executable": "yarn",
   "proxy": "yarn",
   "env": {
@@ -11,14 +11,14 @@
     "YARN_ENABLE_TELEMETRY": "0",
     "YARN_ENABLE_PROGRESS_BARS": "false",
     "YARN_ENABLE_COLORS": "false",
-    "YARN_DISABLE_SELF_UPDATE_CHECK": "true",
     "COREPACK_ENABLE_NETWORK": "0",
     "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"
   },
   "writable": ["~/.cache/yarn"],
-  "offline": { "env": { "YARN_OFFLINE": "true", "YARN_ENABLE_OFFLINE_MODE": "true" } },
+  "offline": { "env": { "YARN_ENABLE_OFFLINE_MODE": "true" } },
+  "checks": ["yarn-plugins"],
   "operations": {
-    "install": { "args": ["install", "{frozen}"] },
+    "install": { "args": ["install", "--mode=skip-build", "{frozen}"] },
     "test":    { "args": ["test"] },
     "run":     { "args": ["run", "{script}"] },
     "dev":     { "args": ["run", "dev", "--port", "{port}"], "serves": "port" }

@@ -19,8 +19,13 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs
 - [x] T009 User guide, extensions, README, the agent's guide, `examples/network.rules`; D-152, Q163, roadmap (AC-06, AC-09)
 
-## Group 4 — Check
-- [x] T010 CI green (Linux; the macOS job was cancelled by the queue watchdog)
+## Group 4 — Review fixes
+- [x] T011 Failing tests first, with the real tools: `.pnpmfile.cjs`, project `.npmrc`/`pnpm-workspace.yaml`, `.yarnrc`/`.yarnrc.yml`, Yarn plugins, requirements files with options, paths and URLs, `.venv/pip.conf`, `uv.toml`, `.cargo/config.toml` (AC-10)
+- [x] T012 `--ignore-pnpmfile`, pnpm's `--config` flag, Yarn `--mode=skip-build` and no Berry-unknown settings, the `yarn-plugins` and `pip-requirements` checks, `PIP_ONLY_BINARY` (AC-10)
+- [x] T013 `make` and `gmake` refused; CI lists skipped real-tool cases; D-152 Accepted (AC-06, AC-09)
+
+## Group 5 — Check
+- [ ] T010 CI green
 
 ## Traceability
 
@@ -31,7 +36,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-03 | T002, T005, T006 |
 | AC-04 | T002, T005 |
 | AC-05 | T003, T005, T006 |
-| AC-06 | T004, T005, T009 |
+| AC-06 | T004, T005, T009, T013 |
 | AC-07 | T004, T007 |
 | AC-08 | T006, T008 |
-| AC-09 | T009 |
+| AC-09 | T009, T013 |
+| AC-10 | T011, T012 |

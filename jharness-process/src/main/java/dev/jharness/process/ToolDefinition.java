@@ -90,7 +90,9 @@ public final class ToolDefinition {
     /** Executables a definition may never name: shells and programs that run another command (Article IV). */
     public static final Set<String> REFUSED = Set.of("sh", "bash", "dash", "zsh", "ksh", "mksh", "csh", "tcsh", "fish", "ash", "env",
             "sudo", "su", "doas", "xargs", "nohup", "nice", "timeout", "busybox", "script", "setsid", "chroot", "exec", "eval",
-            "command", "stdbuf", "unbuffer", "watch", "strace", "ltrace", "gdb");
+            "command", "stdbuf", "unbuffer", "watch", "strace", "ltrace", "gdb",
+            // make runs each recipe line through /bin/sh -c (spec 118, D-152).
+            "make", "gmake");
 
     /** Variables a definition may not set: the loader, the shell, the paths and the proxy wiring belong to JHarness. */
     static final Pattern ENV_DENIED = Pattern.compile("(?i)LD_.*|DYLD_.*|PATH|HOME|TMPDIR|TMP|TEMP|LANG|LC_.*|IFS|ENV|BASH_ENV|"
@@ -124,12 +126,16 @@ public final class ToolDefinition {
     static final Set<String> SENSITIVE = Set.of(".jharness", ".ssh", ".gnupg", ".aws", ".config", ".local", ".kube", ".docker", "Library",
             ".bashrc", ".zshrc", ".profile", ".bash_profile");
     static final String PROXY_SETTINGS = "proxySettings";
+    /** Host checks of a field's value (spec 118 adds pip-requirements). */
+    static final Set<String> FIELD_CHECKS = Set.of("npm-script", "pip-requirements");
+    /** Host checks of the project for a whole tool (spec 118). */
+    static final Set<String> TOOL_CHECKS = Set.of("yarn-plugins");
     static final int MAX_PATTERN = 500;
     static final int MAX_ARG = 1000;
     static final int MIN_PORT = 1024;
 
     private static final Set<String> KEYS = Set.of("description", "executable", "wrapper", "proxy", "javaHome", "env", "writable",
-            "loopback", "args", "offline", "operations", "fields", "conflicts", "disabled");
+            "loopback", "args", "offline", "operations", "fields", "conflicts", "checks", "disabled");
     private static final Set<String> FIELD_KEYS = Set.of("type", "pattern", "values", "min", "max", "required", "default", "check", "args",
             "description");
     private static final Set<String> RESERVED_FIELDS = Set.of("op", "timeoutMs", PROXY_SETTINGS);
@@ -156,6 +162,7 @@ public final class ToolDefinition {
     private final Set<String> userTemp;
     private final Map<String, Field> fields;
     private final List<List<String>> conflicts;
+    private final List<String> checks;
 
     private ToolDefinition(Builder b) {
         this.name = b.name;
@@ -180,6 +187,7 @@ public final class ToolDefinition {
         this.userTemp = Set.copyOf(b.userTemp);
         this.fields = Collections.unmodifiableMap(b.fields);
         this.conflicts = List.copyOf(b.conflicts);
+        this.checks = List.copyOf(b.checks);
     }
 
     private static final class Builder {
@@ -205,6 +213,7 @@ public final class ToolDefinition {
         Set<String> userTemp = new LinkedHashSet<>();
         Map<String, Field> fields = new LinkedHashMap<>();
         List<List<String>> conflicts = new ArrayList<>();
+        List<String> checks = new ArrayList<>();
     }
 
     /** A problem with a definition file; the message names the file and the key. */
@@ -478,6 +487,15 @@ public final class ToolDefinition {
                 b.conflicts.add(group);
             }
         }
+        JsonNode ck = root.get("checks");
+        if (ck != null) {
+            for (String c : strings(ck, where + ": checks")) {
+                if (!TOOL_CHECKS.contains(c)) {
+                    throw new DefinitionException(where + ": checks: the only check is \"yarn-plugins\", not \"" + c + "\"");
+                }
+                b.checks.add(c);
+            }
+        }
         return new ToolDefinition(b);
     }
 
@@ -594,8 +612,8 @@ public final class ToolDefinition {
         String check = null;
         if (n.has("check")) {
             check = text(n, "check", where);
-            if (!check.equals("npm-script") || type != Type.STRING) {
-                throw new DefinitionException(where + ".check: the only check is \"npm-script\", on a string field");
+            if (!FIELD_CHECKS.contains(check) || type != Type.STRING) {
+                throw new DefinitionException(where + ".check: the checks are \"npm-script\" and \"pip-requirements\", on a string field");
             }
         }
         String desc = optText(n, "description", where, "");
@@ -890,5 +908,10 @@ public final class ToolDefinition {
 
     public List<List<String>> conflicts() {
         return conflicts;
+    }
+
+    /** Host checks of the project before every run, such as {@code yarn-plugins} (spec 118). */
+    public List<String> checks() {
+        return checks;
     }
 }

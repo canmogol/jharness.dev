@@ -109,6 +109,20 @@ jobs:
       - name: JVM tests
         run: mvn -B -ntp install ${{ inputs.target == 'linux-amd64' && '-Pcoverage' || '' }}
 
+      # Spec 118: the real-tool cases skip when a tool is missing; name each skip and its reason, so a skipped
+      # security check is seen.
+      - name: Skipped build tool cases
+        if: always()
+        run: |
+          f=jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml
+          if [ -f "$f" ]; then
+            python3 -c 'import sys, xml.etree.ElementTree as E
+          for c in E.parse(sys.argv[1]).getroot().iter("testcase"):
+              s = c.find("skipped")
+              if s is not None:
+                  print("skipped:", c.get("name"), "-", s.get("message"))' "$f"
+          fi
+
       - name: Coverage summary
         if: inputs.target == 'linux-amd64'
         run: python3 -I scripts/coverage-summary.py . >> "$GITHUB_STEP_SUMMARY"

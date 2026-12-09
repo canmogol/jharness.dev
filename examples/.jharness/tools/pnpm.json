@@ -1,5 +1,5 @@
 {
-  "description": "pnpm. Install scripts never run; run executes a script from package.json. The packageManager field never downloads another pnpm.",
+  "description": "pnpm. Install scripts and the project's pnpmfile never run; run executes a script from package.json. The packageManager field never downloads another pnpm.",
   "executable": "pnpm",
   "proxy": "npm",
   "env": {
@@ -13,9 +13,10 @@
     "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"
   },
   "writable": ["~/.cache/pnpm"],
+  "args": ["--config.manage-package-manager-versions=false"],
   "offline": { "env": { "npm_config_offline": "true" } },
   "operations": {
-    "install": { "args": ["install", "--ignore-scripts", "{frozen}", "{prod}"] },
+    "install": { "args": ["install", "--ignore-scripts", "--ignore-pnpmfile", "{frozen}", "{prod}"] },
     "test":    { "args": ["test"] },
     "run":     { "args": ["run", "{script}"] },
     "dev":     { "args": ["run", "dev", "--port", "{port}"], "serves": "port" }
