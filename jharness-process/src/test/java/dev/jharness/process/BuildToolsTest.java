@@ -282,10 +282,6 @@ class BuildToolsTest {
         assertTrue(r.output().contains("hello from a worker process"), r.output());
     }
 
-    /**
-     * Connects to the proxy from {@code npm_config_https_proxy}, tunnels to the stub with CONNECT and
-     * reads its body ("proxied ok"), then tries the stub directly ("direct-failed ...").
-     */
     // --- Spec 118: pnpm, yarn, uv, pip, pytest and cargo, each skipped when it isn't installed ------------------
 
     /** pnpm and Yarn run node from their own folder, as npm does; a Homebrew yarn with node from nvm finds none. */
@@ -433,6 +429,10 @@ class BuildToolsTest {
         assertNotEquals(0, r.exitCode(), r.output());
     }
 
+    /**
+     * Connects to the proxy from {@code npm_config_https_proxy}, tunnels to the stub with CONNECT and
+     * reads its body ("proxied ok"), then tries the stub directly ("direct-failed ...").
+     */
     static String probeScript() {
         return """
                 const net = require('net');
