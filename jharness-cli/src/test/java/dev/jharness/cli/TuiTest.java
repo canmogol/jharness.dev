@@ -291,6 +291,28 @@ class TuiTest {
         assertTrue(sc.contains("```\nThe push worked."), "the next reply starts on its own line: " + sc);
     }
 
+    /**
+     * Regression (spec 113's fix): a reply that ends without a newline is followed by one line end, not a blank line, at
+     * the end of a turn and before a step line; at {@code none} the next reply still starts on its own line.
+     */
+    @Test
+    void noBlankLineAfterAReplyWithoutANewline() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-blank"));
+        Tui tui = new Tui(terminal("one\ntwo\n/events none\nthree\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home-blank"), ws, "{}", tui,
+                "The answer is here.", "Look:\n\n```js\n1 + 1\n```", "Two it is.", "```js\n2 + 2\n```", "Four.")) {
+            tui.run(session);
+        }
+        String sc = screen().replace("\r", "");
+        assertFalse(sc.contains("The answer is here.\n\n"), sc);
+        assertTrue(sc.contains("The answer is here.\n"), sc);
+        assertFalse(sc.contains("```\n\n▸"), "no blank line before the step line: " + sc);
+        assertFalse(sc.contains("Two it is.\n\n"), sc);
+        assertFalse(sc.contains("Four.\n\n"), sc);
+        assertTrue(sc.contains("Four."), sc);
+        assertFalse(sc.contains("```Four."), "the next reply starts on its own line: " + sc);
+    }
+
     /** Spec 078, AC-04: a live terminal starts on a cleared screen with the banner on top; a dumb one isn't cleared. */
     @Test
     void aLiveTerminalStartsOnAClearedScreen() throws Exception {
@@ -1504,5 +1526,24 @@ class TuiTest {
         tui.prompter().idle = false;
         assertEquals(Prompter.Answer.ALWAYS, tui.prompter().ask(op));
         assertTrue(screen().contains("Allow network: connect api.example.com:443?"), screen());
+    }
+
+    /** Spec 117 AC-01 (F-08): /help wraps at word boundaries, each continuation indented, and keeps every word whole. */
+    @Test
+    void helpWrapsAtWordBoundaries() {
+        for (int cols : new int[] {30, 50, 60, 100}) {
+            String wrapped = Tui.wrapHelp(Tui.HELP, cols);
+            for (String line : wrapped.split("\n")) {
+                assertTrue(line.length() <= cols - 1, cols + " columns: " + line);
+            }
+            assertEquals(java.util.Arrays.asList(Tui.HELP.trim().split("\\s+")), java.util.Arrays.asList(wrapped.trim().split("\\s+")),
+                    "the same words in the same order at " + cols);
+            assertTrue(wrapped.lines().noneMatch(l -> !l.isEmpty() && !l.startsWith(" ") && !l.endsWith(":")), "continuations are indented");
+        }
+        String at100 = Tui.wrapHelp(Tui.HELP, 100);
+        assertTrue(at100.contains("/answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main\n"
+                + "                  chat"), at100);
+        assertEquals(Tui.HELP, Tui.wrapHelp(Tui.HELP, 0), "a dumb terminal gets it as it is");
+        assertEquals(Tui.HELP, Tui.wrapHelp(Tui.HELP, 400));
     }
 }

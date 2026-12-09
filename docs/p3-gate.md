@@ -58,4 +58,4 @@ The first script used a local bare repository as `origin`. JHarness refuses git 
 2. `mvn -Pnative -pl jharness-cli package -DskipTests`.
 3. `scripts/p3-gate.sh jharness-cli/target/jharness`: every `gate <check>` line must be `pass`, and the script exits 0.
 
-The CI workflow (`.github/workflows/ci.yml`) runs step 3 on every target.
+The CI build (`.github/workflows/build.yml`, called by `ci.yml` and `ci-macos.yml`) runs step 3 on every target.

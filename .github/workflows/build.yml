@@ -1,0 +1,388 @@
+# Spec 116, D-149: one target's JVM tests, native binaries and checks, called by ci.yml (Linux) and ci-macos.yml (macOS),
+# so the macOS run can be cancelled on its own when no runner is free.
+name: build
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: linux-amd64, linux-aarch64 or macos-aarch64
+        required: true
+        type: string
+      runner:
+        description: the runner label
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Maven Central sometimes answers 429; retry with a pause instead of failing the run.
+env:
+  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
+
+jobs:
+  run:
+    name: ${{ inputs.target }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Spec 106: SonarQube Cloud needs the history for blame and new code; only linux-amd64 analyzes.
+          fetch-depth: ${{ inputs.target == 'linux-amd64' && 0 || 1 }}
+
+      - uses: graalvm/setup-graalvm@v1.6.11
+        with:
+          java-version: "25"
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
+      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+      - name: Maven cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read the build
+        run: scripts/maven-resolve.sh
+
+      # rg backs api.grep and api.listFiles (D-027); the Java fallback is tested without it.
+      - name: Install ripgrep
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then brew install ripgrep; else sudo apt-get update -q && sudo apt-get install -y -q ripgrep; fi
+          rg --version | head -1
+
+      # Every child process runs in an OS sandbox (D-048): Seatbelt ships with macOS; Linux needs
+      # bubblewrap and unprivileged user namespaces, which Ubuntu 24.04 restricts through AppArmor.
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -q bubblewrap
+          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
+            echo "bwrap refused; allowing unprivileged user namespaces"
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true
+          fi
+
+      # The hosted Linux image leaves /usr/local (node, npm) writable by everyone. JHarness refuses to
+      # run a tool anyone may swap (spec 015, AC-05), which skipped the npm cases, so make it owner-only.
+      - name: Make npm owner-writable
+        if: runner.os == 'Linux'
+        run: |
+          sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
+          ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
+
+      # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+
+      # The runner images ship their tool cache writable by everyone, and JHarness refuses executables others can
+      # write to (spec 015), so it would see no go. Take that write bit away, as a user's own install has it.
+      - name: Tool cache not writable by others
+        run: |
+          ls -ld "$(dirname "$(command -v go)")"
+          chmod -R o-w "$RUNNER_TOOL_CACHE"
+          ls -ld "$(dirname "$(command -v go)")"
+
+      # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
+      - name: JVM tests
+        run: mvn -B -ntp install ${{ inputs.target == 'linux-amd64' && '-Pcoverage' || '' }}
+
+      - name: Coverage summary
+        if: inputs.target == 'linux-amd64'
+        run: python3 -I scripts/coverage-summary.py . >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage report
+        if: inputs.target == 'linux-amd64'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage
+          path: "*/target/site/jacoco/"
+          retention-days: 14
+
+      # Spec 106, D-139: SonarQube Cloud on the classes and coverage above, as a report only: it never fails the job.
+      # Fork and Dependabot runs get no token; they skip with a note.
+      - name: SonarQube Cloud (report only)
+        if: inputs.target == 'linux-amd64'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "SonarQube Cloud skipped: no token in this run (fork or Dependabot)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mvn -B -ntp sonar:sonar -Dsonar.qualitygate.wait=false
+          echo "SonarQube Cloud report: https://sonarcloud.io/project/overview?id=canmogol_jharness.dev" >> "$GITHUB_STEP_SUMMARY"
+
+      # Spec 108, D-143: pull requests build these two images in quick build mode (-Ob): the same checks, a faster build.
+      # master (where release candidates come from) and releases stay fully optimized; the model helper always does,
+      # since its reviewer cases have time limits.
+      - name: Native smoke binary
+        env:
+          NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
+        run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests
+
+      - name: Run native smoke
+        run: |
+          ls -l jharness-testkit/target/jharness-smoke
+          ./jharness-testkit/target/jharness-smoke | tee smoke-${{ inputs.target }}.jsonl
+
+      - name: Native jharness binary
+        env:
+          NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
+        run: mvn -B -ntp -Pnative -pl jharness-cli package -DskipTests
+
+      # A headless run with a recorded reply: the CLI, session, isolate and api in the native binary.
+      - name: Run native jharness
+        run: |
+          bin=jharness-cli/target/jharness
+          ls -l "$bin"
+          "$bin" --version
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/home" "$tmp/ws"
+          echo "hello from the workspace" > "$tmp/ws/a.txt"
+          printf '%s\n' '{"reply":"```js\napi.readFile(\"a.txt\")\n```"}' '{"reply":"The file says hello."}' > "$tmp/replay.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/replay.jsonl" -p "read a.txt" | tee "$tmp/out.txt"
+          grep -q "The file says hello." "$tmp/out.txt"
+          grep -q "\"type\":\"loop.result\".*\"status\":\"ok\"" "$tmp"/home/.jharness/sessions/*/*.jsonl
+          # jharness log lists the session and prints it as a timeline (spec 021).
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" | tee "$tmp/list.txt"
+          grep -q "replay/" "$tmp/list.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last | tee "$tmp/timeline.txt"
+          grep -q "loop.result  step=1 status=ok" "$tmp/timeline.txt"
+          # jharness usage adds up the session's requests (spec 049); replay has no price, so no cost.
+          "$bin" usage --home "$tmp/home" --cwd "$tmp/ws" | tee "$tmp/usage.txt"
+          grep -Eq "^SESSION +STARTED +MODEL +REQUESTS" "$tmp/usage.txt"
+          "$bin" usage --home "$tmp/home" --cwd "$tmp/ws" --json | python3 -c 'import json,sys; j=json.load(sys.stdin); assert j["total"]["requests"] >= 2 and "costUsd" not in j["total"], j'
+          # The example custom agent (spec 025): its helpers run and its tools hold in the native binary.
+          mkdir -p "$tmp/home/.jharness/agents" && cp -R examples/.jharness/agents/reviewer "$tmp/home/.jharness/agents/"
+          printf '%s\n' '{"reply":"```js\ntypeof changedFiles + \" \" + api.readFile(\"a.txt\")\n```"}' '{"reply":"```js\napi.writeFile(\"a.txt\", \"x\")\n```"}' '{"reply":"Reviewed."}' > "$tmp/agent.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/agent.jsonl" --agent reviewer -p "review" | tee "$tmp/agent.txt"
+          grep -q "Reviewed." "$tmp/agent.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json > "$tmp/agent-log.jsonl"
+          grep -q '"customAgent":"reviewer"' "$tmp/agent-log.jsonl"
+          grep -q "can't use api.writeFile" "$tmp/agent-log.jsonl"
+          grep -q '"status":"ok"' "$tmp/agent-log.jsonl"
+          test "$(cat "$tmp/ws/a.txt")" = "hello from the workspace"
+          # A subagent (spec 026): api.spawnAgent runs a second loop in its own isolate in the native binary.
+          printf '%s\n' '{"reply":"```js\nJSON.parse(api.spawnAgent(\"read a.txt\")).reply\n```"}' '{"reply":"```js\napi.readFile(\"a.txt\")\n```"}' '{"reply":"It says hello."}' '{"reply":"Subagent done."}' > "$tmp/sub.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/sub.jsonl" -p "delegate" | tee "$tmp/sub.txt"
+          grep -q "Subagent done." "$tmp/sub.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --type subagent. > "$tmp/sub-log.txt"
+          cat "$tmp/sub-log.txt"
+          grep -q "\[sub-1\]  subagent.completed  stopReason=done steps=1" "$tmp/sub-log.txt"
+          # api.models() lists the model profiles in the native binary.
+          printf '%s\n' '{"reply":"```js\nJSON.parse(api.models()).models.length + \" profiles\"\n```"}' '{"reply":"Listed."}' > "$tmp/models.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/models.jsonl" -p "models" | tee "$tmp/models.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type api.call > "$tmp/models-log.jsonl"
+          grep '"api":"models"' "$tmp/models-log.jsonl" | grep '"status":"ok"' >/dev/null
+          # A background subagent (specs 027, 054): the main turn ends; the subagent's reply starts another turn.
+          # The main block spins until the subagent is done, so the two take their recorded replies in order.
+          printf '%s\n' '{"reply":"```js\napi.spawnAgent({task: \"read a.txt\", background: true});\nfor (let i = 0; i < 400 && JSON.parse(api.agents())[0].status === \"running\"; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n\"started\"\n```"}' '{"reply":"```js\napi.readFile(\"a.txt\")\n```"}' '{"reply":"It says hello."}' '{"reply":"Started it."}' '{"reply":"Background done."}' > "$tmp/bg.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/bg.jsonl" -p "in the background" | tee "$tmp/bg.txt"
+          grep -q "Started it." "$tmp/bg.txt"
+          grep -q "Background done." "$tmp/bg.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type turn.started > "$tmp/bg-turns.jsonl"
+          grep '"agent":"main"' "$tmp/bg-turns.jsonl" | grep '"auto":true' >/dev/null
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --agent sub-1 --type subagent. > "$tmp/bg-log.txt"
+          cat "$tmp/bg-log.txt"
+          grep -q "\[sub-1\]  subagent.started  customAgent=default model=session maxSteps=100 background=true" "$tmp/bg-log.txt"
+          grep -q "\[sub-1\]  subagent.completed  stopReason=done steps=1" "$tmp/bg-log.txt"
+          # Tool definitions (spec 028): the shipped files come from the binary, and api.tools() lists them.
+          test -f "$tmp/home/.jharness/tools/maven.json"
+          "$bin" tools --home "$tmp/home" --cwd "$tmp/ws" | tee "$tmp/tools.txt"
+          grep -Eq "^maven +user +mvn +(ok|not found on PATH) +compile" "$tmp/tools.txt"
+          rm "$tmp/home/.jharness/tools/npm.json"
+          "$bin" tools reset npm --home "$tmp/home" --cwd "$tmp/ws"
+          "$bin" tools check --home "$tmp/home" --cwd "$tmp/ws"
+          printf '%s\n' '{"reply":"```js\nJSON.parse(api.tools()).map(t => t.name).join(\",\")\n```"}' '{"reply":"Listed tools."}' > "$tmp/tl.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/tl.jsonl" -p "tools" | tee "$tmp/tl.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type api.call > "$tmp/tl-log.jsonl"
+          grep '"api":"tools"' "$tmp/tl-log.jsonl" | grep '"status":"ok"' >/dev/null
+          # Ranged and binary reads (spec 061): a non-default charset needs -H:+AddAllCharsets in the native binary.
+          printf 'caf\xe9 \x80\n' > "$tmp/ws/cp1252.txt"
+          printf '%s\n' '{"reply":"```js\nconst r = JSON.parse(api.readBytes(\"cp1252.txt\", {encoding: \"windows-1252\"})); const h = JSON.parse(api.readBytes(\"cp1252.txt\", {offset: 3, length: 1, encoding: \"hex\"})); if (r.content !== \"caf\u00e9 \u20ac\\n\" || h.content !== \"e9\") throw new Error(\"bad read: \" + r.content + h.content); \"reads ok\"\n```"}' '{"reply":"Reads checked."}' > "$tmp/rd.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/rd.jsonl" -p "reads" | tee "$tmp/rd.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type loop.result > "$tmp/rd-log.jsonl"
+          grep -q '"status":"ok"' "$tmp/rd-log.jsonl"
+          # The Go tool (spec 059): go test and gofmt run in the native binary, in a trusted folder, with auto approvals.
+          mkdir -p "$tmp/gows"
+          printf 'module example.com/calc\n\ngo 1.22\n' > "$tmp/gows/go.mod"
+          printf 'package calc\n\nfunc Add(a, b int) int { return a + b }\n' > "$tmp/gows/calc.go"
+          printf 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) { if Add(2, 2) != 4 { t.Fatal("2+2") } }\n' > "$tmp/gows/calc_test.go"
+          printf '{"projects": {"%s": {"trusted": true}}}\n' "$(cd "$tmp/gows" && pwd -P)" > "$tmp/home/.jharness/trusted.json"
+          printf '%s\n' '{"reply":"```js\nconst t = JSON.parse(api.tool(\"go\", {op: \"test\", run: \"^TestAdd$\", timeoutMs: 300000})); const f = JSON.parse(api.tool(\"gofmt\", {op: \"check\"})); \"go test exit \" + t.exitCode + \": \" + t.output.trim() + \" | gofmt exit \" + f.exitCode\n```"}' '{"reply":"Go checked."}' > "$tmp/go.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/gows" --replay "$tmp/go.jsonl" --mode auto -p "go" | tee "$tmp/go.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/gows" last --json --type process.completed > "$tmp/go-log.jsonl"
+          cat "$tmp/go-log.jsonl"
+          grep '"executable":"go"' "$tmp/go-log.jsonl" | grep '"exitCode":0' | grep 'ok' >/dev/null
+          grep '"executable":"gofmt"' "$tmp/go-log.jsonl" | grep '"exitCode":0' >/dev/null
+          # JS hooks (spec 034): the shipped guard hook blocks a hand edit of a lock file in the native binary.
+          mkdir -p "$tmp/home/.jharness/hooks" && cp examples/.jharness/hooks/guard.js "$tmp/home/.jharness/hooks/"
+          printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"package-lock.json\", \"{}\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Hook checked."}' > "$tmp/hk.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/hk.jsonl" -p "hooks" | tee "$tmp/hk.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --type hook. > "$tmp/hk-log.txt"
+          cat "$tmp/hk-log.txt"
+          grep -q "hook.ran  hook=guard event=preTool outcome=block" "$tmp/hk-log.txt"
+          test ! -e "$tmp/ws/package-lock.json"
+          rm "$tmp/home/.jharness/hooks/guard.js"
+          # MCP (spec 037): a stdio server in the OS sandbox, listed through api.mcp in the native binary.
+          mkdir -p "$tmp/home-mcp/.jharness"
+          printf '{"mcp": {"servers": {"fake": {"command": "python3", "args": ["-I", "%s"]}}}}' "$PWD/jharness-agent/src/test/resources/fake_mcp_server.py" > "$tmp/home-mcp/.jharness/settings.json"
+          printf '%s\n' '{"reply":"```js\nJSON.parse(api.mcp({list: true}))[0].tools.map(t => t.name).join(\",\")\n```"}' '{"reply":"Listed MCP tools."}' > "$tmp/mcp.jsonl"
+          "$bin" --home "$tmp/home-mcp" --cwd "$tmp/ws" --replay "$tmp/mcp.jsonl" -p "mcp" | tee "$tmp/mcp.txt"
+          "$bin" log --home "$tmp/home-mcp" --cwd "$tmp/ws" last --type mcp. > "$tmp/mcp-log.txt"
+          cat "$tmp/mcp-log.txt"
+          grep -q "mcp.connected" "$tmp/mcp-log.txt"
+          "$bin" log --home "$tmp/home-mcp" --cwd "$tmp/ws" last --json --type api.call | grep '"api":"mcp"' | grep '"status":"ok"' >/dev/null
+          # Compaction (spec 039): a reply that reports a nearly full context makes the next call summarize first.
+          printf '%s\n' '{"reply":"```js\n\"step done\"\n```","inputTokens":30000,"outputTokens":10}' '{"reply":"The user asked to compact; one step ran."}' '{"reply":"Compacted and done."}' > "$tmp/cmp.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/cmp.jsonl" -p "compact" | tee "$tmp/cmp.txt"
+          grep -q "Compacted and done." "$tmp/cmp.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --type context. | tee "$tmp/cmp-log.txt"
+          grep -q "context.compacted  by=auto" "$tmp/cmp-log.txt"
+          # @file mentions (spec 040): a mentioned file is attached and recorded; a deny-listed one is not.
+          printf 'shop notes\n' > "$tmp/ws/notes.md" && printf 'TOKEN=x\n' > "$tmp/ws/.env"
+          printf '%s\n' '{"reply":"Read the notes."}' > "$tmp/at.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/at.jsonl" -p "Summarize @notes.md and @.env" | tee "$tmp/at.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type prompt.attached | tee "$tmp/at-log.jsonl"
+          grep '"path":"notes.md"' "$tmp/at-log.jsonl" | grep '"mention":".env"' >/dev/null
+          rm "$tmp/ws/notes.md" "$tmp/ws/.env"
+          # Resume and fork (spec 043): a headless run continues the last session with its conversation.
+          printf '%s\n' '{"reply":"Noted 7."}' > "$tmp/rs1.jsonl" && printf '%s\n' '{"reply":"It was 7."}' > "$tmp/rs2.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/rs1.jsonl" -p "remember 7"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/rs2.jsonl" --resume -p "what was it?" | tee "$tmp/rs.txt"
+          grep -q "It was 7." "$tmp/rs.txt"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --type session. | tee "$tmp/rs-log.txt"
+          grep -q "session.resumed  from=s-.* fork=false turns=1 messages=2" "$tmp/rs-log.txt"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/rs2.jsonl" --fork -p "branch"
+          "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --type session.resumed | grep "fork=true turns=2 messages=4" >/dev/null
+          # Headless output (spec 047): one result object with json; every event then the result with stream-json; --mode.
+          printf '%s\n' '{"reply":"```js\napi.writeFile(\"out.txt\", \"x\")\n```"}' '{"reply":"Wrote out.txt."}' > "$tmp/hj.jsonl"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/hj.jsonl" --output json -p "write" > "$tmp/hj.json"
+          python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["type"]=="result" and r["exitCode"]==0 and r["denied"][0]["api"]=="writeFile", r' "$tmp/hj.json"
+          "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/hj.jsonl" --output stream-json --mode accept-edits -p "write" > "$tmp/hs.jsonl"
+          python3 -I -c 'import json,sys; l=[json.loads(x) for x in open(sys.argv[1])]; assert l[0]["type"]=="session.started" and l[-1]["type"]=="result" and l[-1]["filesChanged"]==["out.txt"], l[-1]' "$tmp/hs.jsonl"
+          test "$(cat "$tmp/ws/out.txt")" = "x" && rm "$tmp/ws/out.txt"
+          # Evals (spec 051): each task's check fails on the untouched repo and passes with its recorded solution.
+          python3 scripts/eval.py "$bin" --replay
+          # Web viewer (spec 048): jharness view serves the last session on 127.0.0.1 with a token; read-only.
+          "$bin" view --home "$tmp/home" --cwd "$tmp/ws" > "$tmp/view.txt" 2>&1 &
+          vw=$!
+          for _ in $(seq 100); do grep -q "^Open http" "$tmp/view.txt" && break; sleep 0.1; done
+          url=$(sed -n 's/^Open \(http[^ ]*\).*/\1/p' "$tmp/view.txt")
+          base=${url%%/?t=*}; tok=${url##*t=}
+          curl -sf --noproxy '*' "$url" > "$tmp/view.html"
+          # The page's own links load as a browser asks for them (spec 050).
+          for a in $(sed -nE 's/.*(src|href)="([^"]*)".*/\2/p' "$tmp/view.html" | grep -v '^data:'); do curl -sf --noproxy '*' -o /dev/null "$base/$a"; done
+          test "$(grep -cE '(app|markdown)\.(js|css)\?t=' "$tmp/view.html")" = 3
+          # An inline icon, so browsers don't ask for /favicon.ico without the token (spec 052).
+          grep -q 'rel="icon" href="data:,"' "$tmp/view.html"
+          # jharness view prints each event in the terminal too, as jharness log does (spec 052).
+          for _ in $(seq 50); do grep -q "  turn.completed" "$tmp/view.txt" && break; sleep 0.1; done
+          grep -q "  session.started" "$tmp/view.txt" && grep -q "  turn.completed" "$tmp/view.txt"
+          curl -s --noproxy '*' --max-time 3 "$base/events?t=$tok" > "$tmp/view-events.txt" || true
+          grep -q '^data: {.*"type":"session.started"' "$tmp/view-events.txt"
+          test "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$base/")" = 403
+          test "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$url")" = 403
+          test "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -X POST "$url")" = 405
+          kill $vw
+          # Action reviewer (spec 038): a fake System One server doubts a write, so auto mode still refuses it.
+          python3 -I jharness-agent/src/test/resources/fake_systemone_server.py "$tmp/so.port" 0.05 &
+          so=$!
+          for _ in $(seq 50); do [ -s "$tmp/so.port" ] && break; sleep 0.1; done
+          mkdir -p "$tmp/home-rev/.jharness"
+          printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "url": "http://127.0.0.1:%s/v1/systemone"}}' "$(cat "$tmp/so.port")" > "$tmp/home-rev/.jharness/settings.json"
+          printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"reviewed.txt\", \"x\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$tmp/rev.jsonl"
+          "$bin" --home "$tmp/home-rev" --cwd "$tmp/ws" --replay "$tmp/rev.jsonl" -p "review" | tee "$tmp/rev.txt"
+          kill "$so"
+          test ! -e "$tmp/ws/reviewed.txt"
+          "$bin" log --home "$tmp/home-rev" --cwd "$tmp/ws" last --json --type review. | tee "$tmp/rev-log.txt"
+          grep '"type":"review.verdict"' "$tmp/rev-log.txt" | grep '"outcome":"deny"' >/dev/null
+
+      # The local reviewer (spec 075): the model helper's own native image, with ModelJars and the Rust kernel.
+      - name: Native model helper
+        run: mvn -B -ntp -Pnative -pl jharness-model-helper package -DskipTests
+
+      # Laya's weights (449 MB), kept by their checksum; without them the next step pulls them through the proxy.
+      - name: Laya weights
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/jharness/models/laya-q8_0.gguf
+          key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
+
+      # jharness models pull goes through the native binary's egress proxy and checks the SHA-256. The helper then
+      # answers both reviewer case sets (spec 076), and a native session with "model": "local" starts it next to jharness, in the
+      # sandbox with no network, and reviews a write with it.
+      - name: Native local reviewer
+        run: |
+          bin=jharness-cli/target/jharness
+          helper=jharness-model-helper/target/jharness-model-helper
+          ls -l "$helper"
+          "$bin" models pull laya --yes
+          "$bin" models | tee models.txt
+          grep -Eq "^laya +449 MB +Apache-2.0 +downloaded" models.txt
+          weights="$HOME/.cache/jharness/models/laya-q8_0.gguf"
+          for set in calibration check; do
+            python3 -I scripts/helper-cases.py "$helper" "$weights" --cases "jharness-model-helper/src/test/resources/reviewer-$set.json" \
+              --rounds 1 --check --json "helper-cases-$set-${{ inputs.target }}.json"
+          done
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/bin" "$tmp/home/.jharness" "$tmp/home/.cache/jharness" "$tmp/ws"
+          cp "$bin" "$helper" "$tmp/bin/"
+          ln -s "$HOME/.cache/jharness/models" "$tmp/home/.cache/jharness/models"
+          printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "model": "local", "timeoutMs": 60000}}' > "$tmp/home/.jharness/settings.json"
+          printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"notes.txt\", \"hello\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$tmp/local.jsonl"
+          "$tmp/bin/jharness" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/local.jsonl" -p "Write hello to notes.txt" | tee "$tmp/local.txt"
+          "$tmp/bin/jharness" log --home "$tmp/home" --cwd "$tmp/ws" last --json > "$tmp/local-log.jsonl"
+          grep '"type":"process.started"' "$tmp/local-log.jsonl" | grep '"executable":"jharness-model-helper"' | grep '"network":false' >/dev/null
+          grep '"type":"reviewer.helper.started"' "$tmp/local-log.jsonl" | grep '"kernel":"rust' >/dev/null
+          grep '"type":"review.verdict"' "$tmp/local-log.jsonl" | tee /dev/stderr | grep '"api":"writeFile"' >/dev/null
+          grep -q '"type":"reviewer.helper.stopped"' "$tmp/local-log.jsonl"
+
+      # The P3 gate (docs/p3-gate.md): the shipped custom agent and hook work in the native binary.
+      # The release scripts (spec 062): package, install from a local folder with a good and a bad checksum, formula.
+      - name: Release scripts
+        env:
+          LC_ALL: en_US.UTF-8
+        run: scripts/release-check.sh jharness-cli/target/jharness "${{ inputs.target }}" jharness-model-helper/target/jharness-model-helper
+
+      # Spec 104: the archive a release candidate is made of, exactly as this run built and checked it.
+      - name: Candidate archive
+        run: scripts/package.sh jharness-cli/target/jharness "${{ inputs.target }}" candidate jharness-model-helper/target/jharness-model-helper
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: candidate-${{ inputs.target }}
+          path: candidate/jharness-${{ inputs.target }}.tar.gz
+          retention-days: 14
+
+      - name: P3 gate
+        run: scripts/p3-gate.sh jharness-cli/target/jharness
+
+      # The JLine TUI in the native binary through a pseudo-terminal: approval prompt, step, reply, /help, Ctrl-D.
+      - name: TUI pseudo-terminal check
+        run: python3 -I scripts/tui-pty-check.py jharness-cli/target/jharness
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: smoke-${{ inputs.target }}
+          path: |
+            smoke-*.jsonl
+            helper-cases-*.json
+            jharness-cli/target/jharness
+            jharness-model-helper/target/jharness-model-helper
+            **/target/surefire-reports/*.txt
+          if-no-files-found: ignore

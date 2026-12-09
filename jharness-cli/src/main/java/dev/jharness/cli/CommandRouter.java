@@ -34,7 +34,7 @@ final class CommandRouter {
                 return false;
             }
             case "/help" -> {
-                tui.out.print(Tui.HELP);
+                tui.out.print(tui.help());
                 List<String> c = session.commands().describe();
                 if (!c.isEmpty()) {
                     tui.out.println("Your commands:");

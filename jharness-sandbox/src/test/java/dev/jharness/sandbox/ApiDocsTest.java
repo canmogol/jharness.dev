@@ -17,7 +17,7 @@ class ApiDocsTest {
     @TempDir
     Path tmp;
 
-    static final List<String> HELP_ONLY = List.of("ReadBytesOptions", "ReadBytesRequest", "BytesJson", "ProcessesJson", "ProcessOutputJson", "ToolsJson", "CustomAgentsJson",
+    static final List<String> HELP_ONLY = List.of("ReadBytesOptions", "ReadBytesRequest", "BytesJson", "ProcessesJson", "ProcessOutputJson", "PullRequest", "ToolsJson", "CustomAgentsJson",
             "AgentRequest", "AgentRef", "AgentResultJson", "McpResultJson", "CommandsJson", "CommandRef", "CommandRequest", "CommandResultJson",
             "FunctionsJson", "FunctionRef", "FunctionRequest", "FunctionResultJson", "AgentEvent");
 

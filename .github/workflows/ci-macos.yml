@@ -1,0 +1,48 @@
+# Spec 116, D-149: the macOS build, in a run of its own. GitHub's macOS arm64 runners are scarce and it cancels a job it
+# can't place after 15 minutes; on a pull request the watchdog cancels this run after 5, so the check says so sooner and
+# the commit is checked on a local macOS machine instead. master, release branches and manual runs wait for a runner.
+name: ci-macos
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]
+  pull_request:
+    paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (macos-aarch64)
+    uses: ./.github/workflows/build.yml
+    with:
+      target: macos-aarch64
+      runner: macos-26
+    secrets: inherit
+
+  watchdog:
+    name: macOS runner watchdog
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: scripts/macos-watchdog.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Cancel the run if no macOS runner takes the job within 5 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: scripts/macos-watchdog.sh

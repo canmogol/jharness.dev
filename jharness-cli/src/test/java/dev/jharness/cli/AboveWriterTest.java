@@ -67,4 +67,54 @@ class AboveWriterTest {
         w.flush();
         assertEquals("> ", screen.toString(), "nothing left behind lands on the input line");
     }
+
+    /** Spec 112, AC-01: the rule goes out once, just before the first text after the sent message. */
+    @Test
+    void theRuleGoesBeforeTheFirstTextOnly() throws Exception {
+        StringWriter screen = new StringWriter();
+        AboveWriter w = new AboveWriter(screen, null);
+        w.ruleBeforeNext("----");
+        assertEquals("", screen.toString(), "nothing shows until text comes");
+        w.write("The answer");
+        w.write(" is here.\n");
+        w.write("More.\n");
+        w.flush();
+        assertEquals("----" + System.lineSeparator() + "The answer is here.\nMore.\n", screen.toString());
+        assertFalse(w.ruleWaits());
+    }
+
+    /** Spec 112, AC-01: above the prompt, the rule is the first line printed above it. */
+    @Test
+    void aboveThePromptTheRuleIsTheFirstLine() throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        var t = new org.jline.terminal.impl.DumbTerminal("test", "dumb", new java.io.ByteArrayInputStream(new byte[0]), out,
+                java.nio.charset.StandardCharsets.UTF_8);
+        var reader = org.jline.reader.LineReaderBuilder.builder().terminal(t).build();
+        AboveWriter w = new AboveWriter(new StringWriter(), reader);
+        w.above(true);
+        w.ruleBeforeNext("----");
+        w.write("partial");
+        assertTrue(w.ruleWaits(), "a partial line doesn't take the rule yet");
+        w.write(" reply\nsecond\n");
+        t.flush();
+        String above = out.toString(java.nio.charset.StandardCharsets.UTF_8);
+        int rule = above.indexOf("----");
+        assertTrue(rule >= 0 && rule < above.indexOf("partial reply") && above.indexOf("partial reply") < above.indexOf("second"), above);
+        assertEquals(above.lastIndexOf("----"), rule, "once: " + above);
+    }
+
+    /** Spec 112, AC-02: a dropped rule never shows, and a new one replaces a waiting one. */
+    @Test
+    void aDroppedRuleNeverShows() throws Exception {
+        StringWriter screen = new StringWriter();
+        AboveWriter w = new AboveWriter(screen, null);
+        w.ruleBeforeNext("old");
+        w.ruleBeforeNext("new");
+        w.write("x\n");
+        assertEquals("new" + System.lineSeparator() + "x\n", screen.toString());
+        w.ruleBeforeNext("----");
+        w.dropRule();
+        w.write("y\n");
+        assertEquals("new" + System.lineSeparator() + "x\ny\n", screen.toString());
+    }
 }

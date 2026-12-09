@@ -120,9 +120,9 @@ interface HttpRequest {
 }
 
 /**
- * fetch, pull, push and clone use https:// remotes only, through the network rules. remote defaults
+ * fetch, pull, push and clone use https:// remotes only, through network rules. remote defaults
  * to "origin"; ref is a branch or tag name (no refspecs); pull is fast-forward only; push never
- * forces. clone's dir defaults to the URL's last segment. They fail at once in offline mode.
+ * forces. clone's dir defaults to the URL's last part. They fail offline.
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }
@@ -136,7 +136,22 @@ type GitRequest = Timed & (
   | { op: "fetch"; remote?: string; ref?: string; prune?: boolean }
   | { op: "pull"; remote?: string; ref?: string }
   | { op: "push"; remote?: string; ref?: string; setUpstream?: boolean }
-  | { op: "clone"; url: string; dir?: string });
+  | { op: "clone"; url: string; dir?: string }
+  | { op: "switch"; branch: string; create?: boolean }
+  | PullRequest);
+
+/** @help Opens a GitHub pull request from head (default: the current branch; push it first) into base. The remote must
+ * be https://github.com/OWNER/REPO and the user must have mapped a github.com token. The result's JSON is
+ * {"number": number, "url": string, "repository": string, "base": string, "head": string, "draft": boolean}. */
+interface PullRequest {
+  op: "pr";
+  title: string;
+  body?: string;
+  base: string;
+  head?: string;
+  draft?: boolean;
+  remote?: string;
+}
 
 /**
  * op: one of the tool's operations; the other keys are the fields that operation takes, as
@@ -359,7 +374,7 @@ declare const api: {
   listFiles(query?: ListQuery | string): FilesJson;
   /** Searches file contents line by line. */
   grep(query: GrepQuery | string): MatchesJson;
-  /** Runs a typed git operation. add, commit, restore, pull, push and clone need approval. */
+  /** Runs a typed git operation. Writes and remotes need approval. */
   git(request: GitRequest | string): GitResultJson;
   /**
    * Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}).
