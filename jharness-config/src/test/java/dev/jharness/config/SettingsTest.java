@@ -195,7 +195,7 @@ class SettingsTest {
         assertEquals("none", Settings.parse("{\"ui\":{\"events\":\"none\"}}", "s").ui().events());
         assertTrue(bad("{\"ui\":{\"events\":\"some\"}}").getMessage().contains("ui.events"));
         assertTrue(bad("{\"ui\":{\"events\":1}}").getMessage().contains("ui.events"));
-        assertTrue(bad("{\"ui\":{\"theme\":\"dark\"}}").getMessage().contains("ui.theme"));
+        assertTrue(bad("{\"ui\":{\"colour\":\"dark\"}}").getMessage().contains("ui.colour"));
         assertTrue(bad("{\"ui\":true}").getMessage().contains("\"ui\""));
         assertEquals("hide", Settings.defaults().ui().thinking());
         assertEquals("show", Settings.parse("{\"ui\":{\"thinking\":\"show\"}}", "s").ui().thinking());

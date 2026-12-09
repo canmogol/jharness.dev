@@ -1122,12 +1122,51 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/mount", "/network", "/processes", "/rewind", "/stop", "/switch", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
+                "/mode", "/model", "/mount", "/network", "/processes", "/rewind", "/stop", "/switch",
+                "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
         assertTrue(Tui.HELP.indexOf("Keys:") > Tui.HELP.indexOf("/view") && Tui.HELP.indexOf("@PATH") > Tui.HELP.indexOf("Keys:"), Tui.HELP);
         assertEquals("list model profiles", Tui.COMMANDS.get("/model"));
         assertEquals("quit (also /quit, /q, or Ctrl-D)", Tui.COMMANDS.get("/exit"));
+    }
+
+    /** Spec 121 AC-04, AC-07, AC-10: /theme lists, switches, saves, logs ui.theme; a broken theme falls back with a notice. */
+    @Test
+    void themeCommand() throws Exception {
+        Path home = tmp.resolve("home121");
+        Path ws = Files.createDirectories(tmp.resolve("ws121"));
+        Path themes = Files.createDirectories(home.resolve(".jharness/themes"));
+        Files.writeString(themes.resolve("mine.json"), "{\"name\": \"mine\", \"kind\": \"dark\", \"colors\": {\"text\": \"#eeeeee\"}}");
+        Files.writeString(themes.resolve("faint.json"), "{\"name\": \"faint\", \"kind\": \"light\", \"colors\": {\"background\": \"#ffffff\", \"text\": \"#cccccc\"}}");
+        Files.writeString(themes.resolve("broken.json"), "{\"name\": \"broken\", \"kind\": \"dark\", \"colors\": {\"text\": \"red\"}}");
+        Settings st = Settings.parse("{\"ui\": {\"theme\": \"broken\"}}", "t");
+        Tui tui = new Tui(terminal("/theme\n/theme nope\n/theme mine\n/theme faint\n/theme catppuccin-latte\n/exit\n"), null);
+        Path log;
+        try (Session session = Session.open(home, ws, st, Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            log = session.logPath();
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Theme broken is unavailable, so the default is used: ") && sc.contains("colors.text must be a color"), sc);
+        assertTrue(sc.contains("* default") && sc.contains("dracula            built-in dark") && sc.contains("mine               yours    dark"), sc);
+        assertTrue(sc.contains("faint              yours    light · text 1.6:1 on its background, under WCAG AA's 4.5:1"), sc);
+        assertTrue(sc.contains("Can't use " + themes.resolve("broken.json")), sc);
+        assertTrue(sc.contains("Can't use theme nope: no theme nope"), sc);
+        assertTrue(sc.contains("Theme: mine (dark), saved in ~/.jharness/settings.json. The terminal keeps its own background: use a dark one."), sc);
+        assertTrue(sc.contains("Theme: catppuccin-latte (light), saved in"), sc);
+        assertTrue(sc.contains("Colors are off"), "a dumb terminal: " + sc);
+        assertEquals("catppuccin-latte", Settings.load(home).ui().theme());
+        var events = dev.jharness.events.SessionLog.read(log);
+        var started = events.stream().filter(e -> e.get("type").asText().equals("session.started")).findFirst().orElseThrow();
+        assertEquals("default", started.get("theme").asText());
+        assertFalse(started.has("themeColors"));
+        var changes = events.stream().filter(e -> e.get("type").asText().equals("ui.theme")).toList();
+        assertEquals(List.of("mine", "faint", "catppuccin-latte"), changes.stream().map(e -> e.get("theme").asText()).toList());
+        assertEquals("default", changes.getFirst().get("before").asText());
+        assertEquals("#eeeeee", changes.getFirst().get("colors").get("text").asText());
+        assertEquals("#eff1f5", changes.getLast().get("colors").get("background").asText());
     }
 
     /** Spec 039 AC-02, AC-05: /context shows the count and threshold; /compact summarizes between turns. */

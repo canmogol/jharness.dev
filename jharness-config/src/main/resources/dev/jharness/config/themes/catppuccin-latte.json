@@ -1,0 +1,20 @@
+{
+  "name": "catppuccin-latte",
+  "title": "Catppuccin Latte",
+  "kind": "light",
+  "source": "Catppuccin, github.com/catppuccin/palette (MIT)",
+  "colors": {
+    "background": "#eff1f5",
+    "text": "#4c4f69",
+    "dim": "#7c7f93",
+    "step": "#179299",
+    "heading": "#1e66f5",
+    "code": "#8839ef",
+    "added": "#40a02b",
+    "removed": "#d20f39",
+    "error": "#d20f39",
+    "warning": "#fe640b",
+    "line": "#ccd0da",
+    "card": "#e6e9ef"
+  }
+}

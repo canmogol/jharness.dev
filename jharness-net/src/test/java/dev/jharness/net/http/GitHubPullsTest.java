@@ -102,6 +102,29 @@ class GitHubPullsTest {
         assertTrue(e.getMessage().contains("no repository o/r"), e.getMessage());
     }
 
+    /** Spec 124 AC-03: a tunnel the proxy refused names the host and how to allow it, not a GitHub outage. */
+    @Test
+    void aRefusedTunnelSaysHowToAllowApiGithubCom() throws Exception {
+        try (java.net.ServerSocket proxy = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                while (!proxy.isClosed()) {
+                    try (java.net.Socket s = proxy.accept()) {
+                        s.getInputStream().read(new byte[4096]);
+                        s.getOutputStream().write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                        s.getOutputStream().flush();
+                    } catch (IOException e) {
+                        return;
+                    }
+                }
+            });
+            var client = java.net.http.HttpClient.newBuilder().proxy(java.net.ProxySelector.of((InetSocketAddress) proxy.getLocalSocketAddress())).build();
+            HttpException e = assertThrows(HttpException.class,
+                    () -> new GitHubPulls(() -> client, GitHubPulls.API).create(PR, "tok-123", Duration.ofSeconds(10)));
+            assertEquals("the proxy refused api.github.com: the network rules don't allow it, or it was denied when asked; allow it with "
+                    + "/network allow api.github.com (an allow line in ~/.jharness/network.rules), then try again", e.getMessage());
+        }
+    }
+
     @Test
     void noTokenNoRequest() {
         assertThrows(HttpException.class, () -> pulls().create(PR, null, Duration.ofSeconds(10)));

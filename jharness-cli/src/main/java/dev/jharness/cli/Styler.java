@@ -6,6 +6,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jline.terminal.Terminal;
+import org.jline.utils.AttributedStyle;
+
+import dev.jharness.config.Theme;
 
 /**
  * Styles TUI output with ANSI colors (spec 009 AC-02): Markdown lines of a streamed reply, step
@@ -30,6 +33,33 @@ final class Styler {
     private static final Pattern INLINE = Pattern.compile("`([^`]+)`|\\*\\*([^*]+)\\*\\*");
 
     private final boolean color;
+    /** Spec 121: whether the terminal takes 24-bit colors; else themes use the nearest of xterm's 256. */
+    private final boolean truecolor;
+    private volatile Theme theme = Theme.DEFAULT;
+    private volatile Codes codes = Codes.DEFAULT;
+
+    /**
+     * Spec 121: the escape sequences for each role. {@code text} is empty for the default theme, so reply text keeps the
+     * terminal's color; {@code after} ends a span inside a reply line and goes back to the reply text's color.
+     */
+    record Codes(String text, String dim, String step, String heading, String code, String added, String removed, String error,
+            String warn) {
+        static final Codes DEFAULT = new Codes("", DIM, CYAN, BOLD + BLUE, YELLOW, GREEN, RED, RED, YELLOW);
+
+        static Codes of(Theme t, boolean truecolor) {
+            if (!t.palette()) {
+                return DEFAULT;
+            }
+            java.util.function.Function<String, String> fg = role -> TermColors.fg(t.color(role), truecolor);
+            return new Codes(fg.apply("text"), fg.apply("dim"), fg.apply("step"), BOLD + fg.apply("heading"), fg.apply("code"),
+                    fg.apply("added"), fg.apply("removed"), fg.apply("error"), fg.apply("warning"));
+        }
+
+        String after() {
+            return RESET + text;
+        }
+    }
+
     private String fence;
     /** Spec 113: whether replies hide their js blocks, the code the agent runs ({@code /events none}). */
     private volatile boolean hideRunCode;
@@ -61,7 +91,43 @@ final class Styler {
     private boolean numbered = true;
 
     Styler(boolean color) {
+        this(color, false);
+    }
+
+    Styler(boolean color, boolean truecolor) {
         this.color = color;
+        this.truecolor = truecolor;
+    }
+
+    /** Spec 121: paints with this theme from now on; with color off nothing changes. */
+    void theme(Theme t) {
+        theme = t;
+        codes = Codes.of(t, truecolor);
+    }
+
+    Theme theme() {
+        return theme;
+    }
+
+    boolean truecolor() {
+        return truecolor;
+    }
+
+    /** The codes of the current theme, or null with color off. */
+    Codes codes() {
+        return color ? codes : null;
+    }
+
+    /**
+     * Spec 121: a JLine style for the status area's rows in the theme's {@code role} color ({@code ansi} for the default
+     * theme), or the plain style with color off.
+     */
+    AttributedStyle rowStyle(String role, AttributedStyle ansi) {
+        if (!color) {
+            return AttributedStyle.DEFAULT;
+        }
+        Theme t = theme;
+        return t.palette() ? TermColors.style(t.color(role), truecolor) : ansi;
     }
 
     /** Spec 072: code blocks without numbers, as {@code ── java ───}. */
@@ -84,7 +150,7 @@ final class Styler {
     static Styler forTerminal(Terminal terminal, Map<String, String> env) {
         String noColor = env.get("NO_COLOR");
         boolean dumb = terminal.getType() == null || terminal.getType().startsWith("dumb");
-        return new Styler(!dumb && (noColor == null || noColor.isEmpty()));
+        return new Styler(!dumb && (noColor == null || noColor.isEmpty()), TermColors.truecolor(env));
     }
 
     boolean color() {
@@ -168,45 +234,50 @@ final class Styler {
             String lang = line.strip().substring(fence.length()).strip().split("\\s+", 2)[0];
             lang = lang.length() > 30 ? lang.substring(0, 30) : lang;
             startBlock(lang);
-            return color ? DIM + openLine(blocks, lang) + RESET : line;
+            return color ? codes.dim() + openLine(blocks, lang) + RESET : line;
         }
         if (fence != null) {
             String t = line.strip();
             if (t.length() >= fence.length() && t.chars().allMatch(c -> c == fence.charAt(0))) {
                 fence = null;
                 endBlock();
-                return color ? DIM + "─".repeat(Math.max(3, width.getAsInt() - 1)) + RESET : line;
+                return color ? codes.dim() + "─".repeat(Math.max(3, width.getAsInt() - 1)) + RESET : line;
             }
             synchronized (this) {
                 if (block != null) {
                     block.append(original).append('\n');
                 }
             }
-            return color ? YELLOW + line + RESET : line;
+            return color ? codes.code() + line + RESET : line;
         }
         if (!color) {
             return line;
         }
+        Codes c = codes;
         if (HEADING.matcher(line).matches()) {
-            return BOLD + BLUE + line + RESET;
+            return c.heading() + line + RESET;
         }
         Matcher b = BULLET.matcher(line);
         if (b.matches()) {
-            return b.group(1) + CYAN + b.group(2) + RESET + inline(b.group(3));
+            return b.group(1) + c.step() + b.group(2) + c.after() + inline(b.group(3), c) + (c.text().isEmpty() ? "" : RESET);
         }
-        return inline(line);
+        if (line.isEmpty() || c.text().isEmpty()) {
+            return inline(line, c);
+        }
+        return c.text() + inline(line, c) + RESET;
     }
 
-    private String inline(String text) {
+    /** Inline code and bold text; after each span the reply text's color again. */
+    private static String inline(String text, Codes c) {
         Matcher m = INLINE.matcher(text);
         StringBuilder sb = new StringBuilder();
         int at = 0;
         while (m.find()) {
             sb.append(text, at, m.start());
             if (m.group(1) != null) {
-                sb.append(YELLOW).append(m.group(1)).append(RESET);
+                sb.append(c.code()).append(m.group(1)).append(c.after());
             } else {
-                sb.append(BOLD).append(m.group(2)).append(RESET);
+                sb.append(BOLD).append(m.group(2)).append(c.after());
             }
             at = m.end();
         }
@@ -214,25 +285,35 @@ final class Styler {
     }
 
     String step(String text) {
-        return paint(CYAN, text);
+        return paint(codes.step(), text);
     }
 
     String error(String text) {
-        return paint(RED, text);
+        return paint(codes.error(), text);
     }
 
-    /** Spec 088: a section's heading, as a Markdown heading is shown: bold blue. */
+    /** Spec 088: a section's heading, as a Markdown heading is shown: bold, in the heading color. */
     String heading(String text) {
-        return paint(BOLD + BLUE, text);
+        return paint(codes.heading(), text);
     }
 
     String dim(String text) {
-        return paint(DIM, text);
+        return paint(codes.dim(), text);
+    }
+
+    /** Spec 121: text in the code color, such as a table's first column. */
+    String code(String text) {
+        return paint(codes.code(), text);
+    }
+
+    /** Spec 121: the color of a table's first column, or null with color off. */
+    String tableColor() {
+        return color ? codes.code() : null;
     }
 
     /** The model's thinking text: dim and italic. */
     String thinking(String text) {
-        return paint(DIM + ITALIC, text);
+        return paint(codes.dim() + ITALIC, text);
     }
 
     /** A unified diff, line by line: additions green, removals red, hunk headers cyan. */
@@ -241,6 +322,7 @@ final class Styler {
         if (!color || diff.isEmpty()) {
             return diff;
         }
+        Codes c = codes;
         StringBuilder sb = new StringBuilder();
         for (String l : diff.split("\n", -1)) {
             if (!sb.isEmpty()) {
@@ -249,11 +331,11 @@ final class Styler {
             if (l.startsWith("+++") || l.startsWith("---")) {
                 sb.append(BOLD).append(l).append(RESET);
             } else if (l.startsWith("+")) {
-                sb.append(GREEN).append(l).append(RESET);
+                sb.append(c.added()).append(l).append(RESET);
             } else if (l.startsWith("-")) {
-                sb.append(RED).append(l).append(RESET);
+                sb.append(c.removed()).append(l).append(RESET);
             } else if (l.startsWith("@@")) {
-                sb.append(CYAN).append(l).append(RESET);
+                sb.append(c.step()).append(l).append(RESET);
             } else {
                 sb.append(l);
             }

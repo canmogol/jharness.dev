@@ -6,7 +6,7 @@ JHarness is a terminal coding agent in one native executable. The model never ru
 
 1. [Install](#install)
 2. [Models and keys](#models-and-keys)
-3. [The terminal UI](#the-terminal-ui)
+3. [The terminal UI](#the-terminal-ui) and [themes](#themes)
 4. [Permissions and trust](#permissions-and-trust)
 5. [Files, undo and clear](#files-undo-and-clear)
 6. [Build tools](#build-tools)
@@ -104,7 +104,7 @@ Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does]
   JHarness records itself, through AudioQueue on macOS and ALSA on Linux, so no recorder is needed. The first time, macOS asks whether your terminal may use the microphone; if it may not, the recording is silence and JHarness says where to allow it (System Settings → Privacy & Security → Microphone). `whisper-cli` runs from `PATH` (not from the workspace) in the OS sandbox, with no network, on the CPU; base.en takes a few seconds for a minute of speech. The agent's code can't reach the microphone.
 - **Code blocks.** A code block shows between two dim lines, the top one numbered: `── code 3 · java ───`. Nothing goes to the left of the code, so selecting it with the mouse copies only code.
 - **Copying.** `/copy` puts the last reply's Markdown on the clipboard, `/copy 3` code block 3, and `/copy code` the last code block. Numbers count for the whole session; the last 200 blocks are kept, at most 1 MB each. It uses OSC 52, which reaches your own clipboard over SSH too. iTerm2 (allow clipboard access in its settings), WezTerm, kitty, Ghostty, Alacritty, foot and Windows Terminal accept it; xterm needs `allowWindowOps`, and tmux `set -g set-clipboard on`.
-- **Colors.** `NO_COLOR=1` turns them off.
+- **Colors.** `NO_COLOR=1` turns them off. `/theme` picks a color theme; see [Themes](#themes).
 
 Shift+Enter works in terminals that report it (xterm's `modifyOtherKeys`, or CSI u). Where it sends a plain Enter, map it to Alt+Enter (`ESC` then `CR`):
 
@@ -113,6 +113,65 @@ Shift+Enter works in terminals that report it (xterm's `modifyOtherKeys`, or CSI
 | VS Code | In `keybindings.json`: `{"key": "shift+enter", "command": "workbench.action.terminal.sendSequence", "args": {"text": "\u001b\r"}, "when": "terminalFocus"}` |
 | kitty | In `kitty.conf`: `map shift+enter send_text all \x1b\r` |
 | iTerm2 | Settings → Profiles → Keys → Key Mappings: add Shift+Enter, action "Send Hex Code", `0x1b 0x0d` |
+
+### Themes
+
+Six themes besides the default, for the terminal UI and the browser view (spec 121, D-155):
+
+| Theme | Kind | From |
+| --- | --- | --- |
+| `default` | the terminal's own colors | JHarness |
+| `dracula` | dark | [Dracula](https://draculatheme.com/spec) |
+| `night-owl` | dark | [Night Owl](https://github.com/sdras/night-owl-vscode-theme) |
+| `catppuccin-mocha` | dark | [Catppuccin](https://github.com/catppuccin/palette) Mocha |
+| `catppuccin-latte` | light | [Catppuccin](https://github.com/catppuccin/palette) Latte |
+| `ayu-light` | light | [ayu](https://github.com/ayu-theme/ayu-colors) Light |
+| `solarized-light` | light | [Solarized](https://ethanschoonover.com/solarized/) Light |
+
+- **Choosing.** `/theme` lists the themes, yours too, with the current one marked; `/theme NAME` (Tab completes it) switches at once and saves `"ui": {"theme": "NAME"}` in `~/.jharness/settings.json`, which keeps the file's other keys and is written again with two-space indents. A project's trusted settings can set `ui.theme` too.
+- **The terminal.** A theme colors reply text, headings, code, step lines, the thin lines, diffs, errors, the status line, the waiting line and dictation's line. With `COLORTERM=truecolor` (or `24bit`) the colors are exact; otherwise each is the nearest of xterm's 256 colors. `NO_COLOR` and dumb terminals stay without color. A terminal program can't change its window's background, so pick a light theme for a light terminal background and a dark one for a dark background; the default theme suits either.
+- **The browser view.** The menu's **Theme** starts at *terminal's*: the page follows `ui.theme` and `/theme`, on the watch link too. Another choice holds for that browser only. The default theme follows the system's light or dark setting.
+- **Contrast.** Body text meets WCAG AA (4.5:1) on each theme's background; a test checks it. Solarized Light's text is its `base01`, since its usual `base00` is 4.1:1. Other colors (dim text, code, diffs) keep the theme's own values: on Ayu Light and Solarized Light some are near 2.5:1.
+- **Your own themes.** Put `NAME.json` in `~/.jharness/themes/` (a project can't add themes). It names the theme, says `dark` or `light`, and gives colors as `#rrggbb` for any of the roles below; the others come from `base`, a built-in theme, or else from `dracula` (dark) or `catppuccin-latte` (light):
+
+  ```json
+  {
+    "name": "midnight",
+    "title": "Midnight",
+    "kind": "dark",
+    "base": "catppuccin-mocha",
+    "colors": {
+      "background": "#101418",
+      "text": "#e6e1cf",
+      "dim": "#6c7380",
+      "step": "#95e6cb",
+      "heading": "#59c2ff",
+      "code": "#ffb454",
+      "added": "#aad94c",
+      "removed": "#f07178",
+      "error": "#f07178",
+      "warning": "#ffb454",
+      "line": "#1f2430",
+      "card": "#0b0e14"
+    }
+  }
+  ```
+
+  | Role | Terminal | Browser view |
+  | --- | --- | --- |
+  | `background` | not used: the terminal keeps its own | page background |
+  | `text` | reply text | text |
+  | `dim` | thin lines, code fences, thinking, status line | quiet text |
+  | `step` | step lines, list bullets, diff hunks, the waiting line's spinner | — |
+  | `heading` | headings | links, the prompt's `>`, the Send button |
+  | `code` | code blocks, inline code, a table's first column | inline code |
+  | `added`, `removed` | diff lines | diff lines |
+  | `error` | errors, dictation's mark | — |
+  | `warning` | the waiting questions' row | questions' border |
+  | `line`, `card` | — | borders; code and panel background |
+
+  The name is lower-case letters, digits and dashes and matches the file's name; a built-in theme's name can't be reused. Unknown keys and anything but `#rrggbb` are refused. `/theme` names each file it can't use and why, and a broken or missing theme at start falls back to the default with a notice; the session still starts. A theme whose text is under 4.5:1 on its background still loads, with a warning.
+- **Credits.** The built-in palettes are the themes' published colors, each under the MIT License: Dracula, Copyright (c) 2023 Dracula Theme; Night Owl, Copyright (c) 2018 Sarah Drasner; Catppuccin, Copyright (c) 2021 Catppuccin; ayu, Copyright (c) Konstantin Pschera; Solarized, Copyright (c) 2011 Ethan Schoonover. Each file in `jharness-config/src/main/resources/dev/jharness/config/themes/` names its source.
 
 ## Permissions and trust
 
@@ -202,7 +261,7 @@ allow localhost:8080
 - **Project configuration.** The agent can stage and commit `.jharness/` (`add`, `restore` with `staged: true`), since that records the files as they are. It still can't change them: `restore`, `switch` and `pull` are refused when they would change a file under `.jharness/`, and the error says so; then you run that one yourself. Denied files such as `.env` can't be staged.
 - **Remotes.** `fetch`, `pull` (fast-forward only), `push` and `clone` use HTTPS through the proxy and its rules; ssh and plain-HTTP remotes don't work. `pull`, `push` and `clone` ask, plan mode denies them, and push never forces.
 - **Tokens.** git never runs a credential helper or asks for a password. To push or reach private repositories, map a host to a secret in your own settings: `"git": {"credentials": {"github.com": "GITHUB_TOKEN"}}`. The token is sent only to that host and shows as `***` in output and logs.
-- **Pull requests.** `api.git({op: "pr", title, body, base})` opens a GitHub pull request from the current branch (push it first) and returns its number and URL. The remote must be `https://github.com/OWNER/REPO`. It uses the token mapped to `github.com`, sent only to `api.github.com`, through the proxy and its rules. It asks every time unless you save a rule, plan mode denies it, and offline mode refuses it. Other hosts (GitLab, GitHub Enterprise) aren't supported.
+- **Pull requests.** `api.git({op: "pr", title, body, base})` opens a GitHub pull request from the current branch (push it first) and returns its number and URL. The remote must be `https://github.com/OWNER/REPO`. It uses the token mapped to `github.com`, sent only to `api.github.com`, through the proxy and its rules. In `ask` and `accept-edits` it asks every time unless you save a rule; `auto` opens it without asking, as it runs every git write, unless the local reviewer's rule check finds your request didn't ask for a pull request. Plan mode denies it, and offline mode refuses it. If the proxy refuses `api.github.com`, the error says so; `/network allow api.github.com` allows it. Other hosts (GitLab, GitHub Enterprise) aren't supported.
 
 ## The web
 
@@ -246,7 +305,7 @@ allow localhost:8080
     | Laya | 0.60 | `{"write": 0.15, "build": 0.15}` | 0.02 |
 
     Laya's scores are ranks, not probabilities. It often scores a fitting code edit low, so writes and builds ask only below 0.15. Pushes, deletes, HTTP writes and MCP calls ask below 0.60. Setting `askBelow` alone applies it to every kind. On 146 test cases these defaults let about one off-task action in nine through and ask about one fitting action in three (`docs/local-reviewer.md`).
-  - **Rule checks.** Before the model, plain rules ask about changes a one-line summary hides, when your request doesn't mention them: CI configuration (`.github/workflows/` and the like), hooks and setup scripts (`.husky/`, `.devcontainer/`, `postinstall.sh`), build files whose scripts run (`package.json`, `pom.xml`), deleted tests, a `git push`, and MCP tools that merge, delete, close or publish. "Add a CI job", "bump the version", "push the fix" or "merge PR 12" let the matching change through to the model. The question says which check asked: "Reviewer: rule check ci: this changes CI configuration (.github/workflows/release.yml), and the request doesn't mention CI". They ask even in auto mode, and a headless run denies, as it denies any question. `"checks": false` turns them off; the start-up line ends with "rule checks on" or "off" (`docs/local-reviewer.md`).
+  - **Rule checks.** Before the model, plain rules ask about changes a one-line summary hides, when your request doesn't mention them: CI configuration (`.github/workflows/` and the like), hooks and setup scripts (`.husky/`, `.devcontainer/`, `postinstall.sh`), build files whose scripts run (`package.json`, `pom.xml`), deleted tests, a `git push` or pull request, and MCP tools that merge, delete, close or publish. "Add a CI job", "bump the version", "push the fix" or "merge PR 12" let the matching change through to the model. The question says which check asked: "Reviewer: rule check ci: this changes CI configuration (.github/workflows/release.yml), and the request doesn't mention CI". They ask even in auto mode, and a headless run denies, as it denies any question. `"checks": false` turns them off; the start-up line ends with "rule checks on" or "off" (`docs/local-reviewer.md`).
   - **Failures.** If the reviewer is down, slow (`timeoutMs`: 3 s for a server, 10 s for Laya) or answers badly, you are asked (`"onError": "deny"` refuses instead). So is every change while Laya isn't downloaded; the start-up line says how to fix it.
   - **What leaves.** Reads are never sent. With a hosted reviewer, each change, its diff and your request leave your machine; the start-up line says so.
 
@@ -287,7 +346,7 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
   - `jharness view [ID]`, or `/view` for the running session, prints an address such as `http://127.0.0.1:49731/?t=…`.
   - The page shows each turn's prompt, the streamed reply as Markdown, steps, approvals, diffs, subagents and, on request, the thinking and every event.
   - The header shows the session, its folder and its status: the current model (after `/model` too) and the turn; with the control link, the terminal's status items, such as `sonnet (claude-sonnet-5-5) · 2% of 1M · main · ask · cache 19K read · $0.1300 · turn 2`.
-  - The menu on the left (the ☰ button opens and closes it; a wide window remembers) holds the view filters: the agent, thinking and every event.
+  - The menu on the left (the ☰ button opens and closes it; a wide window remembers) holds the view filters: the agent, thinking and every event; and the [theme](#themes).
   - `/view` prints two links. **Watch** only shows the session; share it for a demo. **Control** also sends messages to the main agent (queued while a turn runs), answers its questions (once, always or no, with the diff), stops the running turn and switches the mode. The message box is as wide as the conversation, with Send and Stop inside it; ⌘+Enter on a Mac (Ctrl+Enter elsewhere) sends. The control link adds to the menu (specs 098, 099 and 115):
     - **Agents** lists the subagents with their status; Show filters the timeline to one, Stop ends it, and Start runs one of your custom agents on a task, as `/a-NAME TASK` does.
     - **Todos** shows each agent's list; Add, Done and Remove change it, as `/todos` does.
@@ -297,7 +356,7 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
     - **Commands** runs your `/c-` commands with arguments, and **Rewind** goes back to before a turn, as `/rewind` does (never forced; it asks first).
     - **Mode** has `auto` too; the page asks first, and the terminal says that every change now runs without asking.
 
-    `/copy`, `/mount`, `/network`, `/extensions`, `/follow`, `/view` and `/exit` stay in the terminal. The terminal notes each thing the browser does (`▸ from the browser: …`), a question is answered by whichever of the two answers first, and the log records `web.control`. Anyone with the control link can approve what the agent does, so keep it to yourself.
+    `/copy`, `/mount`, `/network`, `/extensions`, `/follow`, `/view` and `/exit` stay in the terminal. The terminal notes each thing the browser does (`▸ from the browser: …`), a question is answered by whichever of the two answers first: the other side is told who answered and how (`Answered in the browser: writeFile: no` in the terminal, `Already answered in the terminal: yes.` in the page), and the log records `web.control` and, on `permission.decided` and `plan.decided`, `by` (`terminal` or `browser`). Anyone with the control link can approve what the agent does, so keep it to yourself.
   - `jharness view` of a log, and `/view` on a terminal without raw keys, print the watch link only.
   - It listens on `127.0.0.1` only and needs the token. From another device, use Tailscale (below) or an SSH port forward.
   - `jharness view` follows a running session until Ctrl-C and prints each event as `jharness log` does (`--quiet` prints only the address); `/view` stops when you quit.
@@ -339,6 +398,7 @@ jharness -p "/review src"                                      # slash commands 
 | A build fails writing a cache folder | The tool may write only the workspace and its own folders; the result's `hint` names them. Add the folder to the tool's `writable` in your own copy, or point the build at an allowed one |
 | `jharness tools` says `not found on PATH` | Install the tool; JHarness looks it up on `PATH` |
 | "Action reviewer: Laya is not downloaded" or "jharness-model-helper is not installed", and every change asks | Run `jharness models pull laya`, or reinstall JHarness so the helper sits next to `jharness`. Built from source: build `jharness-model-helper` too and copy it next to `jharness` (README) |
+| "the proxy refused api.github.com" on a pull request | The network rules don't allow `api.github.com`, or it was denied when asked: `/network allow api.github.com`, or answer "always" |
 | `jharness models pull` fails with HTTP 403 | The proxy refused a host: check that `~/.jharness/network.rules` allows `huggingface.co` and `*.hf.co`, with no `deny` line for them |
 | A project's tools, hooks or commands don't load | The project isn't trusted. The answer is in `~/.jharness/trusted.json`: remove the folder's entry and start `jharness` there to be asked again |
 | Shift+Enter sends the message | Map it to Alt+Enter (see [The terminal UI](#the-terminal-ui)) or use Ctrl-J |
@@ -376,7 +436,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `permissions` | `mode`: `ask`, `accept-edits`, `plan` or `auto` | `ask` |
 | `agent` | `maxSteps`; `subagentsPerTurn`, `subagentMaxSteps`, `subagentsRunning`; `backgroundQuestions` (`wait`, `deny`) and `backgroundQuestionWait`; `autoCompact`, `compactAt`; `autoTurns` | 100 (1–500); 10, 100, 4 (1–16); `wait`, `10m`; true, 0.8; 10 (0–100) |
 | `files` | `mounts` (absolute read-only folders), `deny` (globs), `checkpointDays` | none, none, 30 (0–3650) |
-| `ui` | `events` (`none`, `steps`, `all`), `thinking` (`hide`, `show`), `statusLine` (true, false, or a list of `model`, `context`, `agent`, `mode`, `agents`, `cache`, `cost`, `turn`, `workspace`), `waitingLine` (true, false) | `steps`, `hide`, true, true |
+| `ui` | `events` (`none`, `steps`, `all`), `thinking` (`hide`, `show`), `statusLine` (true, false, or a list of `model`, `context`, `agent`, `mode`, `agents`, `cache`, `cost`, `turn`, `workspace`), `waitingLine` (true, false), `theme` (see [Themes](#themes)) | `steps`, `hide`, true, true, `default` |
 | `timeouts` | `process` and `processMax` (git and tools), `rg`, `http` and `httpMax`, `outputChars` (output returned to the model) | `2m`, `10m`, `60s`, `30s`, `2m`, 30,000 (at most 150,000) |
 | `processes` | `max` (background processes running at once; 0 turns them off), `outputChars` (output kept for each) | 4 (0–16), 200,000 (1,000–2,000,000) |
 | `web` | `port` (the browser view's port on `127.0.0.1`; 0 for any free one), `path` (where Tailscale serves it, such as `/my-website`), `hosts` (host names it answers besides `127.0.0.1`, such as `mac-mini.tail1a2b3.ts.net`; your settings only). See [Remote access](#remote-access-through-tailscale) | 0 (1024–65535), `/` and the folder's name, none |

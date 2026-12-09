@@ -1,0 +1,6 @@
+{
+  "comment": "Spec 121: the built-in themes.",
+  "resources": [
+    { "glob": "dev/jharness/config/themes/*.json" }
+  ]
+}

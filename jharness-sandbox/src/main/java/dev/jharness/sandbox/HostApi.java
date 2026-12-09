@@ -79,8 +79,13 @@ public final class HostApi {
         } finally {
             clock.resume();
         }
-        s.bus().publish(s.origin().get(), "permission.decided", Json.object().put("api", api).put("kind", kind.wire())
-                .put("allowed", d.allowed()).put("reason", d.reason()).put("summary", summary));
+        var decided = Json.object().put("api", api).put("kind", kind.wire()).put("allowed", d.allowed()).put("reason", d.reason())
+                .put("summary", summary);
+        if (d.by() != null) {
+            // Spec 120: who answered the question.
+            decided.put("by", d.by());
+        }
+        s.bus().publish(s.origin().get(), "permission.decided", decided);
         if (!d.allowed()) {
             s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "denied").put("summary", summary));
             post(hooks, agent, api, kind, summary, "denied", null, d.reason());

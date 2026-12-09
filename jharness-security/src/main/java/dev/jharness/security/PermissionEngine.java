@@ -111,7 +111,14 @@ public final class PermissionEngine implements PermissionGate {
     private Decision ask(Operation op) {
         bus.publish(origin.get(), "permission.asked", Json.object().put("api", op.api()).put("kind", op.kind().wire())
                 .put("summary", op.summary()));
+        AnsweredBy.clear();
         Prompter.Answer a = prompter.ask(op);
+        // Spec 120: who answered, for permission.decided.
+        String by = AnsweredBy.take();
+        return answered(op, a).by(by);
+    }
+
+    private Decision answered(Operation op, Prompter.Answer a) {
         return switch (a) {
             case ONCE -> Decision.allow("approved by the user");
             case ALWAYS -> {

@@ -158,14 +158,17 @@ Last updated: 2026-12-09
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
 | D-146 | The TUI keeps the prompt's thin line under each sent message, printed just before the first text that follows it; never when nothing follows | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
-| D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes that ask; no merge, close or other hosts | Accepted |
+| D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes, which ask in `ask` and `accept-edits`; no merge, close or other hosts | Accepted; wording fixed by D-159 (`auto` doesn't ask) |
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 | D-153 | Richer summaries for the local reviewer: `git add` and `restore` name their paths, `git commit` its message, an MCP call its whole input, secrets redacted; edit diffs measured and rejected | Accepted |
+| D-154 | One answer per question: the terminal, the control link and Tailscale-paired browsers each claim a question under the prompter's lock; the first wins, a late answer is told who answered and how (`409` in the browser), and `permission.decided` and `plan.decided` carry `by`. No LAN listener, local CA or self-signed certificate: remote access stays Tailscale's (D-133) | Accepted |
+| D-155 | Themes: `default` (unchanged) and six built-in themes (Dracula, Night Owl, Catppuccin Mocha; Catppuccin Latte, Ayu Light, Solarized Light) plus the user's own JSON files in `~/.jharness/themes/`, for the TUI and the browser view; `ui.theme` and `/theme` (switches and saves); the browser follows the terminal unless its menu picks another; colors are `#rrggbb` only | Accepted |
 | D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
 | D-157 | Skills: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/` with `SKILL.md` (description required), optional `helpers.js` and files; the system prompt lists names and descriptions only (20, 120 characters each); `api.skill` reads the rest inside the folder; `/s-NAME`; `api.saveSkill` always asks | Accepted |
 | D-158 | TUI fixes from release test round 2: a taller window resets the status area before its resize, so no conversation row is cleared; the waiting line hides while the terminal asks a question; a closed terminal at the end isn't a crash; INT is ignored while the prompt reads, so Ctrl-C ends one read, and a dropped line ends with `^C`; a queued message leaves the screen and shows, with its rule, when it goes; prose wraps at word boundaries | Accepted |
+| D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
 
 ---
 
@@ -2621,7 +2624,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ## D-148 — Branches and GitHub pull requests
 
-**Decision.** Spec 114. `api.git({op: "switch", branch, create?})` runs `git switch [-c] BRANCH` with the usual hardening; names are plain branch names. `api.git({op: "pr", title, body?, base, head?, draft?, remote?})` opens a pull request through `POST https://api.github.com/repos/OWNER/REPO/pulls`: the repository comes from the remote's push URL, which must be `https://github.com/OWNER/REPO`; the head defaults to the current branch. Both are git writes (`git-write`, by op): they ask unless a saved rule allows them, plan mode denies them, and offline mode refuses `pr`. The reviewer's rule flags a `pr` the request didn't ask for.
+**Decision.** Spec 114. `api.git({op: "switch", branch, create?})` runs `git switch [-c] BRANCH` with the usual hardening; names are plain branch names. `api.git({op: "pr", title, body?, base, head?, draft?, remote?})` opens a pull request through `POST https://api.github.com/repos/OWNER/REPO/pulls`: the repository comes from the remote's push URL, which must be `https://github.com/OWNER/REPO`; the head defaults to the current branch. Both are git writes (`git-write`, by op): in `ask` and `accept-edits` they ask unless a saved rule allows them, `auto` runs them without asking (D-041), plan mode denies them, and offline mode refuses `pr`. The reviewer's rule flags a `pr` the request didn't ask for.
 
 **Project configuration (amends D-041).** `add` and `restore --staged` may name `.jharness/` (the file policy's `stage` check: in the workspace, not denied, not in a mount), since staging records files as they are. Writes to `.jharness/**` stay denied everywhere else: `restore` of the worktree is refused when it covers `.jharness/` and that folder has changes; `switch` is refused when the target branch's `.jharness/` differs; `pull` fetches, is refused when the fetched commit's `.jharness/` differs, then merges fast-forward only. The user runs those.
 
@@ -2690,6 +2693,42 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** Roadmap item "Richer summaries for the reviewer" (D-110); recommended options taken while the user was away, 2026-12-09, to confirm. Specifying 119-reviewer-summaries. Follows D-108, D-109, D-110.
 
+## D-154 — One answer per question across the terminal and the browser
+
+**Decision.** Spec 120. Completes D-130's "first answer wins"; closes D-053's companion item together with D-130 to D-133.
+
+- **One claim.** Every answer, from the terminal, the control link or a browser paired through Tailscale, claims its question once under the prompter's lock. The first claim wins. A line typed in the terminal after the browser's claim is not used.
+- **Late answers are told.** A late browser answer gets `409` with who answered and how (`Already answered in the terminal: yes.`); a late terminal read prints `Answered in the browser: writeFile: no`. Subagents' held questions do the same.
+- **Who answered.** `permission.decided` and `plan.decided` gain `by` (`terminal` or `browser`) when a person answered; `web.control` logs a refused late answer as `late`.
+- **Remote access.** Unchanged: D-133's Tailscale Serve path with pairing.
+
+**Why.** The roadmap's companion item asked for approval answers from the browser and phone access with real authentication and TLS (D-053). Answers from the browser existed (D-130 to D-132), but the terminal's answer could still win after the browser was told "Answered.", and a second answer was told only that the question had ended. The user: "We don't need an HTTPS listener, a local certificate authority (CA), or a self-signed certificate. We will use the machine's Tailscale URL. Tailscale provides HTTPS, because we enabled MagicDNS and HTTPS Certificates. And that's good enough." and "Ship the fix." (2026-12-09).
+
+**Rejected.**
+- An HTTPS listener on the LAN, with a local CA installed on each device or a self-signed certificate (the first draft of spec 120): Tailscale with MagicDNS and HTTPS certificates is enough, and a listener adds an attack surface the user doesn't want.
+- Public certificates through ACME, a password or PIN, passkeys and client certificates for remote access (same reason).
+- Carrying who answered in `Prompter.Answer` (every prompter and wrapper would change; a thread-local on the asking thread needs none).
+- Refusing browser answers while the terminal is asking (answering in the browser the question the terminal shows is D-130's point).
+
+**Source.** User, 2026-12-09 (quoted above). Roadmap item "Web companion UI for a running session" (After v0.1); D-053, D-130. Specifying 120-web-companion.
+
+## D-155 — Themes for the TUI and the browser view, built in and the user's
+
+**Decision.** Spec 121.
+- **Themes.** `default` keeps today's colors: the terminal's sixteen in the TUI, the light and dark pair in the browser view. Six built-in themes use their published palettes: Dracula, Night Owl and Catppuccin Mocha (dark); Catppuccin Latte, Ayu Light and Solarized Light (light). Each is a JSON file in `jharness-config`'s resources, in the format users write.
+- **Roles.** A theme gives `#rrggbb` colors for `background`, `text`, `dim`, `step`, `heading`, `code`, `added`, `removed`, `error`, `warning`, `line` and `card`. The TUI paints reply text, quiet lines, steps, headings, code, diffs, errors and the status area's rows with them; the browser view maps them to its custom properties.
+- **Choosing.** `ui.theme` names the theme. `/theme` lists the built-in and user themes and the files it can't use; `/theme NAME` switches at once and saves `ui.theme` in `~/.jharness/settings.json` (other keys and the file's permissions kept; a file that doesn't parse is left alone).
+- **Terminal colors.** 24-bit with `COLORTERM=truecolor` or `24bit`, else the nearest of xterm's colors 16 to 255 (0 to 15 change with the terminal's own theme). `NO_COLOR` and dumb terminals stay without color. The TUI never sets the terminal's background.
+- **Browser view.** `body[data-theme=NAME]` rules per built-in theme, set through `dataset`. The menu's Theme picker starts at "terminal's", which follows `session.started`'s `theme` and the `ui.theme` event `/theme` logs; another choice is that browser's (local storage). A user theme reaches the page as data (`themeColors`, `colors`); `app.js` checks each value as `#rrggbb` again and sets it with `style.setProperty`. The CSP is unchanged.
+- **User themes.** `~/.jharness/themes/NAME.json`: `name` (matching the file), `kind` (`dark` or `light`), optional `title`, `base` and `source`, and `colors` for any roles; missing roles come from `base` or the first built-in theme of that kind (`dracula`, `catppuccin-latte`). Unknown keys and roles, other color forms, built-in names and files over 64 KB are refused. A broken or missing theme at start falls back to `default` with a notice; the session starts. Projects can't add themes.
+- **Contrast.** Body text meets WCAG AA (4.5:1) on every built-in theme's background, checked by a test (Solarized Light uses `base01` for text, since `base00` is 4.1:1). Other roles keep the themes' values and are at least 2:1. A user theme under 4.5:1 loads with a warning.
+
+**Why.** The user asked for three dark and three light themes they know, in both views, and for their own. Solarized Light replaces Monokai Pro Light, which is commercially licensed; the six chosen are MIT. Hex-only colors mean nothing a user writes becomes CSS text, so the strict CSP and the no-markup rule hold. Following the terminal keeps one setting for both views; a per-browser choice covers a shared watch link.
+
+**Rejected.** Setting the terminal's background with OSC 11 (many terminals ignore it or keep it after exit). Monokai Pro (commercial license). Serving a generated stylesheet for user themes (another endpoint; the CSSOM path needs none). Project themes (the user folder is enough; a project would need the trust rules of D-041). Free-form CSS colors in theme files (a path to CSS injection).
+
+**Source.** User, 2026-12-09: themes "for both the TUI and the web UI", Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Ayu Light and Solarized Light (instead of Monokai Pro Light); "users must be able to add their own themes, used by both the TUI and the browser view". Specifying 121-themes.
+
 ## D-156 — When the release test runs (amends D-137)
 
 **Decision.** The release test of D-137 runs:
@@ -2740,6 +2779,20 @@ It doesn't run for each pull request.
 **Rejected.** Asking the terminal for the cursor's row on a resize (the answer would reach the prompt as keys, D-151). Turning JLine's software signals off for the whole terminal (it would change Ctrl-Z and Ctrl-\ too; only the read's INT doubles Ctrl-C). Erasing a line Ctrl-C drops instead of marking it (the user may want what they typed; shells print `^C`). Hard-wrapping paths (copying from the terminal's own wrap keeps them whole). Hiding the status line's `working` count while a question waits (the turn still runs).
 
 **Source.** Release test round 2 findings F-01, F-02, F-04, F-05, F-06, F-07, F-10 (spec 104, D-156). Specifying 123-tui-release-fixes.
+
+## D-159 — Pull requests in auto mode, git-style diffs, a refused GitHub host
+
+**Decision.** Spec 124.
+
+- **Pull requests in `auto`.** `api.git({op: "pr"})` keeps spec 114's rule (AC-03): it asks in `ask` and `accept-edits` unless a saved rule allows it, plan mode denies it, offline mode refuses it, and `auto` opens it without asking, as it runs every git write (D-041). With the local reviewer on, its rule check still asks about a pull request the request didn't ask for. The user guide, the changelog's 114 entry, spec 114's plan and D-148 said "asks every time" without naming `auto`; they now name the modes. This is a wording fix to D-148, not a change of behaviour. `PermissionEngineTest.pullRequestsAskExceptInPlanAndAuto` pins the rule per mode.
+- **Diffs.** A newline ends a line, as in git: `new\n` is one line (`@@ -0,0 +1 @@`), a one-line range is written `+1`, not `+1,1`, and a last line with no newline is followed by `\ No newline at end of file`. A new empty file shows its two header lines.
+- **A refused `api.github.com`.** When the proxy refuses the tunnel (the network rules, or "no" to the network question), `pr` fails with "the proxy refused api.github.com: the network rules don't allow it, or it was denied when asked; allow it with /network allow api.github.com …", not "GitHub didn't answer: Tunnel failed, got: 403".
+
+**Why.** Release test round 2 findings F-03, F-08 and F-09 (`findings/v0.1.0-SNAPSHOT-2.md`). F-03: in `auto` a pull request opened with no question, while the guide and changelog said it asks every time. F-08: the diff of `api.writeFile("g.txt", "new\n")` showed `+1,2` and an empty `+` line, because the text was split on every newline, leaving an empty last line. F-09: the JDK's message for a refused CONNECT read as a GitHub outage.
+
+**Rejected.** Asking for `pr` in `auto` too (the user chose to keep spec 114's behaviour: `auto` means no questions, and the reviewer's rule check already covers an unasked pull request). Leaving the empty last line in diffs (git, editors and the reviewer count lines without it).
+
+**Source.** Release test round 2 (spec 104, D-156), findings F-03, F-08, F-09. User, 2026-12-09: keep the behaviour of F-03 and fix the docs. Specifying 124-git-and-diff-fixes.
 
 ## Questions and answers
 
@@ -2910,9 +2963,12 @@ Questions raised during design, the answers given, and why each mattered.
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 | Q164 | Which richer summaries should the local reviewer send Laya? | Paths for `git add` and `restore`, the commit message, the whole MCP input, with secrets redacted; not edit diffs, which let more misfits pass at the write threshold | Laya gets no detail; `git restore` for "Undo my changes to Config.java" scored 0.07 | D-153 |
+| Q165 | How should approvals be answered from the browser and a phone, and should JHarness serve phones on the LAN with its own TLS? | Every answer claims its question once; a late one is told who answered; the log says `by`. No LAN listener, CA or self-signed certificate: Tailscale with MagicDNS and HTTPS certificates is enough | The terminal's answer could win after the browser was told it had answered; the companion item asked for TLS and authentication | D-154 |
+| Q166 | Which themes, how are they chosen, and can users add their own? | `default` plus Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Ayu Light and Solarized Light; `ui.theme` and `/theme`, which saves; the browser follows the terminal unless its menu picks one; user themes as `#rrggbb` JSON files in `~/.jharness/themes/` | Both views needed light and dark themes; user colors must never become CSS text | D-155 |
 | Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
 | Q168 | How should JHarness keep instructions for recurring tasks without paying for them in every prompt? | Skills: folders with `SKILL.md`, helpers and files; the prompt lists names and descriptions; `api.skill` reads the rest; `/s-NAME`; `api.saveSkill` always asks | Custom agents, commands and functions each cover part of it, none a body of instructions the agent pulls in when needed | D-157 |
 | Q169 | How should the TUI fix release test round 2's terminal findings? | Reset the status area before a taller window's resize; hide the waiting line while the terminal asks; skip a closed terminal at the end; ignore INT while reading and mark a dropped line `^C`; show a queued message when it goes; wrap prose at word boundaries; count `1 line` | Findings F-01, F-02, F-04 to F-07, F-10 | D-158 |
+| Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
 
 ---
 

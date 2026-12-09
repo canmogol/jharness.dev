@@ -274,6 +274,11 @@ final class EventPrinter {
      * body dim; each part is escaped, so the line goes out raw. Without, the plain line, which the caller escapes.
      */
     static String eventLine(Event e, boolean color) {
+        return eventLine(e, color ? Styler.Codes.DEFAULT : null);
+    }
+
+    /** Spec 121: the event line in a theme's colors ({@code codes}), or plain when {@code codes} is null. */
+    static String eventLine(Event e, Styler.Codes codes) {
         com.fasterxml.jackson.databind.JsonNode body = e.body();
         if (e.type().equals("model.completed") && body.has("thinking")) {
             var b = ((com.fasterxml.jackson.databind.node.ObjectNode) body).deepCopy();
@@ -281,18 +286,22 @@ final class EventPrinter {
             b.remove("thinkingCut");
             body = b;
         }
-        if (!color) {
+        return eventLine(e, body, codes);
+    }
+
+    private static String eventLine(Event e, com.fasterxml.jackson.databind.JsonNode body, Styler.Codes c) {
+        if (c == null) {
             return "· [" + e.agent() + "] " + e.type() + " " + body;
         }
         String reset = "\u001b[0m";
         String type = TerminalSafe.escape(e.type());
-        return "\u001b[2m·" + reset + " \u001b[36m[" + TerminalSafe.escape(e.agent()) + "]" + reset + " "
-                + (LogFormat.failed(e.type(), e.body()) ? "\u001b[31m" + type + reset : type) + " \u001b[2m" + TerminalSafe.escape(body.toString()) + reset;
+        return c.dim() + "·" + reset + " " + c.step() + "[" + TerminalSafe.escape(e.agent()) + "]" + reset + " "
+                + (LogFormat.failed(e.type(), e.body()) ? c.error() + type + reset : type) + " " + c.dim() + TerminalSafe.escape(body.toString()) + reset;
     }
 
     /** Spec 073: an event line for {@code /events all}, colored when the terminal has color. */
     private String shownEventLine(Event e) {
-        return tui.styler.color() ? eventLine(e, true) : tui.styler.dim(eventLine(e));
+        return tui.styler.color() ? eventLine(e, tui.styler.codes()) : tui.styler.dim(eventLine(e));
     }
 
     /** Streamed chunks of a reply or of thinking (spec 068): never an event line. */

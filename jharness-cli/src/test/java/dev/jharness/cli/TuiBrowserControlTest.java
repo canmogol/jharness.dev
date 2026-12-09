@@ -161,6 +161,9 @@ class TuiBrowserControlTest {
         assertEquals(List.of("{\"ok\":true,\"message\":\"Sent to the main agent.\"}", "{\"ok\":true,\"message\":\"Answered.\"}"), replies);
         var events = SessionLog.read(log);
         assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("turn.started") && e.get("prompt").asText().equals("write the file")));
+        // Spec 120: permission.decided says who answered.
+        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("permission.decided") && e.path("by").asText().equals("browser")),
+                events.toString());
         assertEquals(List.of("send:started", "answer:once"), events.stream().filter(e -> e.get("type").asText().equals("web.control"))
                 .map(e -> e.get("action").asText() + ":" + e.get("outcome").asText()).toList());
     }
@@ -356,7 +359,8 @@ class TuiBrowserControlTest {
         assertTrue(got.get(1).path("diff").asText().contains("+from jack"), got.get(1).toString());
         assertEquals("{\"ok\":false,\"message\":\"Answer y, a or n.\"}", got.get(2).toString());
         assertEquals("{\"ok\":true,\"message\":\"Answered sub-1.\"}", got.get(3).toString());
-        assertEquals("{\"ok\":false,\"message\":\"sub-1 isn't waiting for an answer.\"}", got.get(4).toString());
+        // Spec 120: the late answer is told who answered and how.
+        assertEquals("{\"ok\":false,\"message\":\"Already answered in the browser: yes.\"}", got.get(4).toString());
         assertEquals("from jack", Files.readString(ws.resolve("b.txt")));
         assertEquals("{\"ok\":true,\"message\":\"Sent to sub-1; its reply shows in the timeline.\"}", got.get(5).toString());
         assertFalse(got.get(6).path("ok").asBoolean(), got.get(6).toString());

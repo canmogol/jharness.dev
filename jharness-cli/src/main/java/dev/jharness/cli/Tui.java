@@ -52,6 +52,7 @@ final class Tui {
               /rewind N       undo every turn after turn N (add --force to overwrite your own edits)
               /stop NAME|all  stop a running background subagent, or all of them
               /switch NAME    talk to a subagent: your messages and its questions go to it (/switch main goes back)
+              /theme [NAME]   list the color themes, or switch to one and save it as ui.theme
               /thinking       show or hide the model's thinking
               /todos [AGENT]  show an agent's todo list (default: the one you talk to)
               /todos [AGENT] add TEXT|done N|remove N   change it; the agent is told
@@ -184,6 +185,10 @@ final class Tui {
 
     final Terminal terminal;
     final LineReader reader;
+    /** The lock JLine draws under ({@link TuiReader#outputLock()}); every write to the terminal takes it. */
+    final java.util.concurrent.locks.Lock output;
+    /** The terminal's writer under {@link #output}, for fixed sequences that don't go above the prompt. */
+    final PrintWriter direct;
     /**
      * Everything printed goes through {@code out}, which escapes control characters (spec 022). Only
      * {@link Styler} output, which escapes its own input, and fixed key-mode sequences use {@code raw}.
@@ -256,7 +261,9 @@ final class Tui {
         r.beforeResize = screen::keepRoomForStatus;
         this.reader = r;
         this.live = !terminal.getType().startsWith("dumb");
-        this.above = new AboveWriter(terminal.writer(), reader);
+        this.output = r.outputLock();
+        this.direct = new PrintWriter(new LockedWriter(terminal.writer(), output), false);
+        this.above = new AboveWriter(new LockedWriter(terminal.writer(), output), reader);
         this.raw = new PrintWriter(above, false);
         this.out = new PrintWriter(new TerminalSafe.SafeWriter(raw), false);
         this.styler = Styler.forTerminal(terminal, env);
@@ -349,6 +356,8 @@ final class Tui {
     void run(Session session) {
         events(debug ? "all" : session.settings().ui().events());
         showThinking = debug || session.settings().ui().thinking().equals("show");
+        // Spec 121: a missing or broken theme falls back to the default, with a notice under the banner.
+        styler.theme(session.theme().theme());
         session.bus().subscribe(this::onEvent);
         Completion.current = session;
         logPath = session.logPath();
@@ -388,6 +397,14 @@ final class Tui {
         session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
         contextLine(session);
         session.describeHooks().stream().filter(l -> l.contains("  broken: ")).forEach(l -> raw.println(styler.error("Hook " + l)));
+        var theme = session.theme();
+        if (theme.problem() != null) {
+            raw.println(styler.error(TerminalSafe.escape("Theme " + session.settings().ui().theme() + " is unavailable, so the default is used: "
+                    + theme.problem())));
+        } else if (theme.theme().textContrast() < dev.jharness.config.Theme.AA) {
+            raw.println(styler.error(String.format("Theme %s: text on its background is %.1f:1, under WCAG AA's 4.5:1.",
+                    theme.theme().name(), theme.theme().textContrast())));
+        }
         if (screen.statusProblem != null) {
             raw.println(styler.error(screen.statusProblem));
             screen.statusProblem = null;
@@ -988,6 +1005,16 @@ final class Tui {
         return styler.dim("─".repeat(Math.max(1, terminal.getColumns() - 1)));
     }
 
+    /** Runs {@code write}, which writes to the terminal directly, under {@link #output}. */
+    void toTerminal(Runnable write) {
+        output.lock();
+        try {
+            write.run();
+        } finally {
+            output.unlock();
+        }
+    }
+
     /** For tests (spec 084): runs just before the prompt starts reading, to hold a read back as a slow machine would. */
     volatile Runnable beforeRead;
 
@@ -1002,7 +1029,6 @@ final class Tui {
             // The terminal is gone; readLine says so.
         }
         // The key mode goes straight to the terminal, never into a line above the prompt.
-        PrintWriter direct = terminal.writer();
         if (keys) {
             direct.print(MODIFY_KEYS_ON);
             direct.flush();

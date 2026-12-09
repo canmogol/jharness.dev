@@ -70,6 +70,31 @@ class PermissionEngineTest {
         assertTrue(engine("plan", Prompter.Answer.ONCE).decide(write("a")).reason().contains("plan mode"));
     }
 
+    /**
+     * Spec 114 AC-03, spec 124 AC-01: a pull request asks in ask and accept-edits unless a saved rule allows it; plan
+     * denies it; auto allows it without asking (offline mode refuses it before the gate: {@code GitOperationsTest}).
+     */
+    @Test
+    void pullRequestsAskExceptInPlanAndAuto() {
+        record Row(String mode, boolean allowed, int asks) {}
+        for (Row r : List.of(new Row("ask", false, 1), new Row("accept-edits", false, 1), new Row("plan", false, 0), new Row("auto", true, 0))) {
+            asked.clear();
+            Decision d = engine(r.mode(), Prompter.Answer.DENY).decide(git("pr"));
+            assertEquals(r.allowed(), d.allowed(), r.mode());
+            assertEquals(r.asks(), asked.size(), r.mode() + " asks");
+            if (r.mode().equals("plan")) {
+                assertTrue(d.reason().contains("plan mode"), d.reason());
+            }
+        }
+        assertTrue(engine("accept-edits", Prompter.Answer.ALWAYS).decide(git("pr")).allowed());
+        for (String mode : List.of("ask", "accept-edits")) {
+            asked.clear();
+            assertTrue(engine(mode, Prompter.Answer.DENY).decide(git("pr")).allowed(), mode + ": the saved rule allows it");
+            assertEquals(0, asked.size(), mode + " asks");
+        }
+        assertFalse(engine("plan", Prompter.Answer.DENY).decide(git("pr")).allowed(), "plan mode denies even with a rule");
+    }
+
     @Test
     void askOnceAndDeny() {
         PermissionEngine once = engine("ask", Prompter.Answer.ONCE);

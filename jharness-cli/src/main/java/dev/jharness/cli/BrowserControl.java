@@ -223,15 +223,20 @@ final class BrowserControl implements dev.jharness.web.Control {
                 String name = field(args, "name");
                 var op = session.heldQuestions().get(name);
                 if (op == null) {
-                    throw new IllegalStateException(name + " isn't waiting for an answer.");
+                    // Spec 120: a late answer is told who answered and how.
+                    String no = session.subagentAnswerRefusal(name);
+                    logged("agent.answer", "late");
+                    throw new IllegalStateException(no != null ? no : name + " isn't waiting for an answer.");
                 }
                 String c = field(args, "choice");
                 var a = choice(c);
                 if (!new TerminalPrompter.Waiting(0, op, false).choices().contains(c.substring(0, 1).toLowerCase(java.util.Locale.ROOT))) {
                     throw new IllegalArgumentException("This question takes " + String.join(", ", new TerminalPrompter.Waiting(0, op, false).choices()) + ".");
                 }
-                if (!session.answerSubagent(name, a)) {
-                    throw new IllegalStateException(name + " isn't waiting for an answer.");
+                String no = session.answerSubagent(name, a);
+                if (no != null) {
+                    logged("agent.answer", "late");
+                    throw new IllegalStateException(no);
                 }
                 tui.screen.browserNote("answered " + name + ": " + op.api() + ": " + (a == dev.jharness.security.Prompter.Answer.ONCE ? "yes"
                         : a == dev.jharness.security.Prompter.Answer.ALWAYS ? "always" : "no"));
@@ -430,7 +435,13 @@ final class BrowserControl implements dev.jharness.web.Control {
     @Override
     public String answer(long id, String choice) {
         dev.jharness.security.Prompter.Answer a = choice(choice);
-        tui.prompter().answer(id, a);
+        try {
+            tui.prompter().answer(id, a, "browser");
+        } catch (IllegalStateException e) {
+            // Spec 120: another answer came first; the page is told whose (409).
+            logged("answer", "late");
+            throw e;
+        }
         logged("answer", a.name().toLowerCase(java.util.Locale.ROOT));
         return "Answered.";
     }
