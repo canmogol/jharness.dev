@@ -69,4 +69,26 @@ final class TuiReader extends LineReaderImpl {
     void statusDrawn(int rows) {
         lastStatusSize = rows;
     }
+
+    /**
+     * Draws the status area while the prompt doesn't read, and keeps a prompt from starting meanwhile; false, drawing
+     * nothing, when it reads, so the caller draws through a widget. A waiting line that came between two reads used to be
+     * drawn while the next prompt started: the status area's saved cursor put back over JLine's carriage return drew the
+     * prompt a second time after the first one's {@code > }, and JLine, seeing a new status size, took it for a scroll. Under
+     * JLine's lock the two can't overlap, and the size drawn is the one the next prompt starts from.
+     */
+    boolean whenNotReading(Runnable draw) {
+        lock.lock();
+        try {
+            if (reading) {
+                return false;
+            }
+            draw.run();
+            Status s = Status.getStatus(terminal, false);
+            lastStatusSize = s == null ? 0 : s.size();
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
 }

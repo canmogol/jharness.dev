@@ -298,10 +298,25 @@ final class TuiScreen {
                 // The prompt just ended; draw it the other way.
             }
         }
+        // The TUI's lock, then JLine's (the order the TUI's own output takes): a prompt can't start while the rows are drawn.
         synchronized (tui) {
-            if (status != null) {
+            if (status == null) {
+                return;
+            }
+            Runnable draw = () -> {
                 status.update(statusLines);
                 tui.terminal.flush();
+            };
+            if (!(tui.reader instanceof TuiReader r)) {
+                draw.run();
+            } else if (!r.whenNotReading(draw)) {
+                // The prompt started meanwhile: draw through it.
+                try {
+                    tui.reader.callWidget("jharness-status");
+                } catch (IllegalStateException e) {
+                    // ... and ended again.
+                    draw.run();
+                }
             }
         }
     }
