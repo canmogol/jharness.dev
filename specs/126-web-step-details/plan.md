@@ -36,7 +36,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 
 - [x] `mvn -o verify`
 - [x] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
