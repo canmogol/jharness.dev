@@ -39,6 +39,7 @@ final class BrowserControl implements dev.jharness.web.Control {
             o.put("busy", tui.busy).put("queued", tui.queued.size());
         }
         o.put("mode", session.permissionMode());
+        o.put("status", status());
         var m = o.putArray("modes");
         Tui.BROWSER_MODES.forEach(m::add);
         panels(o);
@@ -50,6 +51,21 @@ final class BrowserControl implements dev.jharness.web.Control {
         session.heldQuestions().forEach((name, op) -> questionJson(qs.addObject().put("agent", name).put("asking", false),
                 new TerminalPrompter.Waiting(0, op, false)));
         return dev.jharness.events.Json.write(o);
+    }
+
+    /** Spec 115: the status items the browser's header shows; the workspace is already there. */
+    static final List<String> BROWSER_STATUS = List.of("model", "context", "agent", "mode", "agents", "cache", "cost", "turn");
+
+    /** Spec 115: the TUI's status items for the header, or the model and mode when the status line is off. */
+    private String status() {
+        StatusLine sl = tui.screen.statusLine;
+        if (sl != null) {
+            return sl.plain(BROWSER_STATUS);
+        }
+        var p = session.loop().provider();
+        String profile = session.profile();
+        String model = profile == null || profile.equals(p.model()) ? p.model() : profile + " (" + p.model() + ")";
+        return model + " · " + session.permissionMode();
     }
 
     private void questionJson(com.fasterxml.jackson.databind.node.ObjectNode q, TerminalPrompter.Waiting w) {

@@ -54,7 +54,7 @@ node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chr
 4. resizes the window larger, then smaller, and checks the status line again;
 5. sends Ctrl-D and checks that JHarness exited 0.
 
-At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply.
+At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply. It also checks that a thin line stays under the sent message once the reply comes (spec 112), and that only the prompt's own line shows under it while the model thinks.
 
 It also presses Ctrl+G for dictation (spec 111): with no `whisper-cli` on `PATH` it must say so; with a stand-in `whisper-cli` and a model file of the right size it must record, or say why it can't (no microphone on a build machine), and the prompt must still take typing. A real dictation needs a microphone, whisper.cpp and `jharness models pull whisper-base-en`: press Ctrl+G, say a sentence, press Ctrl+G, and check the text lands in the prompt unsent.
 

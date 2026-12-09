@@ -209,7 +209,7 @@ class DictationTest {
 
     @Test
     void whisperArgumentsAreTypedAndOffline() {
-        assertEquals(List.of("-m", "/m/ggml-base.en.bin", "-f", "/t/speech.wav", "-l", "en", "-nt", "-np", "-ng"),
+        assertEquals(List.of("-m", "/m/ggml-base.en.bin", "-f", "/t/speech.wav", "-l", "en", "-nt", "-np", "-ng", "-otxt", "-of", "/t/speech"),
                 Dictation.args(Path.of("/m/ggml-base.en.bin"), Path.of("/t/speech.wav")));
     }
 

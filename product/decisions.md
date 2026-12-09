@@ -51,7 +51,7 @@ Last updated: 2026-12-08
 | D-038 | Session logs live in the user folder, not the project | Accepted; folder and file names changed by D-070 |
 | D-039 | Until the egress proxy (P2), git runs local operations only | Accepted |
 | D-040 | Permanent approvals are saved in the user folder per project, never in the repository | Accepted |
-| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted |
+| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted; amended by D-148 (git may stage `.jharness/`) |
 | D-042 | Secrets come from the environment, then `~/.jharness/secrets` (KEY=value, 0600 only) | Accepted |
 | D-043 | Trust answers in `~/.jharness/trusted.json`; settings layers user, project, session; untrusted projects only tighten | Accepted |
 | D-044 | Checkpoints hold file contents per turn; `/undo` and `/rewind` restore files and the conversation, not git history | Accepted |
@@ -127,7 +127,7 @@ Last updated: 2026-12-08
 | D-114 | `/extensions` prints each kind as a Markdown table, the name in yellow, the description cut to fit the terminal; `/extensions KIND NAME` shows one whole; no `!` shell commands from the input | Accepted |
 | D-115 | Mounts without a restart: `/mount`, `/unmount` change the session's read-only mounts at once and save them (project when trusted, else the session; `--user`); `api.requestMount` always asks the user; `/`, home and `~/.jharness` refused | Accepted |
 | D-116 | Code that didn't run: a reply with no js block but code calling the api (outside a block, or in a block of another label or none) gets one correction a turn, not a step; `loop.nudged` | Accepted |
-| D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted |
+| D-117 | A main-agent question keeps trying to take the prompt until it has, however late the prompt starts reading; CI runs on pull requests and `master`, not on every push to a feature branch | Accepted; amended by D-149 (macOS in its own run) |
 | D-118 | After `/model NAME`, the status line's context item shows the new model's window at once: `session.model_changed` carries `contextWindow` | Accepted |
 | D-119 | A smaller system prompt: types only rare calls use, and the user's guide, are behind `api.help(name)`, which returns a method or type with every type it uses; the prompt names them | Accepted |
 | D-120 | Command help in sections with headings, actions one per line; a download's progress is one line redrawn in place on a terminal | Accepted |
@@ -156,7 +156,12 @@ Last updated: 2026-12-08
 | D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
+| D-146 | The TUI keeps the prompt's thin line under each sent message, printed just before the first text that follows it; never when nothing follows | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
+| D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes that ask; no merge, close or other hosts | Accepted |
+| D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
+| D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
+| D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 
 ---
 
@@ -2588,6 +2593,16 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("press a key/key-combination to dictate"; "Let's do whisper.cpp"; chose "Java Sound in the binary", "Ctrl+G", "base.en, 148 MB"). Specifying 111-dictation.
 
+## D-146 — A rule under each sent message
+
+**Decision.** Spec 112. On a live terminal, after a message is sent, the prompt's thin dim line goes out once, just before the first text that follows it (the reply, a step, a notice). Nothing follows, nothing shows: a command that printed nothing drops it, and a newer message's line replaces a waiting one.
+
+**Why.** The line above the prompt moves down with each new prompt, so the sent message ran straight into the reply. Printing the line at once would show two lines in a row while the model thinks (the message's and the new prompt's).
+
+**Rejected.** Printing it right after the message (two lines while waiting). A setting to turn it off (it is the line the prompt already shows).
+
+**Source.** User, 2026-12-08 ("I think we can keep the line. This way, it will look like this", with the layout in spec 112). Specifying 112-message-rule.
+
 ## D-147 — `/events none` shows only the replies
 
 **Decision.** Spec 113. At the `none` event level the TUI shows only the replies: no step lines (as before) and none of the agent's `js` or `javascript` blocks, fences included. Those are the code the agent runs: `JsBlocks` runs a reply's first one and tells the model about the rest. Other code blocks still show. A hidden block is still numbered and kept, so `/copy N` takes it; the session log keeps everything. `steps`, the default, and `all` are unchanged.
@@ -2597,6 +2612,59 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** A `/code` command or a `ui.code` setting ("it is confusing for the user"). A fourth level with steps but no code (`steps` would change for whoever set it). A one-line stand-in for each hidden block (the user chose replies only).
 
 **Source.** User, 2026-12-08 ("is it available to a user to disable the code and step lines?"; "What do you think about using /events command for showing and hiding the code? I don't want to add the /code command"; "That works. Write spec 113"). Specifying 113-events-none-hides-code.
+
+## D-148 — Branches and GitHub pull requests
+
+**Decision.** Spec 114. `api.git({op: "switch", branch, create?})` runs `git switch [-c] BRANCH` with the usual hardening; names are plain branch names. `api.git({op: "pr", title, body?, base, head?, draft?, remote?})` opens a pull request through `POST https://api.github.com/repos/OWNER/REPO/pulls`: the repository comes from the remote's push URL, which must be `https://github.com/OWNER/REPO`; the head defaults to the current branch. Both are git writes (`git-write`, by op): they ask unless a saved rule allows them, plan mode denies them, and offline mode refuses `pr`. The reviewer's rule flags a `pr` the request didn't ask for.
+
+**Project configuration (amends D-041).** `add` and `restore --staged` may name `.jharness/` (the file policy's `stage` check: in the workspace, not denied, not in a mount), since staging records files as they are. Writes to `.jharness/**` stay denied everywhere else: `restore` of the worktree is refused when it covers `.jharness/` and that folder has changes; `switch` is refused when the target branch's `.jharness/` differs; `pull` fetches, is refused when the fetched commit's `.jharness/` differs, then merges fast-forward only. The user runs those.
+
+**Token.** The token mapped to `github.com` in `git.credentials` is also sent, as a bearer token, to `api.github.com`, and only there, only for `pr`. It never enters the isolate, results, events or logs.
+
+**Why.** The user asked the agent to "switch to an initial branch, commit, and push" and to "create a PR"; it could commit and push but had no way to branch or open a pull request. A built-in op needs nothing installed and reuses the token, approvals and proxy the user already has.
+
+**Rejected.** A `gh` tool definition (gh's stored login would have to be readable in the sandbox). The GitHub MCP server (more setup, another process with its own token). A separate `api.github` (one more facade function for one operation; the token and remote checks are git's). Merging, closing or commenting (not asked; more power than needed).
+
+**Source.** User, 2026-12-08 ("Maybe we need to give the agent these abilities: create a branch, commit changes, push. Also, can we give the agent the ability to create a PR?"; chose "Built-in GitHub op (Recommended)"). The agent refused to `git add .jharness`; the user agreed staging should work ("My answer is OK to \"The .jharness staging question\""). Specifying 114-git-branches-and-prs.
+
+## D-149 — macOS CI: a 5-minute queue limit and local runs
+
+**Decision.** Spec 116.
+
+- **Split.** The build steps move to `build.yml`, a reusable workflow. `ci.yml` calls it for linux-amd64 and linux-aarch64; `ci-macos.yml` calls it for macos-aarch64, in a run of its own, so cancelling that run leaves the Linux jobs alone (GitHub cancels whole runs, not jobs).
+- **Watchdog.** On a pull request (not a `release-*` branch), a small Linux job in `ci-macos.yml` watches the macOS job. If it is still queued after 5 minutes, the watchdog cancels the run and says why in the run summary. Pushes to `master`, release branches and manual runs wait as long as GitHub allows (15 minutes).
+- **Merging without the macOS job.** A pull request may be merged when its macOS job never started (cancelled while queued, not failed) if: every other check is green (Sonar reports only); a local macOS run of the exact head commit, from a clean tree, passed `mvn verify`, plus a native build and `tui-pty-check.py` when the change touches the native build, its metadata or resources; and the commit and results are reported to the user before merging. A macOS job that ran and failed is never overruled. `master`'s own macOS run checks after the merge; if it fails, fixing it comes before the next merge.
+- **Release candidates.** `scripts/release-candidate.sh` takes the macOS archive from the successful `ci-macos` run of the same commit.
+
+**Why.** GitHub's macOS arm64 runners are scarce: on 2026-12-08 the macOS job of #210 sat queued for exactly 15 minutes twice and was cancelled with no steps run, and `master`'s run after #208 was cancelled the same way. The user asked whether a local macOS run could stand in, and to stop waiting after 5 minutes.
+
+**Rejected.** Waiting the full 15 minutes (the user: "We don't need to wait for a macOS runner for 15 minutes"). A watchdog in `ci.yml` (cancelling the run would cancel the Linux jobs). Dropping macOS from CI (release archives are built and attested there). Moving to `macos-15` (D-117).
+
+**Source.** User, 2026-12-08 ("we already ran this on the [local Mac], so we don't have to wait for the macOS CI runner, and we can merge the PR"; "I agree"; "I think it should be 5 minutes"). Specifying 116-macos-ci-queue-limit. Amends D-117.
+
+## D-150 — The browser view's menu and header
+
+**Decision.** Spec 115.
+
+- **Menu.** A menu on the left holds the view filters (agent, thinking, every event) and, with the control link, the session's mode, model, Last diff, Undo turn, Compact and Clear, then the Agents, Todos, Commands and Processes panels. The ☰ button in the header opens and closes it; a wide window remembers the choice in the browser's local storage, and a narrow one (860 px or less) opens it over the page.
+- **Message box.** As wide as the conversation (980 px at most), with Send and Stop as icon buttons inside it. The hint names this computer's shortcut: ⌘+Enter on a Mac, Ctrl+Enter elsewhere (both work).
+- **Header.** The session, the folder, trusted or not, and the status. A watch link builds the status from events: the model (`session.started`, then `session.model_changed`, which also shows as a step) and the turn. A control link shows the terminal's status items from `control/state` (`status`): model, context, agent, mode, agents, cache, cost and turn, without the workspace and without a status script.
+
+**Why.** The page showed the model only from `session.started`, so after `/model` it named the old one ("the top bar shows … qwen3.5-9b-mlx … the jharness cli shows sonnet (claude-sonnet-5-5)"), and the user wanted the rest of the status line too. The controls filled a bottom bar under a narrow message box, and the hint said Ctrl+Enter on a Mac.
+
+**Rejected.** A status endpoint for the watch link (it would widen what a shared link reads; the events already carry the model and turn). The status script's line (it runs in the terminal's own environment; the browser gets the built-in items). Separate pages for the panels (more navigation for the same controls).
+
+**Source.** User, 2026-12-08 ("Let's create a menu on the left and move Agents, Todos, Commands, and Processes from the bottom bar. The menu can be collapsible …"; "The input field at the bottom can be the same size as the text above"; "The model is wrong"; "I'm on a Mac; Command + Enter sends"). Specifying 115-web-ui-menu. Follows D-130, D-131, D-132.
+
+## D-151 — `/help` wraps for the window; a resize redraws the prompt cleanly
+
+**Decision.** Spec 117. `/help` and Tab on `/` print the help wrapped at word boundaries for the window's width, each continuation indented under its description. On a resize while the prompt reads, when the window's grid changed and the status area shows, the TUI erases from the prompt's row to the end of the screen just before JLine draws the prompt again; the status area's resize draws its rows again after. Before a resize the TUI still resets the scroll region (spec 058), but no longer sends a line feed.
+
+**Why.** Release test findings F-08 and F-10. The terminal cut long help lines mid-word. On a narrower window the terminal rewraps the old prompt; JLine 4.7.1 finds its start for the new width and draws it again, but doesn't clear below, so the old `>` row and the row the rewrapped status line took stayed. The line feed from spec 058 kept a row free under the prompt; JLine's status area now makes that room itself, so the line feed left an empty row between the prompt and the status line.
+
+**Rejected.** Keeping help lines short enough for any window (80 columns still cuts them at 60). Redrawing the whole screen on a resize (it would wipe the scrollback the user is reading). Asking the terminal for the cursor's row to close the gap a width-only shrink leaves (the answer would reach the prompt as keys).
+
+**Source.** Release test findings F-08 and F-10 (spec 104, `findings/v0.1.0-SNAPSHOT.md`); roadmap row. User, 2026-12-08: "Work on the specs. Commit, push, create PRs. Continue working." Specifying 117-tui-help-and-resize.
 
 ## Questions and answers
 
@@ -2760,7 +2828,12 @@ Questions raised during design, the answers given, and why each mattered.
 | Q154 | Which native-image build options should CI use, and how should it survive Maven Central's 429s? | `-Ob` on pull requests only, a nightly `--future-defaults=all` report, `-march` left alone; a cache with a fallback and a retried read of the build | Faster PR feedback without touching what ships; most 429s came from empty caches after pom changes | D-143 |
 | Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
+| Q157 | Should a sent message be set apart from its reply in the scrollback? | Yes: the prompt's thin line stays under it, printed when the first answer text comes | The message ran straight into the reply once the prompt's line moved down | D-146 |
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
+| Q159 | How should the agent make branches and open pull requests? | A typed `switch` op, and a built-in `pr` op calling GitHub's API through the proxy; not `gh` or an MCP server | Asked to branch, commit, push and open a PR, the agent found no way to branch or open one | D-148 |
+| Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
+| Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
+| Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 
 ---
 

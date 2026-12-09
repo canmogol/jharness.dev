@@ -3,7 +3,9 @@ package dev.jharness.cli;
 import java.util.Map;
 
 import org.jline.reader.impl.LineReaderImpl;
+import org.jline.terminal.Size;
 import org.jline.terminal.Terminal;
+import org.jline.utils.Status;
 
 /**
  * JLine's line reader with a hook before it handles a resize while it reads (spec 058): JLine replaces the terminal's
@@ -30,6 +32,41 @@ final class TuiReader extends LineReaderImpl {
         if (signal == Terminal.Signal.WINCH && p != null && isReading()) {
             setPrompt(p.get());
         }
+        if (signal == Terminal.Signal.WINCH && isReading() && gridChanged() && statusShown()) {
+            clearBelowPrompt();
+        }
         super.handleSignal(signal);
+    }
+
+    private boolean gridChanged() {
+        Size now = terminal.getBufferSize();
+        return now.getRows() != size.getRows() || now.getColumns() != size.getColumns();
+    }
+
+    private boolean statusShown() {
+        Status s = Status.getStatus(terminal, false);
+        return s != null && s.size() > 0;
+    }
+
+    /**
+     * Spec 117 (F-10): when the window narrows, the terminal rewraps the old prompt, so its thin line takes two rows. JLine
+     * then moves up to the prompt's start and draws it again, but doesn't clear the rows under what it draws: the old
+     * {@code > } line stayed on screen, and so did an empty row the rewrapped status line left. Clearing from the cursor's
+     * row to the end of the screen first removes them; all of it is drawn again, the prompt by JLine and the status rows by
+     * the status area's resize, which come next.
+     */
+    private void clearBelowPrompt() {
+        terminal.writer().print("\r\u001b[J");
+        terminal.writer().flush();
+    }
+
+    /**
+     * Spec 112: the status area was just drawn with {@code rows} rows while the prompt reads, from a widget. Status keeps
+     * the cursor on its line when the area grows or shrinks, so the next redisplay mustn't take the change for a scroll:
+     * JLine then returns to the line's start and draws the whole prompt from there, which with the two-line prompt (the
+     * thin line, then {@code > }) left a copy of the thin line on screen each time the waiting line came or went.
+     */
+    void statusDrawn(int rows) {
+        lastStatusSize = rows;
     }
 }

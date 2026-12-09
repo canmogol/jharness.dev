@@ -307,7 +307,13 @@ final class Dictation {
             if (res.exitCode() != 0) {
                 throw new DictationException("whisper-failed", WHISPER + " failed (exit " + res.exitCode() + "): " + lastLine(res.output()));
             }
-            return text(res.output());
+            // Spec 112: the transcript is read from the file whisper-cli writes, never from its output, where its own log
+            // lines (and OpenMP's warnings) would land in the prompt.
+            Path txt = dir.resolve("speech.txt");
+            if (!Files.isRegularFile(txt)) {
+                throw new DictationException("whisper-failed", WHISPER + " wrote no transcript: " + lastLine(res.output()));
+            }
+            return text(Files.readString(txt));
         } catch (IOException | RuntimeException e) {
             throw new DictationException("whisper-failed", WHISPER + " couldn't run: " + e.getMessage());
         } finally {
@@ -319,10 +325,12 @@ final class Dictation {
 
     /**
      * whisper-cli's arguments: the model, the audio, English, plain text without timestamps or progress, on the CPU (the
-     * GPU needs services the sandbox doesn't open, and base.en is fast enough without it).
+     * GPU needs services the sandbox doesn't open, and base.en is fast enough without it), and the transcript written to
+     * a text file next to the audio ({@code speech.txt} for {@code speech.wav}).
      */
     static List<String> args(Path model, Path wav) {
-        return List.of("-m", model.toString(), "-f", wav.toString(), "-l", "en", "-nt", "-np", "-ng");
+        String base = wav.toString().replaceFirst("\\.wav$", "");
+        return List.of("-m", model.toString(), "-f", wav.toString(), "-l", "en", "-nt", "-np", "-ng", "-otxt", "-of", base);
     }
 
     /** The transcript from whisper-cli's output: its text lines joined, without markers such as {@code [BLANK_AUDIO]}. */

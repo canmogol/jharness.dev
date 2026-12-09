@@ -10,8 +10,8 @@ package dev.jharness.web;
 public interface Control {
 
     /**
-     * The state the page shows, as JSON: {@code {"busy", "mode", "modes", "queued", "questions": [{"id", "api",
-     * "summary", "kind", "diff", "review", "text", "choices"}]}}.
+     * The state the page shows, as JSON: {@code {"busy", "mode", "modes", "queued", "status", "questions": [{"id", "api",
+     * "summary", "kind", "diff", "review", "text", "choices"}]}}; {@code status} is the line the header shows (spec 115).
      */
     String state();
 

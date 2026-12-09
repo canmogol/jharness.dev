@@ -10,55 +10,74 @@
 </head>
 <body data-control="__CONTROL__">
 <header>
-  <h1 id="title">JHarness session</h1>
-  <div id="meta"></div>
-  <div class="controls">
-    <label>Agent <select id="agent"><option value="">all</option></select></label>
-    <label><input type="checkbox" id="thinking"> thinking</label>
-    <label><input type="checkbox" id="raw"> every event</label>
-    <span id="status" class="status">connecting…</span>
+  <button id="menuBtn" type="button" class="icon" aria-label="Menu" aria-controls="menu" aria-expanded="true" title="Menu">
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
+  <div class="head">
+    <h1 id="title">JHarness session</h1>
+    <div id="meta"><span id="where"></span><span id="statusLine"></span></div>
   </div>
+  <span id="status" class="status">connecting…</span>
 </header>
-<main id="log"></main>
-<p class="note" id="note">Read-only: this page shows the session and can't change it.</p>
-<footer id="control" class="control hidden">
-  <div class="panels">
-    <details id="pAgents"><summary>Agents <span id="nAgents" class="status"></span></summary>
+<div class="layout">
+  <aside id="menu" aria-label="Menu">
+    <section>
+      <h2>View</h2>
+      <label class="field">Agent <select id="agent"><option value="">all</option></select></label>
+      <label class="check"><input type="checkbox" id="thinking"> thinking</label>
+      <label class="check"><input type="checkbox" id="raw"> every event</label>
+    </section>
+    <section class="ctl hidden">
+      <h2>Session <span id="busy" class="status"></span></h2>
+      <label class="field">Mode <select id="mode"></select></label>
+      <label id="modelLabel" class="field">Model <select id="model"></select></label>
+      <div class="buttons">
+        <button id="diffBtn" type="button">Last diff</button>
+        <button id="undoBtn" type="button">Undo turn</button>
+        <button id="compactBtn" type="button">Compact</button>
+        <button id="clearBtn" type="button" class="deny">Clear</button>
+      </div>
+    </section>
+    <details id="pAgents" class="ctl hidden"><summary>Agents <span id="nAgents" class="status"></span></summary>
       <div id="agents"></div>
       <div id="startRow" class="row"><select id="startAgent"></select><input id="startTask" placeholder="Task for this custom agent"><button id="startBtn" type="button">Start</button></div>
     </details>
-    <details id="pTodos"><summary>Todos <span id="nTodos" class="status"></span></summary>
+    <details id="pTodos" class="ctl hidden"><summary>Todos <span id="nTodos" class="status"></span></summary>
       <div id="todos"></div>
       <div class="row"><select id="todoAgent"></select><input id="todoText" placeholder="A new item"><button id="todoBtn" type="button">Add</button></div>
     </details>
-    <details id="pCmds"><summary>Commands <span id="nCmds" class="status"></span></summary>
+    <details id="pCmds" class="ctl hidden"><summary>Commands <span id="nCmds" class="status"></span></summary>
       <div id="cmdRow" class="row"><select id="cmdName"></select><input id="cmdArgs" placeholder="Arguments"><button id="cmdBtn" type="button">Run</button></div>
       <div id="cmdNone" class="dim">No /c- commands. Add Markdown files to ~/.jharness/commands or the project's .jharness/commands.</div>
       <div id="rewindRow" class="row"><select id="rewindTo"></select><button id="rewindBtn" type="button" class="deny">Rewind</button></div>
     </details>
-    <details id="pProcs"><summary>Processes <span id="nProcs" class="status"></span></summary>
+    <details id="pProcs" class="ctl hidden"><summary>Processes <span id="nProcs" class="status"></span></summary>
       <div id="procs"></div>
       <div class="row"><button id="procsStop" type="button">Stop all</button></div>
     </details>
+  </aside>
+  <div class="content">
+    <main id="log"></main>
+    <p class="note" id="note">Read-only: this page shows the session and can't change it.</p>
+    <footer id="control" class="control hidden">
+      <pre id="diffOut" class="diff hidden"></pre>
+      <pre id="cmdOut" class="hidden"></pre>
+      <div id="questions"></div>
+      <div class="row small"><label id="toLabel" class="hidden">To <select id="to"></select></label><span id="ctlMsg" class="status"></span></div>
+      <div class="composer">
+        <textarea id="message" rows="2" placeholder="Message the main agent"></textarea>
+        <div class="composer-buttons">
+          <button id="stopBtn" type="button" class="icon stop" aria-label="Stop the turn" title="Stop the turn" disabled>
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="currentColor"/></svg>
+          </button>
+          <button id="sendBtn" type="button" class="icon send" aria-label="Send" title="Send">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </footer>
   </div>
-  <pre id="diffOut" class="diff hidden"></pre>
-  <pre id="cmdOut" class="hidden"></pre>
-  <div id="questions"></div>
-  <textarea id="message" rows="2" placeholder="Message the main agent (Ctrl+Enter sends)"></textarea>
-  <div class="row">
-    <button id="sendBtn" type="button">Send</button>
-    <label id="toLabel" class="hidden">to <select id="to"></select></label>
-    <button id="stopBtn" type="button" disabled>Stop turn</button>
-    <label>Mode <select id="mode"></select></label>
-    <label id="modelLabel">Model <select id="model"></select></label>
-    <button id="diffBtn" type="button">Last diff</button>
-    <button id="undoBtn" type="button">Undo turn</button>
-    <button id="compactBtn" type="button">Compact</button>
-    <button id="clearBtn" type="button">Clear</button>
-    <span id="busy" class="status"></span>
-    <span id="ctlMsg" class="status"></span>
-  </div>
-</footer>
+</div>
 <script src="markdown.js?t=__TOKEN__"></script>
 <script src="app.js?t=__TOKEN__" id="js"></script>
 </body>

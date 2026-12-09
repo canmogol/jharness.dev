@@ -17,6 +17,9 @@ import org.jline.reader.LineReader;
  *
  * <p>Spec 078: while the prompt reads, text goes above it even when no main turn runs, so nothing lands on the input
  * line; and {@link #endLines()} ends every thread's partial line when a turn ends, not only the caller's.
+ *
+ * <p>Spec 112: {@link #ruleBeforeNext(String)} keeps a rule that goes out just before the next text, so a sent message
+ * and what answers it are set apart; when nothing follows, it never shows.
  */
 final class AboveWriter extends Writer {
 
@@ -25,6 +28,8 @@ final class AboveWriter extends Writer {
     private volatile boolean above;
     private volatile Thread owner;
     private final Map<Thread, StringBuilder> partials = new ConcurrentHashMap<>();
+    /** Spec 112: the rule that goes out before the next text, or null. */
+    private final java.util.concurrent.atomic.AtomicReference<String> rule = new java.util.concurrent.atomic.AtomicReference<>();
 
     AboveWriter(Writer direct, LineReader reader) {
         this.direct = direct;
@@ -38,6 +43,36 @@ final class AboveWriter extends Writer {
 
     boolean above() {
         return above;
+    }
+
+    /** Spec 112: {@code line} goes out once, before the next text from any thread; a later call replaces it. */
+    void ruleBeforeNext(String line) {
+        rule.set(line);
+    }
+
+    /** Spec 112: drops a waiting rule, so it never shows. */
+    void dropRule() {
+        rule.set(null);
+    }
+
+    /** Spec 112: whether a rule waits; for tests. */
+    boolean ruleWaits() {
+        return rule.get() != null;
+    }
+
+    private void ruleAbove() {
+        String r = rule.getAndSet(null);
+        if (r != null) {
+            reader.printAbove(r);
+        }
+    }
+
+    private void ruleDirect() throws IOException {
+        String r = rule.getAndSet(null);
+        if (r != null) {
+            direct.write(r);
+            direct.write(System.lineSeparator());
+        }
     }
 
     /** Spec 078: whether whole lines go above the prompt: during a main turn, or whenever the prompt reads. */
@@ -64,6 +99,9 @@ final class AboveWriter extends Writer {
                 return;
             }
             if (!lines()) {
+                if (len > 0) {
+                    ruleDirect();
+                }
                 if (!p.isEmpty()) {
                     direct.write(p.toString());
                     p.setLength(0);
@@ -83,6 +121,7 @@ final class AboveWriter extends Writer {
             int end = nl > 0 && p.charAt(nl - 1) == '\r' ? nl - 1 : nl;
             String line = p.substring(0, end);
             p.delete(0, nl + 1);
+            ruleAbove();
             reader.printAbove(line);
         }
     }
@@ -112,10 +151,12 @@ final class AboveWriter extends Writer {
                 if (lines()) {
                     emitLines(p);
                     if (!e.getKey().isAlive() && !p.isEmpty()) {
+                        ruleAbove();
                         reader.printAbove(p.toString());
                         p.setLength(0);
                     }
                 } else {
+                    ruleDirect();
                     direct.write(p.toString());
                     p.setLength(0);
                 }
@@ -136,8 +177,10 @@ final class AboveWriter extends Writer {
             p.setLength(0);
         }
         if (lines()) {
+            ruleAbove();
             reader.printAbove(line);
         } else {
+            ruleDirect();
             direct.write(line);
             direct.write(System.lineSeparator());
             direct.flush();
@@ -168,8 +211,10 @@ final class AboveWriter extends Writer {
                 p.setLength(0);
             }
             if (lines()) {
+                ruleAbove();
                 reader.printAbove(line);
             } else {
+                ruleDirect();
                 direct.write(line);
                 direct.write(System.lineSeparator());
             }
@@ -185,6 +230,7 @@ final class AboveWriter extends Writer {
                 return;
             }
             if (!lines() && !p.isEmpty()) {
+                ruleDirect();
                 direct.write(p.toString());
                 p.setLength(0);
             }

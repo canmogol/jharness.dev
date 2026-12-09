@@ -66,6 +66,58 @@ final class Tui {
               Shift+Tab       cycle the permission mode: ask, accept-edits, plan
             """;
 
+    /**
+     * Spec 117 (F-08): {@code text} wrapped at word boundaries to fit {@code columns}, each long line's continuation
+     * indented under its description; a line whose description starts past half the width wraps as a whole, its
+     * continuations two spaces further in. The terminal no longer cuts words, though a single word wider than the window
+     * still is. Zero or fewer columns (a dumb terminal) leave it as it is.
+     */
+    static String wrapHelp(String text, int columns) {
+        if (columns <= 0) {
+            return text;
+        }
+        int width = columns - 1;
+        var row = java.util.regex.Pattern.compile("^( {2}\\S.*?\\s{2,})(\\S.*)$");
+        List<String> out = new java.util.ArrayList<>();
+        for (String line : text.split("\n", -1)) {
+            if (line.length() <= width) {
+                out.add(line);
+                continue;
+            }
+            var m = row.matcher(line);
+            String indent = line.substring(0, line.length() - line.stripLeading().length());
+            String head = m.matches() ? m.group(1) : indent;
+            String body = m.matches() ? m.group(2) : line.stripLeading();
+            if (head.length() > width / 2) {
+                // A head wider than half the window wraps with its description, continuations four spaces in.
+                head = indent;
+                body = line.stripLeading();
+            }
+            String hang = " ".repeat(head.length() > indent.length() ? head.length() : indent.length() + 2);
+            StringBuilder cur = new StringBuilder(head);
+            boolean fresh = true;
+            for (String word : body.split(" +")) {
+                if (!fresh && cur.length() + 1 + word.length() > width) {
+                    out.add(cur.toString().stripTrailing());
+                    cur = new StringBuilder(hang);
+                    fresh = true;
+                }
+                if (!fresh) {
+                    cur.append(' ');
+                }
+                cur.append(word);
+                fresh = false;
+            }
+            out.add(cur.toString().stripTrailing());
+        }
+        return String.join("\n", out);
+    }
+
+    /** {@link #HELP} for this terminal's width. */
+    String help() {
+        return wrapHelp(HELP, terminal.getColumns());
+    }
+
     /** Each command in {@link #HELP} and its first description line, for Tab completion (spec 024). */
     static final java.util.SequencedMap<String, String> COMMANDS = commands();
 
@@ -409,8 +461,15 @@ final class Tui {
             if (t.isEmpty()) {
                 continue;
             }
+            if (live) {
+                // Spec 112: a rule under the sent line, once something answers it.
+                above.ruleBeforeNext(rule());
+            }
             if (t.startsWith("/")) {
-                if (!router.command(session, t)) {
+                boolean go = router.command(session, t);
+                // A command that printed nothing leaves no rule waiting for unrelated text.
+                above.dropRule();
+                if (!go) {
                     break;
                 }
                 continue;
@@ -796,7 +855,8 @@ final class Tui {
 
     /**
      * The prompt: {@code > }, or {@code sub-2> } while talking to a subagent; the status line shows the mode (spec 071). On a live
-     * terminal a thin dim line across the screen sits above it (spec 067), one column short so it never wraps.
+     * terminal a thin dim line across the screen sits above it (spec 067), one column short so it never wraps; spec 112 puts
+     * the same line under each sent message once something answers it.
      */
     String promptText() {
         String t = talking;
@@ -804,8 +864,12 @@ final class Tui {
         if (!live) {
             return p;
         }
-        int width = Math.max(1, terminal.getColumns() - 1);
-        return styler.dim("─".repeat(width)) + "\n" + p;
+        return rule() + "\n" + p;
+    }
+
+    /** The thin dim line across the screen, one column short so it never wraps (specs 067, 112). */
+    String rule() {
+        return styler.dim("─".repeat(Math.max(1, terminal.getColumns() - 1)));
     }
 
     /** For tests (spec 084): runs just before the prompt starts reading, to hold a read back as a slow machine would. */
@@ -856,7 +920,7 @@ final class Tui {
      * subagents' replies (spec 054), or returns null when there are none.
      */
     private TurnResult turn(Session session, String text) {
-        styler.reset();
+        newTurn();
         prompter().enter();
         try {
             return text == null ? session.deliveryTurn(this::stream) : session.turn(text, this::stream);
@@ -878,6 +942,10 @@ final class Tui {
             String shown = styler.replyLine(pending.substring(0, nl));
             pending.delete(0, nl + 1);
             if (shown != null) {
+                if (lineOpen) {
+                    raw.println();
+                    lineOpen = false;
+                }
                 raw.println(shown);
                 printed = true;
             }
@@ -898,21 +966,30 @@ final class Tui {
     }
 
     /**
-     * Prints the reply's last line when it didn't end with a newline, and ends it: the next reply or step then starts on a
-     * line of its own. Before, a reply ending with a code fence left the closing line open, and at {@code /events none},
-     * with no step line between, the next reply's first letter landed in its last column.
-     *
-     * @return whether a partial line was printed
+     * Whether {@link #flushPending} left the reply's last line open (it didn't end with a newline). The next reply ends it
+     * first ({@link #stream}), so it never starts in that line's last column (spec 113: a reply ending with a closing code
+     * fence, then the next reply with no step line between, at {@code /events none}). Step lines start on a line of their
+     * own, so they clear it ({@code EventPrinter}); so does a new turn, which starts after the prompt.
      */
-    boolean flushPending() {
+    volatile boolean lineOpen;
+
+    /** A new turn starts on a line of its own. */
+    synchronized void newTurn() {
+        styler.reset();
+        lineOpen = false;
+    }
+
+    /** @return whether a partial line was printed */
+    synchronized boolean flushPending() {
         if (!pending.isEmpty()) {
             String shown = styler.replyLine(pending.toString());
             pending.setLength(0);
             if (shown == null) {
                 return false;
             }
-            raw.println(shown);
+            raw.print(shown);
             out.flush();
+            lineOpen = true;
             return true;
         }
         return false;

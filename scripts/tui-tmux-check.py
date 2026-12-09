@@ -16,13 +16,14 @@ recorded reply that has Markdown, then:
      fences are a numbered line and a closing line, with nothing before the code (spec 068), and `/copy 1` copies it;
      Shift+Tab cycles the mode through accept-edits and plan back to ask (spec 069);
   4. checks that the status line is on the last row and nothing else is;
-  5. resizes the window and checks that the status line moved to the new last row;
+  5. resizes the window and checks that the status line moved to the new last row, with one prompt and one thin line
+     above it (spec 117), and that /help keeps its words whole at the narrow width;
   6. sends Ctrl-D and checks that jharness exited 0.
 
 At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
 above the status line until `/answer` answers it; and the waiting line (spec 110): against a model server that waits
 6 seconds, an animated `sonnet is thinking` line shows above the status line, the prompt takes typing meanwhile, and
-the line is gone once the reply streams.
+the line is gone once the reply streams; then a thin line stays under the sent message (spec 112).
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
 Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
@@ -53,6 +54,8 @@ REPLY = "\n".join([
     "Done.",
 ])
 SGR = re.compile(r"\x1b\[[0-9;]*m")
+# A thin line; tmux may show the box-drawing character as "q" (its line-drawing set).
+RULE = re.compile(r"^(\u2500|q){20,}$")
 
 
 def tmux(*args, check=True):
@@ -94,6 +97,37 @@ def status_row_ok(height, fails, when):
     copies = sum(1 for r in plain if r.startswith("replay ·") or r.strip() == "replay")
     if copies > 1:
         fails.append("%s: %d status lines on the screen" % (when, copies))
+
+
+def prompt_ok(height, fails, when):
+    """Spec 117 (F-10): one empty prompt row on the screen, with one thin line right above it and none right below."""
+    plain = rows(capture(False), height)
+    empty = [i for i, r in enumerate(plain) if r.rstrip() == ">"]
+    if len(empty) != 1:
+        fails.append("%s: %d empty prompt rows on the screen" % (when, len(empty)))
+        return
+    i = empty[0]
+    if i == 0 or not RULE.match(plain[i - 1].rstrip()):
+        fails.append("%s: no thin line right above the prompt" % when)
+    elif i > 1 and RULE.match(plain[i - 2].rstrip()):
+        fails.append("%s: a second thin line above the prompt" % when)
+
+
+def help_ok(height, fails, when):
+    """Spec 117 (F-08): /help wraps at word boundaries; each row it shows is indented or a heading, so none is a cut word."""
+    plain = rows(capture(False), height)
+    if not any(r.startswith("  Shift+Tab") for r in plain):
+        fails.append("%s: /help didn't show its commands" % when)
+        return
+    # The help is taller than the window; what is on the screen is checked, from its "Commands:" row when it shows.
+    stripped = [r.rstrip() for r in plain]
+    start = stripped.index("Commands:") + 1 if "Commands:" in stripped else 0
+    for r in plain[start:]:
+        if RULE.match(r.rstrip()) or r.startswith(">"):
+            break
+        if r.strip() and not r.startswith(" ") and not r.rstrip().endswith(":"):
+            fails.append("%s: a /help row starts in the first column, as a cut word does: %r" % (when, r))
+            return
 
 
 def save(out, name, w, h):
@@ -178,12 +212,20 @@ def check_size(args, w, h, tmp):
             save(args.out, "shifttab", w, h)
             fails.append("Shift+Tab left %d more lines above the input" % (rules - before))
         status_row_ok(h, fails, "%dx%d" % (w, h))
-        # A resize: wider and taller, then narrower and shorter.
-        for nw, nh in ((w + 20, h + 6), (max(40, w - 20), max(12, h - 6))):
+        # A resize: wider and taller, then narrower and shorter, then only narrower (spec 117, F-10).
+        small = (max(40, w - 20), max(12, h - 6))
+        for nw, nh in ((w + 20, h + 6), small, (small[0] - 10, small[1])):
             tmux("resize-window", "-t", "t", "-x", str(nw), "-y", str(nh))
             time.sleep(0.8)
             save(args.out, "resized-%dx%d" % (nw, nh), w, h)
             status_row_ok(nh, fails, "resized to %dx%d" % (nw, nh))
+            prompt_ok(nh, fails, "resized to %dx%d" % (nw, nh))
+        # Spec 117 (F-08): /help at this width keeps its words whole.
+        tmux("send-keys", "-t", "t", "/help", "Enter")
+        time.sleep(1.0)
+        save(args.out, "help-%dx%d" % (nw, nh), w, h)
+        help_ok(nh, fails, "/help at %dx%d" % (nw, nh))
+        prompt_ok(nh, fails, "after /help at %dx%d" % (nw, nh))
         tmux("send-keys", "-t", "t", "C-d")
         end = time.time() + 10
         while time.time() < end and tmux("display-message", "-p", "-t", "t", "#{pane_dead}").strip() != "1":
@@ -305,6 +347,8 @@ def check_waiting_line(args, w, h, tmp):
             fails.append("the status line isn't the last row: %r" % plain[h - 1])
         if plain[h - 3].rstrip() != "> typed meanwhile":
             fails.append("the prompt didn't take typing above the waiting line: %r" % plain[h - 3])
+        if not RULE.match(plain[h - 4].rstrip()) or plain[h - 5].rstrip() != "> Say something.":
+            fails.append("while thinking, one line (the prompt's) should be under the sent message: %r" % plain[h - 6:h - 3])
         first = plain[h - 2][0]
         time.sleep(0.4)
         if rows(capture(False), h)[h - 2][0] == first:
@@ -316,6 +360,14 @@ def check_waiting_line(args, w, h, tmp):
         save(args.out, "waiting-line-done", w, h)
         if "is thinking" in capture(False):
             fails.append("the waiting line stayed after the reply")
+        done = [r.rstrip() for r in rows(capture(False), h)]
+        if "> Say something." not in done:
+            fails.append("the sent message isn't on screen after the reply")
+        else:
+            i = done.index("> Say something.")
+            after = done[i + 1:i + 3]
+            if len(after) < 2 or not RULE.match(after[0]) or not after[1].startswith("The answer"):
+                fails.append("no thin line between the sent message and the reply (spec 112): %r" % after)
         tmux("send-keys", "-t", "t", "C-u")
         tmux("send-keys", "-t", "t", "C-d")
     finally:
@@ -353,7 +405,10 @@ def check_dictation(args, w, h, tmp):
         # A stand-in whisper-cli and a model file of the right size: now it records, or says why it can't.
         stand_in = os.path.join(bindir, "whisper-cli")
         with open(stand_in, "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\necho ' stand-in transcript'\n")
+            # Like whisper-cli: log lines on stderr and stdout, the transcript in the -of file (spec 112).
+            f.write("#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do [ \"$1\" = -of ] && out=$2; shift; done\n"
+                    "echo 'read_audio_data: reading audio data' >&2\necho 'OMP: Warning #179: log line'\n"
+                    "echo ' stand-in transcript' > \"$out.txt\"\n")
         os.chmod(stand_in, 0o755)
         models = os.path.join(home, ".cache", "jharness", "models")
         os.makedirs(models)
