@@ -3,27 +3,31 @@ package dev.jharness.cli;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 
 import org.jline.terminal.Attributes;
 import org.jline.terminal.Size;
+import org.jline.terminal.Sized;
 import org.jline.terminal.Terminal;
-import org.jline.terminal.impl.AbstractPosixTerminal;
-import org.jline.terminal.impl.PosixSysTerminal;
-import org.jline.terminal.spi.Pty;
-import org.jline.terminal.spi.SystemStream;
-import org.jline.terminal.spi.TerminalProvider;
+import org.jline.terminal.TerminalBuilder;
+import org.jline.terminal.impl.AbstractUnixSysTerminal;
+import org.jline.terminal.impl.DumbTerminal;
+import org.jline.utils.NonBlockingReader;
 
 /**
  * Spec 103, AC-10: a terminal that stops reading (a paused SSH session, a stopped tmux client, a full pipe) never
  * stalls the agent. Everything written to the terminal goes into a buffer ({@link Output}) that one
  * {@code jharness-terminal} thread writes out, in order, so only that thread waits for the terminal.
  *
- * <p>The buffer sits under JLine's own system terminal, in the pty's output, so the terminal stays a JLine
- * {@code PosixSysTerminal}: the status line, redraws and cursor queries all write through it in order. Input, size,
- * signals and attributes are the real pty's.
+ * <p>Spec 125: since JLine 4.7.1 the system terminal is a flattened {@code AbstractUnixSysTerminal} (on Linux and
+ * macOS, the FFM provider's {@code FfmUnixSysTerminal}) with no pty to put the buffer in. {@link Sys} is a JLine
+ * system terminal of the same kind whose {@code writer()} and {@code output()} are the buffer, so the status line,
+ * redraws and cursor queries all write through it in order. Input, size, signals and attributes are the real
+ * terminal's.
  *
  * <p>If the terminal stays stalled until the buffer holds {@link #DEFAULT_LIMIT} bytes, further writes are dropped
  * whole. When the terminal reads again, one notice says how much was not shown; the session log has every event.
@@ -35,95 +39,149 @@ final class BufferedTerminal {
 
     private BufferedTerminal() {}
 
-    /**
-     * The same terminal as {@code sys}, with its output buffered: a new JLine terminal over {@code sys}'s pty, so
-     * {@code Status} and everything else JLine offers still work. {@code sys} is only used for its pty; closing the
-     * returned terminal closes the pty. A terminal that isn't a POSIX system terminal (not a tty, or a dumb terminal)
-     * is returned as it is.
-     */
-    static Terminal around(Terminal sys) throws IOException {
-        if (!(sys instanceof AbstractPosixTerminal p) || !(sys instanceof PosixSysTerminal)) {
-            return sys;
+    /** The system terminal JHarness runs in, with its output buffered. */
+    static Terminal system() throws IOException {
+        // The buffered terminal registers the native signal handlers itself; the real one only reads and sets the tty.
+        // JLine's builder probes the terminal for grapheme clusters (and with it the terminal's modes) and turns the
+        // mode on; that state lives in the terminal object, so it is done here for the one the TUI uses, before any
+        // reader runs, and not for the real one.
+        Terminal real = TerminalBuilder.builder().system(true).provider("ffm").nativeSignals(false).graphemeCluster(false).build();
+        Terminal t = around(real);
+        if (buffered(t) && t.supportsGraphemeClusterMode()) {
+            t.setGraphemeClusterMode(true, false);
         }
-        Pty pty = p.getPty();
-        return new PosixSysTerminal(sys.getName(), sys.getType(), new Buffered(pty, DEFAULT_LIMIT), sys.encoding(), sys.inputEncoding(),
-                sys.outputEncoding(), true, Terminal.SignalHandler.SIG_DFL);
+        return t;
     }
 
-    /** The real pty, with its terminal-side output going through an {@link Output}. */
-    static final class Buffered implements Pty {
-        private final Pty real;
-        private final int limit;
-        private Output output;
+    /**
+     * The same terminal as {@code sys}, with its output buffered. A dumb terminal (not a tty) is returned as it is.
+     * Any other kind means JLine changed what it builds: tests (run with assertions on) fail, and the binary says so
+     * on stderr and runs unbuffered rather than not at all. Build {@code sys} without native signals, as
+     * {@link #system()} does: the wrapper registers them.
+     */
+    static Terminal around(Terminal sys) throws IOException {
+        if (sys instanceof AbstractUnixSysTerminal real) {
+            return new Sys(real, DEFAULT_LIMIT);
+        }
+        if (sys instanceof DumbTerminal) {
+            return sys;
+        }
+        String problem = "jharness: can't buffer a " + sys.getClass().getName() + "; a terminal that stops reading will stall the agent";
+        if (BufferedTerminal.class.desiredAssertionStatus()) {
+            throw new IllegalStateException(problem);
+        }
+        System.err.println(problem);
+        return sys;
+    }
 
-        Buffered(Pty real, int limit) {
+    /** True when {@code t} writes through the buffer. */
+    static boolean buffered(Terminal t) {
+        return t instanceof Sys;
+    }
+
+    /**
+     * A JLine system terminal over the real one: output goes to an {@link Output}; attributes, size, input and the
+     * reader are the real terminal's, and signals raised there (software signals, read from the input) reach the
+     * handlers set here. The streams this class's JLine base opens on the tty itself are never used.
+     */
+    static final class Sys extends AbstractUnixSysTerminal {
+        private static final String FFM_TERMINAL = "org.jline.terminal.impl.ffm.FfmUnixSysTerminal";
+        private final AbstractUnixSysTerminal real;
+        private final Output out;
+        private final PrintWriter writer;
+
+        Sys(AbstractUnixSysTerminal real, int limit) throws IOException {
+            super(real.getProvider(), real.getSystemStream(), real.getName(), real.getType(), real.encoding(), real.inputEncoding(),
+                    real.outputEncoding(), true, SignalHandler.SIG_DFL, real.getAttributes());
             this.real = real;
-            this.limit = limit;
+            // The real terminal's own stream, under the buffer: from now on only the drain thread writes to it.
+            this.out = new Output(real.output(), limit);
+            this.writer = new PrintWriter(new OutputStreamWriter(out, outputEncoding()));
         }
 
         @Override
-        public synchronized OutputStream getSlaveOutput() throws IOException {
-            if (output == null) {
-                output = new Output(real.getSlaveOutput(), limit);
+        protected Attributes doGetAttributes() {
+            return real.getAttributes();
+        }
+
+        @Override
+        protected void doSetAttributes(Attributes attr) {
+            try {
+                real.setAttributes(attr);
+            } catch (IllegalStateException e) {
+                // The real terminal closed first (JLine's shutdown hooks run in any order) and restored the tty itself.
             }
-            return output;
         }
 
         @Override
-        public InputStream getMasterInput() throws IOException {
-            return real.getMasterInput();
-        }
-
-        @Override
-        public OutputStream getMasterOutput() throws IOException {
-            return real.getMasterOutput();
-        }
-
-        @Override
-        public InputStream getSlaveInput() throws IOException {
-            return real.getSlaveInput();
-        }
-
-        @Override
-        public Attributes getAttr() throws IOException {
-            return real.getAttr();
-        }
-
-        @Override
-        public void setAttr(Attributes attr) throws IOException {
-            real.setAttr(attr);
-        }
-
-        @Override
-        public Size getSize() throws IOException {
+        protected Size doGetSize() {
             return real.getSize();
         }
 
         @Override
-        public void setSize(org.jline.terminal.Sized size) throws IOException {
+        protected void doSetSize(Sized size) {
             real.setSize(size);
         }
 
+        /**
+         * Reads go to the real terminal's input, which JLine's FFM terminal reads with {@code poll(2)}, so its timeouts
+         * hold. JLine asks this when it probes the terminal's modes (synchronized output, grapheme clusters): with it,
+         * the probe runs on the caller's thread as it does on the real terminal, not on a side thread with a hard
+         * deadline. The real terminal can't be asked ({@code hasPollSupport} is protected), so the FFM terminal is
+         * named; spec 125's pty test checks it.
+         */
         @Override
-        public SystemStream getSystemStream() {
-            return real.getSystemStream();
+        protected boolean hasPollSupport() {
+            return FFM_TERMINAL.equals(real.getClass().getName());
         }
 
         @Override
-        public TerminalProvider getProvider() {
-            return real.getProvider();
+        public SignalHandler handle(Signal signal, SignalHandler handler) {
+            SignalHandler prev = super.handle(signal, handler);
+            real.handle(signal, handler);
+            return prev;
         }
 
         @Override
-        public void close() throws IOException {
-            Output o;
-            synchronized (this) {
-                o = output;
+        public NonBlockingReader reader() {
+            checkClosed();
+            return real.reader();
+        }
+
+        @Override
+        public InputStream input() {
+            checkClosed();
+            return real.input();
+        }
+
+        @Override
+        public PrintWriter writer() {
+            checkClosed();
+            return writer;
+        }
+
+        @Override
+        public OutputStream output() {
+            checkClosed();
+            return out;
+        }
+
+        Output buffer() {
+            return out;
+        }
+
+        @Override
+        protected void doClose() throws IOException {
+            try {
+                super.doClose();
+            } finally {
+                try {
+                    writer.flush();
+                    out.close();
+                } finally {
+                    real.close();
+                }
             }
-            if (o != null) {
-                o.close();
-            }
-            real.close();
         }
     }
 
