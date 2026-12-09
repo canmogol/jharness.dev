@@ -77,6 +77,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           npm install -g --ignore-scripts pnpm@10.34.9 yarn@1.22.22
+          # pnpm 12 too, for a second run of the pnpm cases: its native binary, unpacked (no install script), with node beside it.
+          arch=$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)
+          mkdir -p "$HOME/pnpm12/bin" "$RUNNER_TEMP/pnpm12"
+          (cd "$RUNNER_TEMP/pnpm12" && npm pack "@pnpm/exe.linux-$arch@12.26.0" --silent && tar -xzf ./*.tgz)
+          install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/pnpm12/bin/pnpm"
+          ln -s "$(readlink -f "$(command -v node)")" "$HOME/pnpm12/bin/node"
+          "$HOME/pnpm12/bin/pnpm" --version
           # Into the home, as a user's own pipx puts them: the image points pipx at /opt, whose folders JHarness may
           # refuse as writable by others (spec 015), which skipped the uv and pytest cases.
           export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
@@ -87,8 +94,8 @@ jobs:
           pip3 --version || true
           cargo --version || true
 
-      # The same tools on macOS (spec 118): Homebrew's node, pnpm and Yarn share /opt/homebrew/bin, so each finds node
-      # beside it; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
+      # The same tools on macOS (spec 118): Homebrew's node and Yarn share /opt/homebrew/bin, so Yarn finds node beside it;
+      # pnpm 12.26.0 is pinned; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
       - name: Install pnpm, Yarn, uv, pytest and Rust (macOS)
         if: runner.os == 'macOS'
         env:
@@ -96,7 +103,13 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
-          brew install node pnpm yarn
+          brew install node yarn
+          # pnpm pinned like Linux's, not Homebrew's moving one: the native binary, unpacked (no install script), with node beside it.
+          mkdir -p "$HOME/.local/pnpm/bin" "$RUNNER_TEMP/pnpm12"
+          (cd "$RUNNER_TEMP/pnpm12" && npm pack @pnpm/exe.darwin-arm64@12.26.0 --silent && tar -xzf ./*.tgz)
+          install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/.local/pnpm/bin/pnpm"
+          ln -s "$(readlink -f "$(command -v node)")" "$HOME/.local/pnpm/bin/node"
+          echo "$HOME/.local/pnpm/bin" >> "$GITHUB_PATH"
           export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
           command -v pipx || brew install pipx
           pipx install uv==0.13.13
@@ -110,7 +123,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.cargo/bin:$PATH"
+          export PATH="$HOME/.local/pnpm/bin:$HOME/.cargo/bin:$PATH"
           for t in node pnpm yarn uv pytest pip3 cargo; do
             p=$(command -v "$t") && ls -ld "$(dirname "$p")" "$(readlink -f "$p")" && "$t" --version
           done
@@ -146,6 +159,15 @@ jobs:
       # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
       - name: JVM tests
         run: mvn -B -ntp install ${{ inputs.target == 'linux-amd64' && '-Pcoverage' || '' }}
+
+      # Spec 118: the pnpm cases again with pnpm 12, which reads other settings than pnpm 10 (pnpm_config_, pmOnFail).
+      - name: pnpm 12 cases
+        if: runner.os == 'Linux'
+        run: |
+          PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
+            -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory=target/pnpm12-reports
+          grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/pnpm12-reports/*.xml || true
+          if grep -q '<skipped' jharness-process/target/pnpm12-reports/*.xml; then echo "::error::a pnpm 12 case was skipped"; exit 1; fi
 
       # Spec 118: the real-tool cases skip when a tool is missing; name each skip and its reason, so a skipped
       # security check is seen.

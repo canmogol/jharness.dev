@@ -24,6 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T012 `--ignore-pnpmfile`, pnpm's `--config` flag, Yarn `--mode=skip-build` and no Berry-unknown settings, the `yarn-plugins` and `pip-requirements` checks, `PIP_ONLY_BINARY` (AC-10)
 - [x] T013 `make` and `gmake` refused; CI lists skipped real-tool cases; D-152 Accepted (AC-06, AC-09)
 - [x] T014 The pnpm, Yarn, uv, pytest and Cargo cases run on macOS CI too (AC-05, AC-10)
+- [x] T015 pnpm 12: `pnpm_config_` settings, `pmOnFail`, `verifyDepsBeforeRun` and a `pnpm` proxy method with an owner-only lock folder; the pnpm cases run on pnpm 10 and 12 in Linux CI and pnpm 12.26.0, pinned, on macOS (AC-01, AC-02, AC-10)
 
 ## Group 5 — Check
 - [x] T010 CI green on Linux; macOS rerun after the queue watchdog

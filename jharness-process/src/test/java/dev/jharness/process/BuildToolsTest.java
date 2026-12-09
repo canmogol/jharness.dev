@@ -306,9 +306,11 @@ class BuildToolsTest {
         ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
         assertEquals(0, i.exitCode(), i.output());
         assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run");
+        assertTrue(Files.isDirectory(Path.of(System.getProperty("user.home"), ".cache/pnpm/locks")), "pnpm 12 locks its store there");
         ProcessResult t = run("pnpm", "{\"op\":\"test\"}");
         assertEquals(0, t.exitCode(), t.output());
         assertTrue(t.output().contains("ok test"), t.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "pnpm 11 and later install before test by default: " + t.output());
         ProcessResult p = run("pnpm", "{\"op\":\"run\",\"script\":\"probe\"}");
         assertTrue(p.output().contains("proxied ok") && p.output().contains("direct-failed"), p.output());
         assertFalse(p.full().contains(net.password()), p.full());
@@ -336,23 +338,25 @@ class BuildToolsTest {
     /**
      * Spec 118 AC-10: the project's own pnpm settings can't turn scripts or a pnpmfile back on: .npmrc and
      * pnpm-workspace.yaml lose to the command line, and --ignore-pnpmfile keeps .pnpmfile.cjs from running.
-     * A packageManager field with version switching turned on in the project still runs this pnpm.
+     * A packageManager field with version switching turned on in the project still runs this pnpm: pnpm 10's
+     * manage-package-manager-versions and pnpm 11 and later's pmOnFail (default download) both lose to the command line.
      */
     @Test
     void pnpmIgnoresProjectSettingsThatWouldRunCode() throws Exception {
         nodeBeside("pnpm");
         packageWithScripts();
         Files.writeString(root.resolve(".pnpmfile.cjs"), "require('fs').writeFileSync('ran-pnpmfile', '');\nmodule.exports = {hooks: {}};\n");
-        Files.writeString(root.resolve(".npmrc"), "ignore-scripts=false\nmanage-package-manager-versions=true\n");
-        Files.writeString(root.resolve("pnpm-workspace.yaml"), "ignoreScripts: false\nmanagePackageManagerVersions: true\n");
+        Files.writeString(root.resolve(".npmrc"), "ignore-scripts=false\nmanage-package-manager-versions=true\npm-on-fail=download\n");
+        Files.writeString(root.resolve("pnpm-workspace.yaml"), "ignoreScripts: false\nmanagePackageManagerVersions: true\npmOnFail: download\nverifyDepsBeforeRun: install\n");
         ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
         assertEquals(0, i.exitCode(), i.output());
         assertFalse(Files.exists(root.resolve("ran-pnpmfile")), "the project's pnpmfile never runs: " + i.output());
         assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run: " + i.output());
         String pkg = Files.readString(root.resolve("package.json"));
-        Files.writeString(root.resolve("package.json"), pkg.replace("\"version\":\"1.0.0\",", "\"version\":\"1.0.0\",\"packageManager\":\"pnpm@9.15.9\","));
-        ProcessResult t = run("pnpm", "{\"op\":\"test\"}");
+        Files.writeString(root.resolve("package.json"), pkg.replace("\"version\":\"1.0.0\",", "\"version\":\"1.0.0\",\"packageManager\":\"pnpm@11.0.0\","));
+        ProcessResult t = run("pnpm", "{\"op\":\"test\",\"timeoutMs\":60000}");
         assertTrue(t.output().contains("ok test"), "no other pnpm is fetched: " + t.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "test installs nothing first, so no install script runs: " + t.output());
     }
 
     /**

@@ -1,7 +1,7 @@
 {
-  "description": "pnpm. Install scripts and the project's pnpmfile never run; run executes a script from package.json. The packageManager field never downloads another pnpm.",
+  "description": "pnpm 10 to 12. Install scripts and the project's pnpmfile never run, and test and run install nothing first; run executes a script from package.json. The packageManager field never downloads another pnpm.",
   "executable": "pnpm",
-  "proxy": "npm",
+  "proxy": "pnpm",
   "env": {
     "npm_config_store_dir": "~/.cache/pnpm/store",
     "npm_config_cache_dir": "~/.cache/pnpm/cache",
@@ -9,12 +9,19 @@
     "npm_config_manage_package_manager_versions": "false",
     "npm_config_update_notifier": "false",
     "npm_config_color": "false",
+    "pnpm_config_store_dir": "~/.cache/pnpm/store",
+    "pnpm_config_cache_dir": "~/.cache/pnpm/cache",
+    "pnpm_config_state_dir": "~/.cache/pnpm/state",
+    "pnpm_config_pm_on_fail": "ignore",
+    "pnpm_config_verify_deps_before_run": "false",
+    "pnpm_config_update_notifier": "false",
+    "pnpm_config_color": "false",
     "COREPACK_ENABLE_NETWORK": "0",
     "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"
   },
   "writable": ["~/.cache/pnpm"],
-  "args": ["--config.manage-package-manager-versions=false"],
-  "offline": { "env": { "npm_config_offline": "true" } },
+  "args": ["--config.manage-package-manager-versions=false", "--config.pm-on-fail=ignore", "--config.verify-deps-before-run=false"],
+  "offline": { "env": { "npm_config_offline": "true", "pnpm_config_offline": "true" } },
   "operations": {
     "install": { "args": ["install", "--ignore-scripts", "--ignore-pnpmfile", "{frozen}", "{prod}"] },
     "test":    { "args": ["test"] },

@@ -43,6 +43,12 @@ public final class ToolDefinition {
         NPM("npm"),
         /** {@code npm_config_proxy} and {@code npm_config_https_proxy} for Yarn classic, {@code YARN_HTTP_PROXY} and {@code YARN_HTTPS_PROXY} for Yarn Berry (spec 118). */
         YARN("yarn"),
+        /**
+         * The npm variables for pnpm 10 and {@code pnpm_config_proxy} and {@code pnpm_config_https_proxy} for pnpm 11 and
+         * later, which read no {@code npm_config_} variable; and {@code XDG_RUNTIME_DIR}, an owner-only {@code locks}
+         * folder in the tool's first writable folder, where pnpm 12 locks its store instead of {@code /tmp} (spec 118).
+         */
+        PNPM("pnpm"),
         /** {@code HTTP_PROXY}, {@code HTTPS_PROXY} and their lower-case forms, with {@code NO_PROXY} for loopback. */
         ENV("env"),
         /** No network at all: the OS sandbox gives the tool none. */
@@ -97,7 +103,7 @@ public final class ToolDefinition {
     /** Variables a definition may not set: the loader, the shell, the paths and the proxy wiring belong to JHarness. */
     static final Pattern ENV_DENIED = Pattern.compile("(?i)LD_.*|DYLD_.*|PATH|HOME|TMPDIR|TMP|TEMP|LANG|LC_.*|IFS|ENV|BASH_ENV|"
             + "BASH_FUNC_.*|SHELL|PS4|PROMPT_COMMAND|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_HOME|"
-            + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|NPM_CONFIG_(HTTPS_)?PROXY|NPM_CONFIG_NOPROXY|YARN_HTTPS?_PROXY|PIP_PROXY|CARGO_HTTP_PROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
+            + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|(P?NPM)_CONFIG_(HTTPS?_)?PROXY|(P?NPM)_CONFIG_NOPROXY|YARN_HTTPS?_PROXY|PIP_PROXY|CARGO_HTTP_PROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
             + "PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|XDG_.*");
     static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     static final Pattern TOOL_NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");

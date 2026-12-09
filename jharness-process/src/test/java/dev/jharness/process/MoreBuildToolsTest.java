@@ -27,6 +27,10 @@ class MoreBuildToolsTest {
 
     /** pnpm's own version switching, off on the command line, where the project's .npmrc and pnpm-workspace.yaml can't turn it on. */
     static final String M = "--config.manage-package-manager-versions=false";
+    /** pnpm 11 and later replaced manage-package-manager-versions with pmOnFail, whose default downloads the declared pnpm. */
+    static final String P = "--config.pm-on-fail=ignore";
+    /** pnpm 11 and later install before test and run by default, without --ignore-scripts. */
+    static final String V = "--config.verify-deps-before-run=false";
 
     @TempDir
     Path tmp;
@@ -79,12 +83,12 @@ class MoreBuildToolsTest {
     @Test
     void pnpmAndYarnOperations() throws Exception {
         Files.writeString(root.resolve("package.json"), "{\"scripts\":{\"lint\":\"eslint .\",\"test\":\"vitest\"}}");
-        assertEquals(List.of(M, "install", "--ignore-scripts", "--ignore-pnpmfile"), args("pnpm", "{\"op\":\"install\"}"));
-        assertEquals(List.of(M, "install", "--ignore-scripts", "--ignore-pnpmfile", "--frozen-lockfile", "--prod"),
+        assertEquals(List.of(M, P, V, "install", "--ignore-scripts", "--ignore-pnpmfile"), args("pnpm", "{\"op\":\"install\"}"));
+        assertEquals(List.of(M, P, V, "install", "--ignore-scripts", "--ignore-pnpmfile", "--frozen-lockfile", "--prod"),
                 args("pnpm", "{\"op\":\"install\",\"frozen\":true,\"prod\":true}"));
-        assertEquals(List.of(M, "test"), args("pnpm", "{\"op\":\"test\"}"));
-        assertEquals(List.of(M, "run", "lint"), args("pnpm", "{\"op\":\"run\",\"script\":\"lint\"}"));
-        assertEquals(List.of(M, "run", "dev", "--port", "5180"), args("pnpm", "{\"op\":\"dev\",\"port\":5180}"));
+        assertEquals(List.of(M, P, V, "test"), args("pnpm", "{\"op\":\"test\"}"));
+        assertEquals(List.of(M, P, V, "run", "lint"), args("pnpm", "{\"op\":\"run\",\"script\":\"lint\"}"));
+        assertEquals(List.of(M, P, V, "run", "dev", "--port", "5180"), args("pnpm", "{\"op\":\"dev\",\"port\":5180}"));
         assertEquals(List.of("run", "lint"), args("yarn", "{\"op\":\"run\",\"script\":\"lint\"}"));
         assertEquals(List.of("run", "dev", "--port", "5173"), args("yarn", "{\"op\":\"dev\"}"));
         for (String t : List.of("pnpm", "yarn")) {
@@ -109,6 +113,22 @@ class MoreBuildToolsTest {
         assertEquals("0", p.get("COREPACK_ENABLE_NETWORK"));
         assertEquals(home.resolve(".cache/pnpm/store").toString(), p.get("npm_config_store_dir"));
         assertEquals(List.of(home.resolve(".cache/pnpm")), o.caches("pnpm"));
+        // pnpm 11 and later read only pnpm_config_ variables: the same settings again, and the proxy, which the
+        // project's pnpm-workspace.yaml can't override because pnpm reads these after it.
+        assertEquals(proxy, p.get("pnpm_config_https_proxy"));
+        assertEquals(proxy, p.get("pnpm_config_proxy"));
+        assertEquals("ignore", p.get("pnpm_config_pm_on_fail"));
+        assertEquals("false", p.get("pnpm_config_verify_deps_before_run"));
+        assertEquals(home.resolve(".cache/pnpm/store").toString(), p.get("pnpm_config_store_dir"));
+        assertEquals(home.resolve(".cache/pnpm/cache").toString(), p.get("pnpm_config_cache_dir"));
+        assertEquals(home.resolve(".cache/pnpm/state").toString(), p.get("pnpm_config_state_dir"));
+        // pnpm 12 locks the store in $XDG_RUNTIME_DIR, else /tmp, which the macOS sandbox doesn't let it write: an
+        // owner-only folder in its cache, made before it runs.
+        Path locks = home.resolve(".cache/pnpm/locks");
+        assertEquals(locks.toString(), p.get("XDG_RUNTIME_DIR"));
+        assertTrue(Files.isDirectory(locks));
+        assertDoesNotThrow(() -> assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(locks))));
+        assertNull(env(o, "yarn").get("XDG_RUNTIME_DIR"), "only pnpm");
         Map<String, String> y = env(o, "yarn");
         assertEquals(proxy, y.get("npm_config_https_proxy"), "Yarn classic");
         assertEquals(proxy, y.get("YARN_HTTPS_PROXY"), "Yarn Berry");
@@ -122,6 +142,7 @@ class MoreBuildToolsTest {
         assertNull(y.get("HTTPS_PROXY"));
         BuildOperations off = ops(true);
         assertEquals("true", env(off, "pnpm").get("npm_config_offline"));
+        assertEquals("true", env(off, "pnpm").get("pnpm_config_offline"));
         assertNull(env(off, "yarn").get("YARN_OFFLINE"), "Yarn Berry refuses YARN_OFFLINE as an unknown setting");
         assertEquals("true", env(off, "yarn").get("YARN_ENABLE_OFFLINE_MODE"));
     }
@@ -255,7 +276,7 @@ class MoreBuildToolsTest {
     /** AC-10: install flags that keep project code from running: pnpm's pnpmfile, Yarn Berry's own install scripts. */
     @Test
     void installsSkipProjectHooks() {
-        assertEquals(List.of(M, "install", "--ignore-scripts", "--ignore-pnpmfile"), args("pnpm", "{\"op\":\"install\"}"));
+        assertEquals(List.of(M, P, V, "install", "--ignore-scripts", "--ignore-pnpmfile"), args("pnpm", "{\"op\":\"install\"}"));
         assertEquals(List.of("install", "--mode=skip-build"), args("yarn", "{\"op\":\"install\"}"));
         assertEquals(List.of("install", "--mode=skip-build", "--frozen-lockfile"), args("yarn", "{\"op\":\"install\",\"frozen\":true}"));
         assertEquals(":all:", env(ops(false), "pip").get("PIP_ONLY_BINARY"), "pip's default is wheels only too, ahead of any pip.conf");
@@ -303,7 +324,7 @@ class MoreBuildToolsTest {
             }
         }
         assertThrows(OperationException.class, () -> ops(false).check("yarn", req("{\"op\":\"install\"}")), "refused before anyone is asked");
-        assertEquals(List.of(M, "test"), args("pnpm", "{\"op\":\"test\"}"), "only yarn checks plugins");
+        assertEquals(List.of(M, P, V, "test"), args("pnpm", "{\"op\":\"test\"}"), "only yarn checks plugins");
     }
 
     /** AC-10: the checks a definition may name. */

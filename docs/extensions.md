@@ -249,7 +249,7 @@ Top-level keys:
 | `description` | One line the agent sees in `api.tools()` |
 | `executable` | A program on `PATH`. Shells and command runners (`sh`, `bash`, `env`, `sudo`, `xargs`, `timeout`, `make`, `gmake` and others) are refused; make runs each recipe through `/bin/sh` |
 | `wrapper` | `{"file": "mvnw", "checksum": "path/to/properties"}`: a project file used instead when present, in the project root or up to three folders below it (`.venv/bin/pytest`). Your files only |
-| `proxy` | How it reaches the egress proxy: `env` (`HTTP_PROXY` and friends), `java-options`, `maven-settings` (adds `{proxySettings}`), `npm`, `yarn` (the npm variables and `YARN_HTTP_PROXY`, `YARN_HTTPS_PROXY`), or `none` (no network) |
+| `proxy` | How it reaches the egress proxy: `env` (`HTTP_PROXY` and friends), `java-options`, `maven-settings` (adds `{proxySettings}`), `npm`, `yarn` (the npm variables and `YARN_HTTP_PROXY`, `YARN_HTTPS_PROXY`), `pnpm` (the npm variables, `pnpm_config_proxy` and `pnpm_config_https_proxy`, and `XDG_RUNTIME_DIR`, an owner-only `locks` folder in the first `writable` folder), or `none` (no network) |
 | `javaHome` | true passes the `JAVA_HOME` JHarness was started with, its `bin` first on `PATH` |
 | `env` | Variables to set. `~/` at the start means your home. Loader, shell, path, proxy and `GIT_`/`SSH_` variables are refused |
 | `writable` | Home folders it may write besides the workspace, such as `~/.npm`. Your files only; `.ssh`, `.config`, `.jharness` and other sensitive folders are refused |
