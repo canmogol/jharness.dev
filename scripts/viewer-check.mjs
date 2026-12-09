@@ -145,6 +145,8 @@ function pageFacts() {
     link: a ? a.href : "",
     rawMarkdownLeft: md ? /\*\*|```/.test(md.textContent) : true,
     theme: document.body.dataset.theme || "",
+    // Spec 127: the java block's "int" is a keyword span, in the user theme's step color (it gives no syntax colors).
+    keyword: (() => { const k = md && md.querySelector("pre .tok-keyword"); return k ? k.textContent + " " + getComputedStyle(k).color : ""; })(),
     background: getComputedStyle(document.body).backgroundColor,
     csp: window.__cspViolations || [],
   };
@@ -167,6 +169,7 @@ function judge(f) {
   if (f.theme !== "custom" || f.background !== "rgb(250, 250, 240)") {
     fails.push("the page didn't follow the terminal's user theme (" + f.theme + ", " + f.background + ")");
   }
+  if (f.keyword !== "int rgb(23, 146, 153)") fails.push("the java block's keyword isn't highlighted in the theme's color (" + f.keyword + ")");
   for (const v of f.csp) fails.push("CSP violation: " + v);
   return fails;
 }
@@ -195,14 +198,17 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
     await page.waitForTimeout(1500); // late requests, such as a favicon
-    for (const f of ["/app.css", "/app.js", "/markdown.js"]) {
+    for (const f of ["/app.css", "/app.js", "/markdown.js", "/highlight.js"]) {
       if (!loaded.has(f)) fails.push(f + " not loaded");
     }
     fails.push(...judge(await page.evaluate(pageFacts)));
     // Spec 121: the menu's theme picker; the choice is this browser's.
     await page.selectOption("#theme", "dracula");
-    const picked = await page.evaluate(() => [document.body.dataset.theme, getComputedStyle(document.body).backgroundColor]);
-    if (picked[0] !== "dracula" || picked[1] !== "rgb(40, 42, 54)") fails.push("picking Dracula gave " + picked.join(", "));
+    const picked = await page.evaluate(() => [document.body.dataset.theme, getComputedStyle(document.body).backgroundColor,
+      getComputedStyle(document.querySelector("pre .tok-keyword")).color]);
+    if (picked[0] !== "dracula" || picked[1] !== "rgb(40, 42, 54)" || picked[2] !== "rgb(255, 121, 198)") {
+      fails.push("picking Dracula gave " + picked.join(", "));
+    }
     await page.selectOption("#theme", "");
     // Playwright's WebKit screenshot injects a <style> (to hide the caret) that the page's CSP refuses, which would show
     // as a console error; the page is judged before the screenshot.

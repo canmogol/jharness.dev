@@ -20,6 +20,7 @@ Both take a native binary and write what they saw under `target/`.
 | Markdown | No `<strong>`, `<pre>`, list items, `<table>`, or `<a>` with an `https` address; raw `**` or fences left |
 | Terminal | `jharness view` didn't print `session.started`, `turn.started`, `model.completed` and `turn.completed` |
 | Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in the menu doesn't give `#282a36` (Playwright browsers only) |
+| Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 
 It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and exits 1 if any check fails.
 

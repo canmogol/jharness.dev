@@ -40,7 +40,8 @@ class StylerTest {
     void codeFencesKeepState() {
         Styler s = new Styler(true);
         s.width(() -> 30);
-        assertEquals(ESC + "2m── code 1 · js ──────────────" + ESC + "0m", s.line("```js"), "the opening fence: number, language, one column short");
+        // A language the highlighter doesn't know (spec 127), so its lines keep the code color.
+        assertEquals(ESC + "2m── code 1 · txt ─────────────" + ESC + "0m", s.line("```txt"), "the opening fence: number, language, one column short");
         assertEquals(ESC + "33m# not a heading" + ESC + "0m", s.line("# not a heading"));
         assertEquals(ESC + "33m``` inside" + ESC + "0m", s.line("``` inside"), "a fence with text doesn't close");
         assertEquals(ESC + "2m" + "─".repeat(29) + ESC + "0m", s.line("```"));

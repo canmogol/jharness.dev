@@ -29,10 +29,30 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
     /**
      * The roles: the theme's background (which the TUI can't set; it is for the browser view and the contrast checks), reply
      * text, quiet lines (thin lines, fences, thinking, the status line), step lines and bullets, headings, code, diff
-     * additions and removals, errors, the waiting questions' row, and the browser view's borders and code background.
+     * additions and removals, errors, the waiting questions' row, and the browser view's borders and code background. Spec 127
+     * (D-162) adds the {@link #SYNTAX} roles at the end.
      */
     public static final List<String> ROLES = List.of("background", "text", "dim", "step", "heading", "code", "added", "removed", "error",
-            "warning", "line", "card");
+            "warning", "line", "card", "keyword", "string", "number", "comment", "function");
+
+    /**
+     * Spec 127 (D-162): the syntax roles of highlighted code, and the role each takes in a user theme that leaves it out and
+     * names no {@code base} (with a {@code base}, the base's syntax colors). A built-in theme gives all five, from its published
+     * syntax colors.
+     */
+    public static final Map<String, String> SYNTAX = syntax("keyword", "step", "string", "added", "number", "warning", "comment", "dim",
+            "function", "heading");
+
+    private static Map<String, String> syntax(String... pairs) {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            m.put(pairs[i], pairs[i + 1]);
+        }
+        return java.util.Collections.unmodifiableMap(m);
+    }
+
+    /** Spec 127: a syntax role's least contrast on the background and on the code background ({@code card}) of a built-in theme. */
+    public static final double SYNTAX_CONTRAST = 3.0;
 
     /** WCAG AA for body text. */
     public static final double AA = 4.5;
@@ -149,7 +169,11 @@ public record Theme(String name, String title, boolean dark, boolean builtIn, Ma
         Map<String, Integer> colors = new LinkedHashMap<>();
         for (String role : ROLES) {
             Integer v = given.get(role);
-            if (v == null && base != null) {
+            if (v == null && SYNTAX.containsKey(role) && baseName == null) {
+                // Spec 127: without a base it names, a user theme's missing syntax role takes one of its own roles, not the
+                // syntax colors of a built-in theme it may look nothing like. A built-in theme gives all five.
+                v = builtIn ? null : colors.get(SYNTAX.get(role));
+            } else if (v == null && base != null) {
                 v = base.colors().get(role);
             }
             if (v == null) {

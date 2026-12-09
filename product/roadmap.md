@@ -188,6 +188,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] No argument is dropped after a request object (D-123, spec 090)
 - [x] `/todos` for any agent, with add, done and remove; the agent is told (D-124, spec 091)
 - [x] Themes: six built-in themes (Dracula, Night Owl, Catppuccin Mocha; Catppuccin Latte, Ayu Light, Solarized Light) and your own, for the TUI and the browser view; `/theme` and `ui.theme` (D-155, spec 121)
+- [ ] Syntax highlighting for code blocks in the TUI and the browser view, in the theme's colors (D-162, spec 127)
 - [x] Skills: folders of instructions with helpers and files, listed by name and description in the system prompt, read with `api.skill`, invoked with `/s-NAME`, written with `api.saveSkill` after the user's yes (D-157, spec 122)
 - Possibly: an api that returns objects instead of JSON strings, so calls chain without `JSON.parse` (D-005, D-112)
 - [x] Richer summaries for the reviewer: paths for `git add` and `restore`, the commit message and the whole MCP input, each measured on new cases; edit diffs measured and left out (D-110, D-153, spec 119; `docs/local-reviewer.md`)
