@@ -87,6 +87,34 @@ jobs:
           pip3 --version || true
           cargo --version || true
 
+      # The same tools on macOS (spec 118): Homebrew's node, pnpm and Yarn share /opt/homebrew/bin, so each finds node
+      # beside it; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
+      - name: Install pnpm, Yarn, uv, pytest and Rust (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          brew install node pnpm yarn
+          export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+          command -v pipx || brew install pipx
+          pipx install uv==0.13.13
+          pipx install pytest==9.2.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          if ! command -v rustup; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
+            sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable --no-modify-path
+          else
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          for t in node pnpm yarn uv pytest pip3 cargo; do
+            p=$(command -v "$t") && ls -ld "$(dirname "$p")" "$(readlink -f "$p")" && "$t" --version
+          done
+
       # The hosted Linux image leaves /usr/local (node, npm) writable by everyone. JHarness refuses to
       # run a tool anyone may swap (spec 015, AC-05), which skipped the npm cases, so make it owner-only.
       - name: Make npm owner-writable

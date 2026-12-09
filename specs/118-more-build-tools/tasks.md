@@ -23,6 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T011 Failing tests first, with the real tools: `.pnpmfile.cjs`, project `.npmrc`/`pnpm-workspace.yaml`, `.yarnrc`/`.yarnrc.yml`, Yarn plugins, requirements files with options, paths and URLs, `.venv/pip.conf`, `uv.toml`, `.cargo/config.toml` (AC-10)
 - [x] T012 `--ignore-pnpmfile`, pnpm's `--config` flag, Yarn `--mode=skip-build` and no Berry-unknown settings, the `yarn-plugins` and `pip-requirements` checks, `PIP_ONLY_BINARY` (AC-10)
 - [x] T013 `make` and `gmake` refused; CI lists skipped real-tool cases; D-152 Accepted (AC-06, AC-09)
+- [x] T014 The pnpm, Yarn, uv, pytest and Cargo cases run on macOS CI too (AC-05, AC-10)
 
 ## Group 5 — Check
 - [x] T010 CI green on Linux; macOS rerun after the queue watchdog
