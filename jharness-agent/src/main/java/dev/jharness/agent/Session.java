@@ -186,9 +186,15 @@ public final class Session implements AutoCloseable {
         EgressProxy proxy = startProxy(home, ws.root(), settings, access, bus, turns);
         ModelProvider provider = providers.create(bus, turns);
         AgentDefinition agent = access.agent();
+        dev.jharness.config.Themes.Resolved theme = dev.jharness.config.Themes.resolve(home, settings.ui().theme());
         var started = Json.object().put("workspace", ws.root().toString())
                 .put("provider", provider.provider()).put("model", provider.model()).put("trusted", access.trusted()).put("offline", settings.offline())
-                .put("customAgent", agent == null ? "default" : agent.name());
+                .put("customAgent", agent == null ? "default" : agent.name())
+                .put("theme", theme.theme().name());
+        // Spec 121: the theme's colors, so the browser view can show a user's theme; checked #rrggbb values only.
+        if (theme.theme().palette()) {
+            started.set("themeColors", theme.theme().colorsJson());
+        }
         if (agent != null) {
             started.put("agentSource", agent.source());
         }
@@ -390,6 +396,7 @@ public final class Session implements AutoCloseable {
         s.reviewerMissing = reviewerMissing;
         s.subagents = subagents;
         s.home = home;
+        s.theme = theme;
         s.trusted = access.trusted();
         s.files = files;
         s.engine = engine;
@@ -1137,6 +1144,13 @@ public final class Session implements AutoCloseable {
     /** The home folder whose {@code .jharness/} this session uses. */
     public Path home() {
         return home;
+    }
+
+    private dev.jharness.config.Themes.Resolved theme;
+
+    /** Spec 121: the theme {@code ui.theme} names, or {@code default} with the reason when it is missing or broken. */
+    public dev.jharness.config.Themes.Resolved theme() {
+        return theme;
     }
 
     public Settings settings() {

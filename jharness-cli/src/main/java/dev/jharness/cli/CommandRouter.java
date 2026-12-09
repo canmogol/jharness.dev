@@ -159,6 +159,7 @@ final class CommandRouter {
                     tui.out.println("Usage: /events [none|steps|all]");
                 }
             }
+            case "/theme" -> tui.commands.theme(session, parts.length > 1 ? parts[1].strip() : "");
             case "/view" -> view(session);
             case "/usage" -> tui.commands.usage(session);
             default -> {
@@ -210,7 +211,8 @@ final class CommandRouter {
             return tui.styler.dim("(no reply)");
         }
         // Its own styler: the main reply may be inside a code block right now.
-        Styler st = new Styler(tui.styler.color()).unnumbered();
+        Styler st = new Styler(tui.styler.color(), tui.styler.truecolor()).unnumbered();
+        st.theme(tui.styler.theme());
         st.width(() -> tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 80);
         StringBuilder b = new StringBuilder();
         for (String l : reply.strip().split("\n", -1)) {

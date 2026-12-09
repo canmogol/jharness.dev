@@ -212,4 +212,39 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             }
         }
     }
+
+    /**
+     * Spec 121: sets one key of a section in {@code <home>/.jharness/settings.json}, such as {@code ui.theme}, and keeps every
+     * other key. The file is written again as indented JSON, through a temporary file and a move, with the old file's
+     * permissions; a file that doesn't parse, or a value the settings refuse, leaves it as it was.
+     */
+    public static void setUserValue(Path home, String section, String key, JsonNode value) throws ConfigException {
+        Path f = userFile(home);
+        ObjectNode root = read(f);
+        JsonNode s = root.get(section);
+        if (s != null && !s.isObject()) {
+            throw new ConfigException(f + ": \"" + section + "\" must be an object");
+        }
+        root.withObjectProperty(section).set(key, value);
+        parse(root, f.toString(), false);
+        try {
+            Files.createDirectories(f.getParent());
+            Path tmp = Files.createTempFile(f.getParent(), "settings", ".tmp");
+            try {
+                if (Files.exists(f)) {
+                    try {
+                        Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(f));
+                    } catch (UnsupportedOperationException e) {
+                        // Not a POSIX file system: the new file keeps the default permissions.
+                    }
+                }
+                Files.writeString(tmp, Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n", StandardCharsets.UTF_8);
+                Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        } catch (IOException e) {
+            throw new ConfigException("cannot write " + f + ": " + e.getMessage());
+        }
+    }
 }

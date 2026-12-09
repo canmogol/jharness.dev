@@ -93,6 +93,61 @@ final class TuiCommands {
             tui.out.println("  " + x.line());
         }
     }
+    /**
+     * {@code /theme} (spec 121): lists the built-in themes and the user's, with any theme file that can't be read;
+     * {@code /theme NAME} paints with that theme from now on, saves it as {@code ui.theme} in the user's settings and tells
+     * the browser view ({@code ui.theme}).
+     */
+    void theme(Session session, String arg) {
+        dev.jharness.config.Theme current = tui.styler.theme();
+        if (arg.isEmpty()) {
+            var listing = dev.jharness.config.Themes.list(session.home());
+            tui.out.println("Theme: " + current.name() + ". /theme NAME switches and saves it. Your themes go in "
+                    + dev.jharness.config.Themes.dir(session.home()) + "/NAME.json.");
+            for (var t : listing.themes()) {
+                String line = (t.name().equals(current.name()) ? "* " : "  ") + String.format("%-18s %-8s %s", t.name(),
+                        t.builtIn() ? "built-in" : "yours", t.kind()) + lowContrast(t);
+                tui.raw.println(t.name().equals(current.name()) ? tui.styler.heading(line) : TerminalSafe.escape(line));
+            }
+            listing.problems().forEach((f, why) -> tui.raw.println(tui.styler.error(TerminalSafe.escape("Can't use " + f + ": " + why))));
+            return;
+        }
+        var resolved = dev.jharness.config.Themes.resolve(session.home(), arg);
+        if (resolved.problem() != null) {
+            tui.raw.println(tui.styler.error(TerminalSafe.escape("Can't use theme " + arg + ": " + resolved.problem())));
+            return;
+        }
+        var t = resolved.theme();
+        tui.styler.theme(t);
+        tui.screen.redrawRows();
+        // The browser view follows the terminal's theme through this event: the name, and the colors for a user's theme.
+        var ev = dev.jharness.events.Json.object().put("theme", t.name()).put("before", current.name());
+        if (t.palette()) {
+            ev.set("colors", t.colorsJson());
+        }
+        session.publish("ui.theme", ev);
+        String saved;
+        try {
+            dev.jharness.config.Settings.setUserValue(session.home(), "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf(t.name()));
+            saved = "saved in ~/.jharness/settings.json";
+        } catch (ConfigException e) {
+            saved = "for this session only: " + e.getMessage();
+        }
+        tui.out.println("Theme: " + t.name() + " (" + t.kind() + "), " + saved + "."
+                + (t.palette() ? " The terminal keeps its own background: use a " + (t.dark() ? "dark" : "light") + " one." : ""));
+        if (!lowContrast(t).isEmpty()) {
+            tui.raw.println(tui.styler.error("Theme " + t.name() + lowContrast(t)));
+        }
+        if (!tui.styler.color()) {
+            tui.out.println("Colors are off (NO_COLOR or a dumb terminal), so the TUI shows none; the browser view uses the theme.");
+        }
+    }
+
+    private static String lowContrast(dev.jharness.config.Theme t) {
+        double c = t.textContrast();
+        return c < dev.jharness.config.Theme.AA ? String.format(" · text %.1f:1 on its background, under WCAG AA's 4.5:1", c) : "";
+    }
+
     /** {@code /usage} (spec 049): this session's log added up, so a resumed session counts its earlier runs too. */
     void usage(Session session) {
         Usage u;
@@ -217,7 +272,7 @@ final class TuiCommands {
             Table.render(List.of("Id", "Command", "Agent", "Status", "Time"), list.stream().map(p -> List.of(p.id(),
                     p.summary() + (p.process().serves() != 0 && p.process().alive() ? " · " + dev.jharness.process.BuildOperations.url(p.process().serves()) : ""), p.agent(),
                     p.status() + (p.status().equals("exited") ? " (" + p.process().exitCode() + ")" : ""),
-                    duration(p.process().durationMs()))).toList(), width, tui.styler.color()).forEach(tui.raw::println);
+                    duration(p.process().durationMs()))).toList(), width, tui.styler.tableColor()).forEach(tui.raw::println);
         }
         tui.out.flush();
     }
@@ -297,7 +352,7 @@ final class TuiCommands {
                 tui.raw.println(tui.styler.dim("  " + k.none()));
             }
             if (!x.rows().isEmpty()) {
-                Table.render(k.headers(), x.rows(), width, tui.styler.color()).forEach(tui.raw::println);
+                Table.render(k.headers(), x.rows(), width, tui.styler.tableColor()).forEach(tui.raw::println);
             }
             x.errors().forEach(e -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + e))));
         }
@@ -325,7 +380,7 @@ final class TuiCommands {
             return;
         }
         String title = TerminalSafe.escape(d.title());
-        tui.raw.println(tui.styler.color() ? Table.YELLOW + title + Table.RESET : title);
+        tui.raw.println(tui.styler.code(title));
         tui.out.println(TerminalSafe.escape(d.description()));
         tui.raw.println(tui.styler.dim(TerminalSafe.escape(d.path())));
         tui.styler.reset();
@@ -348,7 +403,7 @@ final class TuiCommands {
         }
         if (!d.tools().isEmpty()) {
             int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
-            Table.render(List.of("Tool", "Description"), d.tools(), width, tui.styler.color()).forEach(tui.raw::println);
+            Table.render(List.of("Tool", "Description"), d.tools(), width, tui.styler.tableColor()).forEach(tui.raw::println);
         }
         tui.out.flush();
     }
@@ -366,7 +421,7 @@ final class TuiCommands {
                     case PROJECT -> ".jharness/settings.json";
                     case USER -> "~/.jharness/settings.json";
                     case SESSION -> "this session only";
-                })).toList(), width, tui.styler.color()).forEach(tui.raw::println);
+                })).toList(), width, tui.styler.tableColor()).forEach(tui.raw::println);
             }
             tui.out.flush();
             return;

@@ -52,6 +52,7 @@ final class Tui {
               /rewind N       undo every turn after turn N (add --force to overwrite your own edits)
               /stop NAME|all  stop a running background subagent, or all of them
               /switch NAME    talk to a subagent: your messages and its questions go to it (/switch main goes back)
+              /theme [NAME]   list the color themes, or switch to one and save it as ui.theme
               /thinking       show or hide the model's thinking
               /todos [AGENT]  show an agent's todo list (default: the one you talk to)
               /todos [AGENT] add TEXT|done N|remove N   change it; the agent is told
@@ -303,6 +304,8 @@ final class Tui {
     void run(Session session) {
         events(debug ? "all" : session.settings().ui().events());
         showThinking = debug || session.settings().ui().thinking().equals("show");
+        // Spec 121: a missing or broken theme falls back to the default, with a notice under the banner.
+        styler.theme(session.theme().theme());
         session.bus().subscribe(this::onEvent);
         Completion.current = session;
         logPath = session.logPath();
@@ -342,6 +345,14 @@ final class Tui {
         session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
         contextLine(session);
         session.describeHooks().stream().filter(l -> l.contains("  broken: ")).forEach(l -> raw.println(styler.error("Hook " + l)));
+        var theme = session.theme();
+        if (theme.problem() != null) {
+            raw.println(styler.error(TerminalSafe.escape("Theme " + session.settings().ui().theme() + " is unavailable, so the default is used: "
+                    + theme.problem())));
+        } else if (theme.theme().textContrast() < dev.jharness.config.Theme.AA) {
+            raw.println(styler.error(String.format("Theme %s: text on its background is %.1f:1, under WCAG AA's 4.5:1.",
+                    theme.theme().name(), theme.theme().textContrast())));
+        }
         if (screen.statusProblem != null) {
             raw.println(styler.error(screen.statusProblem));
             screen.statusProblem = null;

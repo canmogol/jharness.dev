@@ -185,6 +185,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Tab offers folders after `/mount`, and no longer guesses at typos (D-122, spec 089)
 - [x] No argument is dropped after a request object (D-123, spec 090)
 - [x] `/todos` for any agent, with add, done and remove; the agent is told (D-124, spec 091)
+- [x] Themes: six built-in themes (Dracula, Night Owl, Catppuccin Mocha; Catppuccin Latte, Ayu Light, Solarized Light) and your own, for the TUI and the browser view; `/theme` and `ui.theme` (D-155, spec 121)
 - Possibly: an api that returns objects instead of JSON strings, so calls chain without `JSON.parse` (D-005, D-112)
 - Richer summaries for the reviewer: paths for `git add`, `commit` and `restore`, the whole MCP input, and possibly a short diff, each measured on new cases (D-110)
 - Possibly: a GPU kernel for the local reviewer (Metal on macOS, CUDA or Vulkan on Linux), if a slower CPU misses the timeout; ModelJars 0.1.81 has none (D-108, spec 075 plan)

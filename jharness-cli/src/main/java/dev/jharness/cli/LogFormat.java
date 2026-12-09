@@ -52,6 +52,7 @@ final class LogFormat {
             Map.entry("checkpoints.pruned", List.of("sessions", "bytes", "days")),
             Map.entry("question.wait_ended", List.of("api", "outcome")),
             Map.entry("web.control", List.of("action", "outcome")),
+            Map.entry("ui.theme", List.of("theme", "before")),
             Map.entry("subagent.completed", List.of("stopReason", "steps", "durationMs", "error")),
             Map.entry("context.compacted", List.of("by", "tokensBefore", "tokensAfter", "messagesAfter")),
             Map.entry("context.compact_failed", List.of("by", "error", "stopReason", "outputTokens", "thinkingChars", "attempts")),

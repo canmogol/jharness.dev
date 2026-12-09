@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ---
 
@@ -162,6 +162,7 @@ Last updated: 2026-12-08
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
+| D-155 | Themes: `default` (unchanged) and six built-in themes (Dracula, Night Owl, Catppuccin Mocha; Catppuccin Latte, Ayu Light, Solarized Light) plus the user's own JSON files in `~/.jharness/themes/`, for the TUI and the browser view; `ui.theme` and `/theme` (switches and saves); the browser follows the terminal unless its menu picks another; colors are `#rrggbb` only | Accepted |
 
 ---
 
@@ -2666,6 +2667,23 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** Release test findings F-08 and F-10 (spec 104, `findings/v0.1.0-SNAPSHOT.md`); roadmap row. User, 2026-12-08: "Work on the specs. Commit, push, create PRs. Continue working." Specifying 117-tui-help-and-resize.
 
+## D-155 — Themes for the TUI and the browser view, built in and the user's
+
+**Decision.** Spec 121.
+- **Themes.** `default` keeps today's colors: the terminal's sixteen in the TUI, the light and dark pair in the browser view. Six built-in themes use their published palettes: Dracula, Night Owl and Catppuccin Mocha (dark); Catppuccin Latte, Ayu Light and Solarized Light (light). Each is a JSON file in `jharness-config`'s resources, in the format users write.
+- **Roles.** A theme gives `#rrggbb` colors for `background`, `text`, `dim`, `step`, `heading`, `code`, `added`, `removed`, `error`, `warning`, `line` and `card`. The TUI paints reply text, quiet lines, steps, headings, code, diffs, errors and the status area's rows with them; the browser view maps them to its custom properties.
+- **Choosing.** `ui.theme` names the theme. `/theme` lists the built-in and user themes and the files it can't use; `/theme NAME` switches at once and saves `ui.theme` in `~/.jharness/settings.json` (other keys and the file's permissions kept; a file that doesn't parse is left alone).
+- **Terminal colors.** 24-bit with `COLORTERM=truecolor` or `24bit`, else the nearest of xterm's colors 16 to 255 (0 to 15 change with the terminal's own theme). `NO_COLOR` and dumb terminals stay without color. The TUI never sets the terminal's background.
+- **Browser view.** `body[data-theme=NAME]` rules per built-in theme, set through `dataset`. The menu's Theme picker starts at "terminal's", which follows `session.started`'s `theme` and the `ui.theme` event `/theme` logs; another choice is that browser's (local storage). A user theme reaches the page as data (`themeColors`, `colors`); `app.js` checks each value as `#rrggbb` again and sets it with `style.setProperty`. The CSP is unchanged.
+- **User themes.** `~/.jharness/themes/NAME.json`: `name` (matching the file), `kind` (`dark` or `light`), optional `title`, `base` and `source`, and `colors` for any roles; missing roles come from `base` or the first built-in theme of that kind (`dracula`, `catppuccin-latte`). Unknown keys and roles, other color forms, built-in names and files over 64 KB are refused. A broken or missing theme at start falls back to `default` with a notice; the session starts. Projects can't add themes.
+- **Contrast.** Body text meets WCAG AA (4.5:1) on every built-in theme's background, checked by a test (Solarized Light uses `base01` for text, since `base00` is 4.1:1). Other roles keep the themes' values and are at least 2:1. A user theme under 4.5:1 loads with a warning.
+
+**Why.** The user asked for three dark and three light themes they know, in both views, and for their own. Solarized Light replaces Monokai Pro Light, which is commercially licensed; the six chosen are MIT. Hex-only colors mean nothing a user writes becomes CSS text, so the strict CSP and the no-markup rule hold. Following the terminal keeps one setting for both views; a per-browser choice covers a shared watch link.
+
+**Rejected.** Setting the terminal's background with OSC 11 (many terminals ignore it or keep it after exit). Monokai Pro (commercial license). Serving a generated stylesheet for user themes (another endpoint; the CSSOM path needs none). Project themes (the user folder is enough; a project would need the trust rules of D-041). Free-form CSS colors in theme files (a path to CSS injection).
+
+**Source.** User, 2026-12-09: themes "for both the TUI and the web UI", Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Ayu Light and Solarized Light (instead of Monokai Pro Light); "users must be able to add their own themes, used by both the TUI and the browser view". Specifying 121-themes.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2834,6 +2852,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
+| Q166 | Which themes, how are they chosen, and can users add their own? | `default` plus Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Ayu Light and Solarized Light; `ui.theme` and `/theme`, which saves; the browser follows the terminal unless its menu picks one; user themes as `#rrggbb` JSON files in `~/.jharness/themes/` | Both views needed light and dark themes; user colors must never become CSS text | D-155 |
 
 ---
 

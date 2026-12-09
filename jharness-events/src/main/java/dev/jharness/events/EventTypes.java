@@ -62,6 +62,7 @@ public final class EventTypes {
         HOST.put("dictation.failed", List.of("reason"));
         HOST.put("question.wait_ended", List.of("api", "outcome"));
         HOST.put("web.control", List.of("action", "outcome"));
+        HOST.put("ui.theme", List.of("theme", "before"));
         HOST.put("mcp.connected", List.of("server", "transport", "tools"));
         HOST.put("mcp.called", List.of("server", "tool", "isError"));
         HOST.put("context.compacted", List.of("by", "tokensBefore", "tokensAfter", "messagesBefore", "messagesAfter"));

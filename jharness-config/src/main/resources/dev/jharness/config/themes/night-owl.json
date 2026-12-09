@@ -1,0 +1,20 @@
+{
+  "name": "night-owl",
+  "title": "Night Owl",
+  "kind": "dark",
+  "source": "Night Owl by Sarah Drasner, github.com/sdras/night-owl-vscode-theme (MIT)",
+  "colors": {
+    "background": "#011627",
+    "text": "#d6deeb",
+    "dim": "#637777",
+    "step": "#7fdbca",
+    "heading": "#82aaff",
+    "code": "#ecc48d",
+    "added": "#c5e478",
+    "removed": "#ef5350",
+    "error": "#ef5350",
+    "warning": "#ffcb8b",
+    "line": "#122d42",
+    "card": "#0b2942"
+  }
+}

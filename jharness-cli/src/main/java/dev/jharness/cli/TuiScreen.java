@@ -257,7 +257,7 @@ final class TuiScreen {
             if (tui.styler.color()) {
                 int sp = r.indexOf(' ');
                 lines.add(new org.jline.utils.AttributedStringBuilder()
-                        .styled(AttributedStyle.DEFAULT.foreground(AttributedStyle.RED).bold(), r.substring(0, sp))
+                        .styled(tui.styler.rowStyle("error", AttributedStyle.DEFAULT.foreground(AttributedStyle.RED)).bold(), r.substring(0, sp))
                         .append(r.substring(sp)).toAttributedString());
             } else {
                 lines.add(new AttributedString(r));
@@ -273,7 +273,7 @@ final class TuiScreen {
                 // The spinner in cyan, the words in the normal color: easier to see than the faint status line.
                 int sp = r.indexOf(' ');
                 lines.add(new org.jline.utils.AttributedStringBuilder()
-                        .styled(AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN).bold(), r.substring(0, sp))
+                        .styled(tui.styler.rowStyle("step", AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN)).bold(), r.substring(0, sp))
                         .append(r.substring(sp)).toAttributedString());
             } else {
                 lines.add(new AttributedString(r));
@@ -283,11 +283,11 @@ final class TuiScreen {
         if (row != null) {
             // Spec 068: the waiting questions, in the warning color, above the status line.
             String r = TerminalSafe.escape(row);
-            lines.add(tui.styler.color() ? new AttributedString(r, AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
+            lines.add(tui.styler.color() ? new AttributedString(r, tui.styler.rowStyle("warning", AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW)).bold())
                     : new AttributedString(r));
         }
         if (!text.isEmpty()) {
-            lines.add(tui.styler.color() ? new AttributedString(text, AttributedStyle.DEFAULT.faint()) : new AttributedString(text));
+            lines.add(tui.styler.color() ? new AttributedString(text, tui.styler.rowStyle("dim", AttributedStyle.DEFAULT.faint())) : new AttributedString(text));
         }
         statusLines = List.copyOf(lines);
         if (tui.reader.isReading()) {

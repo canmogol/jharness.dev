@@ -105,3 +105,20 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 }
 aside h2 .status { text-transform: none; letter-spacing: 0; font-weight: normal; margin-left: 4px; }
 aside h2 .status:not(:empty)::before { content: "· "; }
+
+/* Spec 121: the themes, chosen in the menu or following the terminal's ui.theme; app.js sets body's data-theme. The
+   default theme is the light and dark pair above. The values match the TUI's palettes (Theme.java; ThemeTest checks). */
+body[data-theme="dracula"] { color-scheme: dark; --bg: #282a36; --fg: #f8f8f2; --dim: #6272a4; --line: #44475a; --card: #21222c;
+  --add: #50fa7b; --del: #ff5555; --accent: #bd93f9; --warn: #ffb86c; --code: #f1fa8c; }
+body[data-theme="night-owl"] { color-scheme: dark; --bg: #011627; --fg: #d6deeb; --dim: #637777; --line: #122d42; --card: #0b2942;
+  --add: #c5e478; --del: #ef5350; --accent: #82aaff; --warn: #ffcb8b; --code: #ecc48d; }
+body[data-theme="catppuccin-mocha"] { color-scheme: dark; --bg: #1e1e2e; --fg: #cdd6f4; --dim: #9399b2; --line: #313244; --card: #181825;
+  --add: #a6e3a1; --del: #f38ba8; --accent: #89b4fa; --warn: #fab387; --code: #f9e2af; }
+body[data-theme="catppuccin-latte"] { color-scheme: light; --bg: #eff1f5; --fg: #4c4f69; --dim: #7c7f93; --line: #ccd0da; --card: #e6e9ef;
+  --add: #40a02b; --del: #d20f39; --accent: #1e66f5; --warn: #fe640b; --code: #8839ef; }
+body[data-theme="ayu-light"] { color-scheme: light; --bg: #fcfcfc; --fg: #5c6166; --dim: #8a9199; --line: #eaecee; --card: #ebeef0;
+  --add: #6cbf43; --del: #e65050; --accent: #22a4e6; --warn: #f29718; --code: #fa8532; }
+body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #586e75; --dim: #93a1a1; --line: #eee8d5; --card: #eee8d5;
+  --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900; }
+.md code { color: var(--code, inherit); }
+.md pre code { color: inherit; }
