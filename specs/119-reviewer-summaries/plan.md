@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 
 - [x] `helper-cases.py` before and after on the new cases and both of spec 076's sets, native helper on the VPS
 - [x] `mvn verify` passes
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
