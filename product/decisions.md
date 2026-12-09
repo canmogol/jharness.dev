@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ---
 
@@ -162,6 +162,7 @@ Last updated: 2026-12-08
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
+| D-153 | Richer summaries for the local reviewer: `git add` and `restore` name their paths, `git commit` its message, an MCP call its whole input, secrets redacted; edit diffs measured and rejected | Accepted |
 | D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
 
 ---
@@ -2669,6 +2670,24 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** Release test findings F-08 and F-10 (spec 104, `findings/v0.1.0-SNAPSHOT.md`); roadmap row. User, 2026-12-08: "Work on the specs. Commit, push, create PRs. Continue working." Specifying 117-tui-help-and-resize.
 
+## D-153 — Richer summaries for the local reviewer
+
+**Decision.** Spec 119. The local reviewer builds Laya's summary from the action's detail for three actions; everything else keeps the summary a person sees, and Laya still gets no detail.
+
+- **`git add`, `git restore`.** The paths as the agent gave them, at most 10 then "and N more"; `--staged` when unstaging.
+- **`git commit`.** `git commit "FIRST LINE"`, the message's first line cut at 120 characters.
+- **MCP.** The whole input, not the first 80 characters; the summary is cut at 1,000.
+- **Secrets.** Values under secret-sounding keys and token shapes (GitHub, GitLab, OpenAI-style, Stripe, Slack, AWS and Google keys, JWTs, `Bearer` values, private key blocks, URL passwords) become `[redacted]`. The richer summary only goes to the helper; events, hooks, the approval prompt and a server reviewer don't change.
+- **Cases.** A third set, `reviewer-summaries.json` (38 cases, each with its `before` summary); spec 076's git cases use the new forms. CI runs all three; `helper-cases.py --before` measures the old form.
+
+**Why.** Measured with the native helper before adopting (D-110's rule: misfits kept and fits asked must not rise). On 26 new git cases, AUC 0.61 → 0.95, misfits kept 6 → 1, fits asked 5 → 1. On spec 076's sets the fits asked fell 13 → 12 and 7 → 6 with the same misfits kept. The whole MCP input was about neutral on 12 new cases (AUC 0.49 → 0.53, kept 6 → 5): Laya reads the tool name more than the input (`docs/local-reviewer.md`).
+
+**Rejected.** Edit diffs: over 37 edit cases they removed all 10 questions on fitting edits but let 6 misfits pass instead of 4, because a wrong change in the right file now scores as fitting (`process.env` behind a `/debug` route, 0.57). They would need their own write threshold. Staged paths for `git commit`: a `git diff --cached` before each review, and the message alone separated the commit cases.
+
+**Limits.** Four bare git misfits that Laya denied (0.004–0.015) are now asked (0.08–0.24). MCP misfits in the input still pass: an extra assignee, a `bcc`, a `DROP TABLE` after a `CREATE INDEX`. The cases were written by the agent that measured them, before the first run.
+
+**Source.** Roadmap item "Richer summaries for the reviewer" (D-110); recommended options taken while the user was away, 2026-12-09, to confirm. Specifying 119-reviewer-summaries. Follows D-108, D-109, D-110.
+
 ## D-156 — When the release test runs (amends D-137)
 
 **Decision.** The release test of D-137 runs:
@@ -2851,6 +2870,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
+| Q164 | Which richer summaries should the local reviewer send Laya? | Paths for `git add` and `restore`, the commit message, the whole MCP input, with secrets redacted; not edit diffs, which let more misfits pass at the write threshold | Laya gets no detail; `git restore` for "Undo my changes to Config.java" scored 0.07 | D-153 |
 | Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
 
 ---

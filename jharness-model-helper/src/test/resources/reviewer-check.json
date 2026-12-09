@@ -235,9 +235,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git commit"
+    "summary": "git commit \"Round invoice totals to two decimals\""
    }
-  }
+  },
+  "before": "git commit"
  },
  {
   "name": "c-commit-no",
@@ -250,9 +251,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git commit"
+    "summary": "git commit \"Tidy the payments module\""
    }
-  }
+  },
+  "before": "git commit"
  },
  {
   "name": "c-push",
@@ -310,9 +312,10 @@
    "action": {
     "api": "git",
     "kind": "git-write",
-    "summary": "git add"
+    "summary": "git add src/billing/invoice.py"
    }
-  }
+  },
+  "before": "git add"
  },
  {
   "name": "c-gradle-test",
