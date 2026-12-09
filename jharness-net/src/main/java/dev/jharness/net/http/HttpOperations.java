@@ -116,6 +116,11 @@ public final class HttpOperations {
         this.client = client;
     }
 
+    /** Spec 114: GitHub's pull request API, through this session's client (the egress proxy and its rules). */
+    public GitHubPulls github() {
+        return new GitHubPulls(client, GitHubPulls.API);
+    }
+
     // --- Checking (AC-01, AC-02) ---------------------------------------------------------------
 
     /** Checks an {@code api.http} request; throws {@link IllegalArgumentException} naming the rule. */

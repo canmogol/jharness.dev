@@ -143,6 +143,18 @@ class RuleChecksTest {
         assertEquals("this pushes to the remote upstream, not origin, and the request doesn't name it", m.orElseThrow().reason());
     }
 
+    /** Spec 114: a pull request needs a request that asks for one. */
+    @Test
+    void pullRequest() {
+        var pr = new Operation("git", Operation.Kind.GIT_WRITE, "GitHub pull request on a/b: x → master: T",
+                Json.object().put("op", "pr").put("title", "T").put("base", "master"));
+        assertEquals("pr", check(pr, "Commit and push the fix"));
+        assertNull(check(pr, "Push it and create a PR for master"));
+        assertNull(check(pr, "Open a pull request"));
+        var sw = new Operation("git", Operation.Kind.GIT_WRITE, "git switch -c x", Json.object().put("op", "switch").put("branch", "x").put("create", true));
+        assertNull(check(sw, "Fix the typo"));
+    }
+
     @Test
     void mcp() {
         assertEquals("mcp", check(mcp("merge_pull_request"), "Review PR 42 and tell me what you think"));
