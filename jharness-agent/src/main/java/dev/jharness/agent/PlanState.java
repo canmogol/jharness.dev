@@ -490,11 +490,18 @@ final class PlanState implements Planning {
         }
         String text = plan.length() > MAX_PLAN ? plan.substring(0, MAX_PLAN) + "\n[cut]" : plan;
         bus.publish(Origin.main(0), "plan.proposed", Json.object().put("plan", text));
+        dev.jharness.security.AnsweredBy.clear();
         Prompter.Answer a = prompter == null ? Prompter.Answer.DENY
                 : prompter.ask(new Operation("proposePlan", Operation.Kind.SESSION, "leave plan mode and carry out this plan",
                         Json.object().put("plan", text)));
+        String by = dev.jharness.security.AnsweredBy.take();
         boolean yes = a == Prompter.Answer.ONCE || a == Prompter.Answer.ALWAYS;
-        bus.publish(Origin.main(0), "plan.decided", Json.object().put("approved", yes));
+        var decided = Json.object().put("approved", yes);
+        if (by != null) {
+            // Spec 120: who answered the plan.
+            decided.put("by", by);
+        }
+        bus.publish(Origin.main(0), "plan.decided", decided);
         if (yes) {
             set(before, "plan");
         }
