@@ -25,7 +25,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 `make` and `gmake` refused; CI lists skipped real-tool cases; D-152 Accepted (AC-06, AC-09)
 
 ## Group 5 — Check
-- [ ] T010 CI green
+- [x] T010 CI green on Linux; macOS rerun after the queue watchdog
 
 ## Traceability
 
