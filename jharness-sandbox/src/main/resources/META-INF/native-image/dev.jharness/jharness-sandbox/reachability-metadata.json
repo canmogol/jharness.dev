@@ -178,6 +178,23 @@
           ]
         },
         {
+          "name": "skills",
+          "parameterTypes": []
+        },
+        {
+          "name": "skill",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "saveSkill",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
           "name": "stat",
           "parameterTypes": [
             "java.lang.String"

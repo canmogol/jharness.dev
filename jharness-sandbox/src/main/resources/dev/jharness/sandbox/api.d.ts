@@ -7,7 +7,7 @@
  * list: they can't be read or written and never appear in listFiles or grep results.
  */
 
-/** {"workspace": string, "os": string, "arch": string, "date": string,
+/** @help {"workspace": string, "os": string, "arch": string, "date": string,
  *   "git": {"branch": string, "dirty": boolean} | null, "mounts": string[], "files": string[]}
  *   — mounts are read-only folders (absolute paths); file names ending in "/" are folders */
 type ContextJson = string;
@@ -39,7 +39,7 @@ type BytesJson = string;
 /** {"path": string, "bytes": number} — the deleted file */
 type DeleteFileResultJson = string;
 
-/** {"path": string, "files": number, "bytes": number} — the deleted folder and what was in it */
+/** @help {"path": string, "files": number, "bytes": number} — the deleted folder and what was in it */
 type DeleteFolderResultJson = string;
 
 /** {"files": string[], "truncated": boolean} — workspace-relative paths, sorted */
@@ -233,7 +233,7 @@ interface AgentRef {
 /** @help {"agent": string, "change": "saved" | "replaced" | "deleted", "path": string} */
 type AgentResultJson = string;
 
-/** {"current": string | null, "models": [{"name": string, "provider": string, "model": string, "notes"?: string}]}
+/** @help {"current": string | null, "models": [{"name": string, "provider": string, "model": string, "notes"?: string}]}
  *   — current is the session's profile */
 type ModelsJson = string;
 
@@ -302,11 +302,11 @@ interface FunctionRef {
   scope?: "project" | "user";
 }
 
-/** {"path": string, "exists": boolean, "type": "file" | "folder" | "link" | "other" | null, "bytes"?: number,
+/** @help {"path": string, "exists": boolean, "type": "file" | "folder" | "link" | "other" | null, "bytes"?: number,
  *   "modified"?: string} — bytes for files; modified as an ISO-8601 time */
 type StatJson = string;
 
-/** {"from": string, "to": string, "bytes": number} */
+/** @help {"from": string, "to": string, "bytes": number} */
 type MoveResultJson = string;
 
 /** @help
@@ -325,6 +325,33 @@ interface FunctionRequest {
 
 /** @help {"function": "fn.NAME", "change": "saved" | "replaced" | "deleted", "path": string, "error"?: string} */
 type FunctionResultJson = string;
+
+/** @help {"skills": [{"name": string, "scope": "project" | "user", "description": string, "path": string, "helpers": boolean}],
+ *   "errors": [{"path": string, "error": string}]} — errors are folders that didn't load */
+type SkillsJson = string;
+
+/** @help
+ * Without file: {"name", "scope", "description", "path", "body": the instructions, "files": paths inside the skill's
+ * folder, "helpers": boolean}; its helpers.js functions are defined from your next block on. With file (one of "files"):
+ * {"name", "file", "text"}, at most 1 MB.
+ */
+type SkillJson = string;
+
+/** @help
+ * The whole SKILL.md and helpers.js (helpers left out is removed; other files stay): name (a-z, 0-9, "-") is its folder;
+ * description, one line, says when to use it; body is the instructions, as Markdown. scope "project" (default, trusted
+ * projects): .jharness/skills/NAME/; "user": ~/.jharness/skills/NAME/.
+ */
+interface SkillRequest {
+  name: string;
+  description: string;
+  body: string;
+  helpers?: string;
+  scope?: "project" | "user";
+}
+
+/** @help {"skill": string, "change": "saved" | "replaced", "path": string} */
+type SkillResultJson = string;
 
 /** @help type must start with "agent." or "custom."; at most 64 KB */
 interface AgentEvent {
@@ -473,6 +500,12 @@ declare const api: {
   saveFunction(request: FunctionRequest): FunctionResultJson;
   /** Deletes a saved function, by name or {name, scope}; decided as saveFunction. */
   deleteFunction(request: FunctionRef | string): FunctionResultJson;
+  /** Your skills, and folders that didn't load. */
+  skills(): SkillsJson;
+  /** A skill's instructions and its files' paths; with {file}, one of its files. Use one before a task it describes. */
+  skill(name: string | { name: string; file?: string }, options?: { file: string }): SkillJson;
+  /** Creates or replaces a skill; always asks the user, showing it whole. */
+  saveSkill(request: SkillRequest): SkillResultJson;
   /** Records an event in the session log; returns its id. */
   emit(event: AgentEvent | string): string;
 };

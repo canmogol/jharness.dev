@@ -187,6 +187,9 @@ public final class FilePolicy {
         if (rel.startsWith(".jharness/commands/")) {
             return " with file calls; use api.saveCommand or api.deleteCommand, which ask the user";
         }
+        if (rel.startsWith(".jharness/skills/")) {
+            return " with file calls; use api.saveSkill, which asks the user";
+        }
         if (rel.startsWith(".jharness/functions/")) {
             return " with file calls; use api.saveFunction or api.deleteFunction";
         }
