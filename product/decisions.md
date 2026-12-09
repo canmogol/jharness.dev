@@ -169,6 +169,7 @@ Last updated: 2026-12-09
 | D-157 | Skills: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/` with `SKILL.md` (description required), optional `helpers.js` and files; the system prompt lists names and descriptions only (20, 120 characters each); `api.skill` reads the rest inside the folder; `/s-NAME`; `api.saveSkill` always asks | Accepted |
 | D-158 | TUI fixes from release test round 2: a taller window resets the status area before its resize, so no conversation row is cleared; the waiting line hides while the terminal asks a question; a closed terminal at the end isn't a crash; INT is ignored while the prompt reads, so Ctrl-C ends one read, and a dropped line ends with `^C`; a queued message leaves the screen and shows, with its rule, when it goes; prose wraps at word boundaries | Accepted |
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
+| D-161 | The browser view hides routine step lines the TUI doesn't show (an allowed decision nobody was asked about, a foreground process's exit 0, an `ok` api call) behind a "details" checkbox in the menu, off by default and remembered per browser; everything that needs attention still shows | Accepted |
 
 ---
 
@@ -2794,6 +2795,24 @@ It doesn't run for each pull request.
 
 **Source.** Release test round 2 (spec 104, D-156), findings F-03, F-08, F-09. User, 2026-12-09: keep the behaviour of F-03 and fix the docs. Specifying 124-git-and-diff-fixes.
 
+## D-161 — The browser view's routine lines are details
+
+**Decision.** Spec 126. The menu's View section has a **details** checkbox, off by default, remembered by the browser in its local storage (`jharness.details`), on the watch and control links alike. Off, the page hides three kinds of step line, which the TUI doesn't show either:
+
+| Event | Hidden when | Still shown |
+| --- | --- | --- |
+| `permission.decided` | `allowed` and no `by` (no one was asked) | Denied; the answer to a question |
+| `process.completed` | exit 0, not timed out, a foreground run | Non-zero exit, a timeout, a background process |
+| `api.call` | `status` is `ok` | Any other status (`denied`, `blocked`, `error`) |
+
+Every other line shows as before: the prompt, the reply, the step start and result lines with their errors, questions, file changes with their diffs, subagents, compaction, todos, hooks that didn't pass, model errors and retries, the turn's end and the result. On, the page shows today's full list. Toggling re-filters the lines already on the page. Events, the session log, `every event` and the TUI don't change.
+
+**Why.** Each `api.git` call put four lines on the page ("allowed: git log (read-only)", "git exited 0 in 15 ms", "git exited 0 in 11 ms", "git: git log"), since `GitOperations` runs a config safety query before the command; the user asked how to turn them off and couldn't. The TUI shows the same turn as its steps, results and diffs.
+
+**Rejected.** Hiding them with no way back (they help when something goes wrong). A per-event-type filter list (more menu for the same need; `every event` already shows all). Changing what the host emits (the log keeps everything).
+
+**Source.** User, 2026-12-09 (how to turn off the browser view's approval, exit and api lines). Specifying 126-web-step-details. Follows D-150.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2969,6 +2988,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q168 | How should JHarness keep instructions for recurring tasks without paying for them in every prompt? | Skills: folders with `SKILL.md`, helpers and files; the prompt lists names and descriptions; `api.skill` reads the rest; `/s-NAME`; `api.saveSkill` always asks | Custom agents, commands and functions each cover part of it, none a body of instructions the agent pulls in when needed | D-157 |
 | Q169 | How should the TUI fix release test round 2's terminal findings? | Reset the status area before a taller window's resize; hide the waiting line while the terminal asks; skip a closed terminal at the end; ignore INT while reading and mark a dropped line `^C`; show a queued message when it goes; wrap prose at word boundaries; count `1 line` | Findings F-01, F-02, F-04 to F-07, F-10 | D-158 |
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
+| Q172 | Can the browser view stop showing every approval, process exit and api call as its own line? | Yes: a "details" checkbox under View, off by default and remembered per browser; off hides allowed decisions nobody was asked about, foreground exits of 0 and `ok` api calls, as the TUI does; denials, failures, questions and diffs always show | Each `api.git` call gave four lines, and only "thinking" and "every event" could be switched | D-161 |
 
 ---
 

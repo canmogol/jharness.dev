@@ -1,5 +1,17 @@
 // JHarness read-only session viewer (spec 048). Text is only ever set with textContent: event text can't become markup.
 "use strict";
+
+// Spec 126: the routine lines the terminal doesn't show: an allowed decision nobody was asked about, an exit 0 of a
+// foreground process, an api call that went fine. The menu's "details" shows them; everything that needs attention stays.
+function jharnessDetail(ev) {
+  switch (ev.type) {
+    case "permission.decided": return !!ev.allowed && !ev.by;
+    case "process.completed": return ev.exitCode === 0 && !ev.timedOut && !ev.process;
+    case "api.call": return !ev.status || ev.status === "ok";
+    default: return false;
+  }
+}
+
 (function () {
   // The token the server put in this script's address: the one in the page's address, or, for a paired browser (spec 100),
   // the control token, as its address has none.
@@ -11,6 +23,7 @@
   const agentSel = document.getElementById("agent");
   const showThinking = document.getElementById("thinking");
   const showRaw = document.getElementById("raw");
+  const showDetails = document.getElementById("details");
   const agents = new Set();
   let turnBox = null;
   let turnNo = -1;
@@ -57,6 +70,7 @@
   }
 
   function step(ev, text, cls) {
+    if (jharnessDetail(ev)) cls = (cls ? cls + " " : "") + "detail";
     return add(ev, who(ev, el("div", "step" + (cls ? " " + cls : ""), "▸ " + text)));
   }
 
@@ -107,7 +121,8 @@
   function filterOne(node) {
     const a = agentSel.value;
     const hide = (a && node.dataset.agent !== a) || (node.classList.contains("raw") && !showRaw.checked)
-      || (node.classList.contains("think") && !showThinking.checked);
+      || (node.classList.contains("think") && !showThinking.checked)
+      || (node.classList.contains("detail") && !showDetails.checked);
     node.classList.toggle("hidden", hide);
   }
 
@@ -128,6 +143,9 @@
   const narrow = window.matchMedia("(max-width: 860px)");
   const stored = key => { try { return window.localStorage.getItem(key); } catch (e) { return null; } };
   const store = (key, v) => { try { window.localStorage.setItem(key, v); } catch (e) { /* private windows may refuse */ } };
+  // Spec 126: the routine lines stay hidden until this browser turns "details" on; a change re-filters the lines shown.
+  showDetails.checked = stored("jharness.details") === "on";
+  showDetails.addEventListener("change", () => { store("jharness.details", showDetails.checked ? "on" : "off"); filterAll(); });
   function menuOpen() {
     return narrow.matches ? document.body.classList.contains("menu-open") : !document.body.classList.contains("menu-closed");
   }

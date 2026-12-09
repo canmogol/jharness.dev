@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ---
 
@@ -197,3 +197,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - IDE integration
 - [x] Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053; done by D-130, D-131, D-132, D-133 and D-154)
 - [x] One answer per question across the terminal and the browser (D-154, spec 120)
+- [x] Browser view: routine lines (allowed decisions, exit 0, ok api calls) hidden as in the TUI, with a "details" checkbox to show them (D-161, spec 126)
