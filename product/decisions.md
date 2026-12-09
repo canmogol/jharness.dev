@@ -163,6 +163,7 @@ Last updated: 2026-12-09
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 | D-153 | Richer summaries for the local reviewer: `git add` and `restore` name their paths, `git commit` its message, an MCP call its whole input, secrets redacted; edit diffs measured and rejected | Accepted |
+| D-154 | One answer per question: the terminal, the control link and Tailscale-paired browsers each claim a question under the prompter's lock; the first wins, a late answer is told who answered and how (`409` in the browser), and `permission.decided` and `plan.decided` carry `by`. No LAN listener, local CA or self-signed certificate: remote access stays Tailscale's (D-133) | Accepted |
 | D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
 | D-157 | Skills: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/` with `SKILL.md` (description required), optional `helpers.js` and files; the system prompt lists names and descriptions only (20, 120 characters each); `api.skill` reads the rest inside the folder; `/s-NAME`; `api.saveSkill` always asks | Accepted |
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
@@ -2690,6 +2691,25 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** Roadmap item "Richer summaries for the reviewer" (D-110); recommended options taken while the user was away, 2026-12-09, to confirm. Specifying 119-reviewer-summaries. Follows D-108, D-109, D-110.
 
+## D-154 — One answer per question across the terminal and the browser
+
+**Decision.** Spec 120. Completes D-130's "first answer wins"; closes D-053's companion item together with D-130 to D-133.
+
+- **One claim.** Every answer, from the terminal, the control link or a browser paired through Tailscale, claims its question once under the prompter's lock. The first claim wins. A line typed in the terminal after the browser's claim is not used.
+- **Late answers are told.** A late browser answer gets `409` with who answered and how (`Already answered in the terminal: yes.`); a late terminal read prints `Answered in the browser: writeFile: no`. Subagents' held questions do the same.
+- **Who answered.** `permission.decided` and `plan.decided` gain `by` (`terminal` or `browser`) when a person answered; `web.control` logs a refused late answer as `late`.
+- **Remote access.** Unchanged: D-133's Tailscale Serve path with pairing.
+
+**Why.** The roadmap's companion item asked for approval answers from the browser and phone access with real authentication and TLS (D-053). Answers from the browser existed (D-130 to D-132), but the terminal's answer could still win after the browser was told "Answered.", and a second answer was told only that the question had ended. The user: "We don't need an HTTPS listener, a local certificate authority (CA), or a self-signed certificate. We will use the machine's Tailscale URL. Tailscale provides HTTPS, because we enabled MagicDNS and HTTPS Certificates. And that's good enough." and "Ship the fix." (2026-12-09).
+
+**Rejected.**
+- An HTTPS listener on the LAN, with a local CA installed on each device or a self-signed certificate (the first draft of spec 120): Tailscale with MagicDNS and HTTPS certificates is enough, and a listener adds an attack surface the user doesn't want.
+- Public certificates through ACME, a password or PIN, passkeys and client certificates for remote access (same reason).
+- Carrying who answered in `Prompter.Answer` (every prompter and wrapper would change; a thread-local on the asking thread needs none).
+- Refusing browser answers while the terminal is asking (answering in the browser the question the terminal shows is D-130's point).
+
+**Source.** User, 2026-12-09 (quoted above). Roadmap item "Web companion UI for a running session" (After v0.1); D-053, D-130. Specifying 120-web-companion.
+
 ## D-156 — When the release test runs (amends D-137)
 
 **Decision.** The release test of D-137 runs:
@@ -2904,6 +2924,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 | Q164 | Which richer summaries should the local reviewer send Laya? | Paths for `git add` and `restore`, the commit message, the whole MCP input, with secrets redacted; not edit diffs, which let more misfits pass at the write threshold | Laya gets no detail; `git restore` for "Undo my changes to Config.java" scored 0.07 | D-153 |
+| Q165 | How should approvals be answered from the browser and a phone, and should JHarness serve phones on the LAN with its own TLS? | Every answer claims its question once; a late one is told who answered; the log says `by`. No LAN listener, CA or self-signed certificate: Tailscale with MagicDNS and HTTPS certificates is enough | The terminal's answer could win after the browser was told it had answered; the companion item asked for TLS and authentication | D-154 |
 | Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
 | Q168 | How should JHarness keep instructions for recurring tasks without paying for them in every prompt? | Skills: folders with `SKILL.md`, helpers and files; the prompt lists names and descriptions; `api.skill` reads the rest; `/s-NAME`; `api.saveSkill` always asks | Custom agents, commands and functions each cover part of it, none a body of instructions the agent pulls in when needed | D-157 |
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |

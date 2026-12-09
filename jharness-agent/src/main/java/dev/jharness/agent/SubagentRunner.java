@@ -133,6 +133,8 @@ final class SubagentRunner implements Subagents {
         volatile Operation waitingOp;
         /** Spec 099: the browser's answer to the held question, which it takes without the terminal. */
         volatile Prompter.Answer webAnswer;
+        /** Spec 120: how its last held question was answered, such as {@code browser: yes}, for a late answer; null for none. */
+        volatile String lastAnswered;
         /** {@code /answer} (spec 054): ask its held question now, without switching to it. */
         volatile boolean answerNow;
         /** True while its held question is being asked. */
@@ -241,6 +243,7 @@ final class SubagentRunner implements Subagents {
         // An /answer meant for an earlier question that ended first doesn't answer this one.
         run.answerNow = false;
         run.webAnswer = null;
+        run.lastAnswered = null;
         run.waitingOp = op;
         run.waiting = op.summary();
         bus.publish(new dev.jharness.events.Origin(agent, parentTurns.current()), "subagent.waiting",
@@ -255,6 +258,12 @@ final class SubagentRunner implements Subagents {
                 }
                 outcome = run.webAnswer != null && !run.stopped ? "answered" : agent.equals(attended) || run.answerNow ? "asked" : run.stopped ? "stopped" : "timeout";
                 run.asking = outcome.equals("asked");
+                // Spec 120: a late answer from the browser is told what became of this question.
+                run.lastAnswered = switch (outcome) {
+                    case "answered" -> "browser: " + word(run.webAnswer);
+                    case "asked" -> "terminal";
+                    default -> outcome;
+                };
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -267,6 +276,7 @@ final class SubagentRunner implements Subagents {
         if (outcome.equals("answered")) {
             Prompter.Answer a = run.webAnswer;
             run.webAnswer = null;
+            dev.jharness.security.AnsweredBy.set("browser");
             return a;
         }
         if (!outcome.equals("asked")) {
@@ -320,20 +330,54 @@ final class SubagentRunner implements Subagents {
     }
 
     /**
-     * Spec 099: the browser answers {@code name}'s held question, which takes the answer without the terminal.
+     * Spec 099: the browser answers {@code name}'s held question, which takes the answer without the terminal. Spec 120
+     * (D-154): the answer claims the question under the same lock the wait reads it with; only the first counts.
      *
-     * @return false if it holds no question that wasn't already answered or asked
+     * @return null if it took the answer, else why not: answered already (by whom and how), asked in the terminal, or none
      */
-    boolean answerWith(String name, Prompter.Answer a) {
+    String answerWith(String name, Prompter.Answer a) {
         Run run = find(name);
         synchronized (attention) {
-            if (run.waiting == null || !run.running() || run.answerNow || run.asking || run.webAnswer != null) {
-                return false;
+            String no = refusal(run, name);
+            if (no != null) {
+                return no;
             }
             run.webAnswer = a;
             attention.notifyAll();
         }
-        return true;
+        return null;
+    }
+
+    /** Spec 120: why {@code name}'s held question can't take the browser's answer now, or null if it can. */
+    String refusal(String name) {
+        Run run = find(name);
+        synchronized (attention) {
+            return refusal(run, name);
+        }
+    }
+
+    private static String refusal(Run run, String name) {
+        if (run.webAnswer != null) {
+            return "Already answered in the browser: " + word(run.webAnswer) + ".";
+        }
+        if (run.waiting != null && run.running() && (run.answerNow || run.asking)) {
+            return name + "'s question is being asked in the terminal; answer it there.";
+        }
+        if (run.waiting == null || !run.running()) {
+            String last = run.lastAnswered;
+            if (last != null && last.startsWith("browser: ")) {
+                return "Already answered in the browser: " + last.substring("browser: ".length()) + ".";
+            }
+            if ("terminal".equals(last)) {
+                return "Already answered in the terminal.";
+            }
+            return name + " isn't waiting for an answer.";
+        }
+        return null;
+    }
+
+    private static String word(Prompter.Answer a) {
+        return a == Prompter.Answer.ONCE ? "yes" : a == Prompter.Answer.ALWAYS ? "always" : "no";
     }
 
     /** Spec 099: the held questions in full, by subagent, oldest first. */

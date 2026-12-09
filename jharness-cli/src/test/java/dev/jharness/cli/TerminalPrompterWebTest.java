@@ -8,10 +8,13 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import org.jline.reader.LineReaderBuilder;
 import org.jline.terminal.impl.DumbTerminal;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import dev.jharness.events.Json;
@@ -24,6 +27,18 @@ import dev.jharness.testing.Await;
 @org.junit.jupiter.api.Timeout(20)
 class TerminalPrompterWebTest {
 
+    /** Own threads: each question blocks one until answered, more than the common pool has on a small machine. */
+    private final ExecutorService threads = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "prompter-web-test");
+        t.setDaemon(true);
+        return t;
+    });
+
+    @AfterEach
+    void stop() {
+        threads.shutdownNow();
+    }
+
     @Test
     void aHeldQuestionTakesTheBrowsersAnswer() throws Exception {
         ByteArrayOutputStream shown = new ByteArrayOutputStream();
@@ -35,8 +50,8 @@ class TerminalPrompterWebTest {
         p.hold = true;
         Operation write = new Operation("writeFile", Operation.Kind.WRITE, "a.txt", Json.object());
         Operation command = new Operation("saveCommand", Operation.Kind.CONFIG, "/c-x", Json.object());
-        CompletableFuture<Answer> first = CompletableFuture.supplyAsync(() -> p.ask(write));
-        CompletableFuture<Answer> second = CompletableFuture.supplyAsync(() -> p.ask(command));
+        CompletableFuture<Answer> first = CompletableFuture.supplyAsync(() -> p.ask(write), threads);
+        CompletableFuture<Answer> second = CompletableFuture.supplyAsync(() -> p.ask(command), threads);
         Await.until("two waiting questions", () -> p.waiting().size() >= 2);
         List<TerminalPrompter.Waiting> w = p.waiting();
         assertEquals(2, w.size(), w.toString());
@@ -72,9 +87,9 @@ class TerminalPrompterWebTest {
         long id;
         // askNow takes the prompter's lock, as while another question is asked: holding it keeps the question let go, unasked.
         synchronized (p) {
-            asked = CompletableFuture.supplyAsync(() -> p.ask(write));
+            asked = CompletableFuture.supplyAsync(() -> p.ask(write), threads);
             Await.until("a waiting question", () -> !p.waiting().isEmpty());
-            letGo = CompletableFuture.supplyAsync(p::answerHeld);
+            letGo = CompletableFuture.supplyAsync(p::answerHeld, threads);
             Await.until("the question to go to the terminal", () -> {
                 List<TerminalPrompter.Waiting> now = p.waiting();
                 return now.size() == 1 && now.getFirst().asking();
