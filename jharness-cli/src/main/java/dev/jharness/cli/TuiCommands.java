@@ -234,6 +234,9 @@ final class TuiCommands {
                             + " or ask the agent to write one"),
             new ExtensionKind("functions", "Functions", "the agent's code calls fn.NAME", List.of("Function", "Description", "File"),
                     "none: ask the agent to save code it will reuse, or add NAME.js to ~/.jharness/functions/"),
+            new ExtensionKind("skills", "Skills", "the agent reads one with api.skill when a task matches; /s-NAME asks it to",
+                    List.of("Skill", "Description", "Where"),
+                    "none: add .jharness/skills/NAME/ or ~/.jharness/skills/NAME/ with a SKILL.md, or ask the agent to write one"),
             new ExtensionKind("hooks", "Hooks", "run before and after each api call, and when a turn ends", List.of("Hook", "Runs on", "Where"),
                     "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
             new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
@@ -370,6 +373,7 @@ final class TuiCommands {
                 case "agents" -> "custom agent";
                 case "commands" -> "command";
                 case "functions" -> "function";
+                case "skills" -> "skill";
                 case "hooks" -> "hook";
                 default -> "MCP server";
             };

@@ -11,6 +11,7 @@ import dev.jharness.config.ReviewerSettings;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
+import dev.jharness.security.Operation;
 
 /**
  * The action reviewer on this machine (spec 075, D-108): Laya in {@code jharness-model-helper}, reached over its stdio
@@ -20,7 +21,7 @@ import dev.jharness.events.Origin;
  *
  * <p>The state carries the action's api, kind and summary, not its {@code detail}. Laya was measured that way (spike
  * 074), and the detail misleads it: deleting a README while asked to write another file scored 0.21 without it and 0.93
- * with it ({@code docs/local-reviewer.md}).
+ * with it ({@code docs/local-reviewer.md}). Some summaries say more instead, from the detail ({@link ReviewSummary}, spec 119).
  */
 public final class LocalReviewer extends DecisionReviewer {
 
@@ -43,6 +44,11 @@ public final class LocalReviewer extends DecisionReviewer {
     @Override
     boolean sendsDetail() {
         return false;
+    }
+
+    @Override
+    String summary(Operation op) {
+        return ReviewSummary.of(op);
     }
 
     @Override

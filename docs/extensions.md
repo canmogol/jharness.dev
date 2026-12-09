@@ -1,12 +1,13 @@
 # Extending JHarness
 
-JHarness loads seven kinds of extension from plain files. Each kind has a working example in [`examples/`](../examples), and tests load every example, so the files shown here run as they are. The [user guide](user-guide.md) covers using JHarness; the [`api` reference](api.md) lists what agent code can call.
+JHarness loads eight kinds of extension from plain files. Each kind has a working example in [`examples/`](../examples), and tests load every example, so the files shown here run as they are. The [user guide](user-guide.md) covers using JHarness; the [`api` reference](api.md) lists what agent code can call.
 
 | Kind | Yours | A project's (once trusted) | Can do |
 | --- | --- | --- | --- |
 | [Custom agents](#custom-agents) | `~/.jharness/agents/NAME/` | `.jharness/agents/NAME/` | Add instructions and helpers; narrow the `api`, steps and mode |
 | [Slash commands](#slash-commands) | `~/.jharness/commands/` | `.jharness/commands/` | Send a prompt, or run `api` calls and print |
 | [Functions](#functions) | `~/.jharness/functions/` | `.jharness/functions/` | Give the agent's code reusable functions, `fn.NAME` |
+| [Skills](#skills) | `~/.jharness/skills/NAME/` | `.jharness/skills/NAME/` | Give the agent instructions, helpers and files for a kind of task, read when it needs them |
 | [Hooks](#hooks) | `~/.jharness/hooks/` | `.jharness/hooks/` | Block calls, see results, make the agent go on |
 | [Tool definitions](#tool-definitions) | `~/.jharness/tools/` | `.jharness/tools/` | Let the agent run a build tool with typed options |
 | [MCP servers](#mcp-servers) | `mcp` in `~/.jharness/settings.json` | Never | Give the agent another server's tools |
@@ -15,8 +16,8 @@ JHarness loads seven kinds of extension from plain files. Each kind has a workin
 Rules that hold for all of them:
 
 - **They only narrow.** None can approve an action. Whatever they let through still asks as usual.
-- **Agent code is sandboxed.** JavaScript in agents, commands, functions, hooks and the status line runs in its own GraalJS isolate with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
-- **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools and hooks. A project can't add MCP servers or a status line.
+- **Agent code is sandboxed.** JavaScript in agents, commands, functions, skills' helpers, hooks and the status line runs in its own GraalJS isolate with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
+- **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools, hooks and skills. A project can't add MCP servers or a status line.
 - **Names.** File and folder names are the extension's name: `review.md` is `/review`, `agents/reviewer/` is `--agent reviewer`.
 
 ## Custom agents
@@ -124,6 +125,53 @@ function matches(pattern, paths) {
   return all.filter(m => keep.has(m.path));
 }
 ```
+
+## Skills
+
+A skill is a folder of instructions for one kind of task, with optional helpers and files. Only each skill's name and description go into the system prompt; when a task matches, the agent calls `api.skill("NAME")` for the rest. Type `/s-NAME [ARGS]` to ask the agent to use one (Tab completes it); `/extensions skills` lists them, and `jharness -p "/s-NAME args"` works too.
+
+| File | Holds |
+| --- | --- |
+| `SKILL.md` | Front matter with `description` (required, one line of up to 200 characters, saying when to use it) and `name` (optional; it must be the folder's name), then the instructions. At most 64 KB |
+| `helpers.js` | Functions defined before each of the agent's blocks once it has loaded the skill, from its next block on. At most 32 KB |
+| Anything else | References and templates the instructions point to; the agent reads them with `api.skill("NAME", {file: "template.md"})` |
+
+- **The listing.** The system prompt lists at most 20 skills, by name, each description cut at 120 characters; past that it says how many more there are, and `api.skills()` lists them all. At most 100 skills load; `/extensions skills` lists folders that don't, with the reason.
+- **Reading.** `api.skill("NAME")` returns `{name, scope, description, path, body, files, helpers}`; `files` are the paths inside the folder. A file is read only from inside the skill's folder: no `..`, no hidden names, no links, and up to 1 MB of UTF-8 text, as `api.readFile`; the result is cut at `timeouts.outputChars` like any other. Each load is a `skill.loaded` event, and each call goes through the gate and hooks as a read.
+- **Only instructions.** A skill approves nothing. Its text tells the model what to do, and every call that follows is decided as usual; its helpers run in the block's own sandbox. A project skill hides a user one of the same name.
+- **The agent writes them.** `api.saveSkill({name, description, body, helpers, scope})` writes `SKILL.md` and `helpers.js` in the project (only a trusted one) or, with `scope: "user"`, in `~/.jharness/skills/`. A field it leaves out is removed; other files in the folder stay. You always see the whole skill and answer yes or no; no mode or saved rule skips the question. `skill.changed` records each save.
+
+[`examples/.jharness/skills/release-notes/`](../examples/.jharness/skills/release-notes) writes release notes from the commits since a tag:
+
+<!-- file: examples/.jharness/skills/release-notes/SKILL.md -->
+```markdown
+---
+name: release-notes
+description: write release notes for the commits since a tag or ref, in the project's changelog style
+---
+Write release notes for the changes since the ref the user names (a tag such as v1.2.0; default: the last 30 commits).
+
+1. Call `commitsSince(ref)` (defined from your next block on) to get the commits as `{hash, subject}`.
+2. Read `CHANGELOG.md` if the project has one, and follow its headings and tone.
+3. Group the commits with the headings in `template.md` (read it with `api.skill("release-notes", {file: "template.md"})`). Leave out merges, version bumps and changes nobody using the project would notice.
+4. Write one line per change, in the imperative, saying what a user gets, not how it was done.
+5. Show the notes in your reply. Don't write them into a file unless the user asks.
+```
+
+<!-- file: examples/.jharness/skills/release-notes/helpers.js -->
+```js
+// Helpers for the release-notes skill. JHarness defines them before every block after api.skill("release-notes").
+
+/** The commits after `ref` (or the last 30 without one), newest first, as [{hash, subject}]. */
+function commitsSince(ref) {
+  const q = ref ? {op: "log", oneline: true, rev: ref + "..HEAD", max: 500} : {op: "log", oneline: true, max: 30};
+  return JSON.parse(api.git(q)).output.split("\n")
+    .filter(l => l.trim())
+    .map(l => ({hash: l.slice(0, l.indexOf(" ")), subject: l.slice(l.indexOf(" ") + 1)}));
+}
+```
+
+`template.md` holds the headings the notes use.
 
 ## Hooks
 

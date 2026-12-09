@@ -45,6 +45,11 @@ final class CommandRouter {
                     tui.out.println("Your agents (/a-NAME TASK starts one in the background):");
                     agents.forEach((name, desc) -> tui.out.printf("  %-15s %s%n", "/a-" + name, desc));
                 }
+                var skills = session.skills() == null ? java.util.Map.<String, dev.jharness.agent.SkillLibrary.Skill>of() : session.skills().skills();
+                if (!skills.isEmpty()) {
+                    tui.out.println("Your skills (/s-NAME [ARGS] asks the agent to use one):");
+                    skills.values().forEach(k -> tui.out.printf("  %-15s %s%n", "/s-" + k.name(), k.description()));
+                }
             }
             case "/context" -> {
                 var c = session.loop().context();
@@ -165,6 +170,12 @@ final class CommandRouter {
             default -> {
                 if (parts[0].startsWith("/a-")) {
                     startAgent(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");
+                } else if (parts[0].startsWith("/s-") && session.skills() != null && session.skills().skills().containsKey(parts[0].substring(3))) {
+                    // Spec 122: a prompt that tells the agent to use the skill, with what was typed after it.
+                    String prompt = session.skills().invoke(parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");
+                    tui.raw.println(tui.styler.dim(parts[0] + " → " + Tui.cut(prompt.replace('\n', ' '), 100)));
+                    tui.out.flush();
+                    tui.send(session, prompt);
                 } else if (!parts[0].startsWith("/c-") || !custom(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "")) {
                     tui.out.println("Unknown command " + parts[0] + ". Type /help for the commands.");
                 }

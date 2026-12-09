@@ -45,7 +45,7 @@ public record AgentDefinition(String name, String source, Path dir, String descr
             "tool", "tools", "processes", "processOutput", "stopProcess", "mcp", "todos", "proposePlan", "http", "fetch", "emit",
             "spawnAgent", "models", "agents", "stopAgent", "mode", "commands", "saveCommand", "deleteCommand",
             "functions", "saveFunction", "deleteFunction", "stat", "moveFile",
-            "customAgents", "saveAgent", "deleteAgent", "messageAgent", "requestMount");
+            "customAgents", "saveAgent", "deleteAgent", "messageAgent", "requestMount", "skills", "skill", "saveSkill");
 
     static final Set<String> KEYS = Set.of("description", "model", "tools", "maxSteps", "plan", "mode");
 

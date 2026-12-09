@@ -46,7 +46,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/usage` | Show this session's tokens and cost, for each agent |
 | `/view` | Show this session in the browser, read-only |
 
-Keys: `@PATH` attaches a file or folder; Shift+Enter, Alt+Enter or Ctrl-J adds a line; Esc stops the running turn; Shift+Tab cycles the mode (ask, accept-edits, plan). The user's slash commands are `/c-NAME`, and `/a-NAME TASK` starts their custom agent NAME in the background; `api.saveCommand` writes one, after the user says yes. Messages sent during a turn wait for it to end.
+Keys: `@PATH` attaches a file or folder; Shift+Enter, Alt+Enter or Ctrl-J adds a line; Esc stops the running turn; Shift+Tab cycles the mode (ask, accept-edits, plan). The user's slash commands are `/c-NAME`, and `/a-NAME TASK` starts their custom agent NAME in the background; `api.saveCommand` writes one, after the user says yes. `/s-NAME [ARGS]` asks the agent to use the skill NAME. Messages sent during a turn wait for it to end.
 
 Command line:
 

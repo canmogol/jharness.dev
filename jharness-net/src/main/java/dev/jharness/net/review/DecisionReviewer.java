@@ -73,6 +73,14 @@ public abstract class DecisionReviewer implements ActionReviewer {
         return true;
     }
 
+    /**
+     * The action's summary in the state. A server reviewer gets the summary a person sees, with the detail; the local
+     * reviewer, which gets no detail, a richer one (spec 119).
+     */
+    String summary(Operation op) {
+        return op.summary();
+    }
+
     /** Sends the request and returns the {@code noul} answer to {@link #QUESTION}, from 0 to 1. */
     abstract double send(ObjectNode body) throws Failure;
 
@@ -130,7 +138,7 @@ public abstract class DecisionReviewer implements ActionReviewer {
         }
         state.put("workspace", workspace);
         ObjectNode action = state.putObject("action");
-        action.put("api", op.api()).put("kind", op.kind().wire()).put("summary", op.summary());
+        action.put("api", op.api()).put("kind", op.kind().wire()).put("summary", summary(op));
         if (op.detail() != null && sendsDetail()) {
             JsonNode d = trim(op.detail().deepCopy());
             if (Json.write(d).length() > MAX_DETAIL_CHARS) {

@@ -686,6 +686,41 @@ class TuiTest {
         assertTrue(sc.contains("Unknown command /c-nope"), sc);
     }
 
+    /** Spec 122: /s-NAME ARGS asks the agent to use the skill; /extensions skills and /help list them; the trust question names them. */
+    @Test
+    void skills() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws122"));
+        Path home = tmp.resolve("home122");
+        Path k = Files.createDirectories(home.resolve(".jharness/skills/review"));
+        Files.writeString(k.resolve("SKILL.md"), "---\nname: review\ndescription: review the uncommitted changes\n---\nLook for bugs.\n");
+        Files.createDirectories(ws.resolve(".jharness/skills/deploy"));
+        Files.writeString(ws.resolve(".jharness/skills/deploy/SKILL.md"), "---\ndescription: d\n---\nb\n");
+        Tui tui = new Tui(terminal("y\n/s-review src only\n/extensions skills\n/extensions skills review\n/help\n/s-nope\n/exit\n"), null);
+        assertTrue(tui.askTrust(ws, List.of(), List.of(), dev.jharness.agent.Session.projectSkills(ws)));
+        ReplayProvider[] replay = new ReplayProvider[1];
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("Reviewed."), bus, turns))) {
+            assertTrue(Completion.argChoices("/extensions", List.of("skills"), session).contains("review"));
+            Session before = Completion.current;
+            Completion.current = session;
+            List<org.jline.reader.Candidate> tab = new java.util.ArrayList<>();
+            Completion.completeCommand(null, new org.jline.reader.impl.DefaultParser().parse("/s-", 3), tab);
+            Completion.current = before;
+            assertTrue(tab.stream().anyMatch(c -> c.value().equals("/s-review") && "review the uncommitted changes".equals(c.descr())), "Tab offers it");
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("project's skills, instructions it may follow (.jharness/skills/): deploy"), sc);
+        assertTrue(sc.contains("/s-review → Use the skill \"review\""), sc);
+        assertEquals("Use the skill \"review\": call api.skill(\"review\") and follow it.\n\nsrc only",
+                replay[0].requests().getFirst().messages().getFirst().content());
+        assertTrue(sc.contains("Skills · the agent reads one with api.skill"), sc);
+        assertTrue(sc.matches("(?s).*\\| /s-review +\\| review the uncommitted changes +\\| ~/.jharness/skills/review/ +\\|.*"), sc);
+        assertTrue(sc.contains("Look for bugs."), "one skill in full: " + sc);
+        assertTrue(sc.contains("Your skills (/s-NAME [ARGS] asks the agent to use one):") && sc.matches("(?s).*/s-review +review the uncommitted changes.*"), sc);
+        assertTrue(sc.contains("Unknown command /s-nope"), sc);
+    }
+
     /** Spec 036: plan mode (spec 071: /mode plan, no [plan] prompt), a proposed plan approved by the user, and the todo list. */
     @Test
     void planModeAndTodos() throws Exception {
@@ -1233,7 +1268,7 @@ class TuiTest {
             assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
             assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
             assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
-            assertEquals(List.of("agents", "commands", "functions", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
+            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }

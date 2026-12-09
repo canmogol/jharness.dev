@@ -1223,6 +1223,60 @@ public final class HostApi {
                 () -> s.planning().applyFunctionChange(json, delete));
     }
 
+    /** {@code api.skills()} (spec 122): every skill, and folders that didn't load. */
+    @HostAccess.Export
+    public String skills() {
+        if (s.planning() == null) {
+            return reject("skills", new IllegalArgumentException("skills is not available in this session"));
+        }
+        return call("skills", Operation.Kind.READ, "list skills", Json.object(), () -> s.planning().skills());
+    }
+
+    /** {@code api.skill(name, {file})} (spec 122): a skill's instructions and files, or one of its files; a read. */
+    @HostAccess.Export
+    public String skill(String name, String json) {
+        String n;
+        String file;
+        try {
+            if (s.planning() == null) {
+                throw new IllegalArgumentException("skill is not available in this session");
+            }
+            n = name == null ? "" : name.strip();
+            if (n.isEmpty()) {
+                throw new IllegalArgumentException("skill needs a skill's name, such as api.skill(\"release-notes\")");
+            }
+            ObjectNode o = args(json);
+            for (var it = o.fieldNames(); it.hasNext();) {
+                String k = it.next();
+                if (!k.equals("file")) {
+                    throw new IllegalArgumentException("unknown field \"" + k + "\"; expected file");
+                }
+            }
+            file = optText(o, "file");
+        } catch (RuntimeException e) {
+            return reject("skill", e);
+        }
+        String agent = s.origin().get().agent();
+        return call("skill", Operation.Kind.READ, file == null ? "read the skill " + n : "read " + file + " of the skill " + n,
+                Json.object().put("name", n).put("file", file), () -> s.planning().skill(agent, n, file));
+    }
+
+    /** {@code api.saveSkill(request)} (spec 122): always asks, showing the whole skill. */
+    @HostAccess.Export
+    public String saveSkill(String json) {
+        if (s.planning() == null) {
+            return reject("saveSkill", new IllegalArgumentException("saveSkill is not available in this session"));
+        }
+        ObjectNode change;
+        try {
+            change = s.planning().skillChange(json);
+        } catch (RuntimeException e) {
+            return reject("saveSkill", e);
+        }
+        String summary = change.remove("summary").asText();
+        return call("saveSkill", Operation.Kind.CONFIG, summary, change, () -> s.planning().applySkillChange(json));
+    }
+
     /** {@code api.proposePlan(text)} (spec 036): in plan mode, asks the user to approve the plan. */
     @HostAccess.Export
     public String proposePlan(String text) {
