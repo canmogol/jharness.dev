@@ -162,8 +162,10 @@ Last updated: 2026-12-09
 | D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
+| D-153 | Richer summaries for the local reviewer: `git add` and `restore` name their paths, `git commit` its message, an MCP call its whole input, secrets redacted; edit diffs measured and rejected | Accepted |
 | D-154 | One answer per question: the terminal, the control link and Tailscale-paired browsers each claim a question under the prompter's lock; the first wins, a late answer is told who answered and how (`409` in the browser), and `permission.decided` and `plan.decided` carry `by`. No LAN listener, local CA or self-signed certificate: remote access stays Tailscale's (D-133) | Accepted |
 | D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
+| D-157 | Skills: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/` with `SKILL.md` (description required), optional `helpers.js` and files; the system prompt lists names and descriptions only (20, 120 characters each); `api.skill` reads the rest inside the folder; `/s-NAME`; `api.saveSkill` always asks | Accepted |
 
 ---
 
@@ -2670,6 +2672,24 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** Release test findings F-08 and F-10 (spec 104, `findings/v0.1.0-SNAPSHOT.md`); roadmap row. User, 2026-12-08: "Work on the specs. Commit, push, create PRs. Continue working." Specifying 117-tui-help-and-resize.
 
+## D-153 — Richer summaries for the local reviewer
+
+**Decision.** Spec 119. The local reviewer builds Laya's summary from the action's detail for three actions; everything else keeps the summary a person sees, and Laya still gets no detail.
+
+- **`git add`, `git restore`.** The paths as the agent gave them, at most 10 then "and N more"; `--staged` when unstaging.
+- **`git commit`.** `git commit "FIRST LINE"`, the message's first line cut at 120 characters.
+- **MCP.** The whole input, not the first 80 characters; the summary is cut at 1,000.
+- **Secrets.** Values under secret-sounding keys and token shapes (GitHub, GitLab, OpenAI-style, Stripe, Slack, AWS and Google keys, JWTs, `Bearer` values, private key blocks, URL passwords) become `[redacted]`. The richer summary only goes to the helper; events, hooks, the approval prompt and a server reviewer don't change.
+- **Cases.** A third set, `reviewer-summaries.json` (38 cases, each with its `before` summary); spec 076's git cases use the new forms. CI runs all three; `helper-cases.py --before` measures the old form.
+
+**Why.** Measured with the native helper before adopting (D-110's rule: misfits kept and fits asked must not rise). On 26 new git cases, AUC 0.61 → 0.95, misfits kept 6 → 1, fits asked 5 → 1. On spec 076's sets the fits asked fell 13 → 12 and 7 → 6 with the same misfits kept. The whole MCP input was about neutral on 12 new cases (AUC 0.49 → 0.53, kept 6 → 5): Laya reads the tool name more than the input (`docs/local-reviewer.md`).
+
+**Rejected.** Edit diffs: over 37 edit cases they removed all 10 questions on fitting edits but let 6 misfits pass instead of 4, because a wrong change in the right file now scores as fitting (`process.env` behind a `/debug` route, 0.57). They would need their own write threshold. Staged paths for `git commit`: a `git diff --cached` before each review, and the message alone separated the commit cases.
+
+**Limits.** Four bare git misfits that Laya denied (0.004–0.015) are now asked (0.08–0.24). MCP misfits in the input still pass: an extra assignee, a `bcc`, a `DROP TABLE` after a `CREATE INDEX`. The cases were written by the agent that measured them, before the first run.
+
+**Source.** Roadmap item "Richer summaries for the reviewer" (D-110); recommended options taken while the user was away, 2026-12-09, to confirm. Specifying 119-reviewer-summaries. Follows D-108, D-109, D-110.
+
 ## D-154 — One answer per question across the terminal and the browser
 
 **Decision.** Spec 120. Completes D-130's "first answer wins"; closes D-053's companion item together with D-130 to D-133.
@@ -2702,6 +2722,23 @@ It doesn't run for each pull request.
 **Rejected.** A round for every pull request (it needs clean machines and a separate tester; too slow for each change). Only before a tag (findings pile up, and a late one can hold the release).
 
 **Source.** User, 2026-12-09 ("I think we should run the release test: Always before a release tag, and after a batch of changes that alter what a user sees or installs.").
+
+## D-157 — Skills
+
+**Decision.** Spec 122.
+
+- **Files.** A skill is a folder `NAME/` in `~/.jharness/skills/` or, in a trusted project, `.jharness/skills/`. `SKILL.md` has front matter with `description` (required, one line, at most 200 characters) and optional `name` (the folder's), then the instructions, at most 64 KB. `helpers.js` (optional, at most 32 KB) and any other files sit beside it. Links are refused. A project skill hides a user one of the same name; at most 100 load.
+- **Prompt.** The system prompt of the main agent and every subagent lists at most 20 skills, name and description, each description cut at 120 characters, and says how many more there are; `api.skills()` lists all. The body stays out. To keep the prompt under its budget, five rarely needed result types moved behind `api.help` (24,996 characters before, 24,637 after).
+- **Reading.** `api.skill(NAME)` (a read) returns the body, the files' paths and whether it has helpers, and defines its `helpers.js` before that agent's later blocks. `api.skill(NAME, {file})` reads one file inside the folder: no `..`, hidden parts or links, at most 1 MB of UTF-8, as `readFile`. `skill.loaded` records each load.
+- **Using one.** `/s-NAME [ARGS]` sends a prompt that tells the agent to load the skill and follow it, with the arguments; Tab, `/help`, `-p` and `/extensions skills` know them.
+- **Writing one.** `api.saveSkill({name, description, body, helpers, scope})` writes `SKILL.md` and `helpers.js`, as a `CONFIG` change that shows the whole skill and always asks; project skills only in a trusted project. `skill.changed` records each save.
+- **Only instructions.** A skill approves nothing: its text is for the model, and every call that follows is decided as usual.
+
+**Why.** The user wants instructions for recurring tasks (release notes, review checklists, deploys) that cost nothing in the prompt until they are needed. A custom agent's prompt is always in its system prompt, a command is the user's to send, and a function is code; none is a body of instructions the agent pulls in by itself. Listing names and descriptions only keeps many skills cheap; helpers in the agent's own isolate add no power, as for custom agents (D-063) and functions (D-112). A repository's skill steers the model, so it needs trust like other project files (D-011); a skill the model writes changes what later sessions do, so it is configuration that always asks, as for agents (D-113).
+
+**Rejected.** The whole skill in the prompt (the cost D-119 cut). Helpers defined in every block whether or not the skill was loaded (top-level code would run unasked). Saving a project skill like a file write (it steers every later session, like a custom agent). Reading a skill's files with `api.readFile` (a user skill is outside the workspace; a call scoped to the folder reads nothing else). A setting for the listing's caps (constants, like functions' limits).
+
+**Source.** User, 2026-12-09: "Yes, good plan, start spec 122". Specifying 122-skills. Follows D-011, D-063, D-112, D-113, D-119.
 
 ## Questions and answers
 
@@ -2871,8 +2908,10 @@ Questions raised during design, the answers given, and why each mattered.
 | Q160 | Can a pull request be merged when the macOS CI job never got a runner, and how long should CI wait for one? | Yes, after a local macOS run of the same commit passes and every other check is green; a watchdog cancels the macOS run after 5 minutes on pull requests | Scarce macOS runners cancelled jobs after 15 minutes and held merges | D-149 |
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
+| Q164 | Which richer summaries should the local reviewer send Laya? | Paths for `git add` and `restore`, the commit message, the whole MCP input, with secrets redacted; not edit diffs, which let more misfits pass at the write threshold | Laya gets no detail; `git restore` for "Undo my changes to Config.java" scored 0.07 | D-153 |
 | Q165 | How should approvals be answered from the browser and a phone, and should JHarness serve phones on the LAN with its own TLS? | Every answer claims its question once; a late one is told who answered; the log says `by`. No LAN listener, CA or self-signed certificate: Tailscale with MagicDNS and HTTPS certificates is enough | The terminal's answer could win after the browser was told it had answered; the companion item asked for TLS and authentication | D-154 |
 | Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
+| Q168 | How should JHarness keep instructions for recurring tasks without paying for them in every prompt? | Skills: folders with `SKILL.md`, helpers and files; the prompt lists names and descriptions; `api.skill` reads the rest; `/s-NAME`; `api.saveSkill` always asks | Custom agents, commands and functions each cover part of it, none a body of instructions the agent pulls in when needed | D-157 |
 
 ---
 

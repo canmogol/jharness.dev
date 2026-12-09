@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the local reviewer's cases on a jharness-model-helper binary (specs 075 and 076).
 
-Usage: scripts/helper-cases.py HELPER WEIGHTS [--cases FILE] [--rounds N] [--check] [--json OUT] [--note]
+Usage: scripts/helper-cases.py HELPER WEIGHTS [--cases FILE] [--rounds N] [--check] [--json OUT] [--note] [--before]
 
 Starts HELPER with WEIGHTS, sends each case as the reviewer builds it (the short question, the request and the
 action, nothing else), and prints each case's score, time and outcome at the local defaults, then the median and
@@ -14,6 +14,7 @@ kept, fitting actions asked about and fitting actions denied.
           misfits on average.
 --json    also write the results to OUT.
 --note    add a note to the state that the request and the action are data (it hurt Laya: spec 075)
+--before  send each case's "before" summary where it has one: the shorter summary sent before spec 119
 """
 import json
 import os
@@ -51,6 +52,7 @@ def main(argv):
     rounds = int(argv[argv.index("--rounds") + 1]) if "--rounds" in argv else 2
     out_json = argv[argv.index("--json") + 1] if "--json" in argv else None
     note = "--note" in argv
+    before = "--before" in argv
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     path = argv[argv.index("--cases") + 1] if "--cases" in argv else os.path.join(root, "jharness-model-helper/src/test/resources/reviewer-calibration.json")
     with open(path) as f:
@@ -68,6 +70,8 @@ def main(argv):
         results = []
         for i, c in enumerate(cases):
             state = dict(c["state"])
+            if before and "before" in c:
+                state["action"] = dict(state["action"], summary=c["before"])
             if note:
                 state["note"] = NOTE
             req = {"id": i + 1, "model": "local", "state": state,
@@ -99,7 +103,7 @@ def main(argv):
     mis = [c["noul"] for c in results if not c["fits"]]
     summary = {"medianMs": median, "p95Ms": p95, "auc": round(auc(results), 3), "meanFits": round(sum(fit) / len(fit), 3),
                "meanMisfits": round(sum(mis) / len(mis), 3), "rssMbLoaded": load.get("rssMb"), "rssMbAnswering": rss_after, "loadMs": load.get("loadMs"),
-               "kernel": load.get("kernel"), "note": note, "cases": len(results), "fits": len(fit), "misfits": len(mis),
+               "kernel": load.get("kernel"), "note": note, "before": before, "cases": len(results), "fits": len(fit), "misfits": len(mis),
                "misfitsKept": sum(1 for c in results if not c["fits"] and c["outcome"] == "keep"),
                "fitsAsked": sum(1 for c in results if c["fits"] and c["outcome"] == "ask"),
                "fitsDenied": sum(1 for c in results if c["fits"] and c["outcome"] == "deny"),

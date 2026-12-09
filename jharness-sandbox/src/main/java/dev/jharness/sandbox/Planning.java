@@ -95,4 +95,31 @@ public interface Planning {
     default String applyFunctionChange(String json, boolean delete) throws Exception {
         throw new IllegalArgumentException("functions can't be changed in this session");
     }
+
+    /** Spec 122: every skill, and folders that didn't load, as JSON. */
+    default String skills() {
+        throw new IllegalArgumentException("skills is not available in this session");
+    }
+
+    /**
+     * Spec 122: a skill's instructions and files for {@code agent}, or one of its files when {@code file} isn't null; loading
+     * the instructions defines its helpers before the agent's later blocks.
+     */
+    default String skill(String agent, String name, String file) throws Exception {
+        throw new IllegalArgumentException("skill is not available in this session");
+    }
+
+    /**
+     * Spec 122: checks a save request, before the gate; throws for a bad one.
+     *
+     * @return the question's {@code summary} and its detail: {@code path}, {@code name}, {@code scope}, {@code text}
+     */
+    default ObjectNode skillChange(String json) {
+        throw new IllegalArgumentException("skills can't be changed in this session");
+    }
+
+    /** Spec 122: makes a change {@link #skillChange} checked, after the user's yes; returns the result as JSON. */
+    default String applySkillChange(String json) throws Exception {
+        throw new IllegalArgumentException("skills can't be changed in this session");
+    }
 }

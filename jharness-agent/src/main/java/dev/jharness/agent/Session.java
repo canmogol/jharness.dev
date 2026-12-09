@@ -83,6 +83,8 @@ public final class Session implements AutoCloseable {
     private volatile CommandRunner commands;
     /** Spec 079: the functions the model writes. */
     private FunctionLibrary functions;
+    /** Spec 122: the skills. */
+    private SkillLibrary skills;
     /** Spec 082: the session's read-only mounts. */
     private MountStore mounts;
     private SubagentRunner subagents;
@@ -316,12 +318,16 @@ public final class Session implements AutoCloseable {
         FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted());
         isolate.useFunctions(functions::sources);
         subagents.useFunctions(functions);
+        // Spec 122: skills; the prompt lists their names, api.skill loads one and its helpers.
+        SkillLibrary skills = new SkillLibrary(home, ws.root(), access.trusted(), bus, turns);
+        isolate.useSkillHelpers(() -> skills.helpers("main"));
+        subagents.useSkills(skills);
         RunResult ctx = isolate.run("api.readContext()", services);
         String contextJson = ctx.ok() ? ctx.value() : null;
         String projectMd = SystemPrompt.readMemory(ws.root().resolve("JHARNESS.md"));
         String userMd = SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md"));
         String toolsText = SystemPrompt.tools(builds.list()) + (mcp == null ? "" : SystemPrompt.mcp(dev.jharness.events.Json.write(mcp.list(null))));
-        String system = SystemPrompt.build(contextJson, projectMd, userMd, agent) + toolsText + functions.prompt();
+        String system = SystemPrompt.build(contextJson, projectMd, userMd, agent) + toolsText + functions.prompt() + skills.prompt();
         if (agent != null && agent.helpers() != null) {
             isolate.useHelpers(agent.helpers());
         }
@@ -413,6 +419,8 @@ public final class Session implements AutoCloseable {
         s.mounts = mountStore;
         plans.useFunctions(new FunctionStore(home, ws.root(), access.trusted(), functions, checker(settings, bus, turns, services), bus, turns));
         s.functions = functions;
+        plans.useSkills(skills, new SkillStore(home, ws.root(), access.trusted(), bus, turns));
+        s.skills = skills;
         s.proxy = proxy;
         s.sessionDir = sessionDir;
         return s;
@@ -630,6 +638,16 @@ public final class Session implements AutoCloseable {
         return mounts;
     }
 
+    /** Spec 122: the skills, for {@code /s-NAME}, Tab and {@code /extensions skills}; null before the session opened. */
+    public SkillLibrary skills() {
+        return skills;
+    }
+
+    /** Spec 122: the project's skills, for the trust question. */
+    public static List<String> projectSkills(Path workspace) {
+        return SkillLibrary.projectSkills(workspace);
+    }
+
     /** Spec 079: the saved functions, for {@code /extensions functions}. */
     public FunctionLibrary functions() {
         return functions;
@@ -675,6 +693,9 @@ public final class Session implements AutoCloseable {
     public int clear() {
         int n = loop.clear();
         plans.clearTodos("main");
+        if (skills != null) {
+            skills.forget("main");
+        }
         return n;
     }
 
@@ -736,7 +757,7 @@ public final class Session implements AutoCloseable {
     public record Extensions(List<List<String>> rows, List<String> errors) {}
 
     /**
-     * Spec 081: the rows of {@code /extensions KIND}: agents, commands, functions, hooks or mcp. Agents have four columns
+     * Spec 081: the rows of {@code /extensions KIND}: agents, commands, functions, skills (spec 122), hooks or mcp. Agents have four columns
      * (name, description, model, where; spec 088), the others three.
      */
     public Extensions extensions(String kind) {
@@ -773,6 +794,12 @@ public final class Session implements AutoCloseable {
                 if (functions != null) {
                     functions.functions().values().forEach(f -> rows.add(List.of(f.call(), f.description(), f.shown())));
                     functions.errors().forEach((f, e) -> errors.add(f + ": " + e));
+                }
+            }
+            case "skills" -> {
+                if (skills != null) {
+                    skills.skills().values().forEach(k -> rows.add(List.of("/s-" + k.name(), k.description(), k.shown())));
+                    skills.errors().forEach((f, e) -> errors.add(f + ": " + e));
                 }
             }
             case "hooks" -> {
@@ -817,6 +844,11 @@ public final class Session implements AutoCloseable {
             case "functions" -> {
                 if (functions != null) {
                     out.addAll(functions.functions().keySet());
+                }
+            }
+            case "skills" -> {
+                if (skills != null) {
+                    out.addAll(skills.skills().keySet());
                 }
             }
             case "hooks" -> hooks.hooks().forEach(h -> out.add(h.name()));
@@ -875,6 +907,20 @@ public final class Session implements AutoCloseable {
                             (f.source().equals("user") ? "~/.jharness/agents/" : ".jharness/agents/") + f.name() + "/", files, List.of());
                 }
                 return null;
+            }
+            case "skills" -> {
+                var k = skills == null ? null : skills.skills().get(name.startsWith("/s-") ? name.substring(3) : name.startsWith("s-") ? name.substring(2) : name);
+                if (k == null) {
+                    return null;
+                }
+                List<ExtensionFile> files = new java.util.ArrayList<>();
+                for (String[] x : new String[][] {{"SKILL.md", "markdown"}, {"helpers.js", "js"}}) {
+                    java.nio.file.Path p = k.dir().resolve(x[0]);
+                    if (java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        files.add(new ExtensionFile(x[0], x[1], readQuietly(p)));
+                    }
+                }
+                return new ExtensionDetail("/s-" + k.name(), k.description(), k.shown(), files, List.of());
             }
             case "hooks" -> {
                 for (HookRunner.Hook h : hooks.hooks()) {

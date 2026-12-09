@@ -361,6 +361,53 @@ final class PlanState implements Planning {
         return functionStore().apply(functionStore().check(json, delete));
     }
 
+    /** Spec 122: the session's skills; null until the session sets them. */
+    private volatile SkillLibrary skillLibrary;
+    private volatile SkillStore skillStore;
+
+    void useSkills(SkillLibrary l, SkillStore s) {
+        skillLibrary = l;
+        skillStore = s;
+    }
+
+    private SkillLibrary skillLibrary() {
+        SkillLibrary l = skillLibrary;
+        if (l == null) {
+            throw new IllegalArgumentException("skills are not available in this session");
+        }
+        return l;
+    }
+
+    private SkillStore skillStore() {
+        SkillStore s = skillStore;
+        if (s == null) {
+            throw new IllegalArgumentException("skills can't be changed in this session");
+        }
+        return s;
+    }
+
+    @Override
+    public String skills() {
+        return skillLibrary().list();
+    }
+
+    @Override
+    public String skill(String agent, String name, String file) throws Exception {
+        return skillLibrary().load(agent, name, file);
+    }
+
+    @Override
+    public com.fasterxml.jackson.databind.node.ObjectNode skillChange(String json) {
+        SkillStore.Change c = skillStore().check(json);
+        return c.detail().put("summary", c.summary());
+    }
+
+    @Override
+    public String applySkillChange(String json) throws Exception {
+        // Checked again: the files may have changed while the user read the question.
+        return skillStore().apply(skillStore().check(json));
+    }
+
     /** Spec 086: the guide the system prompt no longer carries. */
     @Override
     public String guide() {

@@ -111,6 +111,10 @@ public final class AgentIsolate implements AutoCloseable {
                 functions: () => call('functions', []),
                 saveFunction: (q) => call('saveFunction', [s(q)]),
                 deleteFunction: (q) => call('deleteFunction', [s(typeof q === 'string' ? {name: q} : q)]),
+                skills: () => call('skills', []),
+                skill: (name, opts) => obj(name) ? call('skill', [t(only(alone('skill', name, [opts]), ['name', 'file']).name), name.file === undefined ? undefined : s({file: name.file})])
+                    : call('skill', [t(name), s(opts)]),
+                saveSkill: (q) => call('saveSkill', [s(q)]),
                 http: (q) => call('http', [s(typeof q === 'string' ? {url: q} : q)]),
                 fetch: (q) => call('fetch', [s(typeof q === 'string' ? {url: q} : q)]),
                 emit: (e) => call('emit', [s(e)]),
@@ -198,6 +202,8 @@ public final class AgentIsolate implements AutoCloseable {
     private volatile String helpers;
     /** Spec 079: the saved functions, read at the start of every block. */
     private volatile Supplier<java.util.List<FunctionSource>> functions = java.util.List::of;
+    /** Spec 122: the helpers of the skills this agent loaded, by skill name; read at the start of every block. */
+    private volatile Supplier<java.util.List<FunctionSource>> skillHelpers = java.util.List::of;
 
     AgentIsolate(String agent, SandboxSettings.Profile profile, EventBus bus, Supplier<Origin> origin, Engine engine,
             boolean memoryProtection) {
@@ -222,6 +228,11 @@ public final class AgentIsolate implements AutoCloseable {
     /** Spec 079: the functions every later block has as {@code fn}; read again at the start of each block. */
     public void useFunctions(Supplier<java.util.List<FunctionSource>> source) {
         this.functions = source == null ? java.util.List::of : source;
+    }
+
+    /** Spec 122: the helpers.js of each skill the agent loaded, defined after the agent's own helpers in every later block. */
+    public void useSkillHelpers(Supplier<java.util.List<FunctionSource>> source) {
+        this.skillHelpers = source == null ? java.util.List::of : source;
     }
 
     public boolean memoryProtection() {
@@ -353,6 +364,7 @@ public final class AgentIsolate implements AutoCloseable {
                     return new RunResult(r.status(), null, "in the agent's helpers.js: " + r.error(), 0, r.limit(), r.output(), r.durationMs());
                 }
             }
+            skillHelpers(ctx, out);
             Value v = ctx.eval(Source.newBuilder("js", js, SOURCE_NAME).buildLiteral());
             Value t = text.execute(v);
             return new RunResult("ok", t.isNull() ? null : t.asString(), null, 0, null, out.text(), ms(t0));
@@ -364,6 +376,30 @@ public final class AgentIsolate implements AutoCloseable {
                 ctx.close(true);
             } catch (RuntimeException ignored) {
                 // Already closed by the watchdog.
+            }
+        }
+    }
+
+    /**
+     * Spec 122: each loaded skill's helpers, as a source of its own. One that fails says so in the block's output and the
+     * block still runs; running out of a limit still ends the block.
+     */
+    private void skillHelpers(Context ctx, Capture out) {
+        java.util.List<FunctionSource> list;
+        try {
+            list = skillHelpers.get();
+        } catch (RuntimeException e) {
+            return;
+        }
+        for (FunctionSource h : list) {
+            try {
+                ctx.eval(Source.newBuilder("js", h.code(), "skills/" + h.name() + "/helpers.js").buildLiteral());
+            } catch (PolyglotException e) {
+                if (e.isResourceExhausted() || e.isCancelled() || e.isInternalError() || e.isExit()) {
+                    throw e;
+                }
+                byte[] note = ("[the skill " + h.name() + "'s helpers.js failed: " + e.getMessage() + "]\n").getBytes(StandardCharsets.UTF_8);
+                out.write(note, 0, note.length);
             }
         }
     }
