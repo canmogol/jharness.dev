@@ -42,7 +42,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 
 - [x] The CLI tests pass
 - [x] Native binary on Linux: a `jharness-terminal` thread, `tui-tmux-check.py` passes
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
