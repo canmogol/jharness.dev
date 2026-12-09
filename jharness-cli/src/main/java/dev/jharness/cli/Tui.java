@@ -143,6 +143,10 @@ final class Tui {
 
     final Terminal terminal;
     final LineReader reader;
+    /** The lock JLine draws under ({@link TuiReader#outputLock()}); every write to the terminal takes it. */
+    final java.util.concurrent.locks.Lock output;
+    /** The terminal's writer under {@link #output}, for fixed sequences that don't go above the prompt. */
+    final PrintWriter direct;
     /**
      * Everything printed goes through {@code out}, which escapes control characters (spec 022). Only
      * {@link Styler} output, which escapes its own input, and fixed key-mode sequences use {@code raw}.
@@ -215,7 +219,9 @@ final class Tui {
         r.beforeResize = screen::keepRoomForStatus;
         this.reader = r;
         this.live = !terminal.getType().startsWith("dumb");
-        this.above = new AboveWriter(terminal.writer(), reader);
+        this.output = r.outputLock();
+        this.direct = new PrintWriter(new LockedWriter(terminal.writer(), output), false);
+        this.above = new AboveWriter(new LockedWriter(terminal.writer(), output), reader);
         this.raw = new PrintWriter(above, false);
         this.out = new PrintWriter(new TerminalSafe.SafeWriter(raw), false);
         this.styler = Styler.forTerminal(terminal, env);
@@ -887,6 +893,16 @@ final class Tui {
         return styler.dim("─".repeat(Math.max(1, terminal.getColumns() - 1)));
     }
 
+    /** Runs {@code write}, which writes to the terminal directly, under {@link #output}. */
+    void toTerminal(Runnable write) {
+        output.lock();
+        try {
+            write.run();
+        } finally {
+            output.unlock();
+        }
+    }
+
     /** For tests (spec 084): runs just before the prompt starts reading, to hold a read back as a slow machine would. */
     volatile Runnable beforeRead;
 
@@ -901,7 +917,6 @@ final class Tui {
             // The terminal is gone; readLine says so.
         }
         // The key mode goes straight to the terminal, never into a line above the prompt.
-        PrintWriter direct = terminal.writer();
         if (keys) {
             direct.print(MODIFY_KEYS_ON);
             direct.flush();

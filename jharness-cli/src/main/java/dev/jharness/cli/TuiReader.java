@@ -24,18 +24,34 @@ final class TuiReader extends LineReaderImpl {
 
     @Override
     protected synchronized void handleSignal(Terminal.Signal signal) {
-        Runnable r = beforeResize;
-        if (signal == Terminal.Signal.WINCH && r != null) {
-            r.run();
+        // The hook and the clearing write to the terminal, so they take the lock JLine draws under (see outputLock).
+        lock.lock();
+        try {
+            Runnable r = beforeResize;
+            if (signal == Terminal.Signal.WINCH && r != null) {
+                r.run();
+            }
+            java.util.function.Supplier<String> p = promptOnResize;
+            if (signal == Terminal.Signal.WINCH && p != null && isReading()) {
+                setPrompt(p.get());
+            }
+            if (signal == Terminal.Signal.WINCH && isReading() && gridChanged() && statusShown()) {
+                clearBelowPrompt();
+            }
+            super.handleSignal(signal);
+        } finally {
+            lock.unlock();
         }
-        java.util.function.Supplier<String> p = promptOnResize;
-        if (signal == Terminal.Signal.WINCH && p != null && isReading()) {
-            setPrompt(p.get());
-        }
-        if (signal == Terminal.Signal.WINCH && isReading() && gridChanged() && statusShown()) {
-            clearBelowPrompt();
-        }
-        super.handleSignal(signal);
+    }
+
+    /**
+     * The lock JLine holds while it draws, which every other write to the terminal takes too. JLine's display writes its
+     * bytes straight into the terminal's output buffer, past the terminal's writer and its lock, and that buffer isn't
+     * thread-safe: a flush from another thread while a draw waited on a slow terminal (a small pty buffer, as on macOS)
+     * sent the buffer a second time, so the prompt showed twice, the second copy after the first one's {@code > }.
+     */
+    java.util.concurrent.locks.Lock outputLock() {
+        return lock;
     }
 
     private boolean gridChanged() {
@@ -72,10 +88,9 @@ final class TuiReader extends LineReaderImpl {
 
     /**
      * Draws the status area while the prompt doesn't read, and keeps a prompt from starting meanwhile; false, drawing
-     * nothing, when it reads, so the caller draws through a widget. A waiting line that came between two reads used to be
-     * drawn while the next prompt started: the status area's saved cursor put back over JLine's carriage return drew the
-     * prompt a second time after the first one's {@code > }, and JLine, seeing a new status size, took it for a scroll. Under
-     * JLine's lock the two can't overlap, and the size drawn is the one the next prompt starts from.
+     * nothing, when it reads, so the caller draws through a widget. The size drawn is the one the next prompt starts from:
+     * otherwise JLine takes rows that came between two reads (the waiting line, as a turn starts) for a scroll, returns to
+     * the line's start and draws the whole prompt again, leaving a copy of its thin line.
      */
     boolean whenNotReading(Runnable draw) {
         lock.lock();

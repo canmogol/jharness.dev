@@ -42,10 +42,9 @@ class TuiReaderTest {
     }
 
     /**
-     * Spec 121 review (the waiting line on macOS): rows drawn between two reads go through {@link TuiReader#whenNotReading},
-     * so the next prompt starts from their size. Drawn past it, JLine takes the new size for a scroll at the prompt's first
-     * draw: a carriage return and a whole new display, which, with the status area's saved cursor put back meanwhile, drew
-     * the two-line prompt a second time after the first one's {@code > }.
+     * Spec 121 review: rows drawn between two reads go through {@link TuiReader#whenNotReading}, so the next prompt starts
+     * from their size. Drawn past it, JLine takes the new size for a scroll at the prompt's first draw: a carriage return
+     * and a whole new display, which leaves a copy of the two-line prompt's thin line.
      */
     @Test
     void rowsDrawnBetweenReadsAreThePromptsStartingPoint() throws Exception {

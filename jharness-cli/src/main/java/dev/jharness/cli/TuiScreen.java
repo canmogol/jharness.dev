@@ -1,7 +1,6 @@
 package dev.jharness.cli;
 
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.util.List;
 import org.jline.terminal.Attributes;
 import org.jline.terminal.Terminal;
@@ -28,8 +27,12 @@ final class TuiScreen {
             return;
         }
         tui.out.flush();
-        if (tui.terminal.puts(org.jline.utils.InfoCmp.Capability.clear_screen)) {
+        boolean[] cleared = {false};
+        tui.toTerminal(() -> {
+            cleared[0] = tui.terminal.puts(org.jline.utils.InfoCmp.Capability.clear_screen);
             tui.terminal.flush();
+        });
+        if (cleared[0]) {
             StatusLine sl = statusLine;
             if (sl != null) {
                 sl.refreshNow();
@@ -85,7 +88,7 @@ final class TuiScreen {
             keepRoomForStatus();
             synchronized (tui) {
                 if (status != null) {
-                    status.resize(tui.terminal.getSize());
+                    tui.toTerminal(() -> status.resize(tui.terminal.getSize()));
                 }
             }
             StatusLine l = statusLine;
@@ -137,9 +140,8 @@ final class TuiScreen {
         if (status == null) {
             return;
         }
-        PrintWriter w = tui.terminal.writer();
-        w.print("\u001b7\u001b[r\u001b8");
-        w.flush();
+        tui.direct.print("\u001b7\u001b[r\u001b8");
+        tui.direct.flush();
     }
 
     /**
@@ -172,10 +174,9 @@ final class TuiScreen {
             int target = rows - 3;
             int down = target - row;
             if (down > 0) {
-                PrintWriter w = tui.terminal.writer();
                 // The banner ended its line, so the cursor is at the start of one.
-                w.print("\n".repeat(down));
-                w.flush();
+                tui.direct.print("\n".repeat(down));
+                tui.direct.flush();
             }
         } catch (RuntimeException | IOException e) {
             // A terminal that can't say where the cursor is keeps the prompt where it is.
@@ -195,9 +196,8 @@ final class TuiScreen {
      * @return the 0-based row, or -1 without an answer
      */
     private int cursorRow(StringBuilder typed) throws IOException {
-        PrintWriter w = tui.terminal.writer();
-        w.print("\u001b[6n");
-        w.flush();
+        tui.direct.print("\u001b[6n");
+        tui.direct.flush();
         var in = tui.terminal.reader();
         long end = System.nanoTime() + 200_000_000L;
         StringBuilder seq = new StringBuilder();
@@ -314,8 +314,8 @@ final class TuiScreen {
                 try {
                     tui.reader.callWidget("jharness-status");
                 } catch (IllegalStateException e) {
-                    // ... and ended again.
-                    draw.run();
+                    // ... and ended again: drawn now, under the lock.
+                    r.whenNotReading(draw);
                 }
             }
         }
@@ -381,10 +381,13 @@ final class TuiScreen {
         synchronized (tui) {
             if (status != null) {
                 // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
-                status.update(java.util.Collections.emptyList());
-                status.close();
+                Status s = status;
+                tui.toTerminal(() -> {
+                    s.update(java.util.Collections.emptyList());
+                    s.close();
+                    tui.terminal.flush();
+                });
                 status = null;
-                tui.terminal.flush();
             }
         }
     }

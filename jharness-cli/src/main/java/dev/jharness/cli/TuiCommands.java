@@ -1,7 +1,6 @@
 package dev.jharness.cli;
 
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -535,9 +534,8 @@ final class TuiCommands {
             return;
         }
         tui.out.flush();
-        PrintWriter w = tui.terminal.writer();
-        w.print("\u001b]52;c;" + java.util.Base64.getEncoder().encodeToString(bytes) + "\u0007");
-        w.flush();
+        tui.direct.print("\u001b]52;c;" + java.util.Base64.getEncoder().encodeToString(bytes) + "\u0007");
+        tui.direct.flush();
         long lines = text.isEmpty() ? 0 : text.chars().filter(c -> c == '\n').count() + (text.endsWith("\n") ? 0 : 1);
         tui.raw.println(tui.styler.dim("▸ copied " + what + " (" + lines + (lines == 1 ? " line)" : " lines)")));
         tui.out.flush();
