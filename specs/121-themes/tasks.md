@@ -22,7 +22,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T009 User guide, README and the agent's guide, manual checks, D-155, Q166, roadmap (AC-11)
 
 ## Group 5 — Check
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Traceability
 
