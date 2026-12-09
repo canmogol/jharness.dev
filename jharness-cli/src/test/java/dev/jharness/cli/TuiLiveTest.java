@@ -109,6 +109,24 @@ class TuiLiveTest {
         assertTrue(sc.contains("Second and third done."), sc);
     }
 
+    /**
+     * Spec 123 (release test F-06): a message queued during a turn doesn't stay in the middle of that turn's output as if
+     * sent; only the dim "queued" line shows there. When the turn ends, the message shows ("> second"), with the thin
+     * line under it before its reply (D-146).
+     */
+    @Test
+    void aQueuedMessageShowsWhenItGoes() throws Exception {
+        live("first\r", running(), "second\r", shows("▸ queued: second"), shows("Second done."), settled(), "/exit\r");
+        try (Session s = open("queue-shown", "{}", SLOW, "First done.", "Second done.")) {
+            tui[0].run(s);
+        }
+        String shown = screen().replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>]|\\(.)", "");
+        int first = shown.indexOf("First done.");
+        int echo = shown.lastIndexOf("> second");
+        int reply = shown.indexOf("Second done.");
+        assertTrue(first > 0 && echo > first && reply > echo, "the queued message shows after the first reply, before its own: " + shown);
+    }
+
     /** AC-03: Esc on the prompt stops the turn, and a queued message goes next. */
     @Test
     void escStopsTheTurnAndTheQueueGoesNext() throws Exception {
@@ -157,6 +175,25 @@ class TuiLiveTest {
     }
 
     /**
+     * Spec 123 (release test F-02): while the main agent's question waits for the user, the waiting line doesn't show
+     * or count; it comes back once the question is answered and the code goes on.
+     */
+    @Test
+    void theWaitingLineHidesWhileAQuestionWaits() throws Exception {
+        boolean[] shownWhileAsked = {true};
+        BooleanSupplier look = () -> {
+            WaitingLine w = tui[0].screen.waiting;
+            shownWhileAsked[0] = w == null || w.active();
+            return true;
+        };
+        live("write it\r", shows("[y] once"), Keys.pause(600), look, "y\r", shows("Written."), settled(), "/exit\r");
+        try (Session s = open("asked", "{}", "```js\napi.writeFile('a.txt', 'new')\n```", "Written.")) {
+            tui[0].run(s);
+        }
+        assertFalse(shownWhileAsked[0], "the waiting line was on while the question waited: " + screen());
+    }
+
+    /**
      * Spec 084: a prompt that starts reading late, as on a slow or busy machine, is still woken for the main agent's
      * question. Before, the question tried for 500 ms and then waited for the user's next Enter.
      */
@@ -196,6 +233,35 @@ class TuiLiveTest {
         }
         assertFalse(Files.exists(ws.resolve("a.txt")));
         assertFalse(tui[0].historyLines().contains("n"), tui[0].historyLines().toString());
+    }
+
+    /**
+     * Spec 123 (release test F-01): a taller window keeps the conversation. Terminals such as tmux bring scrolled-off
+     * lines back into view when the window grows, which moves the old status line down with them; JLine's status
+     * resize cleared the rows from the old status line's row down, which now held the last lines of the reply. Only the
+     * new status row may be cleared by row number; what is below the prompt is erased from the cursor.
+     */
+    @Test
+    void aTallerWindowClearsNoRowAboveTheNewStatusArea() throws Exception {
+        int[] mark = {-1};
+        BooleanSupplier grow = () -> {
+            mark[0] = screen.size();
+            tui[0].terminal.setSize(org.jline.terminal.Size.of(200, 60));
+            tui[0].terminal.raise(Terminal.Signal.WINCH);
+            return true;
+        };
+        live("hello\r", shows("Hi there."), settled(), grow, Keys.pause(500), "/exit\r");
+        try (Session s = open("grow", "{}", "Hi there.")) {
+            tui[0].run(s);
+        }
+        assertTrue(mark[0] > 0, "the window grew");
+        String after = screen();
+        String resized = new String(screen.toByteArray(), mark[0], screen.size() - mark[0], StandardCharsets.UTF_8);
+        var m = java.util.regex.Pattern.compile("\u001b\\[(\\d+);1H\u001b\\[K").matcher(resized);
+        while (m.find()) {
+            assertTrue(Integer.parseInt(m.group(1)) >= 60, "a row above the new status line was cleared: row " + m.group(1) + " in " + resized);
+        }
+        assertTrue(after.contains("Hi there."), after);
     }
 
     /** AC-05: commands that change the conversation wait; others work; /exit stops the turn and quits. */

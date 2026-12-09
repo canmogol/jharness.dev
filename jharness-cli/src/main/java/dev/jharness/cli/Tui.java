@@ -113,6 +113,48 @@ final class Tui {
         return String.join("\n", out);
     }
 
+    /**
+     * Spec 123 (release test F-07): prose wrapped at word boundaries to fit {@code columns}, as {@link #wrapHelp} does for
+     * {@code /help}: the trust question, start-up errors, notices and step errors. A continuation keeps its line's indent.
+     * A word wider than the window, such as a long path, stays whole: the terminal wraps it, and copying it still gives
+     * one path. Zero or fewer columns (a dumb terminal) leave the text as it is.
+     */
+    static String wrapText(String text, int columns) {
+        if (columns <= 0) {
+            return text;
+        }
+        int width = columns - 1;
+        List<String> out = new java.util.ArrayList<>();
+        for (String line : text.split("\n", -1)) {
+            if (line.length() <= width) {
+                out.add(line);
+                continue;
+            }
+            String indent = line.substring(0, line.length() - line.stripLeading().length());
+            StringBuilder cur = new StringBuilder(indent);
+            boolean fresh = true;
+            for (String word : line.strip().split(" +")) {
+                if (!fresh && cur.length() + 1 + word.length() > width) {
+                    out.add(cur.toString());
+                    cur = new StringBuilder(indent);
+                    fresh = true;
+                }
+                if (!fresh) {
+                    cur.append(' ');
+                }
+                cur.append(word);
+                fresh = false;
+            }
+            out.add(cur.toString());
+        }
+        return String.join("\n", out);
+    }
+
+    /** {@link #wrapText} for this terminal's width. */
+    String wrap(String text) {
+        return wrapText(text, terminal.getColumns());
+    }
+
     /** {@link #HELP} for this terminal's width. */
     String help() {
         return wrapHelp(HELP, terminal.getColumns());
@@ -366,6 +408,13 @@ final class Tui {
             }
         };
         Completion.mainHeld = prompter()::holding;
+        // Spec 123 (F-02): the waiting line hides while the terminal asks the user a question.
+        prompter().onAsking = asking -> {
+            WaitingLine w = screen.waiting;
+            if (w != null) {
+                w.asking(asking);
+            }
+        };
         // Spec 097: the browser answered the question the terminal asks now; its read ends and takes that answer.
         reader.getWidgets().put("jharness-web-answer", () -> {
             Thread t = router.webAnswerThread;
@@ -457,11 +506,13 @@ final class Tui {
                 delivering = false;
                 Thread.interrupted();
             }
+            // Spec 123 (F-06): a message for the queue left the screen; it shows again when it goes.
+            boolean erased = reader instanceof TuiReader tr && tr.takeErased();
             String t = line.strip();
             if (t.isEmpty()) {
                 continue;
             }
-            if (live) {
+            if (live && !erased) {
                 // Spec 112: a rule under the sent line, once something answers it.
                 above.ruleBeforeNext(rule());
             }
@@ -474,7 +525,7 @@ final class Tui {
                 }
                 continue;
             }
-            send(session, t);
+            send(session, t, erased);
         }
     }
 
@@ -483,6 +534,14 @@ final class Tui {
      * in the queue while a turn runs (spec 055 AC-02); otherwise the turn runs here.
      */
     void send(Session session, String t) {
+        send(session, t, false);
+    }
+
+    /**
+     * @param erased whether the prompt took the message off the screen when it was sent (spec 123): a queued message
+     *     shows again when it goes, and one that goes at once (the turn ended meanwhile) shows now
+     */
+    private void send(Session session, String t, boolean erased) {
         if (talking != null) {
             ended(talk.talkTurn(session, t));
             return;
@@ -499,9 +558,15 @@ final class Tui {
             }
             if (busy) {
                 queued.add(t);
+                if (erased) {
+                    typedQueued.add(t);
+                }
                 raw.println(styler.dim(TerminalSafe.escape("▸ queued: " + cut(t, 80) + " (it goes to the main agent when this turn ends; Esc stops the turn)")));
                 out.flush();
                 return;
+            }
+            if (erased) {
+                showSent(List.of(t));
             }
             autoRun = 0;
             autoCapped = false;
@@ -515,6 +580,32 @@ final class Tui {
     volatile boolean busy;
     /** Messages sent during the running turn, in order; they go next, as one message. */
     final List<String> queued = new java.util.ArrayList<>();
+    /** Spec 123 (F-06): the queued messages typed at the prompt, which left the screen when sent; the same objects. */
+    private final java.util.Set<String> typedQueued = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /**
+     * Spec 123 (F-06): queued messages typed at the prompt, as they go: each as it was typed, {@code > } and the text, with
+     * the thin line under them before the reply (D-146), as a message sent at once shows.
+     */
+    private void showSent(List<String> messages) {
+        if (messages.isEmpty()) {
+            return;
+        }
+        for (String m : messages) {
+            out.println("> " + m.replace("\n", "\n  "));
+        }
+        out.flush();
+        if (live) {
+            above.ruleBeforeNext(rule());
+        }
+    }
+
+    /** Under {@link #turns}: the queued messages that are about to go and were typed at the prompt, in order. */
+    private List<String> takeTyped() {
+        List<String> typed = queued.stream().filter(typedQueued::contains).toList();
+        typedQueued.clear();
+        return typed;
+    }
     /** Set when the session ends: no turn starts any more. */
     boolean stopping;
     private Thread worker;
@@ -563,7 +654,9 @@ final class Tui {
             synchronized (turns) {
                 if (!stopping && !queued.isEmpty()) {
                     next = String.join("\n\n", queued);
+                    List<String> typed = takeTyped();
                     queued.clear();
+                    showSent(typed);
                 } else {
                     finishWork();
                     return;
@@ -589,7 +682,9 @@ final class Tui {
                 synchronized (turns) {
                     if (!stopping && !queued.isEmpty()) {
                         text = String.join("\n\n", queued);
+                        List<String> typed = takeTyped();
                         queued.clear();
+                        showSent(typed);
                         autoRun = 0;
                         autoCapped = false;
                         continue;
@@ -895,6 +990,9 @@ final class Tui {
         try {
             if (tr != null && live) {
                 tr.promptOnResize = this::promptText;
+                // Spec 123 (F-06): a message sent while a main turn runs waits in the queue; it leaves the screen now and
+                // shows again when it goes. Commands and the other agents' chats keep their line.
+                tr.eraseSent = typed -> busy && talking == null && !typed.isBlank() && !typed.strip().startsWith("/");
             }
             Runnable before = beforeRead;
             if (before != null) {
@@ -906,6 +1004,7 @@ final class Tui {
         } finally {
             if (tr != null) {
                 tr.promptOnResize = null;
+                tr.eraseSent = null;
             }
             if (keys) {
                 direct.print(MODIFY_KEYS_OFF);

@@ -28,6 +28,11 @@
     return s.length > n ? s.slice(0, n) + "…" : s;
   }
 
+  // Spec 123 (release test F-10): "1 line", "2 lines".
+  function count(n, noun) {
+    return n + " " + noun + (n === 1 ? "" : "s");
+  }
+
   function box(ev) {
     if (!turnBox || ev.turn !== turnNo) {
       turnNo = ev.turn;
@@ -207,7 +212,7 @@
         break;
       case "loop.code":
         replies.delete(ev.agent);
-        step(ev, "step " + ev.step + ": running " + ev.lines + " lines");
+        step(ev, "step " + ev.step + ": running " + count(ev.lines, "line"));
         break;
       case "loop.result":
         step(ev, "step " + ev.step + ": " + ev.status + (ev.error ? " — " + cut(ev.error, 400) : ""), ev.status === "ok" ? "" : "bad");
@@ -232,7 +237,7 @@
         step(ev, "started" + (ev.background ? " in the background" : "") + ": " + cut(ev.task, 200));
         break;
       case "subagent.completed":
-        step(ev, ev.stopReason + " after " + ev.steps + " steps", ev.stopReason === "done" ? "" : "bad");
+        step(ev, ev.stopReason + " after " + count(ev.steps, "step"), ev.stopReason === "done" ? "" : "bad");
         break;
       case "context.compacted":
         step(ev, "context compacted: " + ev.tokensBefore + " → " + ev.tokensAfter + " tokens");
@@ -245,7 +250,7 @@
         break;
       case "turn.completed":
         replies.delete(ev.agent);
-        step(ev, "turn " + ev.turn + " " + ev.stopReason + " after " + ev.steps + " steps" + (ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
+        step(ev, "turn " + ev.turn + " " + ev.stopReason + " after " + count(ev.steps, "step") + (ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
         break;
       case "result":
         step(ev, "result: " + ev.stopReason + ", exit " + ev.exitCode, ev.exitCode === 0 ? "" : "bad");
@@ -380,7 +385,7 @@
         document.getElementById("agents").replaceChildren(...(st.agents.length ? [] : [none]), ...st.agents.map(a => {
           const row = el("div", "item");
           row.appendChild(el("span", "who", a.name));
-          row.appendChild(el("span", "", (a.customAgent !== "default" ? a.customAgent + " · " : "") + a.status + " · " + a.steps + " steps · " + a.task));
+          row.appendChild(el("span", "", (a.customAgent !== "default" ? a.customAgent + " · " : "") + a.status + " · " + count(a.steps, "step") + " · " + a.task));
           row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
           if (a.status === "running" || a.status === "waiting") row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
           return row;

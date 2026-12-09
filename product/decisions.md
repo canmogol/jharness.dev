@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ---
 
@@ -163,6 +163,7 @@ Last updated: 2026-12-08
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 | D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
+| D-158 | TUI fixes from release test round 2: a taller window resets the status area before its resize, so no conversation row is cleared; the waiting line hides while the terminal asks a question; a closed terminal at the end isn't a crash; INT is ignored while the prompt reads, so Ctrl-C ends one read, and a dropped line ends with `^C`; a queued message leaves the screen and shows, with its rule, when it goes; prose wraps at word boundaries | Accepted |
 
 ---
 
@@ -2683,6 +2684,26 @@ It doesn't run for each pull request.
 
 **Source.** User, 2026-12-09 ("I think we should run the release test: Always before a release tag, and after a batch of changes that alter what a user sees or installs.").
 
+## D-158 — TUI fixes from release test round 2
+
+**Decision.** Spec 123.
+
+| Finding | Fix |
+| --- | --- |
+| F-01 taller window | Before a taller window's status resize (while the prompt reads, and during a turn), the TUI resets the status area, the cursor saved around it, so `Status.resize` clears only its new rows; the old status rows, wherever the terminal moved them, are erased from the cursor down |
+| F-02 waiting line | The prompter says when the terminal starts and stops asking a question; the waiting line hides meanwhile, and a held question let go to the terminal doesn't bring it back. After the answer, a code run still going shows as `running code` from then |
+| F-04 closed terminal | Clearing the status area at the end skips an I/O error or a closed terminal; no crash report for it |
+| F-05 Ctrl-C | While the prompt reads, INT is ignored: JLine 4's system terminal raises it for Ctrl-C and also passes the character on, which the read binds to the same interrupt. A line Ctrl-C drops ends with ` ^C` |
+| F-06 queued message | A message sent while a main turn runs leaves the screen when sent; `▸ queued: …` shows. When the queue goes, `> text` shows for each typed message and the rule (D-146) goes out before the reply |
+| F-07 long lines | `Tui.wrapText` wraps the trust questions, interactive start-up errors, notices above the prompt and step errors at word boundaries for the window, one column short; a word wider than the window stays whole |
+| F-10 counts | `1 line`, `1 step`, in the TUI and the browser view |
+
+**Why.** Release test round 2 (`findings/v0.1.0-SNAPSHOT-2.md`). tmux, iTerm2 and Terminal bring scrolled-off lines back when a window grows, which moves the screen's content down; JLine's status resize then cleared rows by number from where the old status line had been, which now held the end of the reply. Questions published `question.wait_ended` (`asked`) just before the terminal asked them, which put the waiting line back. JLine's status area threw when the window closed under it. One Ctrl-C ended two reads about one time in three, depending on whether the signal or the character came first. A queued message's prompt line and rule went out at once, in the middle of the turn it waited for.
+
+**Rejected.** Asking the terminal for the cursor's row on a resize (the answer would reach the prompt as keys, D-151). Turning JLine's software signals off for the whole terminal (it would change Ctrl-Z and Ctrl-\ too; only the read's INT doubles Ctrl-C). Erasing a line Ctrl-C drops instead of marking it (the user may want what they typed; shells print `^C`). Hard-wrapping paths (copying from the terminal's own wrap keeps them whole). Hiding the status line's `working` count while a question waits (the turn still runs).
+
+**Source.** Release test round 2 findings F-01, F-02, F-04, F-05, F-06, F-07, F-10 (spec 104, D-156). Specifying 123-tui-release-fixes.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2852,6 +2873,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q161 | How should the browser view lay out its controls and status? | A collapsible menu on the left, a full-width message box with Send and Stop inside, and a header that follows the current model and the status items | The bottom bar was crowded, the header named a stale model, and the shortcut hint was wrong on a Mac | D-150 |
 | Q162 | How should the TUI handle `/help` lines and the prompt when the window narrows? | Wrap `/help` at word boundaries for the window; erase from the prompt's row down before JLine redraws on a resize | Release test findings F-08 and F-10 | D-151 |
 | Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
+| Q169 | How should the TUI fix release test round 2's terminal findings? | Reset the status area before a taller window's resize; hide the waiting line while the terminal asks; skip a closed terminal at the end; ignore INT while reading and mark a dropped line `^C`; show a queued message when it goes; wrap prose at word boundaries; count `1 line` | Findings F-01, F-02, F-04 to F-07, F-10 | D-158 |
 
 ---
 

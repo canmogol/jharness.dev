@@ -17,7 +17,8 @@ recorded reply that has Markdown, then:
      Shift+Tab cycles the mode through accept-edits and plan back to ask (spec 069);
   4. checks that the status line is on the last row and nothing else is;
   5. resizes the window and checks that the status line moved to the new last row, with one prompt and one thin line
-     above it (spec 117), and that /help keeps its words whole at the narrow width;
+     above it (spec 117), that the conversation's last lines are still on the screen or in the scrollback, a taller
+     window included (spec 123), and that /help keeps its words whole at the narrow width;
   6. sends Ctrl-D and checks that jharness exited 0.
 
 At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
@@ -111,6 +112,29 @@ def prompt_ok(height, fails, when):
         fails.append("%s: no thin line right above the prompt" % when)
     elif i > 1 and RULE.match(plain[i - 2].rstrip()):
         fails.append("%s: a second thin line above the prompt" % when)
+
+
+def conversation():
+    """The text above the prompt, from the scrollback and the screen, with wrapped lines joined: no prompt, thin line or status."""
+    lines = []
+    for r in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "t").split("\n"):
+        r = r.rstrip()
+        if r and not RULE.match(r) and not r.startswith(">") and not r.startswith("replay"):
+            lines.append(r)
+    return lines
+
+
+def kept_ok(before, fails, when):
+    """Spec 123 (F-01): the last lines of the conversation are still on the screen or in the scrollback, in order."""
+    after = conversation()
+    i = 0
+    for line in before[-8:]:
+        while i < len(after) and after[i] != line:
+            i += 1
+        if i == len(after):
+            fails.append("%s: a conversation line was lost: %r" % (when, line))
+            return
+        i += 1
 
 
 def help_ok(height, fails, when):
@@ -214,12 +238,15 @@ def check_size(args, w, h, tmp):
         status_row_ok(h, fails, "%dx%d" % (w, h))
         # A resize: wider and taller, then narrower and shorter, then only narrower (spec 117, F-10).
         small = (max(40, w - 20), max(12, h - 6))
-        for nw, nh in ((w + 20, h + 6), small, (small[0] - 10, small[1])):
+        # Spec 123 (F-01): a taller window, then one only taller, keep the conversation's last lines.
+        for nw, nh in ((w + 20, h + 6), (w + 20, h + 10), small, (small[0] - 10, small[1])):
+            before = conversation()
             tmux("resize-window", "-t", "t", "-x", str(nw), "-y", str(nh))
             time.sleep(0.8)
             save(args.out, "resized-%dx%d" % (nw, nh), w, h)
             status_row_ok(nh, fails, "resized to %dx%d" % (nw, nh))
             prompt_ok(nh, fails, "resized to %dx%d" % (nw, nh))
+            kept_ok(before, fails, "resized to %dx%d" % (nw, nh))
         # Spec 117 (F-08): /help at this width keeps its words whole.
         tmux("send-keys", "-t", "t", "/help", "Enter")
         time.sleep(1.0)

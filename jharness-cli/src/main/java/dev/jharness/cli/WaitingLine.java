@@ -5,8 +5,8 @@ import dev.jharness.events.Event;
 /**
  * Spec 110: the animated line that says what the agent on the prompt is waiting for, such as
  * {@code ⠹ sonnet is thinking · 14s · Esc stops}. It shows while a model request has no visible reply yet, while code
- * runs and while a build tool runs; it hides as soon as text streams, when a question waits for the user, and when the
- * turn ends. This class only follows events and renders; {@link TuiScreen} draws it and drives the frames.
+ * runs and while a build tool runs; it hides as soon as text streams, while a question waits for the user (held, or asked
+ * in the terminal: spec 123), and when the turn ends. This class only follows events and renders; {@link TuiScreen} draws it and drives the frames.
  */
 final class WaitingLine {
 
@@ -23,6 +23,8 @@ final class WaitingLine {
     private long since;
     private boolean inRun;
     private long runSince;
+    /** How many questions the terminal asks the user now (spec 123). */
+    private int asking;
     /** Tests set the clock. */
     java.util.function.LongSupplier clock = System::currentTimeMillis;
 
@@ -61,7 +63,9 @@ final class WaitingLine {
             }
             case "model.delta", "question.waiting" -> phase = null;
             case "question.wait_ended" -> {
-                if (inRun) {
+                // Spec 123 (F-02): a question let go to the terminal ("asked") is asked there next; asking(false) brings
+                // the line back once it was answered.
+                if (inRun && !e.body().path("outcome").asText("").equals("asked")) {
                     show("running code", now);
                 }
             }
@@ -92,6 +96,21 @@ final class WaitingLine {
         return !java.util.Objects.equals(before, phase);
     }
 
+    /**
+     * Spec 123 (release test F-02): the terminal asks the user a question now ({@code true}), or that question was answered
+     * ({@code false}). Meanwhile the user is the one waited for, so nothing shows; afterwards a code run still going shows
+     * again, counting from the answer.
+     */
+    synchronized void asking(boolean now) {
+        asking = Math.max(0, asking + (now ? 1 : -1));
+        if (asking > 0) {
+            phase = null;
+        } else if (inRun) {
+            phase = null;
+            show("running code", clock.getAsLong());
+        }
+    }
+
     private void show(String what, long now) {
         if (!what.equals(phase)) {
             since = now;
@@ -106,7 +125,7 @@ final class WaitingLine {
     }
 
     synchronized boolean active() {
-        return phase != null;
+        return phase != null && asking == 0;
     }
 
     /**
@@ -117,7 +136,7 @@ final class WaitingLine {
      * @param unicode whether the terminal shows the braille spinner; else {@code | / - \}
      */
     synchronized String render(String who, long frame, boolean unicode, int width) {
-        if (phase == null) {
+        if (phase == null || asking > 0) {
             return null;
         }
         String[] frames = unicode ? FRAMES : ASCII_FRAMES;

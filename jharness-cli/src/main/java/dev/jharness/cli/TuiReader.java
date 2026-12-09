@@ -15,11 +15,62 @@ final class TuiReader extends LineReaderImpl {
 
     volatile Runnable beforeResize;
 
+    /**
+     * Spec 123 (release test F-06): which sent lines leave the screen when Enter sends them: a message that will wait in
+     * the queue, which the TUI shows again when it goes. Null keeps every line.
+     */
+    volatile java.util.function.Predicate<String> eraseSent;
+    private volatile boolean erased;
+
+    /** Whether the last line sent was erased from the screen; asking clears it. */
+    boolean takeErased() {
+        boolean e = erased;
+        erased = false;
+        return e;
+    }
+
     /** Spec 067: the prompt to draw after a resize, whose line above the input follows the new width; null keeps it. */
     volatile java.util.function.Supplier<String> promptOnResize;
 
     TuiReader(Terminal terminal, String appName, Map<String, Object> variables) {
         super(terminal, appName, variables);
+        // Spec 123 (release test F-05): JLine 4 reads in raw mode with ISIG off, and for Ctrl-C its system terminal both
+        // raises INT, which the read takes as an interrupt, and passes the character on, which the read binds to the same
+        // interrupt. One key ended two reads: the typed line, then the next prompt, empty, which printed the quit hint. The
+        // read has just set its INT handler when this runs; ignoring INT leaves the character, so each Ctrl-C ends one
+        // read. The read puts the handler from before it back when it ends.
+        getWidgets().put(CALLBACK_INIT, () -> {
+            terminal.handle(Terminal.Signal.INT, Terminal.SignalHandler.SIG_IGN);
+            return true;
+        });
+    }
+
+    /**
+     * Spec 123 (release test F-05): a line Ctrl-C dropped ends with {@code ^C}, as in a shell, so it doesn't look like a
+     * message that was sent. Other reads end as JLine ends them.
+     */
+    @Override
+    protected void cleanup() {
+        java.util.function.Predicate<String> erase = eraseSent;
+        if (state == State.DONE && erase != null && !isSet(Option.ERASE_LINE_ON_FINISH) && erase.test(buf.toString())) {
+            // As ERASE_LINE_ON_FINISH does: the prompt drawn empty, which erases its rows; the line is still returned.
+            org.jline.reader.Buffer typed = buf.copy();
+            org.jline.utils.AttributedString shown = prompt;
+            buf.clear();
+            prompt = org.jline.utils.AttributedString.EMPTY;
+            doCleanup(false);
+            prompt = shown;
+            buf.copyFrom(typed);
+            erased = true;
+            return;
+        }
+        if (state != State.INTERRUPT || buf.length() == 0 || isSet(Option.ERASE_LINE_ON_FINISH)) {
+            super.cleanup();
+            return;
+        }
+        doCleanup(false);
+        terminal.writer().print(" ^C\r\n");
+        terminal.writer().flush();
     }
 
     @Override
@@ -33,6 +84,9 @@ final class TuiReader extends LineReaderImpl {
             setPrompt(p.get());
         }
         if (signal == Terminal.Signal.WINCH && isReading() && gridChanged() && statusShown()) {
+            if (terminal.getBufferSize().getRows() > size.getRows()) {
+                forgetOldStatusRows(terminal, Status.getStatus(terminal, false));
+            }
             clearBelowPrompt();
         }
         super.handleSignal(signal);
@@ -57,6 +111,26 @@ final class TuiReader extends LineReaderImpl {
      */
     private void clearBelowPrompt() {
         terminal.writer().print("\r\u001b[J");
+        terminal.writer().flush();
+    }
+
+    /**
+     * Spec 123 (release test F-01): before a taller window's status resize. JLine's {@code Status.resize} clears the rows
+     * from where the old status area was down to the new one, taking them by row number. Terminals such as tmux, iTerm2
+     * and Terminal bring scrolled-off lines back into view when the window grows, so the screen's content moved down and
+     * those rows now held the last lines of the conversation, which were lost from the screen and the scrollback.
+     * Resetting the status area first makes the resize clear only its new rows at the bottom; the old status rows, wherever
+     * the terminal moved them, are below the cursor, and the caller erases them from there. The reset sets the scroll
+     * region, which moves the cursor, so the cursor is saved and restored around it.
+     */
+    static void forgetOldStatusRows(Terminal terminal, Status status) {
+        if (status == null) {
+            return;
+        }
+        terminal.writer().print("\u001b7");
+        terminal.writer().flush();
+        status.reset();
+        terminal.writer().print("\u001b8");
         terminal.writer().flush();
     }
 
