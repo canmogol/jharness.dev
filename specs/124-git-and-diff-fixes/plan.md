@@ -31,7 +31,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 | Pull request rule | `jharness-security/.../PermissionEngineTest.java`; docs |
 | Diffs | `jharness-sandbox/.../Diffs.java`, `DiffsTest.java` |
 | Refused tunnel | `jharness-net/.../http/GitHubPulls.java`, `GitHubPullsTest.java` |
-| Docs | `docs/user-guide.md`, `docs/local-reviewer.md`, `CHANGELOG.md`, `specs/114-git-branches-and-prs/plan.md`, `product/decisions.md`, `product/roadmap.md` |
+| Docs | `docs/user-guide.md`, `docs/local-reviewer.md`, `CHANGELOG.md`, `specs/114-git-branches-and-prs/plan.md`, `product/decisions.md`, `product/roadmap.md`, `findings/v0.1.0-SNAPSHOT-2.md` |
 
 ## Checks
 

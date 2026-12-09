@@ -78,6 +78,29 @@ class LocalReviewerTest {
         assertEquals("keep", events.stream().filter(e -> e.type().equals("review.verdict")).findFirst().orElseThrow().body().get("outcome").asText());
     }
 
+    /** Spec 119, AC-01, AC-03 and AC-05: Laya gets the richer summary, still no detail, and no secret; events carry neither. */
+    @Test
+    void layaGetsTheRicherSummaryWithoutSecrets() {
+        LocalReviewer r = reviewer("ask", answer(noul(0.7)));
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Stage the invoice changes"));
+        var add = Json.object().put("op", "add");
+        add.putArray("paths").add("src/billing/invoice.py");
+        assertEquals(Outcome.KEEP, r.review(new Operation("git", Operation.Kind.GIT_WRITE, "git add", add), "main").outcome());
+        assertEquals("git add src/billing/invoice.py", sent.getFirst().at("/state/action/summary").asText());
+        var in = Json.object().put("channel", "#dev").put("token", "plain-secret-value").put("text", "ship it with ghp_" + "q".repeat(36));
+        var d = Json.object().put("server", "slack").put("tool", "post_message");
+        d.set("input", in);
+        r.review(new Operation("mcp", Operation.Kind.MCP, "mcp slack/post_message {…}", d), "main");
+        String summary = sent.get(1).at("/state/action/summary").asText();
+        assertTrue(summary.contains("\"channel\":\"#dev\""), summary);
+        String body = Json.write(sent.get(1));
+        assertFalse(body.contains("plain-secret-value") || body.contains("ghp_"), body);
+        assertTrue(sent.get(1).at("/state/action/detail").isMissingNode(), body);
+        for (Event e : events) {
+            assertFalse(Json.write(e.body()).contains("invoice.py") || Json.write(e.body()).contains("#dev"), "events carry no summary: " + e.body());
+        }
+    }
+
     /** Spec 076: a push asks below 0.60, an edit only below 0.15; both are denied below 0.02. */
     @Test
     void layasThresholdsDependOnTheKind() {

@@ -14,7 +14,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Docs
 - [x] T005 User guide (git, rule checks, troubleshooting), the local reviewer's rule check table, changelog 114, spec 114 plan, D-148 wording (AC-01, AC-03)
-- [x] T006 D-159, Q170, roadmap row and the web companion tick (AC-04)
+- [x] T006 D-159, Q170, roadmap row and the web companion tick; F-03, F-08 and F-09 statuses in the findings file (AC-04)
 
 ## Group 4 — Check
 - [x] T007 `mvn verify`; the findings' steps again (AC-01 to AC-03)

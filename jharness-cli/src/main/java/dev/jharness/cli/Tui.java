@@ -36,7 +36,7 @@ final class Tui {
               /events         show the event level and the session log file
               /events LEVEL   none (replies only), steps or all
               /exit           quit (also /quit, /q, or Ctrl-D)
-              /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), hooks and MCP servers, one kind, or one whole
+              /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks and MCP servers, one kind, or one whole
               /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
@@ -275,6 +275,10 @@ final class Tui {
 
     boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks) {
         return trust.askTrust(workspace, tools, hooks);
+    }
+
+    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills) {
+        return trust.askTrust(workspace, tools, hooks, skills);
     }
 
     boolean askProjectTools(List<dev.jharness.process.ToolDefinitions.ProjectTool> changed) {

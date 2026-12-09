@@ -31,7 +31,7 @@ Three release test round 2 findings in git and diffs:
 | AC-01 | `pr` asks in `ask` and `accept-edits` unless a saved rule allows it; plan mode denies it, even with a rule; `auto` allows it without asking. A test pins this per mode. The user guide, the changelog's 114 entry, spec 114's plan and D-148 say so; none says "asks every time" without naming the modes. |
 | AC-02 | Diffs count lines as git does: a newline ends a line, so `new\n` is one added line (`@@ -0,0 +1 @@`); a one-line range is written without `,1`; a last line with no newline is followed by `\ No newline at end of file`, so `a` and `a\n` differ. A new empty file shows its header lines; unchanged text shows nothing. |
 | AC-03 | When the proxy refuses the CONNECT tunnel to `api.github.com` (network rules or the user's answer), `pr` fails with a message that the proxy refused `api.github.com` and that `/network allow api.github.com` allows it. Other connection failures keep "GitHub didn't answer: …". The token never appears. |
-| AC-04 | The roadmap, D-159 and Q170 say so; the roadmap's web companion item is ticked, naming D-130 to D-133 and D-154. |
+| AC-04 | The roadmap, D-159, Q170 and the findings file say so; the roadmap's web companion item is ticked, naming D-130 to D-133 and D-154. |
 
 ## Out of scope
 

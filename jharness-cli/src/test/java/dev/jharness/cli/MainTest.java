@@ -397,6 +397,16 @@ class MainTest {
         }
     }
 
+    /** Spec 122: /s-NAME works in -p. */
+    @Test
+    void headlessSkill() throws Exception {
+        Path k = Files.createDirectories(home.resolve(".jharness/skills/greet"));
+        Files.writeString(k.resolve("SKILL.md"), "---\ndescription: greet someone\n---\nSay hello.\n");
+        Path r = replay("Hello!");
+        assertEquals(0, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/s-greet Bob"));
+        assertTrue(sessionLog().contains("Use the skill \\\"greet\\\": call api.skill(\\\"greet\\\") and follow it.\\n\\nBob"), sessionLog());
+    }
+
     /** Spec 035: a slash command works in -p. */
     @Test
     void headlessSlashCommand() throws Exception {

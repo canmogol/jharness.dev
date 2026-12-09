@@ -195,6 +195,13 @@ final class SubagentRunner implements Subagents {
         functions = f;
     }
 
+    /** Spec 122: the skills, which every subagent's prompt lists and its api.skill loads. */
+    private volatile SkillLibrary skills;
+
+    void useSkills(SkillLibrary s) {
+        skills = s;
+    }
+
     /** Spec 069: the mode a subagent's calls are decided in now. */
     private String modeOf(Run r) {
         dev.jharness.security.PermissionEngine e = engine;
@@ -496,7 +503,8 @@ final class SubagentRunner implements Subagents {
         ApiServices services = new ApiServices(p.files(), gate, bus, turns, p.search(), p.git(), p.checkpoints(), p.builds(), p.http(), null, p.hooks(), p.planning(), p.mcp());
         ModelProvider provider = provider(model, def, turns, parent);
         FunctionLibrary fl = functions;
-        String system = SystemPrompt.build(context, projectMd, userMd, def) + toolsText + (fl == null ? "" : fl.prompt()) + NOTE;
+        SkillLibrary sl = skills;
+        String system = SystemPrompt.build(context, projectMd, userMd, def) + toolsText + (fl == null ? "" : fl.prompt()) + (sl == null ? "" : sl.prompt()) + NOTE;
         Run run = new Run(name, task, def == null ? "default" : def.name(), modelName(model, def), background, steps);
         run.wake = () -> {
             synchronized (attention) {
@@ -552,6 +560,10 @@ final class SubagentRunner implements Subagents {
             }
             if (def != null && def.helpers() != null) {
                 isolate.useHelpers(def.helpers());
+            }
+            SkillLibrary sl = skills;
+            if (sl != null) {
+                isolate.useSkillHelpers(() -> sl.helpers(run.name));
             }
             AgentLoop loop = new AgentLoop(provider, isolate, services, bus, turns, system, run.maxSteps, parent.resultChars());
             loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
