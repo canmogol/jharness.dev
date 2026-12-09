@@ -2483,6 +2483,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 ---
 
+**Amended by D-156.** When it runs: before every tag, and after each batch of user-visible changes.
+
 ## D-138 — Tui.java split by concern
 
 **Decision.** Spec 105.
