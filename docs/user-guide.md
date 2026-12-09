@@ -198,9 +198,11 @@ allow localhost:8080
 
 ## git
 
-- **Local operations.** `status`, `diff`, `log`, `show` and `branch` never ask. `add`, `commit` and `restore` ask, and undo covers them.
+- **Local operations.** `status`, `diff`, `log`, `show` and `branch` never ask. `add`, `commit` and `restore` ask, and undo covers them. `switch` moves to a branch, or makes one from the current commit with `create: true`; it asks, and git refuses when local changes would be lost.
+- **Project configuration.** The agent can stage and commit `.jharness/` (`add`, `restore` with `staged: true`), since that records the files as they are. It still can't change them: `restore`, `switch` and `pull` are refused when they would change a file under `.jharness/`, and the error says so; then you run that one yourself. Denied files such as `.env` can't be staged.
 - **Remotes.** `fetch`, `pull` (fast-forward only), `push` and `clone` use HTTPS through the proxy and its rules; ssh and plain-HTTP remotes don't work. `pull`, `push` and `clone` ask, plan mode denies them, and push never forces.
 - **Tokens.** git never runs a credential helper or asks for a password. To push or reach private repositories, map a host to a secret in your own settings: `"git": {"credentials": {"github.com": "GITHUB_TOKEN"}}`. The token is sent only to that host and shows as `***` in output and logs.
+- **Pull requests.** `api.git({op: "pr", title, body, base})` opens a GitHub pull request from the current branch (push it first) and returns its number and URL. The remote must be `https://github.com/OWNER/REPO`. It uses the token mapped to `github.com`, sent only to `api.github.com`, through the proxy and its rules. It asks every time unless you save a rule, plan mode denies it, and offline mode refuses it. Other hosts (GitLab, GitHub Enterprise) aren't supported.
 
 ## The web
 

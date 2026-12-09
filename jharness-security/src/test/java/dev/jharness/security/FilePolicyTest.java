@@ -98,4 +98,17 @@ class FilePolicyTest {
         assertThrows(Workspace.PathException.class, () -> p.read(link.resolve("other.txt").toString()), "outside the mount");
         assertThrows(Workspace.PathException.class, () -> p.write(link.resolve("lgateway/README.md").toString()), "mounts stay read-only");
     }
+
+    /** Spec 114: project configuration may be staged, since staging can't change it; denied files and mounts still can't. */
+    @Test
+    void projectConfigurationMayBeStaged() throws Exception {
+        assertEquals(".jharness/settings.json", policy.stage(".jharness/settings.json").relative());
+        assertEquals(".jharness", policy.stage(".jharness").relative());
+        assertThrows(Workspace.PathException.class, () -> policy.write(".jharness/settings.json"));
+        for (String p : List.of(".env", "deploy.key", ".git/config", "secrets/db.txt", "../outside.txt", "/etc/passwd")) {
+            assertThrows(Workspace.PathException.class, () -> policy.stage(p), p);
+        }
+        String guide = docs.toRealPath().resolve("guide.md").toString();
+        assertTrue(assertThrows(Workspace.PathException.class, () -> policy.stage(guide)).getMessage().contains("read-only"));
+    }
 }

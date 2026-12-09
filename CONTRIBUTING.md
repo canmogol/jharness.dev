@@ -30,6 +30,8 @@ mvn -B -Pnative -pl jharness-cli -am package -DskipTests   # the jharness binary
 NATIVE_IMAGE_OPTIONS=-Ob mvn -B -Pnative -pl jharness-cli package -DskipTests   # quick build: about a third faster, slower binary
 ```
 
+CI runs in two workflows that call `build.yml` (spec 116, D-149): `ci` (lint, linux-amd64, linux-aarch64) and `ci-macos` (macos-aarch64). On a pull request, `ci-macos` is cancelled when no macOS runner takes the job within 5 minutes; the commit is then checked on a local macOS machine (`mvn verify`, plus a native build and `scripts/tui-pty-check.py` when the native build, its metadata or resources change), and may be merged with every other check green. A macOS job that ran and failed always blocks.
+
 Pull requests build the smoke and `jharness` images with `-Ob` (spec 108); `master`, where release candidates come from, and releases build them fully optimized. Every job that uses Maven restores the last Maven cache even after a pom change and reads the build with `scripts/maven-resolve.sh`, which retries Maven Central's 429s.
 
 ### What the build checks (spec 102, D-135)

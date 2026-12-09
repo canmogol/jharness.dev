@@ -35,4 +35,4 @@ CI had been red on Linux since spec 015. The hosted Linux image leaves `/usr/loc
 2. `mvn -Pnative -pl jharness-testkit package -DskipTests`, then `./jharness-testkit/target/jharness-smoke --security`.
 3. On each target, every `security <ID>` line must be `pass`, except `exception` for RUN-08 on macOS.
 
-The CI workflow (`.github/workflows/ci.yml`) does both on every target.
+The CI build (`.github/workflows/build.yml`, called by `ci.yml` and `ci-macos.yml`) does both on every target.

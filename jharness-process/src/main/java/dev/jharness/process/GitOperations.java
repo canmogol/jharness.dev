@@ -62,9 +62,18 @@ public final class GitOperations {
             Map.entry("fetch", Set.of("remote", "ref", "prune")),
             Map.entry("pull", Set.of("remote", "ref")),
             Map.entry("push", Set.of("remote", "ref", "setUpstream")),
-            Map.entry("clone", Set.of("url", "dir")));
+            Map.entry("clone", Set.of("url", "dir")),
+            Map.entry("switch", Set.of("branch", "create")),
+            Map.entry("pr", Set.of("title", "body", "base", "head", "draft", "remote")));
 
-    private static final Set<String> WRITES = Set.of("add", "commit", "restore", "pull", "push", "clone");
+    private static final Set<String> WRITES = Set.of("add", "commit", "restore", "pull", "push", "clone", "switch", "pr");
+
+    /** Spec 114: the host whose {@code git.credentials} token opens pull requests, and the API it is sent to. */
+    public static final String GITHUB = "github.com";
+    /** A GitHub owner or repository name. */
+    private static final String GITHUB_NAME = "[A-Za-z0-9_.-]{1,100}";
+    static final int TITLE_MAX = 256;
+    static final int BODY_MAX = 65_536;
 
     /** Operations that reach a remote (spec 017). */
     static final Set<String> NETWORK_OPS = Set.of("fetch", "pull", "push", "clone");
@@ -223,7 +232,8 @@ public final class GitOperations {
             }
             case "restore" -> {
                 a.add("restore");
-                if (bool(req, "staged")) {
+                boolean staged = bool(req, "staged");
+                if (staged) {
                     a.add("--staged");
                 }
                 paths(a, req, true);
@@ -252,9 +262,171 @@ public final class GitOperations {
                 URI u = cloneUrl(req);
                 a.addAll(List.of("clone", "--no-recurse-submodules", "--", u.toString(), cloneDir(req, u)));
             }
+            case "switch" -> {
+                // Spec 114: git switch has no "--" before a branch name; branch() refuses a leading '-'.
+                a.add("switch");
+                if (bool(req, "create")) {
+                    a.add("-c");
+                }
+                a.add(branch(req, "branch", true));
+            }
+            case "pr" -> {
+                // Spec 114: runs through GitHub, not git; the fields are checked here.
+                text(req, "title", TITLE_MAX, true);
+                text(req, "body", BODY_MAX, false);
+                branch(req, "base", true);
+                branch(req, "head", false);
+                bool(req, "draft");
+                remote(req);
+            }
             default -> throw new AssertionError(op);
         }
         return a;
+    }
+
+    /** Spec 114: a branch name such as {@code docs-move} or {@code feature/x}; never an option or a refspec. */
+    static String branch(ObjectNode req, String field, boolean required) {
+        JsonNode r = req.get(field);
+        if (r == null) {
+            if (required) {
+                throw new OperationException("git " + op(req) + " needs \"" + field + "\", a branch name such as main");
+            }
+            return null;
+        }
+        String v = r.isTextual() ? r.asText() : "";
+        if (!v.matches(REF) || v.contains("..") || v.endsWith("/") || v.endsWith(".") || v.endsWith(".lock") || v.contains("//")
+                || v.contains("@{")) {
+            throw new OperationException("\"" + field + "\" must be a branch name such as main or feature/x");
+        }
+        return v;
+    }
+
+    private static String text(ObjectNode req, String field, int max, boolean required) {
+        JsonNode t = req.get(field);
+        if (t == null) {
+            if (required) {
+                throw new OperationException("git " + op(req) + " needs a non-empty \"" + field + "\"");
+            }
+            return null;
+        }
+        if (!t.isTextual() || required && t.asText().isBlank() || t.asText().length() > max || t.asText().indexOf('\0') >= 0) {
+            throw new OperationException("\"" + field + "\" must be text of at most " + max + " characters");
+        }
+        return t.asText();
+    }
+
+    /** Spec 114: a pull request to open, checked, with the repository from the remote's push URL. */
+    public record PullRequest(String owner, String repo, String title, String body, String base, String head, boolean draft) {
+        public String repository() {
+            return owner + "/" + repo;
+        }
+    }
+
+    /**
+     * Spec 114: checks a {@code pr} request and finds its repository and head branch. The remote's push URL must be
+     * {@code https://github.com/OWNER/REPO(.git)}; the head defaults to the current branch.
+     */
+    public PullRequest pullRequest(ObjectNode req) {
+        if (!op(req).equals("pr")) {
+            throw new IllegalArgumentException("not a pr request");
+        }
+        args(req);
+        refuseOffline("pr");
+        if (!tokens.containsKey(GITHUB)) {
+            throw new OperationException("opening a pull request needs a GitHub token: add \"git\": {\"credentials\": {\"github.com\": \"GITHUB_TOKEN\"}}"
+                    + " to ~/.jharness/settings.json and GITHUB_TOKEN=... to ~/.jharness/secrets");
+        }
+        Duration t = CallTimeout.of(req, timeout, max);
+        String remote = remote(req);
+        URI url = URI.create(remoteUrl(remote, true, t));
+        String path = url.getPath() == null ? "" : url.getPath().replaceAll("/+$", "").replaceAll("\\.git$", "");
+        String[] parts = path.startsWith("/") ? path.substring(1).split("/") : new String[0];
+        if (!GITHUB.equalsIgnoreCase(url.getHost()) || url.getPort() != -1 || parts.length != 2 || !parts[0].matches(GITHUB_NAME)
+                || !parts[1].matches(GITHUB_NAME) || parts[1].equals(".") || parts[1].equals("..")) {
+            throw new OperationException("remote \"" + remote + "\" is " + url + "; pull requests need a https://github.com/OWNER/REPO remote");
+        }
+        String head = branch(req, "head", false);
+        if (head == null) {
+            ProcessResult r = runner.run(git, concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")), workspace.root(), t, env());
+            head = r.full().strip();
+            if (r.exitCode() != 0 || head.equals("HEAD") || !head.matches(REF)) {
+                throw new OperationException("no current branch to open a pull request from; pass \"head\" or switch to a branch");
+            }
+        }
+        String base = branch(req, "base", true);
+        if (head.equals(base)) {
+            throw new OperationException("\"head\" and \"base\" are both " + base + "; push the work to another branch first");
+        }
+        return new PullRequest(parts[0], parts[1], text(req, "title", TITLE_MAX, true), text(req, "body", BODY_MAX, false), base, head,
+                bool(req, "draft"));
+    }
+
+    /** The time a request may take: its {@code timeoutMs}, within the limit, or the default. */
+    public Duration timeout(ObjectNode req) {
+        return CallTimeout.of(req, timeout, max);
+    }
+
+    /**
+     * Spec 114: switching to a branch whose {@code .jharness/} differs from the current commit's would change project
+     * configuration, which the agent can't change (D-041); the user switches then.
+     */
+    private void refuseConfigChange(String rev, String doing, String verb, Duration t, Map<String, String> env) {
+        ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "HEAD", rev,
+                "--", ".jharness")), workspace.root(), t, env);
+        if (d.exitCode() != 0) {
+            // No HEAD yet (or no such rev): everything the target holds under .jharness/ would be new.
+            d = runner.run(git, concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")), workspace.root(), t, env);
+            if (d.exitCode() != 0) {
+                return;
+            }
+        }
+        if (!d.full().isBlank()) {
+            throw new OperationException(doing + " would change .jharness/ (" + d.full().strip().lines().findFirst().orElse("")
+                    + "), JHarness project configuration, which the agent can't change; ask the user to " + verb);
+        }
+    }
+
+    /**
+     * Spec 114: restoring a folder that holds {@code .jharness/} (the workspace, say) would undo the user's changes to
+     * project configuration; then the agent names the files to restore, or the user restores.
+     */
+    private void refuseConfigRestore(List<String> paths, Duration t, Map<String, String> env) {
+        boolean covers = paths.stream().anyMatch(p -> p.isEmpty() || p.equals(".") || ".jharness".startsWith(p.endsWith("/") ? p : p + "/")
+                || p.equals(".jharness"));
+        if (!covers) {
+            return;
+        }
+        ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "--", ".jharness")),
+                workspace.root(), t, env);
+        if (d.exitCode() == 0 && !d.full().isBlank()) {
+            throw new OperationException("restoring " + String.join(" ", paths) + " would change .jharness/ (" + d.full().strip().lines().findFirst().orElse("")
+                    + "), JHarness project configuration, which the agent can't change; name the files to restore, or ask the user");
+        }
+    }
+
+    /**
+     * Spec 114: pull is a fetch, a check that the fetched commit leaves {@code .jharness/} as it is, then a fast-forward
+     * merge; a pull that would change project configuration is the user's.
+     */
+    private ProcessResult pull(ObjectNode req) {
+        Duration t = CallTimeout.of(req, timeout, max);
+        List<String> fetch = new ArrayList<>(List.of("fetch", "--no-recurse-submodules", remote(req)));
+        ref(fetch, req);
+        ProcessResult f = runNetwork("pull", fetch, t);
+        if (f.exitCode() != 0) {
+            return f;
+        }
+        Map<String, String> env = env();
+        refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
+        List<String> argv = new ArrayList<>(HARDENING);
+        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
+        argv.addAll(List.of("merge", "--ff-only", "--no-edit", "FETCH_HEAD"));
+        return runner.run(git, argv, workspace.root(), t, env);
+    }
+
+    /** Spec 114: the token mapped to {@code github.com}, for the pull request API only; null without one. */
+    public String githubToken() {
+        return tokens.get(GITHUB);
     }
 
     /** The remote name, {@code origin} by default (AC-01). */
@@ -363,6 +535,11 @@ public final class GitOperations {
             case "clone" -> {
                 refuseOffline(op);
                 yield "git clone " + a.get(a.size() - 2) + " into " + a.get(a.size() - 1);
+            }
+            case "switch" -> "git switch " + (bool(req, "create") ? "-c " : "") + a.get(a.size() - 1);
+            case "pr" -> {
+                PullRequest p = pullRequest(req);
+                yield "GitHub pull request on " + p.repository() + ": " + p.head() + " → " + p.base() + (p.draft() ? " (draft)" : "") + ": " + p.title();
             }
             default -> "git " + op;
         };
@@ -475,12 +652,24 @@ public final class GitOperations {
     }
 
     public ProcessResult run(ObjectNode req) {
+        if (op(req).equals("pr")) {
+            throw new OperationException("git pr opens a pull request through GitHub, not git");
+        }
         List<String> args = args(req);
+        if (op(req).equals("pull")) {
+            return pull(req);
+        }
         if (NETWORK_OPS.contains(op(req))) {
             return runNetwork(op(req), args, CallTimeout.of(req, timeout, max));
         }
         Duration t = CallTimeout.of(req, timeout, max);
         Map<String, String> env = env();
+        if (op(req).equals("restore") && !bool(req, "staged")) {
+            refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
+        }
+        if (op(req).equals("switch") && !bool(req, "create")) {
+            refuseConfigChange(args.get(args.size() - 1), "switching to " + args.get(args.size() - 1), "switch", t, env);
+        }
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
         argv.addAll(args);

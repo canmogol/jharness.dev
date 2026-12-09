@@ -164,6 +164,21 @@ public final class FilePolicy {
         return new Target(real, rel, rel, false);
     }
 
+    /**
+     * Spec 114: a path the agent may stage or unstage with git ({@code add}, {@code restore --staged}): as {@link #write},
+     * except that project configuration ({@code .jharness/}) may be staged, since staging records a file as it is and can't
+     * change it. Denied files and read-only mounts stay refused.
+     */
+    public Target stage(String path) {
+        if (mountFor(path).isPresent()) {
+            throw new Workspace.PathException(path + " is in a read-only mounted folder");
+        }
+        Path real = workspace.resolve(path);
+        String rel = workspace.relative(real);
+        check(rel, path);
+        return new Target(real, rel, rel, false);
+    }
+
     /** Spec 080: for the folders the agent changes through its own calls, which call to use instead. */
     static String saveHint(String rel) {
         if (rel.startsWith(".jharness/agents/")) {
