@@ -167,6 +167,7 @@ Last updated: 2026-12-09
 | D-155 | Themes: `default` (unchanged) and six built-in themes (Dracula, Night Owl, Catppuccin Mocha; Catppuccin Latte, Ayu Light, Solarized Light) plus the user's own JSON files in `~/.jharness/themes/`, for the TUI and the browser view; `ui.theme` and `/theme` (switches and saves); the browser follows the terminal unless its menu picks another; colors are `#rrggbb` only | Accepted |
 | D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
 | D-157 | Skills: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/` with `SKILL.md` (description required), optional `helpers.js` and files; the system prompt lists names and descriptions only (20, 120 characters each); `api.skill` reads the rest inside the folder; `/s-NAME`; `api.saveSkill` always asks | Accepted |
+| D-158 | TUI fixes from release test round 2: a taller window resets the status area before its resize, so no conversation row is cleared; the waiting line hides while the terminal asks a question; a closed terminal at the end isn't a crash; INT is ignored while the prompt reads, so Ctrl-C ends one read, and a dropped line ends with `^C`; a queued message leaves the screen and shows, with its rule, when it goes; prose wraps at word boundaries | Accepted |
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
 
 ---
@@ -2759,6 +2760,26 @@ It doesn't run for each pull request.
 
 **Source.** User, 2026-12-09: "Yes, good plan, start spec 122". Specifying 122-skills. Follows D-011, D-063, D-112, D-113, D-119.
 
+## D-158 — TUI fixes from release test round 2
+
+**Decision.** Spec 123.
+
+| Finding | Fix |
+| --- | --- |
+| F-01 taller window | Before a taller window's status resize (while the prompt reads, and during a turn), the TUI resets the status area, the cursor saved around it, so `Status.resize` clears only its new rows; the old status rows, wherever the terminal moved them, are erased from the cursor down |
+| F-02 waiting line | The prompter says when the terminal starts and stops asking a question; the waiting line hides meanwhile, and a held question let go to the terminal doesn't bring it back. After the answer, a code run still going shows as `running code` from then |
+| F-04 closed terminal | A closed terminal (JLine's "Terminal has been closed", or an I/O error writing to it) ends the prompt's read as Ctrl-D does, and clearing the status area skips it; no crash report for it |
+| F-05 Ctrl-C | While the prompt reads, INT is ignored: JLine 4's system terminal raises it for Ctrl-C and also passes the character on, which the read binds to the same interrupt. A line Ctrl-C drops ends with ` ^C` |
+| F-06 queued message | A message sent while a main turn runs leaves the screen when sent; `▸ queued: …` shows. When the queue goes, `> text` shows for each typed message and the rule (D-146) goes out before the reply |
+| F-07 long lines | `Tui.wrapText` wraps the trust questions, interactive start-up errors, notices above the prompt and step errors at word boundaries for the window, one column short; a word wider than the window stays whole |
+| F-10 counts | `1 line`, `1 step`, in the TUI and the browser view |
+
+**Why.** Release test round 2 (`findings/v0.1.0-SNAPSHOT-2.md`). tmux, iTerm2 and Terminal bring scrolled-off lines back when a window grows, which moves the screen's content down; JLine's status resize then cleared rows by number from where the old status line had been, which now held the end of the reply. Questions published `question.wait_ended` (`asked`) just before the terminal asked them, which put the waiting line back. JLine's status area threw when the window closed under it. One Ctrl-C ended two reads about one time in three, depending on whether the signal or the character came first. A queued message's prompt line and rule went out at once, in the middle of the turn it waited for.
+
+**Rejected.** Asking the terminal for the cursor's row on a resize (the answer would reach the prompt as keys, D-151). Turning JLine's software signals off for the whole terminal (it would change Ctrl-Z and Ctrl-\ too; only the read's INT doubles Ctrl-C). Erasing a line Ctrl-C drops instead of marking it (the user may want what they typed; shells print `^C`). Hard-wrapping paths (copying from the terminal's own wrap keeps them whole). Hiding the status line's `working` count while a question waits (the turn still runs).
+
+**Source.** Release test round 2 findings F-01, F-02, F-04, F-05, F-06, F-07, F-10 (spec 104, D-156). Specifying 123-tui-release-fixes.
+
 ## D-159 — Pull requests in auto mode, git-style diffs, a refused GitHub host
 
 **Decision.** Spec 124.
@@ -2946,6 +2967,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q166 | Which themes, how are they chosen, and can users add their own? | `default` plus Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Ayu Light and Solarized Light; `ui.theme` and `/theme`, which saves; the browser follows the terminal unless its menu picks one; user themes as `#rrggbb` JSON files in `~/.jharness/themes/` | Both views needed light and dark themes; user colors must never become CSS text | D-155 |
 | Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
 | Q168 | How should JHarness keep instructions for recurring tasks without paying for them in every prompt? | Skills: folders with `SKILL.md`, helpers and files; the prompt lists names and descriptions; `api.skill` reads the rest; `/s-NAME`; `api.saveSkill` always asks | Custom agents, commands and functions each cover part of it, none a body of instructions the agent pulls in when needed | D-157 |
+| Q169 | How should the TUI fix release test round 2's terminal findings? | Reset the status area before a taller window's resize; hide the waiting line while the terminal asks; skip a closed terminal at the end; ignore INT while reading and mark a dropped line `^C`; show a queued message when it goes; wrap prose at word boundaries; count `1 line` | Findings F-01, F-02, F-04 to F-07, F-10 | D-158 |
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
 
 ---

@@ -52,6 +52,9 @@ final class TuiScreen {
     private final Object rowsLock = new Object();
     private long frame;
     private boolean waitingShown;
+    /** The window's rows at the last resize, and whether the last resize made it taller (spec 123). */
+    private int statusRows;
+    private volatile boolean taller;
 
     /** A status script's load failure, printed with the other start-up lines. */
     String statusProblem;
@@ -73,6 +76,7 @@ final class TuiScreen {
             statusProblem = TerminalSafe.escape("Status line script not used: " + why + "; showing the default line");
         }
         status = Status.getStatus(tui.terminal);
+        statusRows = tui.terminal.getSize().getRows();
         tui.reader.getWidgets().put("jharness-status", () -> {
             status.update(statusLines);
             if (tui.reader instanceof TuiReader r) {
@@ -88,7 +92,17 @@ final class TuiScreen {
             keepRoomForStatus();
             synchronized (tui) {
                 if (status != null) {
-                    tui.toTerminal(() -> status.resize(tui.terminal.getSize()));
+                    tui.toTerminal(() -> {
+                        org.jline.terminal.Size now = tui.terminal.getSize();
+                        if (taller) {
+                            // Spec 123 (F-01): a taller window during a turn. The status resize then clears only its new
+                            // rows; the old ones, which the terminal may have moved down, are below the cursor, where output
+                            // goes next.
+                            TuiReader.forgetOldStatusRows(tui.terminal, status);
+                            tui.terminal.writer().print("\u001b[J");
+                        }
+                        status.resize(now);
+                    });
                 }
             }
             StatusLine l = statusLine;
@@ -125,8 +139,9 @@ final class TuiScreen {
                 waitingShown = on;
                 paintRows();
             }
-        } catch (RuntimeException e) {
-            // A frame that can't draw is skipped; the next one tries again.
+        } catch (RuntimeException | java.io.IOError e) {
+            // A frame that can't draw is skipped; the next one tries again. Spec 123 (F-04): an I/O error when the window
+            // was closed, too.
         }
     }
 
@@ -140,6 +155,9 @@ final class TuiScreen {
         if (status == null) {
             return;
         }
+        int rows = tui.terminal.getSize().getRows();
+        taller = statusRows > 0 && rows > statusRows;
+        statusRows = rows;
         tui.direct.print("\u001b7\u001b[r\u001b8");
         tui.direct.flush();
     }
@@ -349,7 +367,8 @@ final class TuiScreen {
 
     /** A line above the prompt, from another thread. */
     private void notice(String text) {
-        String line = tui.styler.error(TerminalSafe.escape(text));
+        // Spec 123 (F-07): wrapped at word boundaries, as the dictation notices are long.
+        String line = tui.styler.error(tui.wrap(TerminalSafe.escape(text)));
         if (tui.reader.isReading()) {
             tui.reader.printAbove(line);
         } else {
@@ -379,15 +398,23 @@ final class TuiScreen {
             l.close();
         }
         synchronized (tui) {
-            if (status != null) {
-                // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
-                Status s = status;
-                tui.toTerminal(() -> {
-                    s.update(java.util.Collections.emptyList());
-                    s.close();
-                    tui.terminal.flush();
-                });
-                status = null;
+            Status s = status;
+            status = null;
+            if (s != null) {
+                try {
+                    // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
+                    tui.toTerminal(() -> {
+                        s.update(java.util.Collections.emptyList());
+                        s.close();
+                        tui.terminal.flush();
+                    });
+                } catch (java.io.IOError | IllegalStateException e) {
+                    if (!Tui.terminalGone(e)) {
+                        throw e;
+                    }
+                    // Spec 123 (release test F-04): the window was closed, which ended the prompt's input; there is no
+                    // screen left to clean, and closing a window is a normal way to leave, not a crash.
+                }
             }
         }
     }

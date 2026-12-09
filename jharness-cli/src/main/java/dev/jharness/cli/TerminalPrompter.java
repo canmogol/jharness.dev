@@ -225,6 +225,10 @@ final class TerminalPrompter implements Prompter {
         }
     }
 
+    /** Spec 123 (release test F-02): told {@code true} when the terminal starts asking a question, {@code false} when it ends. */
+    volatile java.util.function.Consumer<Boolean> onAsking = a -> {
+    };
+
     /** Spec 067: the output under the TUI, which holds other threads' text while a question is shown; null for none. */
     volatile AboveWriter output;
 
@@ -342,6 +346,7 @@ final class TerminalPrompter implements Prompter {
         if (w != null) {
             w.pause();
         }
+        onAsking.accept(true);
         AboveWriter o = output;
         if (o != null) {
             o.hold();
@@ -390,6 +395,7 @@ final class TerminalPrompter implements Prompter {
             if (w != null) {
                 w.resume();
             }
+            onAsking.accept(false);
         }
     }
 
