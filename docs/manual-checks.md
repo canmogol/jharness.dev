@@ -100,6 +100,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 099) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | macOS 27.2.1 arm64 | Chromium and Playwright's WebKit, with `web.hosts` set: the QR code `/view` draws in the terminal decodes (jsQR) to the pairing link; that code pairs a fresh browser, whose page has controls and no token in its address; a used code is refused; the 097 to 099 steps again. Not through a real `tailscale serve`: see the spec's plan | Not run: no TUI layout change |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
+| 2026-12-09 | 0.1.0-SNAPSHOT (spec 121) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, themes included: the page follows a user theme and the menu picks Dracula | 80x24, 120x40 and 50x16 pass; `/theme` by hand in tmux: 24-bit with `COLORTERM=truecolor`, xterm-256 without, none with `NO_COLOR`; the prompt takes typing after a switch |
 
 Notes:
 
