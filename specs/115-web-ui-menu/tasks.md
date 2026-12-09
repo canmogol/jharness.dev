@@ -13,7 +13,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T004 `SessionViewerTest` (sinks, no inline script); `TuiBrowserControlTest.theStateCarriesTheStatusItems` (AC-04, AC-05)
 - [x] T005 `viewer-check.mjs` with the native binary; the control link in Chromium at wide and narrow sizes (AC-01 to AC-04)
 - [x] T006 WebKit on macOS with the native binary (`viewer-check.mjs --browsers webkit`) (AC-01 to AC-03)
-- [ ] T009 Safari on the Mac, by the user: safaridriver needs the desktop session (AC-01 to AC-03)
+- [x] T009 Safari on the Mac, by the user: safaridriver needs the desktop session (AC-01 to AC-03): verified by the user, 2026-12-09
 
 ## Group 3 — Docs
 - [x] T007 User guide, D-150, Q161, roadmap (AC-06)
