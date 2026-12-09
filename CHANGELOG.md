@@ -1,6 +1,42 @@
 # Changelog
 
-<!-- last-commit: 68eac76d37f3e44f55c79a6be0be7fa69b7d5a16 -->
+<!-- last-commit: 65daa937fc8c32e64741615ddd83f21dda05e727 -->
+
+## 2026-12-09 · 117 `/help` wraps; a resize redraws the prompt cleanly
+
+- `/help` (and Tab on `/`) wraps at word boundaries for the window's width, continuations indented under the description, instead of being cut mid-word.
+- A narrower window leaves one thin line and one `>` row above the status line; the old ones no longer stay on screen.
+- Fix: a reply that ends without a newline is no longer followed by a blank line.
+- `tui-tmux-check.py` checks both after its resizes. Release test findings F-08 and F-10.
+- Decision: `/help` wraps for the window; a resize redraws the prompt cleanly (D-151, Q162).
+
+## 2026-12-09 · 115 Browser view: menu and header
+
+- The browser view's filters, and with the control link its mode, model, actions and panels, move into a menu on the left; ☰ opens and closes it, and a narrow window opens it over the page.
+- The message box is as wide as the conversation, with Send and Stop as icons inside it; the hint says ⌘+Enter on a Mac.
+- The header shows the session, folder and trust, and the status: the current model and turn, and with the control link the TUI's status items.
+- Decision: the browser view's menu and header (D-150, Q161).
+
+## 2026-12-09 · 112 A rule under each sent message
+
+- The prompt's thin line stays under each sent message, printed just before the first text that answers it, so a message no longer runs into its reply.
+- Fix: typing while the waiting line comes or goes, and Esc during dictation, no longer leave a copy of the thin line on screen.
+- Fix: dictation reads the text file whisper-cli writes, so its log lines and warnings never reach the prompt.
+- Decision: a rule under each sent message (D-146, Q157).
+
+## 2026-12-09 · 116 macOS CI: a 5-minute queue limit
+
+- The macOS build runs in its own workflow (`ci-macos.yml`); the build steps live once, in the reusable `build.yml`.
+- On a pull request, a watchdog cancels the macOS run when its job is still queued after 5 minutes, instead of GitHub's 15.
+- A pull request whose macOS job never got a runner may be merged after a local macOS run of the same commit passes; release candidates still need a real macOS CI run.
+- Decision: macOS CI queue limit and local runs (D-149, Q160).
+
+## 2026-12-09 · 114 Branches and pull requests
+
+- `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through GitHub's API, with the token already mapped to `github.com` for push).
+- `pr` asks every time unless a rule allows it, showing the repository, `head → base` and the title; plan mode denies it and offline mode refuses it. It emits `github.pr_created`.
+- `add` and `restore --staged` may stage the project's `.jharness/` settings; `switch`, `pull` and a worktree `restore` are refused when they would change them.
+- Decision: branches and GitHub pull requests, amending D-041 (D-148, Q159).
 
 ## 2026-12-08 · 113 `/events none` hides the agent's code
 
