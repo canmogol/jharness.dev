@@ -48,8 +48,8 @@ The user chose recording inside the binary. A spike of `javax.sound.sampled` as 
 - [x] `DictationTest`, CLI tests pass (full suite green)
 - [x] Native binary on Linux: Ctrl+G with no whisper-cli, then with a stand-in whisper-cli and no sound card, says so (`no microphone: ALSA can't open the default capture device`); the prompt stays live
 - [x] Native binary on macOS: AudioQueue links, the queue, buffers and callback are created, and with no input device start fails cleanly (`OSStatus -66680`). The first run found `Arena.ofShared` unsupported in Native Image without an extra option; automatic arenas are used, and recorder failures become notices, never an internal error
-- [ ] A real dictation with a microphone (the user's)
-- [ ] CI green
+- [x] A real dictation with a microphone (the user's)
+- [x] CI green
 
 ## Risks
 
