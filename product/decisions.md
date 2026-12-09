@@ -51,7 +51,7 @@ Last updated: 2026-12-08
 | D-038 | Session logs live in the user folder, not the project | Accepted; folder and file names changed by D-070 |
 | D-039 | Until the egress proxy (P2), git runs local operations only | Accepted |
 | D-040 | Permanent approvals are saved in the user folder per project, never in the repository | Accepted |
-| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted |
+| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted; amended by D-148 (git may stage `.jharness/`) |
 | D-042 | Secrets come from the environment, then `~/.jharness/secrets` (KEY=value, 0600 only) | Accepted |
 | D-043 | Trust answers in `~/.jharness/trusted.json`; settings layers user, project, session; untrusted projects only tighten | Accepted |
 | D-044 | Checkpoints hold file contents per turn; `/undo` and `/rewind` restore files and the conversation, not git history | Accepted |
@@ -157,6 +157,7 @@ Last updated: 2026-12-08
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
+| D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes that ask; no merge, close or other hosts | Accepted |
 
 ---
 
@@ -2598,6 +2599,20 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("is it available to a user to disable the code and step lines?"; "What do you think about using /events command for showing and hiding the code? I don't want to add the /code command"; "That works. Write spec 113"). Specifying 113-events-none-hides-code.
 
+## D-148 — Branches and GitHub pull requests
+
+**Decision.** Spec 114. `api.git({op: "switch", branch, create?})` runs `git switch [-c] BRANCH` with the usual hardening; names are plain branch names. `api.git({op: "pr", title, body?, base, head?, draft?, remote?})` opens a pull request through `POST https://api.github.com/repos/OWNER/REPO/pulls`: the repository comes from the remote's push URL, which must be `https://github.com/OWNER/REPO`; the head defaults to the current branch. Both are git writes (`git-write`, by op): they ask unless a saved rule allows them, plan mode denies them, and offline mode refuses `pr`. The reviewer's rule flags a `pr` the request didn't ask for.
+
+**Project configuration (amends D-041).** `add` and `restore --staged` may name `.jharness/` (the file policy's `stage` check: in the workspace, not denied, not in a mount), since staging records files as they are. Writes to `.jharness/**` stay denied everywhere else: `restore` of the worktree is refused when it covers `.jharness/` and that folder has changes; `switch` is refused when the target branch's `.jharness/` differs; `pull` fetches, is refused when the fetched commit's `.jharness/` differs, then merges fast-forward only. The user runs those.
+
+**Token.** The token mapped to `github.com` in `git.credentials` is also sent, as a bearer token, to `api.github.com`, and only there, only for `pr`. It never enters the isolate, results, events or logs.
+
+**Why.** The user asked the agent to "switch to an initial branch, commit, and push" and to "create a PR"; it could commit and push but had no way to branch or open a pull request. A built-in op needs nothing installed and reuses the token, approvals and proxy the user already has.
+
+**Rejected.** A `gh` tool definition (gh's stored login would have to be readable in the sandbox). The GitHub MCP server (more setup, another process with its own token). A separate `api.github` (one more facade function for one operation; the token and remote checks are git's). Merging, closing or commenting (not asked; more power than needed).
+
+**Source.** User, 2026-12-08 ("Maybe we need to give the agent these abilities: create a branch, commit changes, push. Also, can we give the agent the ability to create a PR?"; chose "Built-in GitHub op (Recommended)"). The agent refused to `git add .jharness`; the user agreed staging should work ("My answer is OK to \"The .jharness staging question\""). Specifying 114-git-branches-and-prs.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2761,6 +2776,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q155 | How should the TUI show that it is waiting for the model? | An animated line in the status area: spinner, profile, phase, time, `Esc stops`; off with `ui.waitingLine` | The faint status-line timer was easy to miss | D-144 |
 | Q156 | How should dictation record, transcribe and be started? | Inside the binary through AudioQueue and ALSA (foreign function API); `whisper-cli` sandboxed with Whisper base.en; Ctrl+G toggles, Esc cancels, text goes into the prompt unsent | Local speech-to-text with nothing extra to record with; Java Sound needed a library beside the binary | D-145 |
 | Q158 | How can the user hide the agent's code and step lines? | `/events none` hides both; no new command | A `/code` command next to `/events` would confuse; both lines show the agent's work | D-147 |
+| Q159 | How should the agent make branches and open pull requests? | A typed `switch` op, and a built-in `pr` op calling GitHub's API through the proxy; not `gh` or an MCP server | Asked to branch, commit, push and open a PR, the agent found no way to branch or open one | D-148 |
 
 ---
 
