@@ -216,10 +216,26 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
     /**
      * Spec 121: sets one key of a section in {@code <home>/.jharness/settings.json}, such as {@code ui.theme}, and keeps every
      * other key. The file is written again as indented JSON, through a temporary file and a move, with the old file's
-     * permissions; a file that doesn't parse, or a value the settings refuse, leaves it as it was.
+     * permissions; a file that doesn't parse, or a value the settings refuse, leaves it as it was. When settings.json is a
+     * symbolic link, the file it points to is written and the link kept; a dangling link is refused.
      */
     public static void setUserValue(Path home, String section, String key, JsonNode value) throws ConfigException {
         Path f = userFile(home);
+        // A settings.json that is a link (dotfiles kept in a repository) stays one: the file it points to is written, with
+        // the temporary file beside it so the move stays atomic. A link to nothing is refused rather than replaced.
+        if (Files.isSymbolicLink(f)) {
+            try {
+                f = f.toRealPath();
+            } catch (IOException e) {
+                String to;
+                try {
+                    to = String.valueOf(Files.readSymbolicLink(userFile(home)));
+                } catch (IOException | UnsupportedOperationException x) {
+                    to = "?";
+                }
+                throw new ConfigException(userFile(home) + " is a link to " + to + ", which doesn't exist; not written");
+            }
+        }
         ObjectNode root = read(f);
         JsonNode s = root.get(section);
         if (s != null && !s.isObject()) {

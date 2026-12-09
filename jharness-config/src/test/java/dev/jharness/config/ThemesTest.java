@@ -142,6 +142,48 @@ class ThemesTest {
         }
     }
 
+    /** AC-04: a settings.json that is a link stays one and its target is written; a dangling link is refused, nothing written. */
+    @Test
+    void setUserValueThroughALink() throws Exception {
+        Path dotfiles = Files.createDirectories(home.resolve("dotfiles"));
+        Path target = Files.writeString(dotfiles.resolve("jharness-settings.json"), "{\"offline\": true}");
+        boolean posix = target.getFileSystem().supportedFileAttributeViews().contains("posix");
+        if (posix) {
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-------"));
+        }
+        Path link = Settings.userFile(home);
+        Files.createDirectories(link.getParent());
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | java.io.IOException e) {
+            org.junit.jupiter.api.Assumptions.abort("no symbolic links here: " + e);
+        }
+        Settings.setUserValue(home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("dracula"));
+        assertTrue(Files.isSymbolicLink(link), "the link is kept");
+        assertEquals(target, Files.readSymbolicLink(link));
+        Settings s = Settings.load(home);
+        assertEquals("dracula", s.ui().theme());
+        assertTrue(s.offline(), "the target's other keys are kept");
+        if (posix) {
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(target)));
+        }
+        try (var files = Files.list(dotfiles)) {
+            assertEquals(List.of("jharness-settings.json"), files.map(p -> p.getFileName().toString()).toList(), "no temporary file left");
+        }
+
+        Files.delete(link);
+        Path gone = dotfiles.resolve("missing.json");
+        Files.createSymbolicLink(link, gone);
+        var e = assertThrows(ConfigException.class,
+                () -> Settings.setUserValue(home, "ui", "theme", com.fasterxml.jackson.databind.node.TextNode.valueOf("dracula")));
+        assertTrue(e.getMessage().contains("is a link to " + gone + ", which doesn't exist; not written"), e.getMessage());
+        assertTrue(Files.isSymbolicLink(link), "the dangling link is left as it is");
+        assertFalse(Files.exists(gone), "nothing is written at the link's target");
+        try (var files = Files.list(link.getParent())) {
+            assertEquals(List.of("settings.json"), files.map(p -> p.getFileName().toString()).toList(), "no temporary file left");
+        }
+    }
+
     /** AC-04: /theme saves ui.theme in the user's settings and keeps every other key and the file's permissions. */
     @Test
     void setUserValueKeepsTheRest() throws Exception {
