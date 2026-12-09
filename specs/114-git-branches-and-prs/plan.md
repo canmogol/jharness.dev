@@ -47,5 +47,5 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 | Risk | Response |
 | --- | --- |
 | The `github.com` token also sent to `api.github.com` | Only to that one host, for `pr` only; D-148 records it; the token is redacted everywhere |
-| Pull requests opened without the user noticing | Asks every time unless the user saved a rule; plan mode denies |
+| Pull requests opened without the user noticing | Asks in `ask` and `accept-edits` unless the user saved a rule; plan mode denies; `auto` doesn't ask (D-159) |
 | Switching branches loses work | git refuses when local changes would be overwritten; the error says so; checkpoints don't cover git history (D-044) |

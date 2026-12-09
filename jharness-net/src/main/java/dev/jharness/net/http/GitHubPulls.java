@@ -66,7 +66,7 @@ public final class GitHubPulls {
         try {
             res = client.get().send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            throw new HttpException(redact("GitHub didn't answer: " + e.getMessage(), token));
+            throw new HttpException(redact(unanswered(uri, e), token));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new HttpException("interrupted while opening the pull request");
@@ -82,6 +82,21 @@ public final class GitHubPulls {
                     .put("base", r.base()).put("head", r.head()).put("draft", answer.path("draft").asBoolean(r.draft()));
         }
         throw new HttpException(redact(reason(res.statusCode(), answer, res.body(), r), token));
+    }
+
+    /** The proxy's refusal of a CONNECT tunnel, as the JDK reports it (see {@code ProxyWiringTest}). */
+    private static final java.util.regex.Pattern REFUSED_TUNNEL = java.util.regex.Pattern.compile(
+            "Tunnel failed, got: 403|Proxy returns \"HTTP/1\\.[01] 403");
+
+    /** Spec 124: a refused tunnel is the network rules or the user's answer, not GitHub; say how to allow it. */
+    static String unanswered(URI uri, IOException e) {
+        String msg = String.valueOf(e.getMessage());
+        if (REFUSED_TUNNEL.matcher(msg).find()) {
+            String host = uri.getHost();
+            return "the proxy refused " + host + ": the network rules don't allow it, or it was denied when asked; allow it with /network allow "
+                    + host + " (an allow line in ~/.jharness/network.rules), then try again";
+        }
+        return "GitHub didn't answer: " + msg;
     }
 
     /** GitHub's reason in words: its message and each error's message, with a hint for the usual cases. */

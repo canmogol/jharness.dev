@@ -120,6 +120,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Release test on clean machines by a separate tester, with findings in a file (D-137, spec 104); before every tag and after each batch of user-visible changes (D-156)
 - [x] Split `Tui.java` into parts by concern, with no behaviour change (D-138, spec 105)
 - [x] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10; D-151, spec 117)
+- [x] git and diffs: a pull request's per-mode questions documented as spec 114 has them, diffs count lines as git does, a refused `api.github.com` says how to allow it (release test round 2 findings F-03, F-08, F-09; D-159, spec 124)
 - [x] CI build speed and reliability: `-Ob` native builds on pull requests, a nightly `--future-defaults=all` report, a Maven cache with a fallback and retries for Maven Central's 429s (D-143, spec 108)
 - [ ] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106)
 - [x] Dependency and code checks: dependency-check gate, SpotBugs and FindSecBugs reports, minimal Checkstyle gate (D-141, spec 107)
@@ -192,5 +193,5 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - Drop the model helper's two native substitutions once ModelJars can choose the Rust kernel's arena and vectors-core reads CPU counts with `sysctlbyname` (D-107, D-108)
 - Test memory protection keys on a Linux machine that has them; make `auto` the default if it works (D-036)
 - IDE integration
-- Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053)
+- [x] Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053; done by D-130, D-131, D-132, D-133 and D-154)
 - [x] One answer per question across the terminal and the browser (D-154, spec 120)

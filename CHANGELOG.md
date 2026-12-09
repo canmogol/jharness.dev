@@ -34,7 +34,7 @@
 ## 2026-12-09 · 114 Branches and pull requests
 
 - `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through GitHub's API, with the token already mapped to `github.com` for push).
-- `pr` asks every time unless a rule allows it, showing the repository, `head → base` and the title; plan mode denies it and offline mode refuses it. It emits `github.pr_created`.
+- `pr` asks in `ask` and `accept-edits` unless a rule allows it, showing the repository, `head → base` and the title; `auto` opens it without asking, like any git write; plan mode denies it and offline mode refuses it. It emits `github.pr_created`.
 - `add` and `restore --staged` may stage the project's `.jharness/` settings; `switch`, `pull` and a worktree `restore` are refused when they would change them.
 - Decision: branches and GitHub pull requests, amending D-041 (D-148, Q159).
 
