@@ -15,7 +15,7 @@
     "lock":    { "args": ["lock", "{locked}"] },
     "venv":    { "args": ["venv"] },
     "test":    { "args": ["run", "{locked}", "pytest", "{keyword}", "{exitFirst}", "{tests}"] },
-    "version": { "args": ["version"] }
+    "version": { "args": ["--version"] }
   },
   "fields": {
     "locked": { "type": "flag", "args": ["--locked"], "description": "Fail instead of changing uv.lock" },

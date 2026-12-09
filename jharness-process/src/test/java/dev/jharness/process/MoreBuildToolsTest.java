@@ -133,6 +133,7 @@ class MoreBuildToolsTest {
         assertEquals(List.of("sync", "--locked", "--no-dev"), args("uv", "{\"op\":\"sync\",\"locked\":true,\"noDev\":true}"));
         assertEquals(List.of("lock"), args("uv", "{\"op\":\"lock\"}"));
         assertEquals(List.of("venv"), args("uv", "{\"op\":\"venv\"}"));
+        assertEquals(List.of("--version"), args("uv", "{\"op\":\"version\"}"), "uv version alone prints the project's version");
         assertEquals(List.of("run", "pytest"), args("uv", "{\"op\":\"test\"}"));
         assertEquals(List.of("run", "--locked", "pytest", "-k", "parse and not slow", "-x", "tests/test_api.py::test_get[a-1]"),
                 args("uv", "{\"op\":\"test\",\"locked\":true,\"keyword\":\"parse and not slow\",\"exitFirst\":true,"

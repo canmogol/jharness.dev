@@ -94,6 +94,12 @@ jobs:
         run: |
           sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
           ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
+          # Spec 118: the image's Maven and Gradle are writable by everyone too, which skipped their sandbox cases.
+          for t in mvn gradle; do
+            d=$(dirname "$(dirname "$(readlink -f "$(command -v "$t")")")")
+            sudo chmod -R o-w "$d"
+            ls -ld "$d/bin" "$d/bin/$t"
+          done
 
       # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
       - uses: actions/setup-go@v7.1.0

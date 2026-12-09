@@ -481,6 +481,7 @@ class BuildToolsTest {
     void uvNeverDownloadsAPython() throws Exception {
         ProcessResult v = run("uv", "{\"op\":\"version\"}");
         assertEquals(0, v.exitCode(), v.output());
+        assertTrue(v.output().startsWith("uv "), "uv's own version, not the project's: " + v.output());
         ProcessResult venv = run("uv", "{\"op\":\"venv\"}");
         assertEquals(0, venv.exitCode(), venv.output());
         assertTrue(Files.isDirectory(root.resolve(".venv")), venv.output());
