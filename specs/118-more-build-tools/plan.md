@@ -34,7 +34,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 - [x] `mvn -o verify` on Linux
 - [x] Real pnpm and Yarn in the sandbox on Linux
 - [x] uv, pip, pytest and Cargo in CI
-- [ ] macOS: the definitions on a Mac with the tools installed
+- [x] macOS: the definitions on a Mac with the tools installed (pnpm 12.26.0, Homebrew yarn, uv, pytest, rustup; 38 of 38 build tool cases, full verify 2,012 tests)
 
 ## Risks
 
