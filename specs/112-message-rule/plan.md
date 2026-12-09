@@ -39,7 +39,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 - [x] `AboveWriterTest`, `TuiTest` and the CLI tests pass
 - [x] `tui-tmux-check.py` and `tui-pty-check.py` pass on the VPS
 - [x] The same on the Mac
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

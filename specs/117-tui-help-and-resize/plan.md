@@ -38,7 +38,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-08
 
 - [x] The CLI tests pass
 - [x] `tui-tmux-check.py` with the native binary on the VPS and the Mac
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

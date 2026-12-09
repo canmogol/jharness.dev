@@ -14,8 +14,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T005 `CONTRIBUTING.md`, D-141, Q152, roadmap (AC-07)
 
 ## Group 3 — Check
-- [ ] T006 This PR's dependency-check run passes, or its findings are fixed or suppressed (AC-01): first scan found one, CVE-2024-7776 on models-backend-onnx, a CPE false positive, suppressed until 2027-03-08
-- [ ] T007 CI green (AC-05)
+- [x] T006 This PR's dependency-check run passes, or its findings are fixed or suppressed (AC-01): first scan found one, CVE-2024-7776 on models-backend-onnx, a CPE false positive, suppressed until 2027-03-08
+- [x] T007 CI green (AC-05)
 - [ ] T008 The first nightly `spotbugs` job after merge (AC-04)
 
 ## Traceability

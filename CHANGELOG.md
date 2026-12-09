@@ -1,6 +1,93 @@
 # Changelog
 
-<!-- last-commit: 195c7f4906b002b98b5afafef26b541cb77511f7 -->
+<!-- last-commit: 65daa937fc8c32e64741615ddd83f21dda05e727 -->
+
+## 2026-12-09 · 117 `/help` wraps; a resize redraws the prompt cleanly
+
+- `/help` (and Tab on `/`) wraps at word boundaries for the window's width, continuations indented under the description, instead of being cut mid-word.
+- A narrower window leaves one thin line and one `>` row above the status line; the old ones no longer stay on screen.
+- Fix: a reply that ends without a newline is no longer followed by a blank line.
+- `tui-tmux-check.py` checks both after its resizes. Release test findings F-08 and F-10.
+- Decision: `/help` wraps for the window; a resize redraws the prompt cleanly (D-151, Q162).
+
+## 2026-12-09 · 115 Browser view: menu and header
+
+- The browser view's filters, and with the control link its mode, model, actions and panels, move into a menu on the left; ☰ opens and closes it, and a narrow window opens it over the page.
+- The message box is as wide as the conversation, with Send and Stop as icons inside it; the hint says ⌘+Enter on a Mac.
+- The header shows the session, folder and trust, and the status: the current model and turn, and with the control link the TUI's status items.
+- Decision: the browser view's menu and header (D-150, Q161).
+
+## 2026-12-09 · 112 A rule under each sent message
+
+- The prompt's thin line stays under each sent message, printed just before the first text that answers it, so a message no longer runs into its reply.
+- Fix: typing while the waiting line comes or goes, and Esc during dictation, no longer leave a copy of the thin line on screen.
+- Fix: dictation reads the text file whisper-cli writes, so its log lines and warnings never reach the prompt.
+- Decision: a rule under each sent message (D-146, Q157).
+
+## 2026-12-09 · 116 macOS CI: a 5-minute queue limit
+
+- The macOS build runs in its own workflow (`ci-macos.yml`); the build steps live once, in the reusable `build.yml`.
+- On a pull request, a watchdog cancels the macOS run when its job is still queued after 5 minutes, instead of GitHub's 15.
+- A pull request whose macOS job never got a runner may be merged after a local macOS run of the same commit passes; release candidates still need a real macOS CI run.
+- Decision: macOS CI queue limit and local runs (D-149, Q160).
+
+## 2026-12-09 · 114 Branches and pull requests
+
+- `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through GitHub's API, with the token already mapped to `github.com` for push).
+- `pr` asks every time unless a rule allows it, showing the repository, `head → base` and the title; plan mode denies it and offline mode refuses it. It emits `github.pr_created`.
+- `add` and `restore --staged` may stage the project's `.jharness/` settings; `switch`, `pull` and a worktree `restore` are refused when they would change them.
+- Decision: branches and GitHub pull requests, amending D-041 (D-148, Q159).
+
+## 2026-12-08 · 113 `/events none` hides the agent's code
+
+- `/events none` (or `"ui": {"events": "none"}`) now shows only the replies: the code blocks the agent runs and the step lines are hidden, and so are a hidden step's errors. Diffs of changed files, questions and other code blocks (`json`, `java`) still show.
+- Hidden blocks keep their numbers, so `/copy N` still works.
+- Fix: a reply that ends without a newline (often a closing code fence) ends its line, so the next reply no longer starts in its last column.
+- Decision: `/events none` shows only the replies (D-147, Q158).
+
+## 2026-12-08 · 111 Dictation on the prompt
+
+- Ctrl+G on the prompt records from the microphone; Ctrl+G again stops, and local whisper.cpp turns the speech into text at the cursor, for you to edit and send. Esc cancels. Nothing is sent on its own, and the audio never leaves your machine.
+- JHarness records itself, through AudioQueue on macOS and ALSA on Linux; nothing extra to install for recording. It needs `whisper-cli` on `PATH` (`brew install whisper-cpp` on macOS) and the model: `jharness models pull whisper-base-en` (148 MB, MIT).
+- `whisper-cli` runs in the OS sandbox with no network. A red line above the status line shows the recording time, then the transcription.
+- Decision: dictation with local whisper.cpp (D-145, Q156).
+
+## 2026-12-08 · 110 Waiting line
+
+- While the agent you're talking to waits, an animated line above the status line says for what and for how long: `⠹ sonnet is thinking · 14s · Esc stops`, `running code`, or `running mvn`. It goes as soon as text streams, while a question waits for you, and when the turn ends.
+- `"ui": {"waitingLine": false}` turns it off.
+- Decision: the TUI's waiting line (D-144, Q155).
+
+## 2026-12-08 · 109 Anthropic context window from the Models API
+
+- An `anthropic` profile takes its context window from Anthropic's Models API, so Claude Opus 5.5 and Sonnet 5.5 get 1,000,000 tokens instead of 200,000 and long sessions compact much later. A profile's `contextWindow` caps it; 200,000 stays the fallback when the API doesn't answer.
+- Late in a long session each request carries more history and costs more; set `contextWindow` to keep it lower.
+- Decision: Anthropic context window from the Models API (D-142, Q153).
+
+## 2026-12-08 · 108 CI build speed and reliability
+
+- Pull requests build native images in quick build mode (`-Ob`), so checks finish sooner. `master` and releases still build fully optimized.
+- A nightly report builds with `--future-defaults=all`, to show early what the next GraalVM's defaults would break.
+- Maven jobs keep a cache across pom changes and retry reading the build, so a Maven Central rate limit costs a minute instead of a failed job.
+- Decision: CI build speed and reliability (D-143, Q154).
+
+## 2026-12-08 · 107 Dependency and code checks
+
+- OWASP dependency-check runs nightly and on pull requests that change a pom; a dependency with a known vulnerability at CVSS 7 or higher fails the run unless a dated suppression says why it doesn't apply.
+- SpotBugs with FindSecBugs reports bug patterns and security issues nightly.
+- Checkstyle with a minimal configuration checks every module's build.
+- Decision: dependency and code checks (D-141, Q152).
+
+## 2026-12-08 · Dependencies
+
+- JLine 4.7.1, from 3.30.17.
+- JHarness stays on GraalVM's long-term 25.0.x line; Innovation releases (25.1 and later) are skipped (D-140, Q151).
+- JUnit 6.1.3, and the GraalVM polyglot libraries 25.0.5.1.
+
+## 2026-12-08 · 106 SonarQube Cloud analysis as a report
+
+- SonarQube Cloud analyzes every push to `master` and every pull request, as a report only; it never fails CI. After one week its findings are compared with Error Prone, CodeQL and SpotBugs, and it becomes a gate or is dropped.
+- Decision: SonarQube Cloud as a report (D-139, Q150).
 
 ## 2026-12-08 · 105 Split Tui.java
 
