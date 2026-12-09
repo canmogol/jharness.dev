@@ -122,6 +122,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10; D-151, spec 117)
 - [x] TUI: a taller window keeps the conversation, the waiting line hides while a question waits, closing the terminal writes no crash report, Ctrl-C marks the line it drops, a queued message shows when it goes, long lines wrap at word boundaries, "1 line" (release test round 2 findings F-01, F-02, F-04–F-07, F-10; D-158, spec 123)
 - [x] git and diffs: a pull request's per-mode questions documented as spec 114 has them, diffs count lines as git does, a refused `api.github.com` says how to allow it (release test round 2 findings F-03, F-08, F-09; D-159, spec 124)
+- [x] Fix: the slow-terminal buffer works again with JLine 4.7.1's system terminal, and a terminal it can't wrap fails the tests (D-136, D-160, spec 125)
 - [x] CI build speed and reliability: `-Ob` native builds on pull requests, a nightly `--future-defaults=all` report, a Maven cache with a fallback and retries for Maven Central's 429s (D-143, spec 108)
 - [ ] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106)
 - [x] Dependency and code checks: dependency-check gate, SpotBugs and FindSecBugs reports, minimal Checkstyle gate (D-141, spec 107)
