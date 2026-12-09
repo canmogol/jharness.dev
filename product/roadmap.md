@@ -120,6 +120,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Release test on clean machines by a separate tester, with findings in a file (D-137, spec 104); before every tag and after each batch of user-visible changes (D-156)
 - [x] Split `Tui.java` into parts by concern, with no behaviour change (D-138, spec 105)
 - [x] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10; D-151, spec 117)
+- [ ] Fix: the slow-terminal buffer works again with JLine 4.7.1's system terminal, and a terminal it can't wrap fails the tests (D-136, D-160, spec 125)
 - [x] CI build speed and reliability: `-Ob` native builds on pull requests, a nightly `--future-defaults=all` report, a Maven cache with a fallback and retries for Maven Central's 429s (D-143, spec 108)
 - [ ] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106)
 - [x] Dependency and code checks: dependency-check gate, SpotBugs and FindSecBugs reports, minimal Checkstyle gate (D-141, spec 107)

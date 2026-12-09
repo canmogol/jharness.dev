@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
+import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -91,9 +92,48 @@ class BufferedTerminalTest {
                     () -> read(result).contains("wrote "));
             String wrote = read(result).lines().filter(l -> l.startsWith("wrote ")).findFirst().orElseThrow();
             assertTrue(Long.parseLong(wrote.substring(6)) < 5_000, wrote);
+            assertTrue(read(result).contains("poll true"), "the buffered terminal doesn't report the real one's poll(2) reads: " + read(result));
+            // The terminal reads again: every line arrives, in order, through the real tty.
+            ByteArrayOutputStream seen = new ByteArrayOutputStream();
+            Thread.ofPlatform().daemon(true).name("pty-reader").start(() -> {
+                byte[] buf = new byte[65536];
+                try (var in = p.getInputStream()) {
+                    for (int n; (n = in.read(buf)) > 0;) {
+                        synchronized (seen) {
+                            seen.write(buf, 0, n);
+                        }
+                    }
+                } catch (IOException e) {
+                    // the child is gone
+                }
+            });
+            Await.until("the buffer to drain into the pty", Duration.ofSeconds(30), () -> read(result).contains("drained"));
+            String text;
+            synchronized (seen) {
+                text = seen.toString(StandardCharsets.UTF_8);
+            }
+            int last = -1;
+            for (int i = 0; i < 2048; i++) {
+                int at = text.indexOf(String.format("line %04d ", i));
+                assertTrue(at > last, "line " + i + " missing or out of order");
+                last = at;
+            }
         } finally {
             p.descendants().forEach(ProcessHandle::destroyForcibly);
             p.destroyForcibly();
+        }
+    }
+
+    /** Spec 125: a terminal kind {@code around} doesn't know fails here instead of running unbuffered unnoticed. */
+    @Test
+    void anUnknownKindOfTerminalFailsLoudly() throws Exception {
+        try (Terminal dumb = dumb(OutputStream.nullOutputStream())) {
+            org.junit.jupiter.api.Assertions.assertSame(dumb, BufferedTerminal.around(dumb), "a dumb terminal stays as it is");
+        }
+        try (Terminal other = new ExternalTerminal("test", "xterm-256color", new ByteArrayInputStream(new byte[0]), OutputStream.nullOutputStream(),
+                StandardCharsets.UTF_8)) {
+            IllegalStateException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> BufferedTerminal.around(other));
+            assertTrue(e.getMessage().contains(ExternalTerminal.class.getName()), e.getMessage());
         }
     }
 

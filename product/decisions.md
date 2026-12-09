@@ -166,6 +166,7 @@ Last updated: 2026-12-09
 | D-154 | One answer per question: the terminal, the control link and Tailscale-paired browsers each claim a question under the prompter's lock; the first wins, a late answer is told who answered and how (`409` in the browser), and `permission.decided` and `plan.decided` carry `by`. No LAN listener, local CA or self-signed certificate: remote access stays Tailscale's (D-133) | Accepted |
 | D-156 | The release test (D-137) runs before every release tag and after each batch of merged changes that alter what a user sees or installs; not for every pull request | Accepted |
 | D-157 | Skills: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/` with `SKILL.md` (description required), optional `helpers.js` and files; the system prompt lists names and descriptions only (20, 120 characters each); `api.skill` reads the rest inside the folder; `/s-NAME`; `api.saveSkill` always asks | Accepted |
+| D-160 | The slow-terminal buffer (D-136) wraps JLine 4's flattened system terminal: a terminal of the same JLine kind whose writer and output stream are the buffer, with the real terminal's input, size, signals and attributes; any other kind of terminal fails the tests and is reported on stderr instead of running unbuffered unnoticed | Accepted |
 
 ---
 
@@ -2457,7 +2458,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
   - `System.getenv` only in `jharness-config`'s `Environment` (`ArchitectureTest`);
   - every thread and executor has a name (`ArchitectureTest`);
   - tests poll with a deadline or use a `Clock` instead of sleeping; `Thread.sleep` in tests only on an allowed list (`ArchitectureTest`);
-  - a terminal that stops reading never stalls the agent: `BufferedTerminal` writes the terminal's output from its own thread, dropping whole writes past 8 MiB with one notice;
+  - a terminal that stops reading never stalls the agent: `BufferedTerminal` writes the terminal's output from its own thread, dropping whole writes past 8 MiB with one notice (off from the JLine 4.7.1 upgrade until spec 125, D-160);
   - Esc stops a process the block waits on and logs `process.completed` with `cancelled: true`; background processes and subagents still outlive Esc and stop with the session.
 
 **Why.** The second of four testing specs. The new tests found that a stalled terminal stalled the agent (events print on its thread) and that a process stopped by Esc wasn't logged. The first property run found that a size of `8589934592GB` or more overflowed to a negative byte count, so a heap limit far above the isolate's memory passed the check that it stays below. `Units` now refuses such a size, and the settings name the key.
@@ -2740,6 +2741,23 @@ It doesn't run for each pull request.
 
 **Source.** User, 2026-12-09: "Yes, good plan, start spec 122". Specifying 122-skills. Follows D-011, D-063, D-112, D-113, D-119.
 
+## D-160 — The slow-terminal buffer on JLine 4's system terminal
+
+**Decision.** Spec 125. Restores D-136's slow-terminal rule, which the JLine 4.7.1 upgrade switched off.
+
+- **Wrapper.** `BufferedTerminal.system()` builds the system terminal through the FFM provider, as before, without native signal handlers, and wraps it in `BufferedTerminal.Sys`: a JLine `AbstractUnixSysTerminal` whose `writer()` and `output()` are the buffer. The drain thread alone writes to the real terminal's output stream.
+- **Passed through.** Attributes, size, the input stream and the reader are the real terminal's, so its `poll(2)` reads stay; `Sys` registers the native signal handlers and passes each handler to the real terminal too, so signals read from the input (software signals) reach the same handler.
+- **Probes.** JLine keeps what it learns about the terminal (its modes, grapheme clusters) in the terminal object. The builder's grapheme-cluster probe is skipped on the real terminal and run on `Sys` before any reader starts, and `Sys` reports the real terminal's `poll(2)` reads, so its probes run as the real one's did. Without that, the probe ran later, found nothing, and a narrower window left a broken prompt row (`tui-tmux-check.py`).
+- **Unchanged.** The 8 MiB limit, whole writes dropped after it, one notice, at most 2 s to drain on close.
+- **Loud.** A dumb terminal is left as it is. Any other kind of terminal means JLine changed what it builds: with assertions on (the tests) `around` throws; the binary prints one line on stderr and runs unbuffered.
+- **Test.** `BufferedTerminalTest` runs a child JVM on a real pty (Python's `pty` module) that nobody reads; the child builds the terminal through `BufferedTerminal.system()` and writes 2 MiB from another thread. The writes must return within 5 s, and every line must reach the pty in order once it is read.
+
+**Why.** JLine 4.7.1's FFM provider returns `FfmUnixSysTerminal`, which writes to the tty's file descriptor itself and has no pty to put the buffer in. `around` only wrapped a `PosixSysTerminal`, so since 2026-12-08 it returned the terminal unbuffered on Linux and macOS and a stalled terminal stalled the agent again. The unit tests used a `DumbTerminal` over the buffer and couldn't see it.
+
+**Rejected.** Setting JLine's private output fields by reflection (final fields; Java is closing that door). Building a `PosixSysTerminal` over JLine's FFM pty (the class is package-private now). Our own FFM bindings for the tty (JLine already has them). A wrapper that implements `Terminal` from scratch (JLine's status area needs an `AbstractTerminal`). Redirecting file descriptor 1 through a pipe (the tty checks and window size go with it).
+
+**Source.** Found while debugging another change; the lead asked for spec 125 with the regression test first, 2026-12-09. Follows D-136.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -2912,6 +2930,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q165 | How should approvals be answered from the browser and a phone, and should JHarness serve phones on the LAN with its own TLS? | Every answer claims its question once; a late one is told who answered; the log says `by`. No LAN listener, CA or self-signed certificate: Tailscale with MagicDNS and HTTPS certificates is enough | The terminal's answer could win after the browser was told it had answered; the companion item asked for TLS and authentication | D-154 |
 | Q167 | How often should the release test run? | Before every tag, and after each batch of merged changes that alter what a user sees or installs; not for each pull request | Round 1 found problems the developer's checks had passed | D-156 |
 | Q168 | How should JHarness keep instructions for recurring tasks without paying for them in every prompt? | Skills: folders with `SKILL.md`, helpers and files; the prompt lists names and descriptions; `api.skill` reads the rest; `/s-NAME`; `api.saveSkill` always asks | Custom agents, commands and functions each cover part of it, none a body of instructions the agent pulls in when needed | D-157 |
+| Q171 | Why can a stalled terminal stall the agent again, and how should the buffer fit JLine 4? | JLine 4.7.1 builds a flattened `FfmUnixSysTerminal`, which `BufferedTerminal` skipped; wrap it in a JLine system terminal whose writer and output are the buffer, and fail the tests on any other kind | Spec 103's AC-10 was off on Linux and macOS since the JLine upgrade, and no test noticed | D-160 |
 
 ---
 
