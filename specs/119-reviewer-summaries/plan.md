@@ -48,4 +48,4 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 | --- | --- |
 | The cases were written by the agent that measured them | Written before any run, with the adopting rule fixed first; the doc says so |
 | A secret in a shape the patterns miss | Key names and token shapes both apply; it only reaches the local helper, which has no network and logs nothing |
-| A longer MCP summary slows a review | Capped at 1,000 characters; median review time is in the doc |
+| A longer MCP summary slows a review | Capped at 1,000 characters; times weren't compared, since the runs shared the VPS |
