@@ -630,7 +630,7 @@ public final class ProcessRunner {
             "PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS",
             "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT",
             "npm_config_offline", "npm_config_proxy", "npm_config_https_proxy", "npm_config_update_notifier", "npm_config_fund",
-            "npm_config_audit", "npm_config_color", "npm_config_progress",
+            "npm_config_audit", "npm_config_color", "npm_config_progress", "YARN_HTTP_PROXY", "YARN_HTTPS_PROXY",
             "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy");
 
     /** {@code GIT_CONFIG_KEY_<n>} and {@code GIT_CONFIG_VALUE_<n>}: how git gets the proxy without argv (spec 017). */

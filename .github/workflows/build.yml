@@ -71,6 +71,18 @@ jobs:
             /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true
           fi
 
+      # More build tools (spec 118): the JVM tests run the real pnpm, Yarn, uv and pytest; the image has pip and Cargo.
+      # Installed before the next step takes the write bit off the npm folders.
+      - name: Install pnpm, Yarn, uv and pytest
+        if: runner.os == 'Linux'
+        run: |
+          npm install -g --ignore-scripts pnpm@10.34.9 yarn@1.22.22
+          pipx install uv==0.13.13
+          pipx install pytest==9.2.0
+          pnpm --version; yarn --version; uv --version; pytest --version
+          pip3 --version || true
+          cargo --version || true
+
       # The hosted Linux image leaves /usr/local (node, npm) writable by everyone. JHarness refuses to
       # run a tool anyone may swap (spec 015, AC-05), which skipped the npm cases, so make it owner-only.
       - name: Make npm owner-writable

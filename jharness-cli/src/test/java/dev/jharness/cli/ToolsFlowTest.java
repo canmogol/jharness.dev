@@ -121,7 +121,8 @@ class ToolsFlowTest {
         assertEquals(0, run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8)
                 .contains("the project's tools go are new or changed since you confirmed them; they are left out"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
-        assertEquals(List.of("go:user", "gofmt:user", "gradle:user", "maven:user", "npm:user"), toolsInLastSession());
+        assertEquals(List.of("cargo:user", "go:user", "gofmt:user", "gradle:user", "maven:user", "npm:user", "pip:user", "pnpm:user", "pytest:user",
+                "uv:user", "yarn:user"), toolsInLastSession());
         TrustStore.load(home).confirmTools(ws, ToolDefinitions.projectHashes(ws));
         assertEquals(0, run(null, "--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "tools"));
         assertEquals("", err.toString(java.nio.charset.StandardCharsets.UTF_8));

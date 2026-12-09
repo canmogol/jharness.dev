@@ -217,7 +217,7 @@ function stop(turn) {
 
 ## Tool definitions
 
-A tool definition, `NAME.json`, lets the agent run one program with typed options: `api.tool("NAME", {op, ...fields})`. Nothing from the request reaches the command line except checked field values, each in a fixed place, and the approval question shows them. The shipped Maven, Gradle, npm, Go and gofmt definitions are in [`examples/.jharness/tools/`](../examples/.jharness/tools). `jharness tools check` validates your files.
+A tool definition, `NAME.json`, lets the agent run one program with typed options: `api.tool("NAME", {op, ...fields})`. Nothing from the request reaches the command line except checked field values, each in a fixed place, and the approval question shows them. The shipped Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo definitions are in [`examples/.jharness/tools/`](../examples/.jharness/tools). `jharness tools check` validates your files.
 
 The smallest one:
 
@@ -248,8 +248,8 @@ Top-level keys:
 | --- | --- |
 | `description` | One line the agent sees in `api.tools()` |
 | `executable` | A program on `PATH`. Shells and command runners (`sh`, `bash`, `env`, `sudo`, `xargs`, `timeout` and others) are refused |
-| `wrapper` | `{"file": "mvnw", "checksum": "path/to/properties"}`: a project script used instead when present. Your files only |
-| `proxy` | How it reaches the egress proxy: `env` (`HTTP_PROXY` and friends), `java-options`, `maven-settings` (adds `{proxySettings}`), `npm`, or `none` (no network) |
+| `wrapper` | `{"file": "mvnw", "checksum": "path/to/properties"}`: a project file used instead when present, in the project root or up to three folders below it (`.venv/bin/pytest`). Your files only |
+| `proxy` | How it reaches the egress proxy: `env` (`HTTP_PROXY` and friends), `java-options`, `maven-settings` (adds `{proxySettings}`), `npm`, `yarn` (the npm variables and `YARN_HTTP_PROXY`, `YARN_HTTPS_PROXY`), or `none` (no network) |
 | `javaHome` | true passes the `JAVA_HOME` JHarness was started with, its `bin` first on `PATH` |
 | `env` | Variables to set. `~/` at the start means your home. Loader, shell, path, proxy and `GIT_`/`SSH_` variables are refused |
 | `writable` | Home folders it may write besides the workspace, such as `~/.npm`. Your files only; `.ssh`, `.config`, `.jharness` and other sensitive folders are refused |

@@ -20,7 +20,8 @@ import dev.jharness.security.Workspace;
 
 /**
  * Spec 013 AC-02, AC-08, AC-09: the real Maven, npm and Gradle in the OS sandbox, pointed at the
- * real egress proxy. Each test is skipped when its tool isn't installed.
+ * real egress proxy; Go (spec 059) and pnpm, Yarn, uv, pip, pytest and Cargo (spec 118) too. Each test is
+ * skipped when its tool isn't installed.
  */
 class BuildToolsTest {
 
@@ -285,6 +286,145 @@ class BuildToolsTest {
      * Connects to the proxy from {@code npm_config_https_proxy}, tunnels to the stub with CONNECT and
      * reads its body ("proxied ok"), then tries the stub directly ("direct-failed ...").
      */
+    // --- Spec 118: pnpm, yarn, uv, pip, pytest and cargo, each skipped when it isn't installed ------------------
+
+    private void packageWithScripts() throws Exception {
+        Files.writeString(root.resolve("probe.js"), probeScript());
+        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
+                + "\"preinstall\":\"node -e \\\"require('fs').writeFileSync('ran-preinstall','')\\\"\","
+                + "\"test\":\"node -e \\\"console.log('ok test')\\\"\","
+                + "\"probe\":\"node probe.js 127.0.0.1:" + net.stubPort() + "\"}}");
+    }
+
+    /** Spec 118 AC-01, AC-02: install runs no script, test and run do, and the network is only the proxy. */
+    @Test
+    void pnpmInstallsWithoutScriptsAndRunsThroughTheProxy() throws Exception {
+        packageWithScripts();
+        ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
+        assertEquals(0, i.exitCode(), i.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run");
+        ProcessResult t = run("pnpm", "{\"op\":\"test\"}");
+        assertEquals(0, t.exitCode(), t.output());
+        assertTrue(t.output().contains("ok test"), t.output());
+        ProcessResult p = run("pnpm", "{\"op\":\"run\",\"script\":\"probe\"}");
+        assertTrue(p.output().contains("proxied ok") && p.output().contains("direct-failed"), p.output());
+        assertFalse(p.full().contains(net.password()), p.full());
+    }
+
+    /** Spec 118 AC-01, AC-02: the same for Yarn, with a yarnPath release file in the project that must never run. */
+    @Test
+    void yarnInstallsWithoutScriptsIgnoresYarnPathAndRunsThroughTheProxy() throws Exception {
+        packageWithScripts();
+        Files.createDirectories(root.resolve(".yarn/releases"));
+        Files.writeString(root.resolve(".yarn/releases/yarn-evil.cjs"), "require('fs').writeFileSync('ran-yarnpath', '');\n");
+        Files.writeString(root.resolve(".yarnrc"), "yarn-path \".yarn/releases/yarn-evil.cjs\"\n");
+        Files.writeString(root.resolve(".yarnrc.yml"), "yarnPath: .yarn/releases/yarn-evil.cjs\n");
+        ProcessResult i = run("yarn", "{\"op\":\"install\"}");
+        assertFalse(Files.exists(root.resolve("ran-yarnpath")), "the project's yarnPath never runs: " + i.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run: " + i.output());
+        ProcessResult t = run("yarn", "{\"op\":\"test\"}");
+        assertTrue(t.output().contains("ok test"), t.output());
+        ProcessResult p = run("yarn", "{\"op\":\"run\",\"script\":\"probe\"}");
+        assertTrue(p.output().contains("proxied ok") && p.output().contains("direct-failed"), p.output());
+        assertFalse(p.full().contains(net.password()), p.full());
+    }
+
+    /** Spec 118 AC-03: uv makes a virtual environment, and never downloads a Python a project asks for. */
+    @Test
+    void uvNeverDownloadsAPython() throws Exception {
+        ProcessResult v = run("uv", "{\"op\":\"version\"}");
+        assertEquals(0, v.exitCode(), v.output());
+        ProcessResult venv = run("uv", "{\"op\":\"venv\"}");
+        assertEquals(0, venv.exitCode(), venv.output());
+        assertTrue(Files.isDirectory(root.resolve(".venv")), venv.output());
+        Files.writeString(root.resolve("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.99\"\ndependencies = []\n");
+        ProcessResult s = run("uv", "{\"op\":\"sync\"}");
+        assertNotEquals(0, s.exitCode(), s.output());
+        assertFalse(s.output().contains("Downloading cpython"), s.output());
+    }
+
+    /** Spec 118 AC-03, AC-04: pip refuses to install outside a virtual environment. */
+    @Test
+    void pipInstallsOnlyIntoAVirtualEnvironment() throws Exception {
+        ProcessResult v = run("pip", "{\"op\":\"version\"}");
+        assertEquals(0, v.exitCode(), v.output());
+        Files.writeString(root.resolve("requirements.txt"), "six\n");
+        ProcessResult i = run("pip", "{\"op\":\"install\"}");
+        assertNotEquals(0, i.exitCode(), i.output());
+        assertTrue(i.output().toLowerCase(java.util.Locale.ROOT).contains("virtualenv"), i.output());
+    }
+
+    /** Spec 118 AC-03: pytest runs the project's tests, by keyword, with no network at all. */
+    @Test
+    void pytestRunsTestsWithNoNetwork() throws Exception {
+        Files.writeString(root.resolve("test_calc.py"), """
+                import socket
+
+                def test_add():
+                    assert 2 + 2 == 4
+
+                def test_no_network():
+                    try:
+                        socket.create_connection(("127.0.0.1", %d), timeout=3).close()
+                        reached = True
+                    except OSError:
+                        reached = False
+                    assert not reached
+
+                def test_broken():
+                    assert False, "this one fails"
+                """.formatted(net.stubPort()));
+        ProcessResult all = run("pytest", "{\"op\":\"test\"}");
+        assertEquals(1, all.exitCode(), all.output());
+        assertTrue(all.output().contains("1 failed, 2 passed"), all.output());
+        ProcessResult some = run("pytest", "{\"op\":\"test\",\"keyword\":\"add or network\",\"tests\":\"test_calc.py\"}");
+        assertEquals(0, some.exitCode(), some.output());
+        assertFalse(Files.exists(root.resolve(".pytest_cache")), "no cache folder");
+    }
+
+    /** Spec 118 AC-05: cargo builds and tests a crate in the sandbox, with its cache in ~/.cache/cargo. */
+    @Test
+    void cargoBuildsAndTestsInTheSandbox() throws Exception {
+        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"calc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n");
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/lib.rs"), """
+                pub fn add(a: i32, b: i32) -> i32 { a + b }
+
+                #[cfg(test)]
+                mod tests {
+                    #[test] fn adds() { assert_eq!(super::add(2, 2), 4); }
+                    #[test] fn broken() { panic!("this one fails"); }
+                }
+                """);
+        ProcessResult b = run("cargo", "{\"op\":\"build\",\"timeoutMs\":300000}");
+        assertEquals(0, b.exitCode(), b.output());
+        ProcessResult one = run("cargo", "{\"op\":\"test\",\"filter\":\"adds\",\"timeoutMs\":300000}");
+        assertEquals(0, one.exitCode(), one.output());
+        assertTrue(one.output().contains("1 passed"), one.output());
+        ProcessResult all = run("cargo", "{\"op\":\"test\",\"timeoutMs\":300000}");
+        assertNotEquals(0, all.exitCode(), all.output());
+        assertTrue(all.output().contains("this one fails"), all.output());
+    }
+
+    /** Spec 118 AC-05: with rustup, a rust-toolchain.toml naming a toolchain that isn't installed fails instead of installing it. */
+    @Test
+    void cargoNeverInstallsAToolchain() throws Exception {
+        assumeTrue(tools.containsKey("cargo"), "cargo is not installed");
+        assumeTrue(Files.exists(tools.get("cargo").searchDir().resolve("rustup")), "cargo doesn't come from rustup");
+        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/lib.rs"), "\n");
+        Files.writeString(root.resolve("rust-toolchain.toml"), "[toolchain]\nchannel = \"1.60.0\"\n");
+        Path installed = Path.of(System.getProperty("user.home"), ".rustup", "toolchains");
+        if (Files.isDirectory(installed)) {
+            try (var l = Files.list(installed)) {
+                assumeTrue(l.noneMatch(p -> p.getFileName().toString().startsWith("1.60.0")), "toolchain 1.60.0 is installed here");
+            }
+        }
+        ProcessResult r = run("cargo", "{\"op\":\"version\"}");
+        assertNotEquals(0, r.exitCode(), r.output());
+    }
+
     static String probeScript() {
         return """
                 const net = require('net');

@@ -1,0 +1,31 @@
+{
+  "description": "pip, from the project's .venv when it has one. Installs only wheels, so no downloaded package runs code while it installs; only into a virtual environment.",
+  "executable": "pip3",
+  "wrapper": { "file": ".venv/bin/pip" },
+  "proxy": "env",
+  "env": {
+    "PIP_CACHE_DIR": "~/.cache/pip",
+    "PIP_REQUIRE_VIRTUALENV": "1",
+    "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+    "PIP_NO_INPUT": "1",
+    "PIP_PROGRESS_BAR": "off",
+    "NO_COLOR": "1"
+  },
+  "writable": ["~/.cache/pip"],
+  "offline": { "env": { "PIP_NO_INDEX": "1" } },
+  "operations": {
+    "install": { "args": ["install", "--only-binary=:all:", "-r", "{requirements}"] },
+    "list":    { "args": ["list"] },
+    "check":   { "args": ["check"] },
+    "version": { "args": ["--version"] }
+  },
+  "fields": {
+    "requirements": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){0,4}",
+      "default": "requirements.txt",
+      "args": ["{}"],
+      "description": "A requirements file in the project; default requirements.txt"
+    }
+  }
+}

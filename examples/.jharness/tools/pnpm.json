@@ -1,0 +1,42 @@
+{
+  "description": "pnpm. Install scripts never run; run executes a script from package.json. The packageManager field never downloads another pnpm.",
+  "executable": "pnpm",
+  "proxy": "npm",
+  "env": {
+    "npm_config_store_dir": "~/.cache/pnpm/store",
+    "npm_config_cache_dir": "~/.cache/pnpm/cache",
+    "npm_config_state_dir": "~/.cache/pnpm/state",
+    "npm_config_manage_package_manager_versions": "false",
+    "npm_config_update_notifier": "false",
+    "npm_config_color": "false",
+    "COREPACK_ENABLE_NETWORK": "0",
+    "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"
+  },
+  "writable": ["~/.cache/pnpm"],
+  "offline": { "env": { "npm_config_offline": "true" } },
+  "operations": {
+    "install": { "args": ["install", "--ignore-scripts", "{frozen}", "{prod}"] },
+    "test":    { "args": ["test"] },
+    "run":     { "args": ["run", "{script}"] },
+    "dev":     { "args": ["run", "dev", "--port", "{port}"], "serves": "port" }
+  },
+  "fields": {
+    "frozen": { "type": "flag", "args": ["--frozen-lockfile"], "description": "Fail instead of changing pnpm-lock.yaml" },
+    "prod": { "type": "flag", "args": ["--prod"], "description": "Skip devDependencies" },
+    "script": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,99}",
+      "required": true,
+      "check": "npm-script",
+      "args": ["{}"],
+      "description": "A script name from package.json"
+    },
+    "port": {
+      "type": "integer",
+      "min": 5173,
+      "max": 5199,
+      "default": 5173,
+      "description": "The port the dev server listens on, which you open at http://localhost:PORT"
+    }
+  }
+}

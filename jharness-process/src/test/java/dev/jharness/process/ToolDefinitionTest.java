@@ -236,7 +236,7 @@ class ToolDefinitionTest {
     @Test
     void theShippedDefaultsAreSeededOnceAndThenTheFolderIsTheUsers() throws Exception {
         List<Path> written = ToolDefinitions.seed(home);
-        assertEquals(5, written.size(), "go, gofmt, gradle, maven and npm");
+        assertEquals(ToolDefinitions.DEFAULTS.size(), written.size(), "every shipped tool");
         Path dir = ToolDefinitions.userFolder(home);
         assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)));
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("maven.json"))));
@@ -245,7 +245,8 @@ class ToolDefinitionTest {
         Files.writeString(dir.resolve("maven.json"), Files.readString(dir.resolve("maven.json")).replace("\"install\":", "\"x-install\":"));
         assertTrue(ToolDefinitions.seed(home).isEmpty(), "never seeded again");
         ToolDefinitions t = ToolDefinitions.load(home, root, false);
-        assertEquals(List.of("go", "gofmt", "gradle", "maven"), List.copyOf(t.tools().keySet()), "a deleted file removes the tool");
+        assertFalse(t.tools().containsKey("npm"), "a deleted file removes the tool");
+        assertEquals(ToolDefinitions.DEFAULTS.size() - 1, t.tools().size());
         assertTrue(t.get("maven").operations().containsKey("x-install"));
         assertTrue(ToolDefinitions.differsFromDefault(home, "maven"));
         assertFalse(ToolDefinitions.differsFromDefault(home, "gradle"));
@@ -262,10 +263,11 @@ class ToolDefinitionTest {
         Files.writeString(pd.resolve("gradle.json"), "{\"executable\":\"gradle\",\"proxy\":\"java-options\",\"operations\":{\"build\":{\"args\":[\"build\"]}}}");
         Files.writeString(pd.resolve("broken.json"), "{\"executable\":\"bash\",\"proxy\":\"none\",\"operations\":{\"x\":{\"args\":[\"x\"]}}}");
         ToolDefinitions off = ToolDefinitions.load(home, root, false);
-        assertEquals(List.of("go", "gofmt", "gradle", "maven", "npm"), List.copyOf(off.tools().keySet()), "unused: only the user's");
+        assertEquals(ToolDefinitions.DEFAULTS, List.copyOf(off.tools().keySet()), "unused: only the user's");
         assertTrue(off.project().isEmpty());
         ToolDefinitions on = ToolDefinitions.load(home, root, true);
-        assertEquals(List.of("go", "gofmt", "gradle", "maven"), List.copyOf(on.tools().keySet()));
+        assertFalse(on.tools().containsKey("npm"), "the project turned npm off");
+        assertEquals(ToolDefinitions.DEFAULTS.size() - 1, on.tools().size());
         assertEquals(ToolDefinition.Source.PROJECT, on.get("gradle").source());
         assertEquals(List.of("build"), List.copyOf(on.get("gradle").operations().keySet()));
         assertTrue(on.errors().get("broken").contains("shells and command runners"), on.errors().toString());

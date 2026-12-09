@@ -41,6 +41,8 @@ public final class ToolDefinition {
         JAVA_OPTIONS("java-options"),
         /** {@code npm_config_proxy} and {@code npm_config_https_proxy}. */
         NPM("npm"),
+        /** {@code npm_config_proxy} and {@code npm_config_https_proxy} for Yarn classic, {@code YARN_HTTP_PROXY} and {@code YARN_HTTPS_PROXY} for Yarn Berry (spec 118). */
+        YARN("yarn"),
         /** {@code HTTP_PROXY}, {@code HTTPS_PROXY} and their lower-case forms, with {@code NO_PROXY} for loopback. */
         ENV("env"),
         /** No network at all: the OS sandbox gives the tool none. */
@@ -93,10 +95,27 @@ public final class ToolDefinition {
     /** Variables a definition may not set: the loader, the shell, the paths and the proxy wiring belong to JHarness. */
     static final Pattern ENV_DENIED = Pattern.compile("(?i)LD_.*|DYLD_.*|PATH|HOME|TMPDIR|TMP|TEMP|LANG|LC_.*|IFS|ENV|BASH_ENV|"
             + "BASH_FUNC_.*|SHELL|PS4|PROMPT_COMMAND|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_HOME|"
-            + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|NPM_CONFIG_(HTTPS_)?PROXY|NPM_CONFIG_NOPROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
+            + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|NPM_CONFIG_(HTTPS_)?PROXY|NPM_CONFIG_NOPROXY|YARN_HTTPS?_PROXY|PIP_PROXY|CARGO_HTTP_PROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
             + "PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|XDG_.*");
     static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     static final Pattern TOOL_NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");
+    /** One segment of a wrapper's path in the project (spec 118: {@code .venv/bin/pytest}); {@code .} and {@code ..} are refused apart. */
+    static final Pattern WRAPPER_SEGMENT = Pattern.compile("[A-Za-z0-9._][A-Za-z0-9._+-]{0,63}");
+
+    /** A wrapper is a file in the project root or up to three folders below it, with no {@code .} or {@code ..} segment. */
+    static boolean wrapperFile(String f) {
+        String[] parts = f.split("/", -1);
+        if (parts.length > 4) {
+            return false;
+        }
+        for (String x : parts) {
+            if (!WRAPPER_SEGMENT.matcher(x).matches() || x.equals(".") || x.equals("..")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static final Pattern EXECUTABLE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}");
     static final Pattern OP_NAME = Pattern.compile("[a-z][A-Za-z0-9:_-]{0,63}");
     static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
@@ -262,8 +281,8 @@ public final class ToolDefinition {
                 }
             }
             String f = text(w, "file", where + ": wrapper");
-            if (!EXECUTABLE.matcher(f).matches()) {
-                throw new DefinitionException(where + ": wrapper.file must be a file name in the project root, such as mvnw");
+            if (!wrapperFile(f)) {
+                throw new DefinitionException(where + ": wrapper.file must be a file in the project, such as mvnw or .venv/bin/pytest");
             }
             String c = w.has("checksum") ? text(w, "checksum", where + ": wrapper") : null;
             if (c != null && (c.startsWith("/") || c.contains("..") || c.contains("\\"))) {
@@ -274,7 +293,7 @@ public final class ToolDefinition {
         String proxy = text(root, "proxy", where);
         b.proxy = Proxy.of(proxy);
         if (b.proxy == null) {
-            throw new DefinitionException(where + ": \"proxy\" must be one of maven-settings, java-options, npm, env or none");
+            throw new DefinitionException(where + ": \"proxy\" must be one of maven-settings, java-options, npm, yarn, env or none");
         }
         if (root.has("javaHome")) {
             if (!root.get("javaHome").isBoolean()) {

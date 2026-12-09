@@ -1,0 +1,45 @@
+# Plan 118 — More build tools: pnpm, Yarn, uv, pip, pytest and Cargo
+
+Spec: `spec.md` · Status: Draft · Created: 2026-12-09
+
+## Approach
+
+- **Definitions.** `examples/.jharness/tools/{pnpm,yarn,uv,pip,pytest,cargo}.json`, packed as shipped defaults; `ToolDefinitions.DEFAULTS` names them. Existing users get them with `jharness tools reset NAME`, and the start names them once (spec 060).
+- **Proxy.** pnpm, uv, pip and Cargo use the existing `npm` and `env` methods. `Proxy.YARN` sets the npm variables and `YARN_HTTP_PROXY`, `YARN_HTTPS_PROXY`; `ProcessRunner.ENV_NAMES` allows those two; `ToolDefinition.ENV_DENIED` refuses them, `PIP_PROXY` and `CARGO_HTTP_PROXY` in a definition.
+- **Wrappers.** `ToolDefinition.wrapperFile`: up to four `/`-separated segments, each `[A-Za-z0-9._][A-Za-z0-9._+-]{0,63}`, none `.` or `..`. `BuildOperations.wrapper` already resolves it inside the workspace and refuses links out and non-executables.
+- **Prompt.** `SystemPrompt.tools` stops after the reason when it ends with "was not found on PATH outside the workspace".
+- **CI.** The Linux job installs pnpm 10.34.9 and Yarn 1.22.22 with npm (before the npm folders lose their write bit) and uv 0.13.13 and pytest 9.2.0 with pipx; the runner image has pip and Cargo.
+- **Tests.** `MoreBuildToolsTest` (argv, refused values, environment, offline, wrappers, proxy variables, the shipped list); `BuildToolsTest` with the real tools; `SystemPromptTest.toolsThatArentInstalledGetOneLine`; the shipped-tool lists in `ToolDefinitionTest`, `ToolApiTest` and `ToolsFlowTest`.
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I One binary | Data files and small general changes; the tools are the user's own installs | Yes |
+| II Host owns side effects | Runs only through `api.tool`, asked as a build | Yes |
+| III Untrusted | No isolate change | Yes |
+| IV No shell | Typed argv from checked fields through `ProcessRunner`. None of the six is a shell or command runner; `uv test` and `pnpm/yarn test` run the project's own test command, as `npm test` does. Workspace executables only as wrappers named by the user's own files (`.venv/bin/pip`, `.venv/bin/pytest`), which Article IV allows. make fails this row (a command runner) and is left out | Yes |
+| V Proxy | `npm`, `yarn` and `env` methods to the egress proxy; pytest has none; the OS sandbox gives no other way out; definitions can't set the proxy variables | Yes |
+| VI Strings | Unchanged | Yes |
+| VII Safe by default | No shipped allow rules; no install scripts, no downloaded package managers, Pythons or toolchains; trusted projects only | Yes |
+| VIII Events | The existing `api.call`, permission and process events | Yes |
+| IX Native first | No dependency; definitions load through the existing resource glob | Yes |
+| X Tested | `MoreBuildToolsTest`, `BuildToolsTest`, `SystemPromptTest` | Yes |
+| XI Spec first | Every task traces to an AC | Yes |
+
+## Checks
+
+- [x] `mvn -o verify` on Linux
+- [x] Real pnpm and Yarn in the sandbox on Linux
+- [ ] uv, pip, pytest and Cargo in CI
+- [ ] macOS: the definitions on a Mac with the tools installed
+
+## Risks
+
+| Risk | Response |
+| --- | --- |
+| A field value turns into a flag | Patterns refuse a leading `-`; argv only |
+| A tool downloads and runs another version of itself or a toolchain | `manage-package-manager-versions=false`, `COREPACK_ENABLE_NETWORK=0`, `YARN_IGNORE_PATH=1`, `UV_PYTHON_DOWNLOADS=never`, `RUSTUP_AUTO_INSTALL=0`; the home is read-only besides the caches |
+| Installs run a dependency's code | `--ignore-scripts`, the Yarn variables, pip `--only-binary=:all:` |
+| Yarn Berry refuses classic flags | No `--ignore-scripts` on argv; `--frozen-lockfile` is a deprecated alias Berry still takes |
+| Git dependencies run the git command | Cargo: `CARGO_NET_GIT_FETCH_WITH_CLI=false`. npm-family and uv git dependencies run git inside the sandbox, through the proxy only, as npm already does |

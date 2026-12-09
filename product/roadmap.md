@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ---
 
@@ -166,7 +166,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] More dev servers, on a port the agent can choose: Spring Boot, Quarkus, `npm run dev`, `npm start` (D-129, spec 096)
 - Windows
 - Extensions installed from a git URL
-- More build tools: pnpm, yarn, Python (uv, pip, pytest), Cargo, make, Docker
+- [x] More build tools: shipped pnpm, Yarn, uv, pip, pytest and Cargo definitions; make and Docker left out (D-152, spec 118)
 - Image input and web search
 - A Java SDK for embedding JHarness
 - In-process local models with ModelJars, when D-035's conditions are met

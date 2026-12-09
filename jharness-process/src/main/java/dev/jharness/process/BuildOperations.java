@@ -306,6 +306,12 @@ public final class BuildOperations {
                 env.put("npm_config_proxy", proxyUrl);
                 env.put("npm_config_https_proxy", proxyUrl);
             }
+            case YARN -> {
+                env.put("npm_config_proxy", proxyUrl);
+                env.put("npm_config_https_proxy", proxyUrl);
+                env.put("YARN_HTTP_PROXY", proxyUrl);
+                env.put("YARN_HTTPS_PROXY", proxyUrl);
+            }
             case ENV -> {
                 for (String k : List.of("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")) {
                     env.put(k, proxyUrl);

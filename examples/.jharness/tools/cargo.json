@@ -1,0 +1,39 @@
+{
+  "description": "Cargo for Rust. build and test run the project's own code (build scripts, proc macros). Its own CARGO_HOME, crates only through the proxy, no git command, no toolchain installs.",
+  "executable": "cargo",
+  "proxy": "env",
+  "env": {
+    "CARGO_HOME": "~/.cache/cargo",
+    "CARGO_NET_GIT_FETCH_WITH_CLI": "false",
+    "CARGO_TERM_COLOR": "never",
+    "CARGO_TERM_PROGRESS_WHEN": "never",
+    "RUSTUP_AUTO_INSTALL": "0"
+  },
+  "writable": ["~/.cache/cargo"],
+  "offline": { "env": { "CARGO_NET_OFFLINE": "true" } },
+  "operations": {
+    "build":   { "args": ["build", "{package}", "{release}", "{locked}"] },
+    "check":   { "args": ["check", "{package}", "{locked}"] },
+    "test":    { "args": ["test", "{package}", "{release}", "{locked}", "{filter}"] },
+    "clippy":  { "args": ["clippy", "{package}", "{locked}"] },
+    "fmt-check": { "args": ["fmt", "--check"] },
+    "fetch":   { "args": ["fetch", "{locked}"] },
+    "version": { "args": ["--version"] }
+  },
+  "fields": {
+    "package": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_][A-Za-z0-9_-]{0,63}",
+      "args": ["-p", "{}"],
+      "description": "One package of the workspace, such as core"
+    },
+    "release": { "type": "flag", "args": ["--release"], "description": "Build with optimizations" },
+    "locked": { "type": "flag", "args": ["--locked"], "description": "Fail instead of changing Cargo.lock" },
+    "filter": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_][A-Za-z0-9_:]{0,199}",
+      "args": ["{}"],
+      "description": "Run only tests whose names contain this, such as parse or store::tests::empty"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+# Tasks 118 — More build tools: pnpm, Yarn, uv, pip, pytest and Cargo
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-09
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+
+## Group 1 — Code
+- [x] T001 [P] `pnpm.json` and `yarn.json`; the `yarn` proxy method; proxy variables refused in definitions (AC-01, AC-02)
+- [x] T002 [P] `uv.json`, `pip.json`, `pytest.json`; wrappers in a folder below the root (AC-03, AC-04)
+- [x] T003 [P] `cargo.json` (AC-05)
+- [x] T004 `ToolDefinitions.DEFAULTS`; one prompt line for a tool that isn't installed (AC-06, AC-07)
+
+## Group 2 — Tests
+- [x] T005 `MoreBuildToolsTest`: argv, refused values, environment, offline, wrappers, proxy variables, the shipped list (AC-01 to AC-06)
+- [x] T006 `BuildToolsTest` with real pnpm, Yarn, uv, pip, pytest and Cargo; real pnpm and Yarn locally (AC-08)
+- [x] T007 `SystemPromptTest.toolsThatArentInstalledGetOneLine`; shipped-tool lists in the other tests (AC-07)
+- [x] T008 CI installs pnpm, Yarn, uv and pytest on Linux (AC-08)
+
+## Group 3 — Docs
+- [x] T009 User guide, extensions, README, the agent's guide, `examples/network.rules`; D-152, Q163, roadmap (AC-06, AC-09)
+
+## Group 4 — Check
+- [ ] T010 CI green
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T001, T005, T006 |
+| AC-02 | T001, T005, T006 |
+| AC-03 | T002, T005, T006 |
+| AC-04 | T002, T005 |
+| AC-05 | T003, T005, T006 |
+| AC-06 | T004, T005, T009 |
+| AC-07 | T004, T007 |
+| AC-08 | T006, T008 |
+| AC-09 | T009 |
