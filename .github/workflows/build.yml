@@ -71,6 +71,63 @@ jobs:
             /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true
           fi
 
+      # More build tools (spec 118): the JVM tests run the real pnpm, Yarn, uv and pytest; the image has pip and Cargo.
+      # Installed before the next step takes the write bit off the npm folders.
+      - name: Install pnpm, Yarn, uv and pytest
+        if: runner.os == 'Linux'
+        run: |
+          npm install -g --ignore-scripts pnpm@10.34.9 yarn@1.22.22
+          # pnpm 12 too, for a second run of the pnpm cases: its native binary, unpacked (no install script), with node beside it.
+          arch=$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)
+          mkdir -p "$HOME/pnpm12/bin" "$RUNNER_TEMP/pnpm12"
+          (cd "$RUNNER_TEMP/pnpm12" && npm pack "@pnpm/exe.linux-$arch@12.26.0" --silent && tar -xzf ./*.tgz)
+          install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/pnpm12/bin/pnpm"
+          ln -s "$(readlink -f "$(command -v node)")" "$HOME/pnpm12/bin/node"
+          "$HOME/pnpm12/bin/pnpm" --version
+          # Into the home, as a user's own pipx puts them: the image points pipx at /opt, whose folders JHarness may
+          # refuse as writable by others (spec 015), which skipped the uv and pytest cases.
+          export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+          pipx install uv==0.13.13
+          pipx install pytest==9.2.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          pnpm --version; yarn --version; uv --version; pytest --version
+          pip3 --version || true
+          cargo --version || true
+
+      # The same tools on macOS (spec 118): Homebrew's node and Yarn share /opt/homebrew/bin, so Yarn finds node beside it;
+      # pnpm 12.26.0 is pinned; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
+      - name: Install pnpm, Yarn, uv, pytest and Rust (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          brew install node yarn
+          # pnpm pinned like Linux's, not Homebrew's moving one: the native binary, unpacked (no install script), with node beside it.
+          mkdir -p "$HOME/.local/pnpm/bin" "$RUNNER_TEMP/pnpm12"
+          (cd "$RUNNER_TEMP/pnpm12" && npm pack @pnpm/exe.darwin-arm64@12.26.0 --silent && tar -xzf ./*.tgz)
+          install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/.local/pnpm/bin/pnpm"
+          ln -s "$(readlink -f "$(command -v node)")" "$HOME/.local/pnpm/bin/node"
+          echo "$HOME/.local/pnpm/bin" >> "$GITHUB_PATH"
+          export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+          command -v pipx || brew install pipx
+          pipx install uv==0.13.13
+          pipx install pytest==9.2.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # The runner image ships rustup; no install script is downloaded and run.
+          if ! command -v rustup; then
+            echo "::error::rustup is missing from the macOS runner image"
+            exit 1
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/pnpm/bin:$HOME/.cargo/bin:$PATH"
+          for t in node pnpm yarn uv pytest pip3 cargo; do
+            p=$(command -v "$t") && ls -ld "$(dirname "$p")" "$(readlink -f "$p")" && "$t" --version
+          done
+
       # The hosted Linux image leaves /usr/local (node, npm) writable by everyone. JHarness refuses to
       # run a tool anyone may swap (spec 015, AC-05), which skipped the npm cases, so make it owner-only.
       - name: Make npm owner-writable
@@ -78,6 +135,12 @@ jobs:
         run: |
           sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
           ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
+          # Spec 118: the image's Maven and Gradle are writable by everyone too, which skipped their sandbox cases.
+          for t in mvn gradle; do
+            d=$(dirname "$(dirname "$(readlink -f "$(command -v "$t")")")")
+            sudo chmod -R o-w "$d"
+            ls -ld "$d/bin" "$d/bin/$t"
+          done
 
       # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
       - uses: actions/setup-go@v7.1.0
@@ -96,6 +159,33 @@ jobs:
       # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
       - name: JVM tests
         run: mvn -B -ntp install ${{ inputs.target == 'linux-amd64' && '-Pcoverage' || '' }}
+
+      # Spec 118: the pnpm cases again with pnpm 12, which reads other settings than pnpm 10 (pnpm_config_, pmOnFail).
+      - name: pnpm 12 cases
+        if: runner.os == 'Linux'
+        run: |
+          PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
+            -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory=target/pnpm12-reports
+          grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/pnpm12-reports/*.xml || true
+          if grep -q '<skipped' jharness-process/target/pnpm12-reports/*.xml; then echo "::error::a pnpm 12 case was skipped"; exit 1; fi
+
+      # Spec 118: the real-tool cases skip when a tool is missing; name each skip and its reason, so a skipped
+      # security check is seen.
+      - name: Skipped build tool cases
+        if: always()
+        run: |
+          f=jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml
+          if [ -f "$f" ]; then
+            python3 -c 'import sys, xml.etree.ElementTree as E
+          for c in E.parse(sys.argv[1]).getroot().iter("testcase"):
+              s = c.find("skipped")
+              if s is not None:
+                  print("skipped:", c.get("name"), "-", s.get("message") or (s.text or "").strip()[:300])' "$f"
+          fi
+          for t in mvn gradle uv pytest pip3 cargo pnpm yarn; do
+            p=$(command -v "$t" || true)
+            if [ -n "$p" ]; then ls -ld "$(dirname "$p")" "$(readlink -f "$p")" "$(dirname "$(readlink -f "$p")")"; else echo "$t: not on PATH"; fi
+          done
 
       - name: Coverage summary
         if: inputs.target == 'linux-amd64'
@@ -301,7 +391,9 @@ jobs:
           # Action reviewer (spec 038): a fake System One server doubts a write, so auto mode still refuses it.
           python3 -I jharness-agent/src/test/resources/fake_systemone_server.py "$tmp/so.port" 0.05 &
           so=$!
-          for _ in $(seq 50); do [ -s "$tmp/so.port" ] && break; sleep 0.1; done
+          # A runner's first python3 start can take seconds; wait up to 30 s and say so if it never listens.
+          for _ in $(seq 300); do [ -s "$tmp/so.port" ] && break; sleep 0.1; done
+          if [ ! -s "$tmp/so.port" ]; then echo "::error::the fake System One server didn't start"; exit 1; fi
           mkdir -p "$tmp/home-rev/.jharness"
           printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "url": "http://127.0.0.1:%s/v1/systemone"}}' "$(cat "$tmp/so.port")" > "$tmp/home-rev/.jharness/settings.json"
           printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"reviewed.txt\", \"x\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$tmp/rev.jsonl"

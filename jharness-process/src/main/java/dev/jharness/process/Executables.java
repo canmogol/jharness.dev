@@ -44,6 +44,14 @@ public final class Executables {
                 if (ws != null && real.startsWith(ws) || othersCanWrite(real) || othersCanWrite(real.getParent())) {
                     continue;
                 }
+                // A multi-call binary (rustup's cargo is a link to rustup) acts on the name it was started as, so it
+                // starts through its PATH link, which must then sit in a folder only its owner can write.
+                if (!real.getFileName().toString().contains(name) && Files.isSymbolicLink(candidate)) {
+                    if (othersCanWrite(d)) {
+                        continue;
+                    }
+                    return Optional.of(new Executable(name, real, d, candidate));
+                }
                 return Optional.of(new Executable(name, real, d));
             }
         }

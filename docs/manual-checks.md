@@ -22,6 +22,7 @@ Both take a native binary and write what they saw under `target/`.
 | Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in the menu doesn't give `#282a36` (Playwright browsers only) |
 | Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with **details** off; checking it doesn't show them all, or a reload forgets it (Playwright browsers only) |
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
+| Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
 
 It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and exits 1 if any check fails.
 
@@ -104,6 +105,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
 | 2026-12-09 | 0.1.0-SNAPSHOT (spec 121) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, themes included: the page follows a user theme and the menu picks Dracula | 80x24, 120x40 and 50x16 pass; `/theme` by hand in tmux: 24-bit with `COLORTERM=truecolor`, xterm-256 without, none with `NO_COLOR`; the prompt takes typing after a switch |
 | 2026-12-09 | 0.1.0-SNAPSHOT (spec 127) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, highlighting included: the `java` block's keyword in the user theme's `step` color, then Dracula's pink | 80x24, 120x40 and 50x16 pass; a reply with `js`, `python` and `rust` blocks by hand in tmux with Night Owl: tokens in 24-bit with `COLORTERM=truecolor`, an ESC in a string shown as `\e`, the `rust` block in the code color, nothing with `NO_COLOR` |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 130) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the menu width included: mouse drags within 160 px and half the window, the reload, the keys, a 1000 px window and the double-click. A third reload per browser hit the server's 8-viewer limit (a finished session doesn't notice closed streams), so the width check shares the details check's reload | Not run: no TUI change |
 
 Notes:
 

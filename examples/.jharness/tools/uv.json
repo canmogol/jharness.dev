@@ -1,0 +1,37 @@
+{
+  "description": "uv for Python projects. sync installs into the project's .venv; test runs the project's pytest there. uv never downloads a Python.",
+  "executable": "uv",
+  "proxy": "env",
+  "env": {
+    "UV_PYTHON_DOWNLOADS": "never",
+    "UV_CACHE_DIR": "~/.cache/uv",
+    "UV_NO_PROGRESS": "1",
+    "NO_COLOR": "1"
+  },
+  "writable": ["~/.cache/uv"],
+  "offline": { "env": { "UV_OFFLINE": "1" } },
+  "operations": {
+    "sync":    { "args": ["sync", "{locked}", "{noDev}"] },
+    "lock":    { "args": ["lock", "{locked}"] },
+    "venv":    { "args": ["venv"] },
+    "test":    { "args": ["run", "{locked}", "pytest", "{keyword}", "{exitFirst}", "{tests}"] },
+    "version": { "args": ["--version"] }
+  },
+  "fields": {
+    "locked": { "type": "flag", "args": ["--locked"], "description": "Fail instead of changing uv.lock" },
+    "noDev": { "type": "flag", "args": ["--no-dev"], "description": "Skip the dev dependency group" },
+    "tests": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}(::[A-Za-z0-9_\\[\\]., -]{1,200}){0,3}",
+      "args": ["{}"],
+      "description": "One test file, folder or node id, such as tests/test_api.py or tests/test_api.py::test_get"
+    },
+    "keyword": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_( ][A-Za-z0-9_() ]{0,199}",
+      "args": ["-k", "{}"],
+      "description": "pytest -k: test names to run, such as parse or \"parse and not slow\""
+    },
+    "exitFirst": { "type": "flag", "args": ["-x"], "description": "Stop at the first failure" }
+  }
+}

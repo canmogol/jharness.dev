@@ -1,0 +1,44 @@
+{
+  "description": "Yarn (classic or Berry). Install scripts never run, a yarnPath release file in the project is never run, and a project whose .yarnrc.yml loads plugins is refused; run executes a script from package.json.",
+  "executable": "yarn",
+  "proxy": "yarn",
+  "env": {
+    "YARN_IGNORE_SCRIPTS": "true",
+    "YARN_ENABLE_SCRIPTS": "false",
+    "YARN_IGNORE_PATH": "1",
+    "YARN_CACHE_FOLDER": "~/.cache/yarn/v1",
+    "YARN_GLOBAL_FOLDER": "~/.cache/yarn/berry",
+    "YARN_ENABLE_TELEMETRY": "0",
+    "YARN_ENABLE_PROGRESS_BARS": "false",
+    "YARN_ENABLE_COLORS": "false",
+    "COREPACK_ENABLE_NETWORK": "0",
+    "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"
+  },
+  "writable": ["~/.cache/yarn"],
+  "offline": { "env": { "YARN_ENABLE_OFFLINE_MODE": "true" } },
+  "checks": ["yarn-plugins"],
+  "operations": {
+    "install": { "args": ["install", "--mode=skip-build", "{frozen}"] },
+    "test":    { "args": ["test"] },
+    "run":     { "args": ["run", "{script}"] },
+    "dev":     { "args": ["run", "dev", "--port", "{port}"], "serves": "port" }
+  },
+  "fields": {
+    "frozen": { "type": "flag", "args": ["--frozen-lockfile"], "description": "Fail instead of changing yarn.lock" },
+    "script": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,99}",
+      "required": true,
+      "check": "npm-script",
+      "args": ["{}"],
+      "description": "A script name from package.json"
+    },
+    "port": {
+      "type": "integer",
+      "min": 5173,
+      "max": 5199,
+      "default": 5173,
+      "description": "The port the dev server listens on, which you open at http://localhost:PORT"
+    }
+  }
+}
