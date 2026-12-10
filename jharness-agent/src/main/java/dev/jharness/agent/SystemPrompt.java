@@ -67,6 +67,9 @@ public final class SystemPrompt {
         return b.toString();
     }
 
+    /** The end of {@code api.tools()}'s reason for a tool whose executable isn't installed. */
+    static final String NOT_INSTALLED = "was not found on PATH outside the workspace";
+
     /**
      * The tools section (spec 028): each defined tool, its operations with the fields each takes, and
      * the fields' types, from the {@code api.tools()} list.
@@ -82,6 +85,11 @@ public final class SystemPrompt {
             b.append("\n- ").append(t.path("name").asText());
             if (!t.path("available").asBoolean()) {
                 b.append(" (not available: ").append(t.path("reason").asText()).append(')');
+                // Spec 118: a tool whose program isn't installed gets one line, so many shipped tools cost little prompt.
+                if (t.path("reason").asText().endsWith(NOT_INSTALLED)) {
+                    b.append('\n');
+                    continue;
+                }
             }
             if (!t.path("description").asText().isEmpty()) {
                 b.append(": ").append(t.path("description").asText());

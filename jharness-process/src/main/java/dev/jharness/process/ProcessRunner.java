@@ -112,7 +112,7 @@ public final class ProcessRunner {
             throw ex;
         }
         List<String> argv = new ArrayList<>(args.size() + 1);
-        argv.add(exe.path().toString());
+        argv.add(exe.launchPath().toString());
         argv.addAll(args);
         ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants))
                 .directory(cwd.toFile())
@@ -251,7 +251,7 @@ public final class ProcessRunner {
         checkEnv(env);
         exe.verify();
         List<String> argv = new ArrayList<>(args.size() + 1);
-        argv.add(exe.path().toString());
+        argv.add(exe.launchPath().toString());
         argv.addAll(args);
         ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants)).directory(cwd.toFile());
         Map<String, String> e = pb.environment();
@@ -462,7 +462,7 @@ public final class ProcessRunner {
             throw ex;
         }
         List<String> argv = new ArrayList<>(args.size() + 1);
-        argv.add(exe.path().toString());
+        argv.add(exe.launchPath().toString());
         argv.addAll(args);
         // Spec 093: a served port is checked, and on Linux listened on, before anything starts.
         Served served = serve(grants);
@@ -630,7 +630,8 @@ public final class ProcessRunner {
             "PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS",
             "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT",
             "npm_config_offline", "npm_config_proxy", "npm_config_https_proxy", "npm_config_update_notifier", "npm_config_fund",
-            "npm_config_audit", "npm_config_color", "npm_config_progress",
+            "npm_config_audit", "npm_config_color", "npm_config_progress", "YARN_HTTP_PROXY", "YARN_HTTPS_PROXY",
+            "pnpm_config_proxy", "pnpm_config_https_proxy", "XDG_RUNTIME_DIR",
             "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy");
 
     /** {@code GIT_CONFIG_KEY_<n>} and {@code GIT_CONFIG_VALUE_<n>}: how git gets the proxy without argv (spec 017). */

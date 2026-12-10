@@ -167,7 +167,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] More dev servers, on a port the agent can choose: Spring Boot, Quarkus, `npm run dev`, `npm start` (D-129, spec 096)
 - Windows
 - Extensions installed from a git URL
-- More build tools: pnpm, yarn, Python (uv, pip, pytest), Cargo, make, Docker
+- [x] More build tools: shipped pnpm, Yarn, uv, pip, pytest and Cargo definitions; make and Docker left out (D-152, spec 118)
 - Image input and web search
 - A Java SDK for embedding JHarness
 - In-process local models with ModelJars, when D-035's conditions are met

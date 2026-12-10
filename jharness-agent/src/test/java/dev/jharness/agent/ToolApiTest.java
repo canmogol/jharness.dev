@@ -57,15 +57,20 @@ class ToolApiTest {
         JsonNode list = Json.parse(resultOf(1).substring(resultOf(1).indexOf('[')));
         List<String> names = new java.util.ArrayList<>();
         list.forEach(t -> names.add(t.get("name").asText() + ":" + t.get("source").asText()));
-        assertEquals(List.of("gitv:project", "go:user", "gofmt:user", "gradle:user", "maven:user", "npm:user"), names);
-        JsonNode gitv = list.get(0);
+        assertEquals(List.of("cargo:user", "gitv:project", "go:user", "gofmt:user", "gradle:user", "maven:user", "npm:user", "pip:user", "pnpm:user",
+                "pytest:user", "uv:user", "yarn:user"), names);
+        JsonNode gitv = list.get(1);
         assertTrue(gitv.get("available").asBoolean(), gitv.toString());
         assertEquals("[]", Json.write(gitv.get("operations").get("version")));
         String system = replay.requests().getFirst().system();
         assertTrue(system.contains("# Tools") && system.contains("api.tool(name, {op, ...fields})"), system);
-        assertTrue(system.contains("- maven") && system.contains("package (module, skipTests, profiles, threads)"), system);
-        assertTrue(system.contains("- gitv: git's version [defined by the project]"), system);
-        assertTrue(system.contains("tests (string): Test selectors"), system);
+        boolean mvn = java.util.stream.StreamSupport.stream(list.spliterator(), false)
+                .anyMatch(t -> t.get("name").asText().equals("maven") && t.get("available").asBoolean());
+        // Spec 118: a tool whose program isn't installed here gets one line; an installed one its operations.
+        assertTrue(mvn ? system.contains("- maven") && system.contains("package (module, skipTests, profiles, threads)")
+                : system.contains("- maven (not available: mvn was not found on PATH outside the workspace)\n\n"), system);
+        assertTrue(system.contains("- gitv: git's version [defined by the project]\n  operations: version"), system);
+        assertTrue(!mvn || system.contains("tests (string): Test selectors"), system);
         JsonNode loaded = events.stream().filter(e -> e.get("type").asText().equals("tools.loaded")).findFirst().orElseThrow();
         assertTrue(loaded.get("projectTools").asBoolean());
     }
@@ -100,7 +105,7 @@ class ToolApiTest {
                     && !e.get("network").asBoolean()), "proxy none: no network");
         }
         assertTrue(r.contains("api.tool needs a tool name first"), r);
-        assertTrue(r.contains("no tool \"nope\" (tools: gitv, go, gofmt, gradle, maven, npm"), r);
+        assertTrue(r.contains("no tool \"nope\" (tools: cargo, gitv, go, gofmt, gradle, maven, npm, pip, pnpm, pytest, uv, yarn"), r);
         assertTrue(r.contains("\nundefined"), "api.maven is gone: " + r);
         assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("permission.decided") && e.get("api").asText().equals("tool")
                 && e.get("kind").asText().equals("build") && e.get("summary").asText().equals("gitv version (the project's tool)")), "asked as a build");

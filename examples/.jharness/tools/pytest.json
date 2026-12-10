@@ -1,0 +1,27 @@
+{
+  "description": "pytest, from the project's .venv when it has one. Runs the project's tests.",
+  "executable": "pytest",
+  "wrapper": { "file": ".venv/bin/pytest" },
+  "proxy": "none",
+  "env": { "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1" },
+  "args": ["-p", "no:cacheprovider"],
+  "operations": {
+    "test":    { "args": ["{keyword}", "{exitFirst}", "{tests}"] },
+    "version": { "args": ["--version"] }
+  },
+  "fields": {
+    "tests": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}(::[A-Za-z0-9_\\[\\]., -]{1,200}){0,3}",
+      "args": ["{}"],
+      "description": "One test file, folder or node id, such as tests/test_api.py or tests/test_api.py::test_get"
+    },
+    "keyword": {
+      "type": "string",
+      "pattern": "[A-Za-z0-9_( ][A-Za-z0-9_() ]{0,199}",
+      "args": ["-k", "{}"],
+      "description": "pytest -k: test names to run, such as parse or \"parse and not slow\""
+    },
+    "exitFirst": { "type": "flag", "args": ["-x"], "description": "Stop at the first failure" }
+  }
+}
