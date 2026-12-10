@@ -2,7 +2,7 @@
   "name": "ayu-light",
   "title": "Ayu Light",
   "kind": "light",
-  "source": "ayu, github.com/ayu-theme/ayu-colors and github.com/ayu-theme/vscode-ayu (MIT)",
+  "source": "ayu, github.com/ayu-theme/ayu-colors and github.com/ayu-theme/vscode-ayu (MIT); syntax roles from ayu-colors themes/light.yaml (orange, green, purple, gray, yellow), darkened to 3:1",
   "colors": {
     "background": "#fcfcfc",
     "text": "#5c6166",
@@ -15,6 +15,11 @@
     "error": "#e65050",
     "warning": "#f29718",
     "line": "#eaecee",
-    "card": "#ebeef0"
+    "card": "#ebeef0",
+    "keyword": "#d06e2a",
+    "string": "#6f9500",
+    "number": "#9e76c6",
+    "comment": "#87888a",
+    "function": "#b57e00"
   }
 }

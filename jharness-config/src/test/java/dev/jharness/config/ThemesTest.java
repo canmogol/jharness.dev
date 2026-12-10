@@ -57,6 +57,25 @@ class ThemesTest {
             }
         }
         assertEquals(21.0, Theme.contrast(0x000000, 0xffffff), 0.01);
+    }
+
+    /** Spec 127 AC-05: every syntax color is at least 3:1 on the background and on the code background of each built-in theme. */
+    @Test
+    void syntaxContrastOfEveryBuiltInTheme() {
+        assertEquals(List.of("keyword", "string", "number", "comment", "function"), List.copyOf(Theme.SYNTAX.keySet()));
+        for (Theme t : Themes.builtIn().values()) {
+            if (!t.palette()) {
+                continue;
+            }
+            for (String role : Theme.SYNTAX.keySet()) {
+                for (String under : List.of("background", "card")) {
+                    double c = Theme.contrast(t.color(role), t.color(under));
+                    assertTrue(c >= Theme.SYNTAX_CONTRAST, t.name() + " " + role + " on " + under + " " + c);
+                }
+            }
+        }
+        assertEquals(0xff79c6, Themes.builtIn().get("dracula").color("keyword"), "Dracula's keywords are pink");
+        assertEquals(0x637777, Themes.builtIn().get("night-owl").color("comment"));
         assertEquals(1.0, Theme.contrast(0x777777, 0x777777), 0.01);
     }
 
@@ -80,6 +99,29 @@ class ThemesTest {
         assertEquals(Themes.builtIn().get("night-owl").colors(), n.colors());
         assertEquals("Night", n.title());
         assertEquals("#011627", n.colorsJson().get("background").asText());
+    }
+
+    /**
+     * Spec 127 AC-06: a user theme that leaves out a syntax role takes keyword from step, string from added, number from
+     * warning, comment from dim and function from heading, its own or its kind's; with a base it names, the base's syntax colors.
+     */
+    @Test
+    void userThemeSyntaxRolesFallBack() throws Exception {
+        write("plain", "{\"name\": \"plain\", \"kind\": \"dark\", \"colors\": {\"step\": \"#010203\", \"keyword\": \"#0a0b0c\"}}");
+        Theme t = Themes.resolve(home, "plain").theme();
+        Theme dracula = Themes.builtIn().get("dracula");
+        assertEquals(0x0a0b0c, t.color("keyword"), "given");
+        assertEquals(dracula.color("added"), t.color("string"));
+        assertEquals(dracula.color("warning"), t.color("number"));
+        assertEquals(dracula.color("dim"), t.color("comment"));
+        assertEquals(dracula.color("heading"), t.color("function"));
+        write("plain", "{\"name\": \"plain\", \"kind\": \"dark\", \"colors\": {\"step\": \"#010203\"}}");
+        assertEquals(0x010203, Themes.resolve(home, "plain").theme().color("keyword"), "its own step, not Dracula's pink");
+        assertEquals(Theme.ROLES, List.copyOf(Themes.resolve(home, "plain").theme().colors().keySet()));
+        write("based", "{\"name\": \"based\", \"kind\": \"dark\", \"base\": \"night-owl\", \"colors\": {\"step\": \"#010203\"}}");
+        assertEquals(0xc792ea, Themes.resolve(home, "based").theme().color("keyword"), "the base's keyword color");
+        assertThrows(ConfigException.class, () -> Theme.parse("{\"name\": \"x\", \"kind\": \"dark\", \"colors\": "
+                + "{\"background\": \"#000000\", \"text\": \"#ffffff\"}}", "t", true, Map.of()), "a built-in theme gives every role");
     }
 
     /** AC-09: colors are #rrggbb only; nothing else a user writes can reach the browser view as CSS. */

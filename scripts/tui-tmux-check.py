@@ -12,7 +12,7 @@ recorded reply that has Markdown, then:
   1. answers the trust question with "n", and checks that the prompt starts on the row above the status line (spec 058),
      on a cleared screen with the banner and the session log on top (spec 078);
   2. sends a prompt and waits for the reply;
-  3. checks the reply's styles in `capture-pane -e`: bold, a coloured code line and list bullets; the code block's
+  3. checks the reply's styles in `capture-pane -e`: bold, a highlighted code line (spec 127) and list bullets; the code block's
      fences are a numbered line and a closing line, with nothing before the code (spec 068), and `/copy 1` copies it;
      Shift+Tab cycles the mode through accept-edits and plan back to ask (spec 069);
   4. checks that the status line is on the last row and nothing else is;
@@ -200,9 +200,10 @@ def check_size(args, w, h, tmp):
         styled = capture(True)
         if "\x1b[1mbold text" not in styled:
             fails.append("the bold text isn't bold")
-        code = [l for l in styled.split("\n") if "int answer = 42;" in l]
-        if not code or not SGR.search(code[0].split("int answer")[0]):
-            fails.append("the code line isn't coloured")
+        # Spec 127: the java line is highlighted: the keyword and the number each start with a color of their own.
+        code = [l for l in styled.split("\n") if "int answer = 42;" in SGR.sub("", l)]
+        if not code or not re.search(r"\x1b\[[0-9;]*mint\b", code[0]) or not re.search(r"\x1b\[[0-9;]*m42", code[0]):
+            fails.append("the code line isn't highlighted")
         if "**" in SGR.sub("", styled).replace("```", ""):
             fails.append("raw ** left in the reply")
         plain = capture(False).split("\n")

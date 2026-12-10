@@ -90,6 +90,9 @@ class ThemeStyleTest {
         vars.put("heading", "--accent");
         vars.put("warning", "--warn");
         vars.put("code", "--code");
+        for (String role : Theme.SYNTAX.keySet()) {
+            vars.put(role, "--tok-" + role);
+        }
         int rules = 0;
         Matcher m = Pattern.compile("body\\[data-theme=\"([a-z0-9-]+)\"\\] \\{([^}]*)\\}").matcher(css);
         while (m.find()) {
@@ -111,6 +114,117 @@ class ThemeStyleTest {
         assertEquals(UiSettings.THEMES, options);
         String js = resource("/dev/jharness/web/app.js");
         assertTrue(js.contains("const hex = /^#[0-9a-fA-F]{6}$/;"), "a user's colors are checked before they are set");
+    }
+
+    /**
+     * Spec 127 AC-05: the browser view's default light and dark pair has syntax colors at least 3:1 on its background and
+     * code background too, and each token class takes its color from the theme's custom property.
+     */
+    @Test
+    void defaultPairSyntaxContrast() throws Exception {
+        String css = resource("/dev/jharness/web/app.css");
+        Matcher m = Pattern.compile(":root \\{([^}]*)\\}").matcher(css);
+        int pairs = 0;
+        while (m.find()) {
+            pairs++;
+            Map<String, Integer> v = new LinkedHashMap<>();
+            Matcher d = Pattern.compile("(--[a-z-]+): #([0-9a-f]{6});").matcher(m.group(1));
+            while (d.find()) {
+                v.put(d.group(1), Integer.parseInt(d.group(2), 16));
+            }
+            for (String role : Theme.SYNTAX.keySet()) {
+                Integer c = v.get("--tok-" + role);
+                assertNotNull(c, role + " in " + m.group(1));
+                for (String under : List.of("--bg", "--card")) {
+                    assertTrue(Theme.contrast(c, v.get(under)) >= Theme.SYNTAX_CONTRAST, role + " on " + under + " in " + m.group(1));
+                }
+            }
+        }
+        assertEquals(2, pairs, "light and dark");
+        for (String role : Theme.SYNTAX.keySet()) {
+            assertTrue(css.contains(".tok-" + role + " { color: var(--tok-" + role + "); }"), role);
+        }
+        String js = resource("/dev/jharness/web/app.js");
+        assertTrue(js.contains("const tokenVars = { keyword: \"--tok-keyword\", string: \"--tok-string\", number: \"--tok-number\", "
+                + "comment: \"--tok-comment\", function: \"--tok-function\" };"), "a user theme's syntax colors are set too");
+    }
+
+    /**
+     * Spec 127 AC-04: a code block in a known language shows its tokens in the theme's syntax colors and the rest in the
+     * reply text's; another language keeps the code color; NO_COLOR stays plain.
+     */
+    @Test
+    void stylerHighlightsCodeBlocks() {
+        Styler s = new Styler(true, true);
+        s.theme(DRACULA);
+        String text = ESC + "38;2;248;248;242m";
+        String pink = ESC + "38;2;255;121;198m";
+        String green = ESC + "38;2;80;250;123m";
+        String orange = ESC + "38;2;255;184;108m";
+        String comment = ESC + "38;2;98;114;164m";
+        String yellow = ESC + "38;2;241;250;140m";
+        String reset = ESC + "0m";
+        s.line("```js");
+        assertEquals(text + pink + "const" + reset + text + " a = " + green + "f" + reset + text + "(" + orange + "1" + reset + text + ", "
+                + yellow + "'x'" + reset + text + "); " + comment + "/* c" + reset + text + reset, s.line("const a = f(1, 'x'); /* c"));
+        assertEquals(text + comment + "*/" + reset + text + " " + pink + "return" + reset + text + reset, s.line("*/ return"),
+                "the comment's state carries to the next line");
+        assertEquals("", s.line(""));
+        s.line("```");
+        s.line("```rust");
+        assertEquals(yellow + "let x = 1;" + reset, s.line("let x = 1;"), "another language keeps the code color");
+        s.line("```");
+        s.line("```");
+        assertEquals(yellow + "const x = 1;" + reset, s.line("const x = 1;"), "an unlabelled block stays plain");
+        s.line("```");
+        s.line("```diff");
+        assertEquals(text + ESC + "38;2;255;85;85m-a" + reset + text + reset, s.line("-a"));
+        s.line("```");
+
+        Styler def = new Styler(true, true);
+        def.line("```python");
+        assertEquals(ESC + "35mdef" + reset + " " + ESC + "34mf" + reset + "(): " + ESC + "2m# x" + reset + reset, def.line("def f(): # x"),
+                "the default theme uses the terminal's own colors");
+
+        Styler plain = new Styler(false, true);
+        plain.theme(DRACULA);
+        plain.line("```js");
+        assertEquals("const a = 1;", plain.line("const a = 1;"));
+    }
+
+    /** Spec 127 AC-03: hostile text in a highlighted block reaches the terminal with no escape sequence of its own. */
+    @Test
+    void highlightedHostileTextStaysSafe() {
+        Styler s = new Styler(true, true);
+        s.theme(DRACULA);
+        s.line("```js");
+        String[] hostile = {"const s = \"\u001b]52;c;ZXZpbA==\u0007\"; // \u001b[2J", "f(\u009b31m)", "x = '\u202e' + `\r\u001b[1A", "\u001b\u001b\u001b("};
+        for (String h : hostile) {
+            String out = s.line(h);
+            String stripped = out.replaceAll("\u001b\\[(?:0|1|2|3[0-7]|38;2;\\d+;\\d+;\\d+|38;5;\\d+)m", "");
+            assertFalse(stripped.chars().anyMatch(c -> c < 0x20 && c != '\t' || c >= 0x7f && c <= 0x9f), out);
+            assertFalse(stripped.contains("\u202e"), out);
+            assertEquals(TerminalSafe.text(h), stripped, "only color codes are added");
+        }
+    }
+
+    /** Spec 127 AC-03: only the first Highlighter.MAX_CHARS characters of a block are highlighted. */
+    @Test
+    void highlightingStopsAtTheCap() {
+        Styler s = new Styler(true, true);
+        s.theme(DRACULA);
+        s.line("```js");
+        String line = "let x = 1;";
+        String yellow = ESC + "38;2;241;250;140m";
+        int lines = Highlighter.MAX_CHARS / (line.length() + 1);
+        for (int i = 0; i < lines; i++) {
+            assertFalse(s.line(line).startsWith(yellow), "line " + i);
+        }
+        assertEquals(yellow + line + ESC + "0m", s.line(line), "past the cap: the code color, as before");
+        assertEquals(yellow + line + ESC + "0m", s.line(line));
+        s.line("```");
+        s.line("```js");
+        assertFalse(s.line(line).startsWith(yellow), "the next block starts again");
     }
 
     /** AC-11: the user guide's example theme file is a valid theme. */
