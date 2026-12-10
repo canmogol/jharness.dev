@@ -679,6 +679,23 @@ final class PluginRunner implements AutoCloseable {
         return byAgent(agent) != null;
     }
 
+    /**
+     * Security review of spec 128: a question the egress proxy asks for this plugin's connection. As its other questions: none
+     * once it is off, in plan mode or silenced; else held, yes or no only, and a refusal counts.
+     */
+    Prompter.Answer networkQuestion(String agent, Operation op, Prompter real) {
+        P p = byAgent(agent);
+        if (p == null || !p.on || engine != null && engine.mode() == dev.jharness.security.PermissionMode.PLAN
+                || p.refusedQuestions.get() >= MAX_REFUSED_QUESTIONS) {
+            return Prompter.Answer.DENY;
+        }
+        var d = op.detail() == null ? Json.object() : op.detail().deepCopy();
+        d.put("yesNoOnly", true);
+        Operation asked = new Operation(op.api(), op.kind(), op.summary(), d);
+        Prompter.Answer a = dev.jharness.security.Caller.as(agent, () -> await(p, asked, real));
+        return a == Prompter.Answer.ALWAYS ? Prompter.Answer.ONCE : a;
+    }
+
     /** {@code /answer plugin-NAME}: asks its held question now through the real prompter and returns once answered. */
     boolean answer(String agent) {
         P p = byAgent(agent);

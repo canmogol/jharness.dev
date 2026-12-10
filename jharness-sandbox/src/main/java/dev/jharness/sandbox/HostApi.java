@@ -133,6 +133,14 @@ public final class HostApi {
         return error("permission denied: " + d.reason());
     }
 
+    /**
+     * Security review of spec 128: runs a network body as this caller, so the egress proxy's question names it and goes where
+     * its other questions go (a plugin's is held and takes yes or no).
+     */
+    private <T> T asCaller(java.util.function.Supplier<T> body) {
+        return dev.jharness.security.Caller.as(s.origin().get().agent(), body);
+    }
+
     /** For failures before the gate (bad arguments, paths outside the workspace). */
     private String reject(String api, Exception e) {
         String msg = message(e);
@@ -885,7 +893,7 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("http", e);
         }
-        return call("http", r.kind(), r.summary(), r.detail(), () -> Json.write(outsideRunClock(() -> s.http().http(r))));
+        return call("http", r.kind(), r.summary(), r.detail(), () -> Json.write(outsideRunClock(() -> asCaller(() -> s.http().http(r)))));
     }
 
     /** {@code api.fetch} (spec 016): a GET whose page comes back as Markdown-like text. */
@@ -900,7 +908,7 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("fetch", e);
         }
-        return call("fetch", r.kind(), "fetch " + r.uri(), r.detail(), () -> Json.write(outsideRunClock(() -> s.http().fetch(r))));
+        return call("fetch", r.kind(), "fetch " + r.uri(), r.detail(), () -> Json.write(outsideRunClock(() -> asCaller(() -> s.http().fetch(r)))));
     }
 
     /** {@code api.spawnAgent} (spec 026): runs a subagent on a task; its own api calls ask as usual. */

@@ -54,6 +54,15 @@ public final class EgressProxy implements AutoCloseable {
         InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
+    /**
+     * Asks the question for a connection opened with a caller's own credentials ({@link #credentialsFor}): a plugin's is held
+     * and takes yes or no; a background subagent's waits for the user.
+     */
+    @FunctionalInterface
+    public interface CallerAsker {
+        Prompter.Answer ask(String caller, Operation op);
+    }
+
     /** Re-reads the rules files (after {@code /network} edits or an "always" answer). */
     @FunctionalInterface
     public interface RulesSource {
@@ -76,6 +85,11 @@ public final class EgressProxy implements AutoCloseable {
     private final String token;
     private final byte[] expected;
     private final Set<String> sessionAllows = ConcurrentHashMap.newKeySet();
+    /** Security review of spec 128: per-caller credentials, so a question names who opened the connection. */
+    private final java.util.Map<String, String> callerTokens = new ConcurrentHashMap<>();
+    private final java.util.Map<String, String> callerByHeader = new ConcurrentHashMap<>();
+    /** Who answers a question for a caller with its own credentials; null asks {@link #prompter}. */
+    private volatile CallerAsker callerAsker;
     private final Object asking = new Object();
     private final Thread acceptor;
     private volatile ServerSocketChannel unix;
@@ -121,6 +135,29 @@ public final class EgressProxy implements AutoCloseable {
 
     public PasswordAuthentication credentials() {
         return new PasswordAuthentication(USER, token.toCharArray());
+    }
+
+    /**
+     * Credentials that mark the connections they open as {@code caller}'s (an agent other than main, or a plugin). The
+     * session's clients use them for that caller's {@code api.http} and {@code api.fetch}.
+     */
+    public PasswordAuthentication credentialsFor(String caller) {
+        if (caller == null || caller.equals("main")) {
+            return credentials();
+        }
+        String t = callerTokens.computeIfAbsent(caller, c -> {
+            byte[] b = new byte[32];
+            new SecureRandom().nextBytes(b);
+            String tok = HexFormat.of().formatHex(b);
+            callerByHeader.put("Basic " + Base64.getEncoder().encodeToString((USER + ":" + tok).getBytes(StandardCharsets.UTF_8)), c);
+            return tok;
+        });
+        return new PasswordAuthentication(USER, t.toCharArray());
+    }
+
+    /** Who asks the questions for callers with their own credentials. */
+    public void askAs(CallerAsker asker) {
+        callerAsker = asker;
     }
 
     public NetworkRules rules() {
@@ -251,7 +288,8 @@ public final class EgressProxy implements AutoCloseable {
             if (head == null) {
                 return;
             }
-            if (!authorized(head)) {
+            String caller = caller(head);
+            if (caller == null) {
                 respond(out, 407, "Proxy Authentication Required", "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
                 return;
             }
@@ -261,9 +299,9 @@ public final class EgressProxy implements AutoCloseable {
                 return;
             }
             if (start[0].equals("CONNECT")) {
-                connect(client, in, out, start[1]);
+                connect(client, in, out, start[1], caller);
             } else if (start[1].toLowerCase(Locale.ROOT).startsWith("http://")) {
-                plain(client, in, out, head, start[0], start[1], start[2]);
+                plain(client, in, out, head, start[0], start[1], start[2], caller);
             } else {
                 respond(out, 400, "Bad Request", "");
             }
@@ -272,18 +310,25 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
-    private boolean authorized(Head head) {
+    /** The caller the credentials name: {@code main} for the session's own, null for none or wrong ones. */
+    private String caller(Head head) {
         String v = head.header("proxy-authorization");
-        return v != null && MessageDigest.isEqual(v.strip().getBytes(StandardCharsets.UTF_8), expected);
+        if (v == null) {
+            return null;
+        }
+        if (MessageDigest.isEqual(v.strip().getBytes(StandardCharsets.UTF_8), expected)) {
+            return "main";
+        }
+        return callerByHeader.get(v.strip());
     }
 
-    private void connect(Socket client, InputStream in, OutputStream out, String authority) throws IOException {
+    private void connect(Socket client, InputStream in, OutputStream out, String authority, String caller) throws IOException {
         HostPort hp = HostPort.parse(authority, -1);
         if (hp == null) {
             respond(out, 400, "Bad Request", "");
             return;
         }
-        InetAddress ip = check(hp.host(), hp.port());
+        InetAddress ip = check(hp.host(), hp.port(), caller);
         if (ip == null) {
             respond(out, 403, "Forbidden", DENIED_HEADER);
             return;
@@ -306,8 +351,8 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
-    private void plain(Socket client, InputStream in, OutputStream out, Head head, String method, String target, String version)
-            throws IOException {
+    private void plain(Socket client, InputStream in, OutputStream out, Head head, String method, String target, String version,
+            String caller) throws IOException {
         URI u;
         try {
             u = URI.create(target);
@@ -335,7 +380,7 @@ public final class EgressProxy implements AutoCloseable {
         }
         String host = u.getHost().startsWith("[") ? u.getHost().substring(1, u.getHost().length() - 1) : u.getHost();
         int port = u.getPort() < 0 ? 80 : u.getPort();
-        InetAddress ip = check(host, port);
+        InetAddress ip = check(host, port, caller);
         if (ip == null) {
             respond(out, 403, "Forbidden", DENIED_HEADER);
             return;
@@ -395,6 +440,10 @@ public final class EgressProxy implements AutoCloseable {
 
     /** The checked address to connect to, or null when blocked (events emitted either way). */
     InetAddress check(String host, int port) {
+        return check(host, port, "main");
+    }
+
+    InetAddress check(String host, int port, String caller) {
         InetAddress[] ips;
         try {
             ips = resolver.resolve(host);
@@ -427,7 +476,7 @@ public final class EgressProxy implements AutoCloseable {
         InetAddress pinned = ips[0];
         String key = key(host, port);
         if (ask) {
-            reason = askUser(host, port, pinned, key);
+            reason = askUser(host, port, pinned, key, caller);
             if (reason == null) {
                 return null;
             }
@@ -437,9 +486,18 @@ public final class EgressProxy implements AutoCloseable {
     }
 
     /** @return the reason for an allow, or null when the user (or no one) said no */
-    private String askUser(String host, int port, InetAddress ip, String key) {
+    private String askUser(String host, int port, InetAddress ip, String key, String caller) {
         if (sessionAllows.contains(key)) {
             return "allowed for this session";
+        }
+        CallerAsker asker = callerAsker;
+        if (caller != null && !caller.equals("main") && asker != null) {
+            // Another agent's or a plugin's connection: the question names it and goes where its other questions go. It may
+            // be held for a while, so it doesn't hold up the session's other questions.
+            bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
+            var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress()).put("caller", caller);
+            Prompter.Answer a = asker.ask(caller, new Operation("network", Operation.Kind.NETWORK, "connect " + key + " (for " + caller + ")", detail));
+            return answered(a, host, port, ip, key);
         }
         synchronized (asking) {
             if (sessionAllows.contains(key)) {
@@ -447,29 +505,32 @@ public final class EgressProxy implements AutoCloseable {
             }
             bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress());
-            Prompter.Answer a = prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail));
-            switch (a) {
-                case ONCE -> {
-                    sessionAllows.add(key);
-                    return "allowed by the user for this session";
+            return answered(prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)), host, port, ip, key);
+        }
+    }
+
+    private String answered(Prompter.Answer a, String host, int port, InetAddress ip, String key) {
+        switch (a) {
+            case ONCE -> {
+                sessionAllows.add(key);
+                return "allowed by the user for this session";
+            }
+            case ALWAYS -> {
+                sessionAllows.add(key);
+                try {
+                    appendProjectRule("allow " + ruleTarget(host, port));
+                } catch (IOException | ConfigException e) {
+                    return "allowed by the user for this session (could not save the rule: " + e.getMessage() + ")";
                 }
-                case ALWAYS -> {
-                    sessionAllows.add(key);
-                    try {
-                        appendProjectRule("allow " + ruleTarget(host, port));
-                    } catch (IOException | ConfigException e) {
-                        return "allowed by the user for this session (could not save the rule: " + e.getMessage() + ")";
-                    }
-                    return "allowed by the user; saved to " + projectRules;
-                }
-                case UNATTENDED -> {
-                    blocked(host, port, ip, "no one could answer (no turn was running, or a background subagent asked)");
-                    return null;
-                }
-                default -> {
-                    blocked(host, port, ip, "denied by the user");
-                    return null;
-                }
+                return "allowed by the user; saved to " + projectRules;
+            }
+            case UNATTENDED -> {
+                blocked(host, port, ip, "no one could answer (no turn was running, or a background subagent asked)");
+                return null;
+            }
+            default -> {
+                blocked(host, port, ip, "denied by the user");
+                return null;
             }
         }
     }

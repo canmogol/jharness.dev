@@ -428,6 +428,12 @@ public final class Session implements AutoCloseable {
             ApiServices ps = new ApiServices(files, pg, bus, turns, search, gitOps, checkpoints, builds, http, null, hooks.any() ? hooks : null, plans, mcp);
             s.plugins = PluginRunner.start(home, ws.root(), access.trusted(), settings, bus, turns, ps, engine, access.interactive());
         }
+        // Security review of spec 128: the proxy's questions for a plugin's or a subagent's connection go where that caller's
+        // other questions go.
+        PluginRunner pr = s.plugins;
+        Prompter real = access.prompter() != null ? access.prompter() : Prompter.none();
+        proxy.askAs((caller, op) -> pr != null && pr.owns(caller) ? pr.networkQuestion(caller, op, real)
+                : caller.startsWith("sub-") ? subagents.networkQuestion(caller, op, real) : real.ask(op));
         plans.useCommands(new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
         // Spec 080: an agent's tools: the session's custom agent for main, a subagent's own for a subagent.
         AgentDefinition mainAgent = agent;
@@ -522,7 +528,7 @@ public final class Session implements AutoCloseable {
         boolean trusted = access.trusted();
         EgressProxy p = EgressProxy.start(() -> new NetworkRules(RulesFile.load(general), RulesFile.load(project), trusted, endpoints, offline),
                 access.prompter(), bus, turns, project);
-        HttpClients.useProxy(p.address(), p.credentials());
+        HttpClients.useProxy(p.address(), p.credentials(), p::credentialsFor);
         return p;
     }
 

@@ -25,11 +25,20 @@ public final class HttpClients {
     private static volatile ProxySelector proxy = HttpClient.Builder.NO_PROXY;
     private static volatile Authenticator authenticator;
     private static volatile InetSocketAddress current;
+    /** Security review of spec 128: credentials for a caller other than main, so the proxy's questions name it. */
+    private static volatile java.util.function.Function<String, PasswordAuthentication> perCaller;
 
     private HttpClients() {}
 
     /** Called by the session when its egress proxy starts; clients built afterwards use it. */
     public static synchronized void useProxy(InetSocketAddress address, PasswordAuthentication credentials) {
+        useProxy(address, credentials, null);
+    }
+
+    /** As above; {@code callers} gives the credentials for an agent other than main or a plugin ({@code Caller.current()}). */
+    public static synchronized void useProxy(InetSocketAddress address, PasswordAuthentication credentials,
+            java.util.function.Function<String, PasswordAuthentication> callers) {
+        perCaller = callers;
         authenticator = new Authenticator() {
             @Override
             protected PasswordAuthentication getPasswordAuthentication() {
@@ -49,6 +58,7 @@ public final class HttpClients {
             proxy = HttpClient.Builder.NO_PROXY;
             authenticator = null;
             current = null;
+            perCaller = null;
         }
     }
 
@@ -64,6 +74,19 @@ public final class HttpClients {
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .version(HttpClient.Version.HTTP_1_1);
         Authenticator a = authenticator;
+        InetSocketAddress at = current;
+        var callers = perCaller;
+        String caller = dev.jharness.security.Caller.current();
+        if (a != null && callers != null && at != null && !caller.equals("main")) {
+            // Built on the caller's thread: its connections carry its own credentials.
+            PasswordAuthentication mine = callers.apply(caller);
+            a = new Authenticator() {
+                @Override
+                protected PasswordAuthentication getPasswordAuthentication() {
+                    return getRequestorType() == RequestorType.PROXY && getRequestingPort() == at.getPort() ? mine : null;
+                }
+            };
+        }
         if (a != null) {
             b.authenticator(a);
         }

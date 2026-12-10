@@ -732,6 +732,18 @@ final class SubagentRunner implements Subagents {
         return json;
     }
 
+    /**
+     * Security review of spec 128: a question the egress proxy asks for this subagent's connection. A background one's is held
+     * like its other questions (or refused when no one can answer); a foreground one's is asked at once.
+     */
+    Prompter.Answer networkQuestion(String name, Operation op, Prompter real) {
+        Run r = runs.stream().filter(x -> x.name.equals(name)).findFirst().orElse(null);
+        if (r == null || !r.background || name.equals(attended)) {
+            return real.ask(op);
+        }
+        return Unattended.run(name, holdQuestions ? this::await : null, () -> Unattended.guard(real).ask(op));
+    }
+
     private Run find(String name) {
         for (Run r : runs) {
             if (r.name.equals(name)) {

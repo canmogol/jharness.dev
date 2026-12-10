@@ -231,6 +231,26 @@ class PluginSecurityTest {
         assertEquals(0, asked.get(), "timed out, never asked in the terminal");
     }
 
+    /**
+     * Security review of spec 128: the proxy's question for a plugin's connection names the plugin and is held like its other
+     * questions, not asked in the terminal as the main agent's; its refusals count. 203.0.113.5 is a documentation address:
+     * no rule matches it, so the proxy asks, and a refusal means nothing is sent.
+     */
+    @Test
+    void aPluginsNetworkQuestionIsHeldNamedAndCounted() throws Exception {
+        String get = "api.http({url: 'http://203.0.113.5/'})";
+        caller("net", "[\"http\", \"writeFile\"]", get, get, get, "api.writeFile('b.txt', '1')");
+        session("{}", true, Prompter.Answer.ONCE, s -> {});
+        List<String> r = rows("net");
+        assertEquals(0, asked.get(), "never asked in the terminal as the main agent's question: " + r);
+        List<JsonNode> waits = of("subagent.waiting").stream().filter(e -> e.get("agent").asText().equals("plugin-net")).toList();
+        assertEquals(3, waits.size(), "each network question held for the plugin: " + r);
+        assertTrue(waits.getFirst().get("summary").asText().contains("plugin-net"), waits.getFirst().toString());
+        assertTrue(of("network.asked").stream().allMatch(e -> e.path("caller").asText().equals("plugin-net")), of("network.asked").toString());
+        assertTrue(r.get(3).contains("3 of its questions were refused"), "the network refusals count: " + r);
+        assertFalse(Files.exists(ws.resolve("b.txt")));
+    }
+
     @Test
     void nothingReachesTheAgentWithoutTheUsersPick() throws Exception {
         plugin("suggest", "{\"description\": \"suggests\", \"events\": [\"turn.completed\"]}", """
