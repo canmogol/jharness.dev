@@ -177,6 +177,7 @@ Last updated: 2026-12-10
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
+| D-170 | `api.git({op: "pr"})` also returns git's result fields: `exitCode` 0, an `output` line (`opened pull request #N: URL (HEAD → BASE)`, ` (draft)` for a draft), `truncated`, `timedOut` and `durationMs`, beside its own; a pull request that wasn't opened still throws | Accepted |
 
 ---
 
@@ -2638,6 +2639,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Token.** The token mapped to `github.com` in `git.credentials` is also sent, as a bearer token, to `api.github.com`, and only there, only for `pr`. It never enters the isolate, results, events or logs.
 
+**Note (D-170, spec 135).** The `pr` result is git's result shape (`exitCode` 0, `output`, `truncated`, `timedOut`, `durationMs`) plus `number`, `url`, `repository`, `base`, `head` and `draft`.
+
 **Why.** The user asked the agent to "switch to an initial branch, commit, and push" and to "create a PR"; it could commit and push but had no way to branch or open a pull request. A built-in op needs nothing installed and reuses the token, approvals and proxy the user already has.
 
 **Rejected.** A `gh` tool definition (gh's stored login would have to be readable in the sandbox). The GitHub MCP server (more setup, another process with its own token). A separate `api.github` (one more facade function for one operation; the token and remote checks are git's). Merging, closing or commenting (not asked; more power than needed).
@@ -2960,6 +2963,21 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
 
+## D-170 — The pull request result has git's shape
+
+**Decision.** Spec 135. A successful `api.git({op: "pr"})` returns what every other git op returns, plus its own fields:
+
+- **Git's fields.** `exitCode` 0, `output`, `truncated` false, `timedOut` false, `durationMs`; so the result is a `GitResultJson`.
+- **The line.** `output` is `opened pull request #N: URL (HEAD → BASE)`, with ` (draft)` for a draft, ending in a newline as git's output does.
+- **Kept.** `number`, `url`, `repository`, `base`, `head`, `draft` and the `github.pr_created` event, unchanged.
+- **Failures unchanged.** A pull request that wasn't opened (GitHub refused it, the proxy refused `api.github.com`, no token, offline, denied) throws, as other git ops do for failures the host finds. Other ops return a non-zero `exitCode` only when git ran and failed; `pr` runs no process, so it never does.
+
+**Why.** The user's report, 2026-12-10: the agent pushed and read `p.exitCode` and `p.output`, then read the pull request result the same way, printed "exit undefined" for a pull request that had been opened, and nearly opened a second one. Two result shapes behind one `api.git` call is a trap, even when the help states both.
+
+**Rejected.** Only `exitCode` and `output` (the declared `GitResultJson` would still be wrong for `pr`). Returning a non-zero `exitCode` for GitHub's refusals (a thrown error can't be read as success; other ops throw for failures the host finds). Replacing the pull request fields with the line (agent code reads `number` and `url`).
+
+**Source.** User report, 2026-12-10. Specifying 135-pr-result-shape. Amends D-148's result.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3143,6 +3161,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 | Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
+| Q181 | Should `api.git({op: "pr"})` return `exitCode` and `output` like the other git ops? | Yes: git's five fields, with `output` naming the number, URL and branches, beside the pull request's own fields; failures still throw | The agent read `exitCode` from a `pr` result, printed "exit undefined" for an opened pull request and nearly opened a second | D-170 |
 
 ---
 

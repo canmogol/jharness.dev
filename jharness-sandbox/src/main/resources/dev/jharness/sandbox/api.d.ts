@@ -141,8 +141,10 @@ type GitRequest = Timed & (
   | PullRequest);
 
 /** @help Opens a GitHub pull request from head (default: the current branch; push it first) into base. The remote must
- * be https://github.com/OWNER/REPO and the user must have mapped a github.com token. The result's JSON is
- * {"number": number, "url": string, "repository": string, "base": string, "head": string, "draft": boolean}. */
+ * be https://github.com/OWNER/REPO and the user must have mapped a github.com token. The result is GitResultJson
+ * (exitCode 0, output "opened pull request #5: URL (HEAD → BASE)") plus {"number": number, "url": string,
+ * "repository": string, "base": string, "head": string, "draft": boolean}. A pull request that wasn't opened (GitHub
+ * refused it, the proxy refused api.github.com, no token) throws, as a denied git op does; exitCode is never non-zero. */
 interface PullRequest {
   op: "pr";
   title: string;
