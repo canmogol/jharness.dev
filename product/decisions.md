@@ -169,6 +169,8 @@ Last updated: 2026-12-09
 | D-157 | Skills: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/` with `SKILL.md` (description required), optional `helpers.js` and files; the system prompt lists names and descriptions only (20, 120 characters each); `api.skill` reads the rest inside the folder; `/s-NAME`; `api.saveSkill` always asks | Accepted |
 | D-158 | TUI fixes from release test round 2: a taller window resets the status area before its resize, so no conversation row is cleared; the waiting line hides while the terminal asks a question; a closed terminal at the end isn't a crash; INT is ignored while the prompt reads, so Ctrl-C ends one read, and a dropped line ends with `^C`; a queued message leaves the screen and shows, with its rule, when it goes; prose wraps at word boundaries | Accepted |
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
+| D-160 | The slow-terminal buffer (D-136) wraps JLine 4's flattened system terminal: a terminal of the same JLine kind whose writer and output stream are the buffer, with the real terminal's input, size, signals and attributes; any other kind of terminal fails the tests and is reported on stderr instead of running unbuffered unnoticed | Accepted |
+| D-161 | The browser view hides routine step lines the TUI doesn't show (an allowed decision nobody was asked about, a foreground process's exit 0 or silent exit 1, an `ok` api call) behind a "details" checkbox in the menu, off by default and remembered per browser; everything that needs attention still shows | Accepted |
 | D-162 | Syntax highlighting: a built-in scanner, in Java for the TUI and JavaScript for the browser view, sharing test vectors, colors JS/TS, Java, Python, shell, JSON and diff blocks; five optional theme roles (`keyword`, `string`, `number`, `comment`, `function`), from each built-in theme's published syntax colors at 3:1 or more, else the base's or the theme's own `step`, `added`, `warning`, `dim`, `heading` | Accepted |
 
 ---
@@ -2461,7 +2463,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
   - `System.getenv` only in `jharness-config`'s `Environment` (`ArchitectureTest`);
   - every thread and executor has a name (`ArchitectureTest`);
   - tests poll with a deadline or use a `Clock` instead of sleeping; `Thread.sleep` in tests only on an allowed list (`ArchitectureTest`);
-  - a terminal that stops reading never stalls the agent: `BufferedTerminal` writes the terminal's output from its own thread, dropping whole writes past 8 MiB with one notice;
+  - a terminal that stops reading never stalls the agent: `BufferedTerminal` writes the terminal's output from its own thread, dropping whole writes past 8 MiB with one notice (off from the JLine 4.7.1 upgrade until spec 125, D-160);
   - Esc stops a process the block waits on and logs `process.completed` with `cancelled: true`; background processes and subagents still outlive Esc and stop with the session.
 
 **Why.** The second of four testing specs. The new tests found that a stalled terminal stalled the agent (events print on its thread) and that a process stopped by Esc wasn't logged. The first property run found that a size of `8589934592GB` or more overflowed to a negative byte count, so a heap limit far above the isolate's memory passed the check that it stays below. `Units` now refuses such a size, and the settings name the key.
@@ -2795,6 +2797,41 @@ It doesn't run for each pull request.
 
 **Source.** Release test round 2 (spec 104, D-156), findings F-03, F-08, F-09. User, 2026-12-09: keep the behaviour of F-03 and fix the docs. Specifying 124-git-and-diff-fixes.
 
+## D-160 — The slow-terminal buffer on JLine 4's system terminal
+
+**Decision.** Spec 125. Restores D-136's slow-terminal rule, which the JLine 4.7.1 upgrade switched off.
+
+- **Wrapper.** `BufferedTerminal.system()` builds the system terminal through the FFM provider, as before, without native signal handlers, and wraps it in `BufferedTerminal.Sys`: a JLine `AbstractUnixSysTerminal` whose `writer()` and `output()` are the buffer. The drain thread alone writes to the real terminal's output stream.
+- **Passed through.** Attributes, size, the input stream and the reader are the real terminal's, so its `poll(2)` reads stay; `Sys` registers the native signal handlers and passes each handler to the real terminal too, so signals read from the input (software signals) reach the same handler.
+- **Probes.** JLine keeps what it learns about the terminal (its modes, grapheme clusters) in the terminal object. The builder's grapheme-cluster probe is skipped on the real terminal and run on `Sys` before any reader starts, and `Sys` reports the real terminal's `poll(2)` reads, so its probes run as the real one's did. Without that, the probe ran later, found nothing, and a narrower window left a broken prompt row (`tui-tmux-check.py`).
+- **Unchanged.** The 8 MiB limit, whole writes dropped after it, one notice, at most 2 s to drain on close.
+- **Loud.** A dumb terminal is left as it is. Any other kind of terminal means JLine changed what it builds: with assertions on (the tests) `around` throws; the binary prints one line on stderr and runs unbuffered.
+- **Test.** `BufferedTerminalTest` runs a child JVM on a real pty (Python's `pty` module) that nobody reads; the child builds the terminal through `BufferedTerminal.system()` and writes 2 MiB from another thread. The writes must return within 5 s, and every line must reach the pty in order once it is read.
+
+**Why.** JLine 4.7.1's FFM provider returns `FfmUnixSysTerminal`, which writes to the tty's file descriptor itself and has no pty to put the buffer in. `around` only wrapped a `PosixSysTerminal`, so since 2026-12-08 it returned the terminal unbuffered on Linux and macOS and a stalled terminal stalled the agent again. The unit tests used a `DumbTerminal` over the buffer and couldn't see it.
+
+**Rejected.** Setting JLine's private output fields by reflection (final fields; Java is closing that door). Building a `PosixSysTerminal` over JLine's FFM pty (the class is package-private now). Our own FFM bindings for the tty (JLine already has them). A wrapper that implements `Terminal` from scratch (JLine's status area needs an `AbstractTerminal`). Redirecting file descriptor 1 through a pipe (the tty checks and window size go with it).
+
+**Source.** Found while debugging another change; the lead asked for spec 125 with the regression test first, 2026-12-09. Follows D-136.
+
+## D-161 — The browser view's routine lines are details
+
+**Decision.** Spec 126. The menu's View section has a **details** checkbox, off by default, remembered by the browser in its local storage (`jharness.details`), on the watch and control links alike. Off, the page hides three kinds of step line, which the TUI doesn't show either:
+
+| Event | Hidden when | Still shown |
+| --- | --- | --- |
+| `permission.decided` | `allowed` and no `by` (no one was asked) | Denied; the answer to a question |
+| `process.completed` | a foreground run, not timed out, with exit 0, or exit 1 and no output ("nothing found": `git config --get-regexp` safety queries, `rg`) | Another exit, exit 1 with output, a timeout or a stop, a background process |
+| `api.call` | `status` is `ok` | Any other status (`denied`, `blocked`, `error`) |
+
+Every other line shows as before: the prompt, the reply, the step start and result lines with their errors, questions, file changes with their diffs, subagents, compaction, todos, hooks that didn't pass, model errors and retries, the turn's end and the result. On, the page shows today's full list. Toggling re-filters the lines already on the page. Events, the session log, `every event` and the TUI don't change.
+
+**Why.** Each `api.git` call put four lines on the page ("allowed: git log (read-only)", "git exited 0 in 15 ms", "git exited 0 in 11 ms", "git: git log"), since `GitOperations` runs a config safety query before the command; in a repository without that config the query exits 1 with no output, a red line for nothing wrong; the user asked how to turn them off and couldn't. The TUI shows the same turn as its steps, results and diffs.
+
+**Rejected.** Hiding them with no way back (they help when something goes wrong). A per-event-type filter list (more menu for the same need; `every event` already shows all). Changing what the host emits (the log keeps everything).
+
+**Source.** User, 2026-12-09 (how to turn off the browser view's approval, exit and api lines). Specifying 126-web-step-details. Follows D-150.
+
 ## D-162 — Syntax highlighting in the TUI and the browser view
 
 **Decision.** Spec 127.
@@ -2985,6 +3022,8 @@ Questions raised during design, the answers given, and why each mattered.
 | Q168 | How should JHarness keep instructions for recurring tasks without paying for them in every prompt? | Skills: folders with `SKILL.md`, helpers and files; the prompt lists names and descriptions; `api.skill` reads the rest; `/s-NAME`; `api.saveSkill` always asks | Custom agents, commands and functions each cover part of it, none a body of instructions the agent pulls in when needed | D-157 |
 | Q169 | How should the TUI fix release test round 2's terminal findings? | Reset the status area before a taller window's resize; hide the waiting line while the terminal asks; skip a closed terminal at the end; ignore INT while reading and mark a dropped line `^C`; show a queued message when it goes; wrap prose at word boundaries; count `1 line` | Findings F-01, F-02, F-04 to F-07, F-10 | D-158 |
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
+| Q171 | Why can a stalled terminal stall the agent again, and how should the buffer fit JLine 4? | JLine 4.7.1 builds a flattened `FfmUnixSysTerminal`, which `BufferedTerminal` skipped; wrap it in a JLine system terminal whose writer and output are the buffer, and fail the tests on any other kind | Spec 103's AC-10 was off on Linux and macOS since the JLine upgrade, and no test noticed | D-160 |
+| Q172 | Can the browser view stop showing every approval, process exit and api call as its own line? | Yes: a "details" checkbox under View, off by default and remembered per browser; off hides allowed decisions nobody was asked about, foreground exits of 0 (or 1 with no output) and `ok` api calls, as the TUI does; denials, failures, questions and diffs always show | Each `api.git` call gave four lines, and only "thinking" and "every event" could be switched | D-161 |
 | Q173 | Where and how should code be highlighted, and in which colors? | Both views, in the active theme's colors; a small built-in highlighter (no dependency) for JavaScript/TypeScript, Java, Python, shell, JSON and diff; five tokens: keyword, string, number, comment, function | The browser view showed the agent's code as flat text in Night Owl; the user asked for colors that "align with the theme" | D-162 |
 
 ---

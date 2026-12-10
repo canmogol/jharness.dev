@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ---
 
@@ -122,6 +122,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] TUI: `/help` wraps at word boundaries, and a narrower window redraws the lines above the input without stale copies (release test findings F-08, F-10; D-151, spec 117)
 - [x] TUI: a taller window keeps the conversation, the waiting line hides while a question waits, closing the terminal writes no crash report, Ctrl-C marks the line it drops, a queued message shows when it goes, long lines wrap at word boundaries, "1 line" (release test round 2 findings F-01, F-02, F-04–F-07, F-10; D-158, spec 123)
 - [x] git and diffs: a pull request's per-mode questions documented as spec 114 has them, diffs count lines as git does, a refused `api.github.com` says how to allow it (release test round 2 findings F-03, F-08, F-09; D-159, spec 124)
+- [x] Fix: the slow-terminal buffer works again with JLine 4.7.1's system terminal, and a terminal it can't wrap fails the tests (D-136, D-160, spec 125)
 - [x] CI build speed and reliability: `-Ob` native builds on pull requests, a nightly `--future-defaults=all` report, a Maven cache with a fallback and retries for Maven Central's 429s (D-143, spec 108)
 - [ ] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106)
 - [x] Dependency and code checks: dependency-check gate, SpotBugs and FindSecBugs reports, minimal Checkstyle gate (D-141, spec 107)
@@ -198,3 +199,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - IDE integration
 - [x] Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053; done by D-130, D-131, D-132, D-133 and D-154)
 - [x] One answer per question across the terminal and the browser (D-154, spec 120)
+- [x] Browser view: routine lines (allowed decisions, exit 0, ok api calls) hidden as in the TUI, with a "details" checkbox to show them (D-161, spec 126)
