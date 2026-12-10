@@ -17,7 +17,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Check
 - [x] T006 `mvn -o verify`; `viewer-check.mjs` in Chromium, Firefox and WebKit (AC-07)
-- [ ] T007 CI green
+- [x] T007 CI green
 
 ## Traceability
 
