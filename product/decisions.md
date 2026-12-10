@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ---
 
@@ -171,6 +171,7 @@ Last updated: 2026-12-09
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
 | D-160 | The slow-terminal buffer (D-136) wraps JLine 4's flattened system terminal: a terminal of the same JLine kind whose writer and output stream are the buffer, with the real terminal's input, size, signals and attributes; any other kind of terminal fails the tests and is reported on stderr instead of running unbuffered unnoticed | Accepted |
 | D-161 | The browser view hides routine step lines the TUI doesn't show (an allowed decision nobody was asked about, a foreground process's exit 0 or silent exit 1, an `ok` api call) behind a "details" checkbox in the menu, off by default and remembered per browser; everything that needs attention still shows | Accepted |
+| D-163 | The TUI keeps its prompt history per project, in `~/.jharness/projects/<folder>/history` (0600, folder 0700), the folder named as for sessions; the old shared `~/.jharness/history` is no longer read, deleted or migrated, and the user guide says how to remove it | Accepted |
 
 ---
 
@@ -2831,6 +2832,16 @@ Every other line shows as before: the prompt, the reply, the step start and resu
 
 **Source.** User, 2026-12-09 (how to turn off the browser view's approval, exit and api lines). Specifying 126-web-step-details. Follows D-150.
 
+## D-163 — Prompt history per project
+
+**Decision.** Spec 129. The TUI's prompt history (Up, Down, Ctrl-R) lives in `~/.jharness/projects/<folder>/history`, where `<folder>` is `SessionLog.projectFolder(workspace)`, the same name as the project's `sessions/`, `checkpoints/` and `permissions.json`. A missing folder is made with mode 0700; the file is made with 0600 and set to 0600 if it exists. JLine's history limits don't change, and answers to questions still stay out of it. The old shared `~/.jharness/history` is left alone: not read, deleted or migrated. The user guide's troubleshooting table says older versions kept one shared file and gives `rm ~/.jharness/history`.
+
+**Why.** One file for every project showed one project's prompts in another and let a busy project push the others' history out of JLine's limit. Sessions, checkpoints and saved approvals are already per project.
+
+**Rejected.** One shared file (prompts leak across projects; a busy project pushes out the others' history). Migrating the old file (its lines don't record a project, so it can't be split). History inside the session folder (history spans sessions).
+
+**Source.** User, 2026-12-10: keep a history file per project, as sessions are. Specifying 129-project-history. Changes spec 005's AC-03 (one `~/.jharness/history`).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3008,6 +3019,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
 | Q171 | Why can a stalled terminal stall the agent again, and how should the buffer fit JLine 4? | JLine 4.7.1 builds a flattened `FfmUnixSysTerminal`, which `BufferedTerminal` skipped; wrap it in a JLine system terminal whose writer and output are the buffer, and fail the tests on any other kind | Spec 103's AC-10 was off on Linux and macOS since the JLine upgrade, and no test noticed | D-160 |
 | Q172 | Can the browser view stop showing every approval, process exit and api call as its own line? | Yes: a "details" checkbox under View, off by default and remembered per browser; off hides allowed decisions nobody was asked about, foreground exits of 0 (or 1 with no output) and `ok` api calls, as the TUI does; denials, failures, questions and diffs always show | Each `api.git` call gave four lines, and only "thinking" and "every event" could be switched | D-161 |
+| Q174 | Should the TUI's prompt history be shared by all projects? | No: one file per project in `~/.jharness/projects/<folder>/history`, 0600; the old shared file is left alone and the guide says how to remove it | Prompts from one project showed in another, and a busy project pushed the others' history out | D-163 |
 
 ---
 
