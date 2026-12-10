@@ -48,7 +48,13 @@ final class PluginGate implements PermissionGate {
     }
 
     @Override
-    public Decision decide(Operation op) {
+    public Decision precheck(Operation op) {
+        Decision d = refusal(op);
+        return d != null ? d : next.precheck(op);
+    }
+
+    /** The refusals that need no question: barred, unlisted, plan mode, silenced changes; null when none applies. */
+    private Decision refusal(Operation op) {
         if (PluginLibrary.BARRED.contains(op.api())) {
             return Decision.deny("plugins can't use api." + op.api() + ": messages to agents go only through the user");
         }
@@ -63,6 +69,15 @@ final class PluginGate implements PermissionGate {
         if (op.kind().changesState() && budget.silenced()) {
             return Decision.deny("plugin " + name + "'s changes are refused: 3 of its questions were refused (/plugins off " + name
                     + ", then on, to let it ask again)");
+        }
+        return null;
+    }
+
+    @Override
+    public Decision decide(Operation op) {
+        Decision refused = refusal(op);
+        if (refused != null) {
+            return refused;
         }
         String over = budget.take(op);
         if (over != null) {

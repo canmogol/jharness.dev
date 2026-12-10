@@ -589,12 +589,12 @@ final class SubagentRunner implements Subagents {
         if (background) {
             // Decisions run on the isolate's thread; marking it there makes any question UNATTENDED (AC-04).
             PermissionGate next = gate;
-            gate = op -> name.equals(attended) ? next.decide(op)
-                    : Unattended.run(name, holdQuestions ? this::await : null, () -> next.decide(op));
+            gate = PermissionGate.around(next, op -> name.equals(attended) ? next.decide(op)
+                    : Unattended.run(name, holdQuestions ? this::await : null, () -> next.decide(op)));
         }
         // The gate is shared; mark whose decision this is, so the action reviewer sees the subagent's task (spec 038).
         PermissionGate marked = gate;
-        gate = op -> dev.jharness.security.Caller.as(name, () -> marked.decide(op));
+        gate = PermissionGate.around(marked, op -> dev.jharness.security.Caller.as(name, () -> marked.decide(op)));
         ApiServices services = new ApiServices(p.files(), gate, bus, turns, p.search(), p.git(), p.checkpoints(), p.builds(), p.http(), null, p.hooks(), p.planning(), p.mcp());
         ModelProvider provider = provider(model, def, turns, parent);
         FunctionLibrary fl = functions;
@@ -1083,7 +1083,17 @@ final class SubagentRunner implements Subagents {
 
     /** {@code plan: true} on the subagent's custom agent: changes are refused, as in plan mode. */
     private static PermissionGate planGate(PermissionGate next, String agent) {
-        return op -> op.kind().changesState() ? Decision.deny("agent " + agent + " runs in plan mode: " + op.summary()) : next.decide(op);
+        return new PermissionGate() {
+            @Override
+            public Decision decide(Operation op) {
+                return op.kind().changesState() ? Decision.deny("agent " + agent + " runs in plan mode: " + op.summary()) : next.decide(op);
+            }
+
+            @Override
+            public Decision precheck(Operation op) {
+                return op.kind().changesState() ? Decision.deny("agent " + agent + " runs in plan mode: " + op.summary()) : next.precheck(op);
+            }
+        };
     }
 
     static Set<String> fields() {

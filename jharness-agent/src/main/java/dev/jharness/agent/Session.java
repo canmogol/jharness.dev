@@ -457,10 +457,11 @@ public final class Session implements AutoCloseable {
      * {@code typeof NAME}.
      */
     private static FunctionStore.Checker checker(Settings settings, EventBus bus, TurnCounter turns, ApiServices full) {
-        return (name, code) -> {
+        return (name, code, gate) -> {
+            // Security review of spec 128: the calls go through the gate of the caller that asked to save it, never the session's.
             ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
                     ? dev.jharness.security.Decision.deny("a function only loads to be checked; it changes nothing")
-                    : full.gate().decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
+                    : gate.decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
             try (AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, TurnCounter.following("function-" + name, turns))
                     .create("function-" + name, "subagent")) {
                 RunResult r = iso.run("(function () {\n" + code + "\n;return typeof " + name + ";\n})()", quiet);
