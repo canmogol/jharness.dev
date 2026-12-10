@@ -31,7 +31,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 | --- | --- |
 | Path and folders | `jharness-cli/src/main/java/dev/jharness/cli/Tui.java`, `Main.java` |
 | Tests | `jharness-cli/src/test/java/dev/jharness/cli/ProjectHistoryTest.java` |
-| Docs | `docs/user-guide.md`, `product/decisions.md`, `product/roadmap.md` |
+| Docs | `docs/user-guide.md`, `docs/manual-checks.md`, `product/decisions.md`, `product/roadmap.md` |
 
 ## Checks
 

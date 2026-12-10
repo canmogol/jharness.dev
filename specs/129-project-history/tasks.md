@@ -11,7 +11,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T002 `Tui.historyFile`, private folders in the `Tui` constructor, `Main.interactive` passes the project's file (AC-01, AC-02, AC-03, AC-04)
 
 ## Group 3 — Docs
-- [x] T003 User guide (TUI history bullet, troubleshooting row, `~/.jharness` table), D-163, Q174, roadmap (AC-05)
+- [x] T003 User guide (TUI history bullet, troubleshooting row, `~/.jharness` table), manual checks, D-163, Q174, roadmap (AC-05)
 
 ## Group 4 — Check
 - [x] T004 `mvn -o verify -DskipNative`; `tui-tmux-check.py` with the native binary; Up in tmux across two projects (AC-03, AC-05)
