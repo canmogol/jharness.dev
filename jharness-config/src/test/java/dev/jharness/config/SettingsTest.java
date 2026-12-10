@@ -175,6 +175,13 @@ class SettingsTest {
         assertTrue(bad("{\"git\":{\"credentials\":{\"github.com\":\"bad name\"}}}").getMessage().contains("git.credentials.github.com"));
         assertTrue(bad("{\"git\":{\"credentials\":{\"https://x\":\"T\"}}}").getMessage().contains("host name"));
         assertTrue(bad("{\"git\":{\"helper\":true}}").getMessage().contains("git.helper"));
+        // Spec 134: owner and repository keys, canonical; bad keys and keys that differ only in case are errors.
+        assertEquals(Map.of("github.com", "T1", "github.com/acme", "T2", "github.com/acme/menu.stream", "T3"), Settings.parse(
+                "{\"git\":{\"credentials\":{\"GitHub.com\":\"T1\",\"github.com/Acme\":\"T2\",\"github.com/acme/menu.stream\":\"T3\"}}}", "s")
+                .git().credentials());
+        assertTrue(bad("{\"git\":{\"credentials\":{\"github.com/acme/x.git\":\"T\"}}}").getMessage().contains("leave out .git"));
+        assertTrue(bad("{\"git\":{\"credentials\":{\"github.com/a/b/c\":\"T\"}}}").getMessage().contains("git.credentials.github.com/a/b/c"));
+        assertTrue(bad("{\"git\":{\"credentials\":{\"github.com/Acme\":\"T\",\"github.com/acme\":\"U\"}}}").getMessage().contains("the same key"));
         Settings s = Settings.parse("{\"timeouts\":{\"http\":\"10s\",\"httpMax\":\"1m\"},\"http\":{\"maxResponseBytes\":65536,\"maxChars\":2000}}", "s");
         assertEquals(Duration.ofSeconds(10), s.timeouts().http());
         assertEquals(Duration.ofMinutes(1), s.timeouts().httpMax());

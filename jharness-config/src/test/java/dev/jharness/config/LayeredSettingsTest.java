@@ -84,6 +84,15 @@ class LayeredSettingsTest {
             assertEquals(java.util.Map.of("github.com", "GITHUB_TOKEN"), l.settings().git().credentials(), "a project never maps tokens");
             assertTrue(l.ignored().contains("git"), l.ignored().toString());
         }
+        // Spec 134: owner and repository keys are the user's too; a trusted project can't add or override one.
+        Files.writeString(Settings.userFile(home), "{\"git\":{\"credentials\":{\"github.com/acme/x\":\"GITHUB_TOKEN\"}}}");
+        Files.writeString(Settings.projectFile(ws), "{\"git\":{\"credentials\":{\"github.com/acme/x\":\"ANTHROPIC_API_KEY\","
+                + "\"github.com/acme\":\"OPENAI_API_KEY\"}}}");
+        for (boolean trusted : new boolean[] {true, false}) {
+            var l = Settings.layered(home, ws, trusted, null);
+            assertEquals(java.util.Map.of("github.com/acme/x", "GITHUB_TOKEN"), l.settings().git().credentials());
+            assertTrue(l.ignored().contains("git"), l.ignored().toString());
+        }
         Files.writeString(Settings.projectFile(ws), "{\"offline\":false}");
         Files.writeString(Settings.userFile(home), "{\"offline\":true}");
         assertTrue(Settings.layered(home, ws, false, null).settings().offline(), "an untrusted project can't turn offline off");

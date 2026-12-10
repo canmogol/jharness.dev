@@ -12,6 +12,7 @@ import java.util.Set;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import dev.jharness.config.GitCredentials;
 import dev.jharness.events.Json;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
@@ -111,6 +112,10 @@ public final class GitOperations {
     private final Duration max;
     private final boolean offline;
     private final Map<String, String> tokens;
+    /** Spec 134: the parsed {@code git.credentials} keys, each with its token. */
+    private final Map<GitCredentials.Key, String> byKey;
+    /** Spec 134: each key's secret name, for messages; never a token. */
+    private final Map<String, String> secretNames;
     private final List<Map.Entry<String, String>> extraConfig;
 
     public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout) {
@@ -137,8 +142,23 @@ public final class GitOperations {
      */
     public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
             Map<String, String> tokens, List<Map.Entry<String, String>> extraConfig) {
+        this(runner, git, workspace, timeout, max, offline, tokens, extraConfig, Map.of());
+    }
+
+    /**
+     * @param tokens {@code git.credentials} key ({@code HOST}, {@code HOST/OWNER} or {@code HOST/OWNER/REPO}, spec 134) to token
+     * @param secretNames each key's secret name, named in messages that say how to fix a missing or refused token
+     */
+    public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
+            Map<String, String> tokens, List<Map.Entry<String, String>> extraConfig, Map<String, String> secretNames) {
         this.offline = offline;
         this.tokens = Map.copyOf(tokens);
+        Map<GitCredentials.Key, String> keys = new java.util.LinkedHashMap<>();
+        tokens.forEach((k, v) -> keys.put(GitCredentials.Key.parse(k), v));
+        this.byKey = Map.copyOf(keys);
+        Map<String, String> names = new java.util.HashMap<>();
+        secretNames.forEach((k, v) -> names.put(GitCredentials.Key.parse(k).text(), v));
+        this.secretNames = Map.copyOf(names);
         this.extraConfig = List.copyOf(extraConfig);
         if (!git.name().equals("git")) {
             throw new IllegalArgumentException("not git: " + git);
@@ -332,18 +352,20 @@ public final class GitOperations {
         }
         args(req);
         refuseOffline("pr");
-        if (!tokens.containsKey(GITHUB)) {
-            throw new OperationException("opening a pull request needs a GitHub token: add \"git\": {\"credentials\": {\"github.com\": \"GITHUB_TOKEN\"}}"
-                    + " to ~/.jharness/settings.json and GITHUB_TOKEN=... to ~/.jharness/secrets");
-        }
         Duration t = CallTimeout.of(req, timeout, max);
         String remote = remote(req);
-        URI url = URI.create(remoteUrl(remote, true, t));
-        String path = url.getPath() == null ? "" : url.getPath().replaceAll("/+$", "").replaceAll("\\.git$", "");
+        URI url = uri(remote, remoteUrl(remote, true, t));
+        String path = url.getRawPath() == null ? "" : url.getRawPath().replaceAll("/+$", "").replaceAll("\\.git$", "");
         String[] parts = path.startsWith("/") ? path.substring(1).split("/") : new String[0];
         if (!GITHUB.equalsIgnoreCase(url.getHost()) || url.getPort() != -1 || parts.length != 2 || !parts[0].matches(GITHUB_NAME)
                 || !parts[1].matches(GITHUB_NAME) || parts[1].equals(".") || parts[1].equals("..")) {
             throw new OperationException("remote \"" + remote + "\" is " + url + "; pull requests need a https://github.com/OWNER/REPO remote");
+        }
+        // Spec 134: the token for this repository (HOST/OWNER/REPO, then HOST/OWNER, then HOST); none means a message that says how.
+        GitCredentials.Target target = GitCredentials.Target.of(url);
+        if (GitCredentials.best(byKey, target) == null) {
+            throw new OperationException(setup("opening a pull request on " + parts[0] + "/" + parts[1] + " needs a GitHub token", target,
+                    "Pull requests: read and write, and Contents: read and write (for the push before it)"));
         }
         String head = branch(req, "head", false);
         if (head == null) {
@@ -424,9 +446,105 @@ public final class GitOperations {
         return runner.run(git, argv, workspace.root(), t, env);
     }
 
-    /** Spec 114: the token mapped to {@code github.com}, for the pull request API only; null without one. */
-    public String githubToken() {
-        return tokens.get(GITHUB);
+    /**
+     * Spec 114, 134: the token for this pull request's repository ({@code github.com/OWNER/REPO}, then
+     * {@code github.com/OWNER}, then {@code github.com}), for the pull request API only; null without one.
+     */
+    public String githubToken(PullRequest p) {
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, new GitCredentials.Target(GITHUB, p.owner(), p.repo()));
+        return e == null ? null : e.getValue();
+    }
+
+    /** Spec 134: which secret and key gave this pull request's token, for GitHub's 401 and 403 messages; never the token. */
+    public String githubTokenSource(PullRequest p) {
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, new GitCredentials.Target(GITHUB, p.owner(), p.repo()));
+        return e == null ? "no token" : source(e.getKey());
+    }
+
+    /** "the token in GITHUB_TOKEN (git.credentials key "github.com/acme")". */
+    private String source(GitCredentials.Key k) {
+        String name = secretNames.get(k.text());
+        return "the token in " + (name == null ? "the secret" : name) + " (git.credentials key \"" + k.text() + "\")";
+    }
+
+    /** The secret name to suggest for a host: GITHUB_TOKEN for github.com, GITLAB_TOKEN for gitlab.com. */
+    static String suggestedSecret(String host) {
+        String first = host.contains(".") ? host.substring(0, host.indexOf('.')) : host.replaceAll(":.*", "");
+        return first.toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]", "_") + "_TOKEN";
+    }
+
+    /**
+     * Spec 134: what the user does to map a token, with the exact keys for this target, where the secret goes, the token's
+     * permissions and the restart.
+     */
+    static String setup(String what, GitCredentials.Target t, String permissions) {
+        List<String> keys = t.keys();
+        String secret = suggestedSecret(t.host());
+        StringBuilder b = new StringBuilder(what).append(", and none is mapped for ").append(t.text())
+                .append(". The user (not the agent) sets one up: 1. add \"git\": {\"credentials\": {\"").append(keys.getFirst()).append("\": \"")
+                .append(secret).append("\"}} to ~/.jharness/settings.json");
+        if (keys.size() > 1) {
+            b.append(" (or the key ").append(keys.subList(1, keys.size()).stream().map(k -> "\"" + k + "\"").reduce((x, y) -> x + " or " + y).orElse(""))
+                    .append(keys.size() == 3 ? ", for the owner's repositories or every repository on the host" : ", for every repository on the host")
+                    .append(")");
+        }
+        b.append("; 2. put ").append(secret).append("=<the token> in ~/.jharness/secrets (mode 0600) or in the environment; 3. restart JHarness,"
+                + " which reads settings and secrets only at start. A fine-grained GitHub token needs ").append(permissions).append(" on the repository.");
+        return b.toString();
+    }
+
+    private static final java.util.regex.Pattern UNMAPPED = java.util.regex.Pattern.compile("needs a GitHub token, and none is mapped for (\\S+?)\\. ");
+
+    /** Spec 134: the target a pull request's "no token" message names ({@code github.com/OWNER/REPO}), or null for any other message. */
+    public static String unmappedGithubTarget(String message) {
+        java.util.regex.Matcher m = UNMAPPED.matcher(message == null ? "" : message);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** Spec 134: a git failure that looks like a missing or refused token: the message for the agent and a short one for the user. */
+    public record CredentialHint(String op, String target, String key, String secret, boolean refused, String message, String notice) {}
+
+    /** git's words when the server wants credentials it didn't get, or refused the ones it got. */
+    static final java.util.regex.Pattern AUTH_FAILED = java.util.regex.Pattern.compile(
+            "could not read (Username|Password)|Authentication failed|returned error: 40[13]|Permission to \\S+ denied"
+                    + "|Invalid username or (password|token)|Repository not found|terminal prompts disabled",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Spec 134: for a failed fetch, pull, push or clone whose output says the server wanted credentials or refused them,
+     * what the user does about it; null for anything else. Names keys and secret names only, never a token.
+     */
+    public CredentialHint credentialHint(ObjectNode req, ProcessResult r) {
+        String op = op(req);
+        if (!NETWORK_OPS.contains(op) || r.exitCode() == 0 || r.timedOut() || !AUTH_FAILED.matcher(r.full()).find()) {
+            return null;
+        }
+        GitCredentials.Target t;
+        try {
+            String url = op.equals("clone") ? cloneUrl(req).toString() : remoteUrl(remote(req), op.equals("push"), CallTimeout.of(req, timeout, max));
+            t = GitCredentials.Target.of(URI.create(url));
+        } catch (RuntimeException e) {
+            return null;
+        }
+        String permissions = op.equals("push") ? "Contents: read and write" : "Contents: read";
+        Map.Entry<GitCredentials.Key, String> chosen = GitCredentials.best(byKey, t);
+        if (chosen == null) {
+            String secret = suggestedSecret(t.host());
+            return new CredentialHint(op, t.text(), null, null, false,
+                    setup("git " + op + " to " + t.text() + " needs a token", t, permissions + " (and Pull requests: read and write to open pull requests)"),
+                    "git " + op + " to " + t.text() + " needs a token: add \"git\": {\"credentials\": {\"" + t.keys().getFirst() + "\": \"" + secret
+                            + "\"}} to ~/.jharness/settings.json, put " + secret + " in ~/.jharness/secrets (0600) or the environment, and restart JHarness");
+        }
+        String key = chosen.getKey().text();
+        String name = secretNames.get(key);
+        String in = name == null ? "the secret" : name;
+        return new CredentialHint(op, t.text(), key, name, true,
+                "git " + op + " to " + t.text() + " was refused with " + source(chosen.getKey()) + ": it may have expired or been revoked,"
+                        + " or not cover this repository. A fine-grained GitHub token needs " + permissions + " on the repository. The user (not the agent)"
+                        + " puts a new token in " + in + " in ~/.jharness/secrets (mode 0600) or the environment, or maps a key for " + t.text()
+                        + " in ~/.jharness/settings.json, then restarts JHarness, which reads settings and secrets only at start.",
+                "git " + op + " to " + t.text() + " was refused with the token in " + in + " (key \"" + key + "\"): check it hasn't expired and has "
+                        + permissions + "; after changing it, restart JHarness");
     }
 
     /** The remote name, {@code origin} by default (AC-01). */
@@ -561,9 +679,34 @@ public final class GitOperations {
         }
         String url = r.full().strip();
         if (!url.regionMatches(true, 0, "https://", 0, 8)) {
-            throw new OperationException("remote \"" + remote + "\" is " + url + "; git network operations use https:// remotes only");
+            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(url) + "; git network operations use https:// remotes only");
+        }
+        // Spec 134: a user name or password in the URL is a credential JHarness neither knows nor redacts; tokens come from git.credentials.
+        int at = url.indexOf('@');
+        int slash = url.indexOf('/', 8);
+        if (at >= 0 && (slash < 0 || at < slash)) {
+            throw new OperationException("remote \"" + remote + "\"'s URL has a user name or password in it; JHarness sends only tokens mapped in"
+                    + " git.credentials. The user removes it with git remote set-url " + remote + " " + withoutUserInfo(url));
         }
         return url;
+    }
+
+    /** A URL fit to show: any {@code user:password@} before the host is dropped. */
+    static String withoutUserInfo(String url) {
+        int scheme = url.indexOf("://");
+        int start = scheme < 0 ? 0 : scheme + 3;
+        int slash = url.indexOf('/', start);
+        int at = url.lastIndexOf('@', slash < 0 ? url.length() : slash);
+        return at >= start ? url.substring(0, start) + url.substring(at + 1) : url;
+    }
+
+    /** The remote's URL parsed; one Java can't parse is refused rather than guessed at. */
+    private static URI uri(String remote, String url) {
+        try {
+            return new URI(url);
+        } catch (java.net.URISyntaxException e) {
+            throw new OperationException((remote == null ? "the remote" : "remote \"" + remote + "\"") + "'s URL isn't a valid URL (" + e.getReason() + ")");
+        }
     }
 
     /** Repo-scope keys from {@link #RISKY_QUERY} other than filters, which are overridden instead (AC-04). */
@@ -590,14 +733,23 @@ public final class GitOperations {
      * {@code GIT_CONFIG_*} entries for a network operation (AC-05, AC-06): the proxy with its
      * credentials, Basic proxy auth, and an {@code extraHeader} with the token for each mapped host.
      */
-    List<Map.Entry<String, String>> networkConfig(ChildSandbox.ProxyRoute route) {
+    List<Map.Entry<String, String>> networkConfig(ChildSandbox.ProxyRoute route, String url) {
         List<Map.Entry<String, String>> c = new ArrayList<>();
         c.add(Map.entry("http.proxy", "http://" + route.user() + ":" + route.password() + "@127.0.0.1:" + route.port()));
         c.add(Map.entry("http.proxyAuthMethod", "basic"));
-        new java.util.TreeMap<>(tokens).forEach((host, token) -> c.add(Map.entry("http.https://" + host + "/.extraHeader",
-                "Authorization: Basic " + basic(token))));
+        // Spec 134: one token at most, the most specific key's for this URL, and git sends it only to this URL and below it.
+        String token = tokenFor(url);
+        if (token != null) {
+            c.add(Map.entry("http." + url + ".extraHeader", "Authorization: Basic " + basic(token)));
+        }
         c.addAll(extraConfig);
         return c;
+    }
+
+    /** Spec 134: the token of the most specific key that covers the URL, or null. */
+    String tokenFor(String url) {
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, GitCredentials.Target.of(uri(null, url)));
+        return e == null ? null : e.getValue();
     }
 
     static String basic(String token) {
@@ -613,18 +765,21 @@ public final class GitOperations {
         Map<String, String> env = new java.util.HashMap<>(op.equals("clone") ? ENV : env());
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(NETWORK);
+        String url;
         if (!op.equals("clone")) {
             List<String> risky = riskyRepoKeys(runner.run(git, RISKY_QUERY, workspace.root(), t, env()));
             if (!risky.isEmpty()) {
                 throw new OperationException("the repository's own config sets " + String.join(", ", risky)
                         + ", which git network operations don't allow; remove it from .git/config");
             }
-            remoteUrl(remoteArg(args), op.equals("push"), t);
+            url = remoteUrl(remoteArg(args), op.equals("push"), t);
             argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env()))));
+        } else {
+            url = args.get(args.indexOf("--") + 1);
         }
         argv.addAll(args);
         env.put("GIT_ASKPASS", "");
-        List<Map.Entry<String, String>> config = networkConfig(route);
+        List<Map.Entry<String, String>> config = networkConfig(route, url);
         env.put("GIT_CONFIG_COUNT", Integer.toString(config.size()));
         for (int i = 0; i < config.size(); i++) {
             env.put("GIT_CONFIG_KEY_" + i, config.get(i).getKey());
@@ -738,8 +893,17 @@ public final class GitOperations {
 
     /** Result as the JSON string {@code api.git} returns. */
     public static String toJson(ProcessResult r) {
-        return Json.write(Json.object().put("exitCode", r.exitCode()).put("output", r.output())
-                .put("truncated", r.truncated()).put("timedOut", r.timedOut()).put("durationMs", r.durationMs()));
+        return toJson(r, null);
+    }
+
+    /** Spec 134: with {@code hint}, how the user fixes the failure (a missing or refused token), when there is one. */
+    public static String toJson(ProcessResult r, String hint) {
+        ObjectNode o = Json.object().put("exitCode", r.exitCode()).put("output", r.output())
+                .put("truncated", r.truncated()).put("timedOut", r.timedOut()).put("durationMs", r.durationMs());
+        if (hint != null) {
+            o.put("hint", hint);
+        }
+        return Json.write(o);
     }
 
     private static boolean bool(ObjectNode req, String f) {

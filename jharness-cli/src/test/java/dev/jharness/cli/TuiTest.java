@@ -261,6 +261,18 @@ class TuiTest {
         assertFalse(sc.contains("after 1 steps"), sc);
     }
 
+    /** Spec 134, AC-08: a missing git token shows as a notice that says what the user does. */
+    @Test
+    void aMissingGitTokenShowsANotice() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "git.credentials_needed",
+                Json.object().put("op", "push").put("target", "github.com/acme/x").put("refused", false)
+                        .put("notice", "git push to github.com/acme/x needs a token: add \"git\": {\"credentials\": {\"github.com/acme/x\": \"GITHUB_TOKEN\"}}"
+                                + " to ~/.jharness/settings.json, put GITHUB_TOKEN in ~/.jharness/secrets (0600) or the environment, and restart JHarness")));
+        String sc = screen().replaceAll("\\s+", " ");
+        assertTrue(sc.contains("▸ git push to github.com/acme/x needs a token") && sc.contains("restart JHarness"), sc);
+    }
+
     /** Spec 080, AC-06: a follow-up for a subagent says so, in the foreground and in the background. */
     @Test
     void continuedSubagentsSaySo() throws Exception {
@@ -1307,7 +1319,7 @@ class TuiTest {
             assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
             assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
             assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
-            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
+            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "mcp", "git"), Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }
@@ -1524,7 +1536,7 @@ class TuiTest {
         assertTrue(sc.matches("(?s).*\\| Function       \\| Description +\\| File                           \\|.*"), sc);
         assertTrue(sc.matches("(?s).*\\| fn.files\\(glob\\) \\| The files that match a glob. +\\| ~/.jharness/functions/files.js \\|.*"), sc);
         assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
-        assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|hooks|mcp]"), sc);
+        assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|skills|hooks|mcp|git]"), sc);
         assertFalse(sc.contains("Hooks ·"), "one kind only: " + sc);
     }
 

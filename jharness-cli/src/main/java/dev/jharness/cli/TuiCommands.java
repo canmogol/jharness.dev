@@ -239,7 +239,12 @@ final class TuiCommands {
             new ExtensionKind("hooks", "Hooks", "run before and after each api call, and when a turn ends", List.of("Hook", "Runs on", "Where"),
                     "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
             new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
-                    "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"));
+                    "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"),
+            // Spec 134: keys and secret names, never tokens; read at start.
+            new ExtensionKind("git", "Git tokens", "git.credentials, read at start; the most specific key for a remote wins",
+                    List.of("Key", "Secret", "Sent to"),
+                    "none: add \"git\": {\"credentials\": {\"github.com\": \"GITHUB_TOKEN\"}} (or github.com/OWNER, github.com/OWNER/REPO) to"
+                            + " ~/.jharness/settings.json, put GITHUB_TOKEN in ~/.jharness/secrets (0600) or the environment, and restart"));
 
     /** {@code /processes [stop ID|all]} (spec 092): the background processes as a table, or stops them. */
     void processes(Session session, String arg) {
@@ -334,7 +339,7 @@ final class TuiCommands {
         String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
         String kind = a.length > 0 ? a[0] : "";
         if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k.name().equals(kind))) {
-            tui.out.println("Usage: /extensions [agents|commands|functions|hooks|mcp] [NAME]");
+            tui.out.println("Usage: /extensions [agents|commands|functions|skills|hooks|mcp|git] [NAME]");
             return;
         }
         if (a.length > 1) {
@@ -374,6 +379,7 @@ final class TuiCommands {
                 case "functions" -> "function";
                 case "skills" -> "skill";
                 case "hooks" -> "hook";
+                case "git" -> "git token";
                 default -> "MCP server";
             };
             List<String> names = session.extensionNames(kind);

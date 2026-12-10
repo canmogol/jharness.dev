@@ -29,6 +29,8 @@ public final class EventTypes {
         HOST.put("settings.ignored", List.of("keys"));
         HOST.put("api.call", List.of("api", "status"));
         HOST.put("github.pr_created", List.of("repository", "number", "url", "base", "head"));
+        // Spec 134: a git or GitHub call needed a token it didn't have, or had one refused; keys and secret names only.
+        HOST.put("git.credentials_needed", List.of("op", "refused", "notice"));
         HOST.put("permission.decided", List.of("api", "kind", "allowed"));
         HOST.put("permission.asked", List.of("api", "kind", "summary"));
         HOST.put("permission.rule_added", List.of("kind"));

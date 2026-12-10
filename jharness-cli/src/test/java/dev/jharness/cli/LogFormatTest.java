@@ -63,6 +63,16 @@ class LogFormatTest {
         assertFalse(LogFormat.failed("review.check", e), "asking is not a failure");
     }
 
+    /** Spec 134, AC-08: a missing token's line names the op, target and key, never a token, and counts as a failure. */
+    @Test
+    void credentialsNeededLine() {
+        var e = Json.object().put("ts", "2026-12-10T09:12:03Z").put("agent", "main").put("turn", 2).put("type", "git.credentials_needed")
+                .put("op", "push").put("target", "github.com/acme/x").put("refused", false).put("notice", "git push to github.com/acme/x needs a token");
+        assertTrue(new LogFormat(ZoneOffset.UTC, false).line(e).contains("git.credentials_needed  op=push target=github.com/acme/x refused=false"),
+                new LogFormat(ZoneOffset.UTC, false).line(e));
+        assertTrue(LogFormat.failed("git.credentials_needed", e));
+    }
+
     /** Spec 132, AC-02: a skipped review's line names the call and the reason. */
     @Test
     void skippedReviewLine() {

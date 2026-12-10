@@ -227,7 +227,7 @@ public final class Session implements AutoCloseable {
         ProcessRunner dictationRunner = new ProcessRunner(bus, () -> new dev.jharness.events.Origin("dictation", 0), settings.timeouts().outputChars(), sandbox);
         Optional<Executable> git = Executables.resolve("git", ws.root());
         GitOperations gitOps = git.map(g -> new GitOperations(runner, g, ws, settings.timeouts().process(), settings.timeouts().processMax(),
-                settings.offline(), tokens)).orElse(null);
+                settings.offline(), tokens, List.of(), settings.git().credentials())).orElse(null);
         // Spec 060: before seeding, so a first start, which writes every shipped tool, reports nothing.
         ToolDefinitions.Updates toolUpdates = ToolDefinitions.updates(home);
         ToolDefinitions.seed(home);
@@ -473,8 +473,9 @@ public final class Session implements AutoCloseable {
         for (Map.Entry<String, String> e : settings.git().credentials().entrySet()) {
             String v = secrets.apply(e.getValue());
             if (v == null || v.isBlank()) {
-                throw new ConfigException("git.credentials." + e.getKey() + ": secret " + e.getValue()
-                        + " is not set (set it in the environment or in ~/.jharness/secrets)");
+                throw new ConfigException("git.credentials." + e.getKey() + ": secret " + e.getValue() + " is not set: put "
+                        + e.getValue() + "=<the token> in ~/.jharness/secrets (mode 0600) or in the environment, or remove the key from"
+                        + " ~/.jharness/settings.json");
             }
             tokens.put(e.getKey(), v.strip());
         }
@@ -827,6 +828,11 @@ public final class Session implements AutoCloseable {
                         rows.add(List.of(srv.name(), String.join(", ", names), srv.kind()));
                     });
                 }
+            }
+            case "git" -> {
+                // Spec 134: the keys and secret names from the user's settings, as read at start; never a token.
+                new java.util.TreeMap<>(settings.git().credentials()).forEach((key, secret) -> rows.add(List.of(key, secret, "git: https://" + key + "/…"
+                        + (key.equals(GitOperations.GITHUB) || key.startsWith(GitOperations.GITHUB + "/") ? "; pull requests: api.github.com" : ""))));
             }
             default -> throw new IllegalArgumentException("no extension kind " + kind);
         }

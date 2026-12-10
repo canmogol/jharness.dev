@@ -667,7 +667,18 @@ public final class HostApi {
                 s.files().write(s.git().cloneTarget(a));
             }
             // For fetch, pull and push this reads the remote's URL, and refuses non-HTTPS remotes and offline mode.
-            summary = s.git().summary(a);
+            try {
+                summary = s.git().summary(a);
+            } catch (OperationException e) {
+                String target = GitOperations.unmappedGithubTarget(e.getMessage());
+                if (target != null) {
+                    // Spec 134: a pull request with no token for its repository; the agent's message names the keys, the user's view the short form.
+                    credentialsNeeded("pr", target, null, null, false, "opening a pull request on " + target + " needs a GitHub token: add \"git\":"
+                            + " {\"credentials\": {\"" + target + "\": \"GITHUB_TOKEN\"}} to ~/.jharness/settings.json, put GITHUB_TOKEN in"
+                            + " ~/.jharness/secrets (0600) or the environment, and restart JHarness");
+                }
+                throw e;
+            }
             String gitOp = a.path("op").asText();
             // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
             boolean stages = gitOp.equals("add") || gitOp.equals("restore") && a.path("staged").asBoolean(false);
@@ -702,7 +713,14 @@ public final class HostApi {
                     }
                 }
             }
-            String r = GitOperations.toJson(outsideRunClock(() -> s.git().run(a)));
+            ProcessResult result = outsideRunClock(() -> s.git().run(a));
+            // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
+            GitOperations.CredentialHint hint = result.exitCode() != 0 && GitOperations.network(a)
+                    ? outsideRunClock(() -> s.git().credentialHint(a, result)) : null;
+            if (hint != null) {
+                credentialsNeeded(hint.op(), hint.target(), hint.key(), hint.secret(), hint.refused(), hint.notice());
+            }
+            String r = GitOperations.toJson(result, hint == null ? null : hint.message());
             restored.forEach(p -> s.checkpoints().afterChange(turn(), p));
             return r;
         });
@@ -723,13 +741,41 @@ public final class HostApi {
             return reject("git", e);
         }
         return call("git", kind, summary, a, () -> {
-            ObjectNode r = outsideRunClock(() -> s.http().github().create(
-                    new dev.jharness.net.http.GitHubPulls.Request(p.owner(), p.repo(), p.title(), p.body(), p.base(), p.head(), p.draft()),
-                    s.git().githubToken(), s.git().timeout(a)));
+            ObjectNode r;
+            try {
+                r = outsideRunClock(() -> s.http().github().create(
+                        new dev.jharness.net.http.GitHubPulls.Request(p.owner(), p.repo(), p.title(), p.body(), p.base(), p.head(), p.draft()),
+                        s.git().githubToken(p), s.git().githubTokenSource(p), s.git().timeout(a)));
+            } catch (HttpException e) {
+                if (e.status() == 401 || e.status() == 403) {
+                    credentialsNeeded("pr", "github.com/" + p.repository(), null, null, true, "GitHub refused the pull request on " + p.repository()
+                            + " (HTTP " + e.status() + ") with " + s.git().githubTokenSource(p) + ": check it hasn't expired and has Pull requests:"
+                            + " read and write; after changing it, restart JHarness");
+                }
+                throw e;
+            }
             s.bus().publish(s.origin().get(), "github.pr_created", Json.object().put("repository", r.get("repository").asText())
                     .put("number", r.get("number").asInt()).put("url", r.get("url").asText()).put("base", p.base()).put("head", p.head()));
             return Json.write(r);
         });
+    }
+
+    /**
+     * Spec 134: {@code git.credentials_needed}: a git or GitHub call failed for want of a token, or with one that was refused.
+     * Names the target, key and secret name only; the TUI shows {@code notice}.
+     */
+    private void credentialsNeeded(String op, String target, String key, String secret, boolean refused, String notice) {
+        ObjectNode b = Json.object().put("op", op).put("refused", refused).put("notice", notice);
+        if (target != null) {
+            b.put("target", target);
+        }
+        if (key != null) {
+            b.put("key", key);
+        }
+        if (secret != null) {
+            b.put("secret", secret);
+        }
+        s.bus().publish(s.origin().get(), "git.credentials_needed", b);
     }
 
     /** {@code api.tool(name, request)} (spec 028, D-067): checked first, then approved, then run in the OS sandbox. */
