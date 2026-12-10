@@ -17,6 +17,7 @@ import dev.jharness.config.Settings;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
+import dev.jharness.testing.Await;
 
 /**
  * Spec 128 (D-167), AC-04 to AC-08 and AC-18: the security rules for plugins. They act only through the gate, in the
@@ -204,10 +205,7 @@ class PluginSecurityTest {
                 (bus, turns) -> replay = ReplayProvider.ofReplies(List.of("done"), bus, turns))) {
             s.pluginRunner().questionWait = Duration.ofSeconds(20);
             s.loop().turn("go", d -> {});
-            long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
-            while (!s.heldSubagents().contains("plugin-writer") && System.nanoTime() < end) {
-                Thread.sleep(20);
-            }
+            Await.until("the plugin's question to be held", () -> s.heldSubagents().contains("plugin-writer"));
             assertTrue(s.heldSubagents().contains("plugin-writer"), "held, not asked in the terminal");
             assertTrue(s.heldQuestions().get("plugin-writer").yesNoOnly(), "no always");
             assertNull(s.answerSubagent("plugin-writer", Prompter.Answer.ALWAYS));
@@ -243,7 +241,7 @@ class PluginSecurityTest {
         session("{}", false, Prompter.Answer.ONCE, s -> {
             assertEquals(1, replay.requests().size(), "the plugin's action sent nothing by itself");
             assertEquals("Run the tests now.", s.pluginAction("suggest", "tests", "terminal"));
-            Thread.sleep(200);
+            Thread.sleep(200); // real time: a message that was sent would reach the model by now
             assertEquals(1, replay.requests().size(), "a pick fills the input; it sends nothing");
         });
         JsonNode a = of("plugins.action").getFirst();

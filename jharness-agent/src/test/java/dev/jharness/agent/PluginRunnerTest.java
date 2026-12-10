@@ -120,7 +120,7 @@ class PluginRunnerTest {
         session("{}", 1, s -> {
             assertNull(s.pluginAction("act", "bump", "terminal"));
             assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
-            Thread.sleep(1100);
+            Thread.sleep(1100); // real time: display events are coalesced to one a second
         });
         assertEquals("bump 1 user", lastDisplay("act").get("line").asText());
         assertEquals("ready act", of("plugins.display").getFirst().get("line").asText());
@@ -227,7 +227,7 @@ class PluginRunnerTest {
                         "```js\napi.writeFile('a.txt', 'new'); 'ok'\n```", "done"), bus, tc))) {
             s.loop().turn("change a.txt", x -> {});
             assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
-            Thread.sleep(1100);
+            Thread.sleep(1100); // real time: display events are coalesced to one a second
             assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
             Session.Plugin p = s.plugins().getFirst();
             assertTrue(p.actions().stream().anyMatch(a -> a.get("id").asText().equals("review") && a.get("kind").asText().equals("send")), p.actions().toString());

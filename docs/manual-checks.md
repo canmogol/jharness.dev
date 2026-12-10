@@ -30,7 +30,13 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 | --- | --- |
 | Agent cards (spec 131) | Not two cards; the waiting `sub-2` not first; a pill without its icon (`? waiting`, `✓ done`) or both pills one color; a second row other than `0 steps · 0s` on the finished card (a replayed reply without code is no step); the long task not clamped to two lines with **more**, or **more** not showing it whole; no reply preview (`Found three notes in note.txt`) on the finished card or a current step on it; no `Asks: write c.txt …` on the waiting card; buttons other than Show and Stop (waiting) or Show (finished); the waiting card's clock not moving; a console error or CSP violation (Playwright browsers only) |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards need tmux.
+Then (spec 128) it starts a live session with the example plugin (`examples/.jharness/plugins/changes`), whose agent changes `a.txt` in `auto` mode, and checks the control link's plugins pane:
+
+| Check | Fails on |
+| --- | --- |
+| Plugins pane (spec 128) | The pane hidden; the section's name, `on` pill, `… · 1 file changed` line, `a.txt` row in the accent tone or `git` call missing; buttons other than Review changes, Refresh and Turn off; a plugin step in the conversation; **Review changes** not filling the message box, or sending it, or the terminal not noting it; the header button not closing and opening the pane; a 120 px drag of its left edge not giving 400 px, ArrowLeft not 416 px, or a reload forgetting it; **Turn off** not giving the `off` pill; a console error or CSP violation (Playwright browsers only) |
+
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`) and the plugins pane in both (`plugins-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards and the pane need tmux.
 
 ### Setup
 
@@ -67,6 +73,8 @@ node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chr
 At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply. It also checks that a thin line stays under the sent message once the reply comes (spec 112), and that only the prompt's own line shows under it while the model thinks.
 
 It also presses Ctrl+G for dictation (spec 111): with no `whisper-cli` on `PATH` it must say so; with a stand-in `whisper-cli` and a model file of the right size it must record, or say why it can't (no microphone on a build machine), and the prompt must still take typing. A real dictation needs a microphone, whisper.cpp and `jharness models pull whisper-base-en`: press Ctrl+G, say a sentence, press Ctrl+G, and check the text lands in the prompt unsent.
+
+Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9, with two plugins in a temporary home: both rows (`alpha · alpha ready`) right between the prompt and the status line, one `+2 more · /plugins` row at 50x16, none at 50x9; the rows change after a turn while the prompt keeps working; `/plugins alpha ask` puts `Summarize the notes` in the input and sends nothing.
 
 Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `cat` one to see it) and as text. It needs `tmux` (`apt install tmux`, `brew install tmux`).
 

@@ -843,6 +843,7 @@ class TuiTest {
         Tui tui = new Tui(terminal("/plugins\n/plugins note\n/plugins note redo\n/plugins note ask\n\n/plugins off note\n/plugins nope\n/extensions plugins\n/exit\n"), null);
         try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).plugins(true),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
+            assertTrue(session.awaitPlugins(java.time.Duration.ofSeconds(30)), "init ran");
             tui.run(session);
             assertEquals("off", session.plugins().getFirst().status());
             assertEquals("Summarize the notes", replay[0].requests().getFirst().messages().getLast().content(), "sent only when the user pressed Enter");
@@ -1174,7 +1175,7 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/mount", "/network", "/processes", "/rewind", "/stop", "/switch",
+                "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/rewind", "/stop", "/switch",
                 "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
@@ -1359,7 +1360,7 @@ class TuiTest {
             assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
             assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
             assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
-            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
+            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp"), Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }
@@ -1576,7 +1577,7 @@ class TuiTest {
         assertTrue(sc.matches("(?s).*\\| Function       \\| Description +\\| File                           \\|.*"), sc);
         assertTrue(sc.matches("(?s).*\\| fn.files\\(glob\\) \\| The files that match a glob. +\\| ~/.jharness/functions/files.js \\|.*"), sc);
         assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
-        assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|hooks|mcp]"), sc);
+        assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp]"), sc);
         assertFalse(sc.contains("Hooks ·"), "one kind only: " + sc);
     }
 
