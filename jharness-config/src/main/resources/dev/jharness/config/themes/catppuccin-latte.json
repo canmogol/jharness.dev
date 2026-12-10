@@ -2,7 +2,7 @@
   "name": "catppuccin-latte",
   "title": "Catppuccin Latte",
   "kind": "light",
-  "source": "Catppuccin, github.com/catppuccin/palette (MIT)",
+  "source": "Catppuccin, github.com/catppuccin/palette (MIT); syntax roles from catppuccin/catppuccin docs/style-guide.md, string (#40a02b) and number (#fe640b) darkened to 3:1",
   "colors": {
     "background": "#eff1f5",
     "text": "#4c4f69",
@@ -15,6 +15,11 @@
     "error": "#d20f39",
     "warning": "#fe640b",
     "line": "#ccd0da",
-    "card": "#e6e9ef"
+    "card": "#e6e9ef",
+    "keyword": "#8839ef",
+    "string": "#3d9829",
+    "number": "#e2590a",
+    "comment": "#7c7f93",
+    "function": "#1e66f5"
   }
 }

@@ -171,6 +171,8 @@ function jharnessDetail(ev) {
   const themes = Array.from(themeSel.options).map(o => o.value).filter(Boolean);
   const themeVars = { background: "--bg", text: "--fg", dim: "--dim", line: "--line", card: "--card", added: "--add",
     removed: "--del", heading: "--accent", warning: "--warn", code: "--code" };
+  // Spec 127: the syntax roles; a log from before them has none, and highlighted code then keeps the default's colors.
+  const tokenVars = { keyword: "--tok-keyword", string: "--tok-string", number: "--tok-number", comment: "--tok-comment", function: "--tok-function" };
   const hex = /^#[0-9a-fA-F]{6}$/;
   let terminalTheme = "default";
   let terminalColors = null;
@@ -182,7 +184,7 @@ function jharnessDetail(ev) {
     const t = themeSel.value || terminalTheme;
     themeTerm.textContent = "terminal's (" + terminalTheme + ")";
     const style = document.body.style;
-    for (const v of Object.values(themeVars)) style.removeProperty(v);
+    for (const v of Object.values(themeVars).concat(Object.values(tokenVars))) style.removeProperty(v);
     style.removeProperty("color-scheme");
     if (themes.includes(t)) {
       if (t === "default") delete document.body.dataset.theme;
@@ -190,6 +192,7 @@ function jharnessDetail(ev) {
     } else if (terminalColors) {
       document.body.dataset.theme = "custom";
       for (const [role, v] of Object.entries(themeVars)) style.setProperty(v, terminalColors[role]);
+      for (const [role, v] of Object.entries(tokenVars)) if (typeof terminalColors[role] === "string" && hex.test(terminalColors[role])) style.setProperty(v, terminalColors[role]);
       style.setProperty("color-scheme", dark(terminalColors.background) ? "dark" : "light");
     } else {
       delete document.body.dataset.theme;
