@@ -1,6 +1,6 @@
 # Extending JHarness
 
-JHarness loads eight kinds of extension from plain files. Each kind has a working example in [`examples/`](../examples), and tests load every example, so the files shown here run as they are. The [user guide](user-guide.md) covers using JHarness; the [`api` reference](api.md) lists what agent code can call.
+JHarness loads nine kinds of extension from plain files. Each kind has a working example in [`examples/`](../examples), and tests load every example, so the files shown here run as they are. The [user guide](user-guide.md) covers using JHarness; the [`api` reference](api.md) lists what agent code can call.
 
 | Kind | Yours | A project's (once trusted) | Can do |
 | --- | --- | --- | --- |
@@ -9,6 +9,7 @@ JHarness loads eight kinds of extension from plain files. Each kind has a workin
 | [Functions](#functions) | `~/.jharness/functions/` | `.jharness/functions/` | Give the agent's code reusable functions, `fn.NAME` |
 | [Skills](#skills) | `~/.jharness/skills/NAME/` | `.jharness/skills/NAME/` | Give the agent instructions, helpers and files for a kind of task, read when it needs them |
 | [Hooks](#hooks) | `~/.jharness/hooks/` | `.jharness/hooks/` | Block calls, see results, make the agent go on |
+| [Plugins](#plugins) | `~/.jharness/plugins/NAME/` | `.jharness/plugins/NAME/` | Follow the session's events, show rows under the input and a browser pane, offer actions |
 | [Tool definitions](#tool-definitions) | `~/.jharness/tools/` | `.jharness/tools/` | Let the agent run a build tool with typed options |
 | [MCP servers](#mcp-servers) | `mcp` in `~/.jharness/settings.json` | Never | Give the agent another server's tools |
 | [Status line script](#status-line-script) | `~/.jharness/statusline.js` | Never | Write the status line |
@@ -16,8 +17,8 @@ JHarness loads eight kinds of extension from plain files. Each kind has a workin
 Rules that hold for all of them:
 
 - **They only narrow.** None can approve an action. Whatever they let through still asks as usual.
-- **Agent code is sandboxed.** JavaScript in agents, commands, functions, skills' helpers, hooks and the status line runs in its own GraalJS isolate with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
-- **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools, hooks and skills. A project can't add MCP servers or a status line.
+- **Agent code is sandboxed.** JavaScript in agents, commands, functions, skills' helpers, hooks, plugins and the status line runs in its own GraalJS isolate with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
+- **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools, hooks, skills and plugins. A project can't add MCP servers or a status line.
 - **Names.** File and folder names are the extension's name: `review.md` is `/review`, `agents/reviewer/` is `--agent reviewer`.
 
 ## Custom agents
@@ -212,6 +213,101 @@ function stop(turn) {
     return {continue: "You changed files but didn't run the tests. Run them (api.tools() shows which tool can), or say why you can't."};
   }
   return null;
+}
+```
+
+## Plugins
+
+A plugin is a folder with `plugin.json` and `plugin.js`. It runs in its own sandbox, on its own thread, on the events it names; the agent never waits for it. It shows a line and rows, and offers actions you pick. It never talks to the agent: an action with `send` only fills your input.
+
+| `plugin.json` field | What it is |
+| --- | --- |
+| `description` | One line, shown in `/plugins` and the trust question |
+| `events` | Event types it gets: exact (`turn.completed`), a prefix (`file.*`) or `*`. Model text chunks and other plugins' events never come |
+| `tools` | The `api` methods its code may call (`readFile`, `git`, `tool:maven`). None by default. `spawnAgent`, `messageAgent` and `stopAgent` are refused |
+
+| Function in `plugin.js` | Runs | Returns |
+| --- | --- | --- |
+| `init(ctx)` | Once, at start and when turned back on; `ctx` has `name` and `scope` | A result |
+| `onEvents(events, state)` | After events it named, at most once per `plugins.minInterval` (500 ms), with up to 200 of them | A result |
+| `onAction(id, state)` | When you pick an action without `send` | A result |
+
+A result is `{state, display: {line, badge, rows}, emit, actions}`, each optional:
+
+| Key | Limits |
+| --- | --- |
+| `state` | Any JSON, up to 64 KB; given back on the next run |
+| `display.line` | Up to 200 characters; the row under the input, `NAME · line` |
+| `display.rows` | Up to 20 strings or `{text, tone}`, 300 characters each; tones `normal`, `dim`, `accent`, `ok`, `warn`, `error` |
+| `emit` | Up to 10 events of type `plugin.NAME.*`; the host stamps them as the plugin's |
+| `actions` | Up to 5 `{id, label, send?}`; `send` (up to 4,000 characters) fills your input when picked |
+
+Its `api` calls follow your permission mode, as the agent's do. Plan mode refuses them all. A question it asks waits like a background subagent's (`/answer plugin-NAME`), takes only yes or no, and is refused after `agent.backgroundQuestionWait`. Hooks see it as agent `plugin-NAME`. Limits under `plugins` in settings cap its calls and events; 3 failed runs in a row turn it off. `--no-plugins` loads none, and `-p` never does.
+
+| Where | What you do |
+| --- | --- |
+| Terminal | Rows under the input; `/plugins` lists them, `/plugins NAME` shows one, `/plugins NAME ACTION` picks, `/plugins off\|on NAME` |
+| Browser | The control link's Plugins pane, at the right: rows, actions, questions, off and on. The watch link shows the rows only |
+
+Copy the example to `~/.jharness/plugins/changes/` or a project's `.jharness/plugins/changes/`:
+
+<!-- file: examples/.jharness/plugins/changes/plugin.json -->
+```json
+{
+  "description": "Shows the branch and the files changed in this session, and offers to review them",
+  "events": ["file.changed", "turn.completed"],
+  "tools": ["git"]
+}
+```
+
+<!-- file: examples/.jharness/plugins/changes/plugin.js -->
+```js
+// An example plugin (spec 128). Copy the folder to ~/.jharness/plugins/ (yours) or a project's .jharness/plugins/.
+// It runs in its own sandbox on the events plugin.json names, calls only the api methods it lists under "tools",
+// and returns what to show. It can't send anything to the agent: an action with "send" only fills your input.
+
+// The branch, from git status; "no git" outside a repository.
+function branch() {
+  try {
+    const r = JSON.parse(api.git({op: "status"}));
+    const m = /On branch (\S+)/.exec(r.output || "");
+    return r.exitCode === 0 ? (m ? m[1] : "detached") : "no git";
+  } catch (e) {
+    return "no git";
+  }
+}
+
+function show(state) {
+  const n = state.changed.length;
+  return {
+    state,
+    display: {
+      line: state.branch + " · " + n + (n === 1 ? " file" : " files") + " changed",
+      badge: n ? String(n) : "",
+      rows: state.changed.slice(-20).map(p => ({text: p, tone: "accent"})),
+    },
+    actions: [
+      {id: "review", label: "Review changes", send: "Review the files changed in this session and summarize what changed: " + state.changed.join(", ")},
+      {id: "refresh", label: "Refresh"},
+    ],
+  };
+}
+
+// The events since the last run, oldest first, and the state the last run returned (null at first).
+function onEvents(events, state) {
+  const s = state || {changed: [], branch: ""};
+  for (const e of events) {
+    if (e.type === "file.changed" && !s.changed.includes(e.path)) s.changed.push(e.path);
+  }
+  if (events.some(e => e.type === "turn.completed") || !s.branch) s.branch = branch();
+  return show(s);
+}
+
+// The user picked an action without "send".
+function onAction(id, state) {
+  const s = state || {changed: [], branch: ""};
+  if (id === "refresh") s.branch = branch();
+  return show(s);
 }
 ```
 

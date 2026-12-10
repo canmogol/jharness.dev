@@ -36,7 +36,7 @@ final class Tui {
               /events         show the event level and the session log file
               /events LEVEL   none (replies only), steps or all
               /exit           quit (also /quit, /q, or Ctrl-D)
-              /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks and MCP servers, one kind, or one whole
+              /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks, plugins and MCP servers, one kind, or one whole
               /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
@@ -47,6 +47,9 @@ final class Tui {
               /network allow|deny X [--project]   add a rule (host, *.suffix, IP or CIDR, optional :port)
               /network remove X [--project]       remove the rules naming X
               /network reload re-read both rules files
+              /plugins [NAME] list the plugins, or one plugin's rows, actions, calls and question
+              /plugins NAME ACTION   pick a plugin's action ("send" ones fill your input; nothing is sent)
+              /plugins off|on NAME   turn a plugin off or on for this session
               /processes      list the background processes the agent started (dev servers, watch modes)
               /processes stop ID|all   stop one of them, or all
               /rewind N       undo every turn after turn N (add --force to overwrite your own edits)
@@ -347,6 +350,11 @@ final class Tui {
         return trust.askTrust(workspace, tools, hooks, skills);
     }
 
+    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills,
+            List<String> plugins) {
+        return trust.askTrust(workspace, tools, hooks, skills, plugins);
+    }
+
     boolean askProjectTools(List<dev.jharness.process.ToolDefinitions.ProjectTool> changed) {
         return trust.askProjectTools(changed);
     }
@@ -414,6 +422,11 @@ final class Tui {
         session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
         contextLine(session);
         session.describeHooks().stream().filter(l -> l.contains("  broken: ")).forEach(l -> raw.println(styler.error("Hook " + l)));
+        // Spec 128: what plugins run, and the folders that aren't loaded.
+        if (!session.plugins().isEmpty()) {
+            out.println(TerminalSafe.escape("Plugins: " + String.join(", ", session.plugins().stream().map(Session.Plugin::name).toList()) + " (/plugins)"));
+        }
+        session.pluginErrors().forEach((f, err) -> raw.println(styler.error(TerminalSafe.escape("Plugin " + f + " isn't loaded: " + err))));
         var theme = session.theme();
         if (theme.problem() != null) {
             raw.println(styler.error(TerminalSafe.escape("Theme " + session.settings().ui().theme() + " is unavailable, so the default is used: "
@@ -451,6 +464,11 @@ final class Tui {
             WaitingLine w = screen.waiting;
             if (w != null) {
                 w.asking(asking);
+            }
+            PluginRows pr = screen.plugins;
+            if (pr != null) {
+                // Spec 128: the plugins' rows hide too, so a question is never crowded.
+                pr.asking(asking);
             }
         };
         // Spec 097: the browser answered the question the terminal asks now; its read ends and takes that answer.
@@ -1002,6 +1020,11 @@ final class Tui {
 
     /** Text the user was typing when a question took the prompt (spec 067); the next prompt starts with it. */
     private volatile String restoreBuffer;
+
+    /** Spec 128: a plugin's "send" action puts its text in the next prompt, which the user edits and sends, or not. */
+    void fillInput(String text) {
+        restoreBuffer = text;
+    }
 
     /**
      * The prompt: {@code > }, or {@code sub-2> } while talking to a subagent; the status line shows the mode (spec 071). On a live

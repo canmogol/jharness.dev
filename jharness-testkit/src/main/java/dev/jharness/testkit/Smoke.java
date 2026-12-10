@@ -273,6 +273,30 @@ public final class Smoke {
         check("saved rule", Files.readString(permRepo.resolve("a.txt")).equals("new") && Files.readString(rules).contains("a.txt"),
                 rules);
 
+        // Spec 128: the example plugin runs in its own isolate on the session's events, in the native binary.
+        Path pluginHome = tmp.resolve("plugin-home");
+        Path pluginDir = Files.createDirectories(pluginHome.resolve(".jharness/plugins/changes"));
+        for (String f : List.of("plugin.json", "plugin.js")) {
+            Files.copy(Path.of("examples/.jharness/plugins/changes", f), pluginDir.resolve(f));
+        }
+        Path pluginWs = Files.createDirectories(tmp.resolve("plugin-ws"));
+        Files.writeString(pluginWs.resolve("a.txt"), "old");
+        List<Event> shown = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try (dev.jharness.agent.Session session = dev.jharness.agent.Session.open(pluginHome, pluginWs, Settings.defaults(),
+                dev.jharness.agent.Session.Access.prompter(op -> dev.jharness.security.Prompter.Answer.ONCE).plugins(true),
+                (b, turns) -> dev.jharness.llm.ReplayProvider.ofReplies(code, b, turns))) {
+            session.bus().subscribe(e -> {
+                if (e.type().equals("plugins.display") || e.type().equals("plugins.failed")) {
+                    shown.add(e);
+                }
+            });
+            session.loop().turn("write", d -> {});
+            session.awaitPlugins(Duration.ofSeconds(30));
+            Thread.sleep(1200);
+            session.awaitPlugins(Duration.ofSeconds(30));
+            check("example plugin", shown.stream().anyMatch(e -> e.body().path("line").asText().equals("no git · 1 file changed")), shown);
+        }
+
         security(tmp.resolve("security"));
 
         log.close();

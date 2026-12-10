@@ -10,7 +10,7 @@ JHarness is a terminal coding agent in one native executable. The model acts onl
 - **Safe changes.** Edits, deletes, commits, builds and network writes ask first: `ask`, `accept-edits`, `plan` or `auto` mode, with saved "always" rules. A deny list keeps secrets out, and `/undo` and `/rewind` restore files.
 - **Build tools.** Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo run in an OS sandbox from JSON definitions in `~/.jharness/tools/`, online only through JHarness's egress proxy and `~/.jharness/network.rules`.
 - **Subagents.** The agent can start helpers, in the foreground or in the background; the user follows, talks to and answers them.
-- **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), MCP servers and an optional action reviewer, on your machine (Laya) or hosted (Jev).
+- **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), plugins that show rows under the input (`.jharness/plugins/`), MCP servers and an optional action reviewer, on your machine (Laya) or hosted (Jev).
 - **Sessions.** Every event goes to a session log. Context is counted, compacted and cached, and sessions can be resumed or forked.
 - **Headless.** `jharness -p` runs one prompt for scripts and CI; `jharness view` shows a session in the browser.
 
@@ -26,7 +26,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
 | `/events [LEVEL]` | Show or set the event level (none: replies only; steps; all) and the session log file |
-| `/extensions [KIND]` | List custom agents, slash commands, hooks and MCP servers, or one kind |
+| `/extensions [KIND]` | List custom agents, slash commands, hooks, plugins and MCP servers, or one kind |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
 | `/follow [NAME]` | Watch a background subagent live |
 | `/help` | Show the commands |
@@ -40,6 +40,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/theme [NAME]` | List the color themes, or switch to one and save it (`ui.theme`) |
 | `/thinking` | Show or hide the model's thinking |
 | `/todos` | Show or change an agent's todo list (`/todos sub-2`, `/todos add TEXT`, `done N`, `remove N`) |
+| `/plugins [NAME]` | List the plugins or show one; `/plugins NAME ACTION` picks an action (a "send" one only fills the input), `/plugins off\|on NAME` |
 | `/processes` | List the background processes the agent started, or stop them (`/processes stop ID\|all`) |
 | `/undo` | Undo the last turn's file changes and remove it from the conversation |
 | `/unmount PATH` | Remove a read-only mount now and from the settings that hold it |
@@ -57,6 +58,7 @@ Command line:
 | `--resume[=ID]`, `--fork[=ID]` | Continue a saved session, or start from a copy of one |
 | `--model NAME`, `--mode MODE`, `--agent NAME` | Pick a model profile, a permission mode, or a custom agent |
 | `--offline`, `--debug` | Allow only rule-listed connections; show every event and the thinking |
+| `--no-plugins` | Don't load plugins this session |
 | `jharness log` | List this folder's sessions, or show one's events |
 | `jharness models` | List, download or remove the local reviewer's model (`jharness models pull laya`) |
 | `jharness tools` | List, show, check or reset the tool definitions |

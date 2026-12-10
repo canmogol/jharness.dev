@@ -67,7 +67,7 @@ button.icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .layout { display: flex; align-items: flex-start; }
 aside { position: sticky; top: var(--header, 57px); flex: 0 0 var(--pane-width, 280px); width: var(--pane-width, 280px); height: calc(100vh - var(--header, 57px));
   overflow-y: auto; border-right: 1px solid var(--line); padding: 12px 14px 24px; font-size: 13px; background: var(--bg); }
-body.menu-closed aside { display: none; }
+body.menu-closed #menu { display: none; }
 /* Spec 130: a pane's inner edge, dragged (or moved with the arrow keys) to change its width; app.js adds it next to the pane
    and sets --pane-width. It overlaps the page beside the pane by a few pixels, so the pane's scroll bar stays usable. */
 .resizer { position: sticky; top: var(--header, 57px); height: calc(100vh - var(--header, 57px)); flex: 0 0 6px; z-index: 1;
@@ -113,9 +113,28 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 @media (max-width: 860px) {
   aside { position: fixed; left: 0; z-index: 2; width: 280px; box-shadow: 2px 0 12px rgba(0, 0, 0, 0.15); }
   .resizer { display: none; }
-  body:not(.menu-open) aside { display: none; }
-  body.menu-open aside { display: block; }
+  body:not(.menu-open) #menu { display: none; }
+  body.menu-open #menu { display: block; }
+  #plugins { left: auto; right: 0; box-shadow: -2px 0 12px rgba(0, 0, 0, 0.15); }
 }
+/* Spec 128: the plugins pane on the right; each plugin a section built with textContent. Tones are classes, never a plugin's styles. */
+#plugins { border-right: 0; border-left: 1px solid var(--line); }
+#plugins.hidden, #pluginsBtn.hidden, .resizer.hidden { display: none; }
+#plugins details.plugin:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+#plugins summary { display: list-item; }
+#plugins summary .badge, #plugins summary .pill { margin-left: 6px; }
+#plugins .pill { font-size: 11px; font-weight: normal; color: var(--dim); }
+#plugins .pill-failed, #plugins .pill-asking { color: var(--warn); }
+#plugins .pcall { font-size: 12px; color: var(--dim); margin: 1px 0; overflow-wrap: anywhere; }
+#plugins .badge { font-size: 11px; font-weight: normal; padding: 0 6px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
+#plugins .off { opacity: 0.6; }
+#plugins .line { margin: 2px 0 4px; overflow-wrap: anywhere; }
+#plugins .prow { font-size: 12px; margin: 1px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tone-dim { color: var(--dim); }
+.tone-accent { color: var(--accent); }
+.tone-ok { color: var(--add); }
+.tone-warn { color: var(--warn); }
+.tone-error { color: var(--del); }
 aside h2 .status { text-transform: none; letter-spacing: 0; font-weight: normal; margin-left: 4px; }
 aside h2 .status:not(:empty)::before { content: "· "; }
 

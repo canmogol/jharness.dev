@@ -18,6 +18,9 @@
     <div id="meta"><span id="where"></span><span id="statusLine"></span></div>
   </div>
   <span id="status" class="status">connecting…</span>
+  <button id="pluginsBtn" type="button" class="icon hidden" aria-label="Plugins" aria-controls="plugins" aria-expanded="false" title="Plugins">
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 4h12v12H4zM12 4v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+  </button>
 </header>
 <div class="layout">
   <aside id="menu" aria-label="Menu">
@@ -88,6 +91,10 @@
       </div>
     </footer>
   </div>
+  <aside id="plugins" class="hidden" aria-label="Plugins">
+    <h2>Plugins</h2>
+    <div id="pluginList"></div>
+  </aside>
 </div>
 <script src="highlight.js?t=__TOKEN__"></script>
 <script src="markdown.js?t=__TOKEN__"></script>
