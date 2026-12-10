@@ -230,12 +230,29 @@ final class Tui {
         this(terminal, historyFile, Environment.all());
     }
 
+    /** Spec 129 (D-163): the prompt's history for a project, next to its {@code permissions.json}. */
+    static Path historyFile(Path home, Path workspace) {
+        return home.resolve(".jharness").resolve("projects").resolve(dev.jharness.events.SessionLog.projectFolder(workspace)).resolve("history");
+    }
+
+    /** Creates each missing folder, outermost first, with mode 0700; folders that exist keep their mode (spec 129). */
+    private static void createPrivateDirs(Path dir) throws IOException {
+        java.util.ArrayDeque<Path> missing = new java.util.ArrayDeque<>();
+        for (Path p = dir.toAbsolutePath(); p != null && !Files.isDirectory(p); p = p.getParent()) {
+            missing.push(p);
+        }
+        for (Path p : missing) {
+            Files.createDirectories(p, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
     // There is one TUI per process, and the completer that reads copyChoices is static (spec 068).
     @SuppressWarnings("StaticAssignmentInConstructor")
     Tui(Terminal terminal, Path historyFile, Map<String, String> env) throws IOException {
         this.terminal = terminal;
         if (historyFile != null) {
-            Files.createDirectories(historyFile.getParent());
+            createPrivateDirs(historyFile.getParent());
             if (!Files.exists(historyFile)) {
                 Files.createFile(historyFile, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             }

@@ -173,6 +173,7 @@ Last updated: 2026-12-10
 | D-160 | The slow-terminal buffer (D-136) wraps JLine 4's flattened system terminal: a terminal of the same JLine kind whose writer and output stream are the buffer, with the real terminal's input, size, signals and attributes; any other kind of terminal fails the tests and is reported on stderr instead of running unbuffered unnoticed | Accepted |
 | D-161 | The browser view hides routine step lines the TUI doesn't show (an allowed decision nobody was asked about, a foreground process's exit 0 or silent exit 1, an `ok` api call) behind a "details" checkbox in the menu, off by default and remembered per browser; everything that needs attention still shows | Accepted |
 | D-162 | Syntax highlighting: a built-in scanner, in Java for the TUI and JavaScript for the browser view, sharing test vectors, colors JS/TS, Java, Python, shell, JSON and diff blocks; five optional theme roles (`keyword`, `string`, `number`, `comment`, `function`), from each built-in theme's published syntax colors at 3:1 or more, else the base's or the theme's own `step`, `added`, `warning`, `dim`, `heading` | Accepted |
+| D-163 | The TUI keeps its prompt history per project, in `~/.jharness/projects/<folder>/history` (0600, folder 0700), the folder named as for sessions; the old shared `~/.jharness/history` is no longer read, deleted or migrated, and the user guide says how to remove it | Accepted |
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 
 ---
@@ -2879,6 +2880,16 @@ Every other line shows as before: the prompt, the reply, the step start and resu
 
 **Source.** User, 2026-12-09: highlighting in the browser view and the TUI, colored from the active theme; a small built-in highlighter for JavaScript/TypeScript, Java, Python, shell, JSON and diff; five tokens. Specifying 127-syntax-highlighting.
 
+## D-163 — Prompt history per project
+
+**Decision.** Spec 129. The TUI's prompt history (Up, Down, Ctrl-R) lives in `~/.jharness/projects/<folder>/history`, where `<folder>` is `SessionLog.projectFolder(workspace)`, the same name as the project's `sessions/`, `checkpoints/` and `permissions.json`. A missing folder is made with mode 0700; the file is made with 0600 and set to 0600 if it exists. JLine's history limits don't change, and answers to questions still stay out of it. The old shared `~/.jharness/history` is left alone: not read, deleted or migrated. The user guide's troubleshooting table says older versions kept one shared file and gives `rm ~/.jharness/history`.
+
+**Why.** One file for every project showed one project's prompts in another and let a busy project push the others' history out of JLine's limit. Sessions, checkpoints and saved approvals are already per project.
+
+**Rejected.** One shared file (prompts leak across projects; a busy project pushes out the others' history). Migrating the old file (its lines don't record a project, so it can't be split). History inside the session folder (history spans sessions).
+
+**Source.** User, 2026-12-10: keep a history file per project, as sessions are. Specifying 129-project-history. Changes spec 005's AC-03 (one `~/.jharness/history`).
+
 ## D-164 — The browser view's panes are resized by their edge
 
 **Decision.** Spec 130. The menu on the left has a drag handle on its inner (right) edge: a few pixels wide, a `col-resize` cursor, shown in the theme's line color on hover and its accent color on keyboard focus.
@@ -3079,6 +3090,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q171 | Why can a stalled terminal stall the agent again, and how should the buffer fit JLine 4? | JLine 4.7.1 builds a flattened `FfmUnixSysTerminal`, which `BufferedTerminal` skipped; wrap it in a JLine system terminal whose writer and output are the buffer, and fail the tests on any other kind | Spec 103's AC-10 was off on Linux and macOS since the JLine upgrade, and no test noticed | D-160 |
 | Q172 | Can the browser view stop showing every approval, process exit and api call as its own line? | Yes: a "details" checkbox under View, off by default and remembered per browser; off hides allowed decisions nobody was asked about, foreground exits of 0 (or 1 with no output) and `ok` api calls, as the TUI does; denials, failures, questions and diffs always show | Each `api.git` call gave four lines, and only "thinking" and "every event" could be switched | D-161 |
 | Q173 | Where and how should code be highlighted, and in which colors? | Both views, in the active theme's colors; a small built-in highlighter (no dependency) for JavaScript/TypeScript, Java, Python, shell, JSON and diff; five tokens: keyword, string, number, comment, function | The browser view showed the agent's code as flat text in Night Owl; the user asked for colors that "align with the theme" | D-162 |
+| Q174 | Should the TUI's prompt history be shared by all projects? | No: one file per project in `~/.jharness/projects/<folder>/history`, 0600; the old shared file is left alone and the guide says how to remove it | Prompts from one project showed in another, and a busy project pushed the others' history out | D-163 |
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 
 ---

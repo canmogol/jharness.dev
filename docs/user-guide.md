@@ -85,6 +85,7 @@ Model profiles go in `~/.jharness/settings.json`. `model` names the default; `--
 Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does](../README.md#what-it-does) lists every command and option; `jharness --help` and `jharness COMMAND --help` show them with their actions, and `/help` lists the commands in the terminal UI.
 
 - **Typing.** Enter sends; Shift+Enter, Alt+Enter or Ctrl-J starts a new line. `/` and Tab list the commands; after a command and a space, Tab lists its choices: event levels, profiles, subagent names, turns, `/network` subcommands and hosts. Tab offers only what starts with the text typed. `/quit`, `/q` and Ctrl-D leave. Ctrl-C clears the line, as in a shell: the dropped line stays above the prompt, ending in `^C`. At an empty prompt Ctrl-C says how to quit. Alt+Backspace (Option+Backspace on a Mac with Option as Meta) deletes a word and stops at `/`: on `/mode ask` it takes `ask`, then `mode`, then `/`, and a path goes one folder at a time. Ctrl-W deletes back to a space.
+- **History.** Up, Down and Ctrl-R go through the messages you sent in this project. Each project keeps its own history in `~/.jharness/projects/<folder>/history` (mode 0600), the same folder name as its sessions, so a prompt from one project never shows in another.
 - **Attaching files.** `@` and a path attaches a file or folder: `Why does @src/main/java/App.java fail?` Tab completes the path, and `@"a file.txt"` takes spaces. The contents, or the folder's listing, go with the prompt, and `▸ attached src/main/java/App.java (2,310 characters)` says so. The deny list applies. Big files are cut at 50,000 characters, and one prompt attaches at most a quarter of the context window.
 - **The prompt stays live.** The agent's reply prints above the line you're typing, a whole line at a time. A message sent during a turn is queued (`▸ queued: …`) and goes when the turn ends; it shows then, as `> …` with the thin line under it, just above its reply. Esc stops the turn.
 - **Questions.** When the agent you're talking to needs your approval, the question takes the prompt at once; what you were typing comes back after you answer. Nothing else prints between a question and its answer, and answers such as `y` stay out of the prompt's history. A question from an agent you aren't talking to waits, and `/answer` asks it. While any wait, a row above the status line says how many and who asks: `? 2 waiting: sub-2 (write a.txt (5 bytes)) · main (git commit)  /answer NAME`. A dumb terminal prints a line `▸ [sub-2] is waiting for you: …` instead.
@@ -434,6 +435,7 @@ jharness -p "/review src"                                      # slash commands 
 | A slow local model times out | Raise the profile's `responseTimeout` |
 | The conversation forgets early work | It was compacted; `/context` shows how full it is, `agent.compactAt` changes when |
 | Old `~/.jharness/sessions/` folders named by 16 hex characters | Older versions made them and they are no longer read: `rm -rf ~/.jharness/{sessions,projects,checkpoints}/????????????????` |
+| An old `~/.jharness/history` file | Older versions kept one prompt history for all projects; each project now has its own (`~/.jharness/projects/<folder>/history`) and the old file is no longer read: `rm ~/.jharness/history` |
 
 `jharness --debug` shows every event and the thinking, and prints stack traces on errors. To report a bug, attach the crash report or the output of `jharness log last --json` after reading it, since both can quote your files.
 
@@ -484,6 +486,6 @@ Other files in `~/.jharness/`:
 | `tools/` | Tool definitions |
 | `agents/`, `commands/`, `hooks/`, `statusline.js` | Your extensions ([docs/extensions.md](extensions.md)) |
 | `trusted.json` | Your trust answers per folder |
-| `sessions/`, `projects/`, `checkpoints/`, `crash/` | Logs and saved conversations, saved approvals, undo copies, crash reports |
+| `sessions/`, `projects/`, `checkpoints/`, `crash/` | Logs and saved conversations, saved approvals and prompt history per project, undo copies, crash reports |
 
 The local reviewer's model and its kernel library are in `~/.cache/jharness/models/` (`jharness models remove laya` deletes the model).
