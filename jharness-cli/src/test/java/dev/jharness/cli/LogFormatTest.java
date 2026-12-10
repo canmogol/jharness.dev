@@ -62,4 +62,14 @@ class LogFormatTest {
                 .reduce((a, b) -> b).orElseThrow());
         assertFalse(LogFormat.failed("review.check", e), "asking is not a failure");
     }
+
+    /** Spec 132, AC-02: a skipped review's line names the call and the reason. */
+    @Test
+    void skippedReviewLine() {
+        var e = Json.object().put("ts", "2026-12-10T09:12:03Z").put("agent", "main").put("turn", 2).put("type", "review.skipped")
+                .put("api", "editFile").put("kind", "write").put("reason", "saved project rule");
+        assertEquals("09:12:03  t2  review.skipped  api=editFile reason=saved project rule", new LogFormat(ZoneOffset.UTC, false).line(e).lines()
+                .reduce((a, b) -> b).orElseThrow());
+        assertFalse(LogFormat.failed("review.skipped", e));
+    }
 }

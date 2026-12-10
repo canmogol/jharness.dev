@@ -159,6 +159,21 @@ class LocalReviewerTest {
         assertEquals(1, sent.size());
     }
 
+    /** Spec 132, AC-04: the rule checks alone, for an action a saved rule covers: they never call the model. */
+    @Test
+    void theChecksAloneNeverCallTheModel() {
+        LocalReviewer on = reviewer("ask", answer(noul(0.01)), true);
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Look at the README"));
+        Verdict v = on.checks(PUSH, "main");
+        assertEquals(Outcome.ASK, v.outcome());
+        assertEquals("rule check push: this pushes to origin, and the request doesn't ask for a push", v.reason());
+        assertEquals("push", events.stream().filter(x -> x.type().equals("review.check")).findFirst().orElseThrow().body().get("check").asText());
+        assertEquals(Outcome.KEEP, on.checks(EDIT, "main").outcome(), "no check matches an edit of a source file");
+        assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.01)), false).checks(PUSH, "main").outcome(), "checks off");
+        assertTrue(sent.isEmpty(), "the model is never asked");
+        assertTrue(events.stream().noneMatch(x -> x.type().equals("review.verdict")));
+    }
+
     /** Spec 077, AC-02 and AC-04: a subagent's task counts as its request; checks off leaves only the model. */
     @Test
     void aSubagentsTaskCountsAndChecksCanBeOff() {

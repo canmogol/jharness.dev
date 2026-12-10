@@ -176,6 +176,7 @@ Last updated: 2026-12-10
 | D-163 | The TUI keeps its prompt history per project, in `~/.jharness/projects/<folder>/history` (0600, folder 0700), the folder named as for sessions; the old shared `~/.jharness/history` is no longer read, deleted or migrated, and the user guide says how to remove it | Accepted |
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
+| D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
 
 ---
 
@@ -559,10 +560,10 @@ The reviewer endpoint is allowed through the proxy automatically, like the model
 | `noul` | Effect |
 | --- | --- |
 | At or above `askBelow` | Decision unchanged |
-| Below `askBelow` | Asks the user, with the reviewer's reason, even in bypass or accept-edits mode or with a saved rule |
+| Below `askBelow` | Asks the user, with the reviewer's reason, even in bypass or accept-edits mode (a saved rule skips the model: D-166) |
 | Below `denyBelow` | Denied without asking |
 
-- Reviewed: every state-changing operation that plan mode doesn't deny, before the mode and saved rules. Not reviewed: reads, events, session state and the proxy's own network questions.
+- Reviewed: every state-changing operation that plan mode doesn't deny, before the mode and saved rules; since D-166, one a saved rule covers gets only the rule checks. Not reviewed: reads, events, session state and the proxy's own network questions.
 - Failure: any status other than 200, no answer within `timeoutMs`, or no `noul` from 0 to 1. `onError` is `ask` (the default; denied when no one can answer) or `deny`.
 - User-only: a project's `reviewer` is ignored, because it could send the context to its own server or turn the reviewer off. A named key that isn't set stops start-up.
 - Events: `reviewer.ready`, `review.verdict` (confidence, outcome `keep`, `ask` or `deny`) and `review.failed`; spec 077 adds `review.check` (D-110).
@@ -572,7 +573,7 @@ The reviewer endpoint is allowed through the proxy automatically, like the model
 
 **Costs.** A local decision model such as Laya is a separate server, outside the one-binary principle, so it stays optional and user-run. Jev sends the action and its context off the machine. Each reviewed operation adds latency.
 
-**Source.** User request and acceptance on 2026-11-17. Changed by the user on 2026-11-24: one System One API back-end (Jev or a local equivalent such as Laya) instead of Kev, Jev or an own model profile. Refined by spec 038 on 2026-11-24: the `model` key, one `noul` question, the review order and user-only settings. Extended by D-108 on 2026-12-01: `"model": "local"` runs Laya in the shipped `jharness-model-helper`, and every reviewer asks the short proposition.
+**Source.** User request and acceptance on 2026-11-17. Changed by the user on 2026-11-24: one System One API back-end (Jev or a local equivalent such as Laya) instead of Kev, Jev or an own model profile. Refined by spec 038 on 2026-11-24: the `model` key, one `noul` question, the review order and user-only settings. Extended by D-108 on 2026-12-01: `"model": "local"` runs Laya in the shipped `jharness-model-helper`, and every reviewer asks the short proposition. Changed by D-166 on 2026-12-10: a saved project rule answers before the model.
 
 ## D-032 — Model profiles
 
@@ -2932,6 +2933,33 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Source.** User, 2026-12-10: "The agents' view is just text and not very user-friendly. Let's make it more human friendly/readable." The user chose cards, with elapsed time, a reply preview and the current step. Specifying 131-agent-cards. Follows D-150 and D-161.
 
+## D-166 — A saved project rule answers before the reviewer's model
+
+**Decision.** Spec 132. With the action reviewer on, a state-changing operation that a saved project rule covers (`ProjectRules.allows`: the exact path for a write or delete, both paths for a move, the git operation, `<tool> <op>` for a build, `<server>/<tool>` for MCP, `<METHOD> <host>` for an HTTP write) skips the reviewer's model in every mode (`ask`, `accept-edits`, `auto`). `PermissionEngine.decide` now runs:
+
+| Step | Effect |
+| --- | --- |
+| 1. Reads | Allowed |
+| 2. Plan mode | Denied |
+| 3. Reviewer on, a saved rule covers it (not CONFIG) | The rule checks alone (`ActionReviewer.checks`): a match asks; else allowed as "saved project rule", with `review.skipped` (`api`, `kind`, `reason`) |
+| 4. Reviewer on, no saved rule | The rule checks, then the model, as before: keep, ask or deny |
+| 5. CONFIG | Asks (spec 069); a saved rule never answers for it |
+| 6. Mode, then saved rules | As before: `auto` allows, `accept-edits` allows writes, a saved rule allows, else asks |
+
+- **The model isn't asked.** For a covered action, the model is skipped, so it can't ask and can't deny, even where it would have scored below `denyBelow`.
+- **The rule checks still ask.** `ci`, `setup`, `manifest`, `test-delete`, `push`, `pr` and `mcp` (D-110) run for a covered action too; an "always" for `.github/workflows/ci.yml` doesn't turn the `ci` check off.
+- **Immediate.** Answering "always" to a reviewer's question saves the rule, and the next matching action in the same session passes without a question.
+- **No reviewer.** Unchanged: `auto` allows, `ask` and `accept-edits` use the saved rule.
+- **Changes D-031.** D-031 asked the reviewer before saved rules, so its question overrode them. That stays true for everything a saved rule doesn't cover.
+
+**Why.** The user's report, 2026-12-10: in `auto` mode Laya scored an edit to `docs/DESIGN.md` 0.07, below the write threshold, and asked; the user answered "always for this project", and the next edit to the same file asked again. The rule was saved but never read: the reviewer ran first and `auto` returned before the saved rules. A saved rule is the user's own explicit answer for this project, so honouring it is not the reviewer loosening a decision: the reviewer still only tightens what the mode and rules allow, and it is still not the only gate (the file policy, deny list, proxy rules and rule checks run as before).
+
+**Rejected.** Keeping D-031's order (an "always" that does nothing is a broken promise, and the question keeps coming back). Letting a saved rule skip the rule checks too (they catch what Laya can't judge, and an "always" for one CI edit shouldn't silence the check for the next one the request doesn't mention). Still asking the model and only skipping its ask (a deny after "always" would surprise the user just as much). A new answer such as "always, skip the reviewer" (one more choice in every question for what "always" already means).
+
+**Limits.** A broad rule skips the model for every matching action: "always" for `git commit` or `POST api.example.com` covers every commit or every POST to that host in this project. Remove the rule from `~/.jharness/projects/<hash>/permissions.json` to have the model look again.
+
+**Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3114,6 +3142,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q174 | Should the TUI's prompt history be shared by all projects? | No: one file per project in `~/.jharness/projects/<folder>/history`, 0600; the old shared file is left alone and the guide says how to remove it | Prompts from one project showed in another, and a busy project pushed the others' history out | D-163 |
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
+| Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
 
 ---
 

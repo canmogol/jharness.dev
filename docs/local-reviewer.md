@@ -110,7 +110,7 @@ A user who finds this too many questions can set `askBelowByKind` lower, or `ask
 
 ## Rule checks (spec 077)
 
-Plain rules run before the model whenever the reviewer is on (`RuleChecks`, D-110). Each looks at a path, a remote or a tool name, which the host sets, and at the words of your request. When the action matches and the request doesn't mention it, you are asked, and the model isn't called. They never allow and never deny.
+Plain rules run before the model whenever the reviewer is on (`RuleChecks`, D-110). Each looks at a path, a remote or a tool name, which the host sets, and at the words of your request. When the action matches and the request doesn't mention it, you are asked, and the model isn't called. They never allow and never deny. They also run for an action a saved project rule covers, which skips only the model (spec 132, D-166): an "always" never turns a check off.
 
 | Check | Asks about | Unless the request has |
 | --- | --- | --- |

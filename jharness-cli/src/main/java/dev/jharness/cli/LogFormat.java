@@ -63,6 +63,7 @@ final class LogFormat {
             Map.entry("review.verdict", List.of("api", "confidence", "outcome")),
             Map.entry("review.failed", List.of("api", "error", "outcome")),
             Map.entry("review.check", List.of("api", "check", "outcome")),
+            Map.entry("review.skipped", List.of("api", "reason")),
             Map.entry("turn.started", List.of("prompt")),
             Map.entry("turn.completed", List.of("steps", "stopReason", "contextTokens", "error")),
             Map.entry("model.request", List.of("profile", "model", "attempt", "messages")),
