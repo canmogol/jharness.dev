@@ -23,7 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T010 Manual checks, D-172, Q183, roadmap (AC-08)
 
 ## Group 5 — Check
-- [ ] T011 `mvn -o verify`; both scripts on the native binary on Linux (AC-08)
+- [x] T011 `mvn -o verify`; both scripts on the native binary on Linux (AC-08)
 - [ ] T012 CI green
 
 ## Traceability

@@ -512,7 +512,7 @@ def check_branch(args, w, h, tmp):
         tmux("send-keys", "-t", "=t:", "n", "Enter")
         if not wait_for("/help for commands"):
             return ["no banner"]
-        if not last_row_ends("ws-branch (master)"):
+        if not last_row_ends("ws-branch (master)", h):
             save(args.out, "branch-start", w, h)
             return ["the status line doesn't end with ws-branch (master): %r" % rows(capture(False), h)[h - 1]]
         tmux("send-keys", "-t", "=t:", "switch", "Enter")
@@ -523,11 +523,11 @@ def check_branch(args, w, h, tmp):
         if not wait_for("Switched."):
             save(args.out, "branch-noreply", w, h)
             return ["no reply after the switch"]
-        if not last_row_ends("ws-branch (agent-branch)", 5):
+        if not last_row_ends("ws-branch (agent-branch)", h, 5):
             save(args.out, "branch-agent", w, h)
             fails.append("the agent's switch didn't show: %r" % rows(capture(False), h)[h - 1])
         git(ws, "switch", "-q", "-c", "outside")
-        if not last_row_ends("ws-branch (outside)", 6):
+        if not last_row_ends("ws-branch (outside)", h, 6):
             save(args.out, "branch-outside", w, h)
             fails.append("a switch outside JHarness didn't show: %r" % rows(capture(False), h)[h - 1])
         save(args.out, "branch", w, h)

@@ -117,7 +117,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 129) | Linux x86-64 | Not run: the viewer didn't change | 80x24, 120x40 and 50x16 pass; by hand in tmux with a temporary home: Up and Ctrl-R in project B don't find project A's prompt, Up in A brings it back; each history is 0600 in its own 0700 `projects/<folder>/`, and no `~/.jharness/history` is made |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 130) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the menu width included: mouse drags within 160 px and half the window, the reload, the keys, a 1000 px window and the double-click. A third reload per browser hit the server's 8-viewer limit (a finished session doesn't notice closed streams), so the width check shares the details check's reload | Not run: no TUI change |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 131) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the agent cards included: a waiting card first with `? waiting`, its question and Stop, a finished card with `✓ done`, a clamped task with more/less and its reply preview; the menu looked at in Dracula and Solarized Light | Not run: no TUI layout change |
-| 2026-12-10 | 0.1.0-SNAPSHOT (spec 137) | Linux x86-64 | RESULT_VIEWER | RESULT_TUI |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 137) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the branch included: `/ws (viewcheck)` on the watch link, the live repository's branch on the control link, and an outside `git symbolic-ref` shown within 8 seconds | 80x24, 120x40 and 50x16 pass; the branch check passes: `ws-branch (master)`, then `(agent-branch)` after the agent's `git switch` and `(outside)` after one in the shell |
 
 Notes:
 

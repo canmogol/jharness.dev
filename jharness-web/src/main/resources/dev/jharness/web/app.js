@@ -547,7 +547,10 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
       }
       stopBtn.disabled = !st.busy;
       if (typeof st.status === "string") { serverStatus = true; statusLine.textContent = st.status; }
-      if (st.branch !== undefined && st.branch !== placed.branch) { placed.branch = st.branch; where.textContent = jharnessWhere(placed); }
+      if (st.branch !== undefined && st.branch !== placed.branch) {
+        placed.branch = st.branch;
+        if (placed.workspace) where.textContent = jharnessWhere(placed);
+      }
       busyEl.textContent = st.busy ? "working" + (st.queued ? ", " + st.queued + " queued" : "") : "idle";
       const modes = st.modes.includes(st.mode) ? st.modes : st.modes.concat([st.mode]);
       if (modeSel.options.length !== modes.length || modeSel.value !== st.mode) {

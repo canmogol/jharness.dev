@@ -40,8 +40,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 
 ## Checks
 
-- [ ] `mvn -o verify`
-- [ ] `tui-tmux-check.py` and `viewer-check.mjs` on the native binary on Linux
+- [x] `mvn -o verify`
+- [x] `tui-tmux-check.py` and `viewer-check.mjs` on the native binary on Linux
 - [ ] CI green
 
 ## Risks
