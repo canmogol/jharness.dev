@@ -202,3 +202,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Browser view: routine lines (allowed decisions, exit 0, ok api calls) hidden as in the TUI, with a "details" checkbox to show them (D-161, spec 126)
 - [x] TUI prompt history per project, in `~/.jharness/projects/<folder>/history`; the old shared file is left alone (D-163, spec 129)
 - [x] Browser view: the menu is resized by dragging its edge (or with the keyboard), remembered per browser; the same helper for the plugins pane (D-164, spec 130)
+- [x] Browser view: agent cards with a status pill, elapsed time, the current step and a reply preview (D-165, spec 131)

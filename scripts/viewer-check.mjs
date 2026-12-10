@@ -15,6 +15,10 @@
 //   - the step's routine lines (spec 126) are hidden until "details" is checked, which the browser remembers;
 //   - the menu's edge (spec 130) resizes it by mouse and keyboard, within its limits, remembered, reset by a double-click;
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
+// Spec 131: it then runs a live session in tmux (its own server) whose main agent starts a subagent that finishes and a
+// background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
+// name, the status pill with its icon, the steps, the elapsed time, the task clamped to two lines with "more", the reply
+// preview, the current question and Stop; it saves screenshots of the menu in a dark and a light theme.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -45,6 +49,17 @@ const REPLY = [
   "See [the docs](https://example.com/docs).",
 ].join("\n");
 const STEP = "```js\napi.readFile(\"note.txt\");\napi.git({op: \"status\"});\n\"read\"\n```";
+// Spec 131: the main agent starts sub-1 (which replies at once) and sub-2 (in the background, which waits on a question).
+const AGENT_TASK = "Read note.txt and every file next to it, list what each one says, then compare them with the README and say "
+  + "which notes are out of date, which are missing, and what you would change first, with file paths.";
+const AGENT_REPLIES = [
+  "```js\napi.spawnAgent({task: " + JSON.stringify(AGENT_TASK) + "});\napi.spawnAgent({task: 'Save c.txt', background: true});\n"
+    + "for (let i = 0; i < 400 && JSON.parse(api.agents())[1].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+    + "JSON.parse(api.agents())[1].status\n```",
+  "## Found three notes in note.txt\n\nThe second one is out of date.",
+  "```js\napi.writeFile('c.txt', 'saved')\n```",
+  "Started them.",
+];
 const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "turn.completed"];
 
 function usage(msg) {
@@ -253,6 +268,136 @@ async function withPlaywright(pw, name, url, shot, timeout) {
   }
 }
 
+// Spec 131: a live session in tmux, on a server of its own; resolves with `/view`'s control link.
+function startLive(bin, tmp, timeout) {
+  const home = path.join(tmp, "home-agents");
+  const ws = path.join(tmp, "ws-agents");
+  fs.mkdirSync(home);
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, "note.txt"), "note\n");
+  const replay = path.join(tmp, "agents.jsonl");
+  fs.writeFileSync(replay, AGENT_REPLIES.map(r => JSON.stringify({ reply: r })).join("\n") + "\n");
+  const sock = "jharness-viewer-check-" + process.pid;
+  const name = "vc" + process.pid;
+  const tmux = (...a) => spawnSync("tmux", ["-u", "-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8" });
+  const screen = () => tmux("capture-pane", "-p", "-J", "-t", "=" + name + ":").stdout || "";
+  const waitFor = async (text) => {
+    const end = Date.now() + timeout * 1000;
+    while (Date.now() < end) {
+      if (screen().includes(text)) return true;
+      await new Promise(r => setTimeout(r, 200));
+    }
+    return false;
+  };
+  const stop = () => tmux("kill-server");
+  const url = (async () => {
+    const r = tmux("new-session", "-d", "-s", name, "-x", "220", "-y", "50", "env", "TERM=xterm-256color", "NO_COLOR=1", bin,
+      "--home", home, "--cwd", ws, "--replay", replay);
+    if (r.status !== 0) throw new Error("tmux couldn't start the session: " + (r.stderr || r.error));
+    if (!await waitFor("[y] trust")) throw new Error("no trust question:\n" + screen().trim().slice(-400));
+    tmux("send-keys", "-t", "=" + name + ":", "n", "Enter");
+    if (!await waitFor("/help for commands")) throw new Error("no banner");
+    tmux("send-keys", "-t", "=" + name + ":", "go", "Enter");
+    if (!await waitFor("Started them.")) throw new Error("the main agent didn't start its subagents:\n" + screen().trim().slice(-600));
+    tmux("send-keys", "-t", "=" + name + ":", "/view", "Enter");
+    if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
+    return /Control: (http\S+)/.exec(screen())[1];
+  })();
+  return { url, stop };
+}
+
+// Runs in the page: the agent cards (spec 131).
+function cardFacts() {
+  return [...document.querySelectorAll("#agents .agent-card")].map(c => {
+    const task = c.querySelector(".card-task");
+    const more = c.querySelector(".card-more");
+    const pill = c.querySelector(".pill");
+    return {
+      name: (c.querySelector(".card-name") || {}).textContent || "",
+      pill: pill ? pill.textContent : "",
+      pillColor: pill ? getComputedStyle(pill).color : "",
+      meta: (c.querySelector(".card-meta") || {}).textContent || "",
+      clamp: task ? getComputedStyle(task).webkitLineClamp || getComputedStyle(task).getPropertyValue("-webkit-line-clamp") : "",
+      overflows: task ? task.scrollHeight > task.clientHeight + 1 : false,
+      lines: task ? Math.round(task.clientHeight / parseFloat(getComputedStyle(task).lineHeight || "18")) : 0,
+      more: more && !more.classList.contains("hidden") ? more.textContent : "",
+      now: (c.querySelector(".card-now") || {}).textContent || "",
+      reply: (c.querySelector(".card-reply") || {}).textContent || "",
+      buttons: [...c.querySelectorAll(".card-buttons button")].map(b => b.textContent),
+    };
+  });
+}
+
+function judgeCards(cards) {
+  const fails = [];
+  if (cards.length !== 2) return ["want 2 agent cards, got " + cards.length];
+  const [live, done] = cards;
+  if (live.name !== "sub-2" || done.name !== "sub-1") fails.push("order: " + live.name + ", " + done.name + "; want the waiting sub-2 first");
+  if (!/^\?\s*waiting$/.test(live.pill)) fails.push("sub-2's pill is " + JSON.stringify(live.pill) + ", not ? waiting");
+  if (!/^✓\s*done$/.test(done.pill)) fails.push("sub-1's pill is " + JSON.stringify(done.pill) + ", not ✓ done");
+  if (live.pillColor === done.pillColor) fails.push("waiting and done pills have the same color");
+  // A reply without code is the agent's answer, not a step: the replayed sub-1 ends after 0 steps, at once.
+  if (!/^0 steps · \d+(s|m)$/.test(done.meta)) fails.push("sub-1's second row is " + JSON.stringify(done.meta) + ", not \"0 steps · Ns\"");
+  if (!/^\d+ steps? · \d+(s|m)$/.test(live.meta)) fails.push("sub-2's second row is " + JSON.stringify(live.meta));
+  if (String(done.clamp) !== "2" || !done.overflows || done.more !== "more") {
+    fails.push("sub-1's long task isn't clamped to 2 lines with more (clamp " + done.clamp + ", overflows " + done.overflows + ", more "
+      + JSON.stringify(done.more) + ")");
+  }
+  if (done.reply !== "Found three notes in note.txt") fails.push("sub-1's reply preview is " + JSON.stringify(done.reply));
+  if (done.now) fails.push("a finished agent shows a current step: " + done.now);
+  if (!/^Asks: write c\.txt/.test(live.now)) fails.push("sub-2's current step is " + JSON.stringify(live.now) + ", not its question");
+  if (live.reply) fails.push("a waiting agent shows a reply: " + live.reply);
+  if (live.buttons.join() !== "Show,Stop") fails.push("sub-2's buttons are " + live.buttons.join() + ", not Show,Stop");
+  if (done.buttons.join() !== "Show") fails.push("sub-1's buttons are " + done.buttons.join() + ", not Show");
+  return fails;
+}
+
+async function checkCards(pw, name, url, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.click("#pAgents > summary");
+    await page.waitForFunction(() => document.querySelectorAll("#agents .agent-card").length === 2, null, { timeout: timeout * 1000 });
+    await page.waitForTimeout(300);
+    fails.push(...judgeCards(await page.evaluate(cardFacts)));
+    // "more" shows the whole task, "less" clamps it again.
+    const t0 = await page.evaluate(() => document.querySelector("#agents .agent-card[data-agent=sub-1] .card-task").clientHeight);
+    await page.click("#agents .agent-card[data-agent=sub-1] .card-more");
+    const opened = await page.evaluate(() => {
+      const c = document.querySelector("#agents .agent-card[data-agent=sub-1]");
+      return [c.querySelector(".card-task").clientHeight, c.querySelector(".card-more").textContent];
+    });
+    if (!(opened[0] > t0) || opened[1] !== "less") fails.push("more didn't show the whole task (" + t0 + " → " + opened.join(", ") + ")");
+    // The waiting agent's clock ticks between polls.
+    const before = await page.evaluate(() => document.querySelector("#agents .agent-card[data-agent=sub-2] .card-time").textContent);
+    await page.waitForTimeout(2200);
+    const after = await page.evaluate(() => document.querySelector("#agents .agent-card[data-agent=sub-2] .card-time").textContent);
+    if (before === after) fails.push("the waiting agent's elapsed time didn't change (" + before + ")");
+    await page.click("#agents .agent-card[data-agent=sub-1] .card-more"); // "less": the screenshots show the clamp
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp) fails.push("CSP violation: " + v);
+    const judged = [...fails];
+    const shots = [];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await page.selectOption("#theme", theme);
+      const shot = path.join(out, "agents-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#menu").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await page.selectOption("#theme", "");
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 130: the menu's edge. A mouse drag changes the width between 160 px and half the window, selects no text and is
 // remembered after a reload; the arrow keys, Home and End move it too; a smaller window narrows it until the window grows
 // back; a double-click goes back to 280 px.
@@ -440,6 +585,34 @@ async function main() {
       failed = failed || !ok;
       console.log("viewer " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshot=" + shot
         + (r.note ? "  (" + r.note + ")" : "") + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+    }
+    // Spec 131: the agent cards, on a live session's control link.
+    const cardBrowsers = args.browsers.filter(b => PLAYWRIGHT_BROWSERS.includes(b));
+    if (cardBrowsers.length) {
+      const live = startLive(args.bin, tmp, args.timeout);
+      try {
+        let url = null;
+        try {
+          url = await live.url;
+        } catch (e) {
+          console.log("agents fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of url ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkCards(pw, name, url, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("agents " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
     }
     const missing = TERMINAL_EVENTS.filter(e => !new RegExp("  " + e.replace(".", "\\.") + "\\b").test(view.out()));
     const ok = missing.length === 0;

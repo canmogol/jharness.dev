@@ -175,6 +175,7 @@ Last updated: 2026-12-10
 | D-162 | Syntax highlighting: a built-in scanner, in Java for the TUI and JavaScript for the browser view, sharing test vectors, colors JS/TS, Java, Python, shell, JSON and diff blocks; five optional theme roles (`keyword`, `string`, `number`, `comment`, `function`), from each built-in theme's published syntax colors at 3:1 or more, else the base's or the theme's own `step`, `added`, `warning`, `dim`, `heading` | Accepted |
 | D-163 | The TUI keeps its prompt history per project, in `~/.jharness/projects/<folder>/history` (0600, folder 0700), the folder named as for sessions; the old shared `~/.jharness/history` is no longer read, deleted or migrated, and the user guide says how to remove it | Accepted |
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
+| D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 
 ---
 
@@ -2911,6 +2912,26 @@ One helper, `resizable(pane, edge, key, options)` in `app.js`, adds the handle b
 
 **Source.** User, 2026-12-10 ("A user should be able to adjust the menu width by grabbing the menu edge with the mouse. The same applies to the right side, the plugins pane."). Specifying 130-resizable-menu. Follows D-150.
 
+## D-165 — Agent cards in the browser view
+
+**Decision.** Spec 131. The control link's **Agents** panel shows one card per subagent instead of one line:
+
+| Row | Shows |
+| --- | --- |
+| Top | The name and a status pill: ● running, ? waiting, ✓ done, ■ stopped, ✕ failed or out of steps, colored from the theme's roles (`--accent`, `--warn`, `--add`, `--dim`, `--del`) |
+| Second | The custom agent (not `default`) · steps · elapsed time (`45s`, `2m`, `1h 5m`), counting each second while it runs |
+| Task | Two lines; **more** and **less** |
+| Now or reply | Running: its latest api call's summary; waiting: its question; finished: its last reply's first line, on one line |
+| Buttons | Show; Stop while it runs or waits |
+
+Running and waiting agents come first, then the rest, newest first in each. The host adds `current` and `reply` to the control state's agent rows: `current` comes from the `api.call` events the subagent already emits (or the question it holds), `reply` from the reply's first line with text; both one line without control or format characters, at most 200 characters. The elapsed time is the existing `durationMs`. Text goes on the page with `textContent` only; no event, log line, `api.agents` field or TUI output changes. The start form stays.
+
+**Why.** The panel showed each agent as one run-on line with the whole task, so it was hard to see which agents were working, on what, for how long, and what the finished ones said.
+
+**Rejected.** Start and end times from the host (the browser's clock may differ; `durationMs` is already live). A new event for the current step (the `api.call` events already say it). Building the card's markup from strings (`textContent` only). New colors (the themes' roles cover every status).
+
+**Source.** User, 2026-12-10: "The agents' view is just text and not very user-friendly. Let's make it more human friendly/readable." The user chose cards, with elapsed time, a reply preview and the current step. Specifying 131-agent-cards. Follows D-150 and D-161.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3092,6 +3113,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q173 | Where and how should code be highlighted, and in which colors? | Both views, in the active theme's colors; a small built-in highlighter (no dependency) for JavaScript/TypeScript, Java, Python, shell, JSON and diff; five tokens: keyword, string, number, comment, function | The browser view showed the agent's code as flat text in Night Owl; the user asked for colors that "align with the theme" | D-162 |
 | Q174 | Should the TUI's prompt history be shared by all projects? | No: one file per project in `~/.jharness/projects/<folder>/history`, 0600; the old shared file is left alone and the guide says how to remove it | Prompts from one project showed in another, and a busy project pushed the others' history out | D-163 |
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
+| Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 
 ---
 
