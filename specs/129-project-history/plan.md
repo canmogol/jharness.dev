@@ -38,7 +38,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 - [x] `mvn -o verify -DskipNative`
 - [x] `scripts/tui-tmux-check.py` with the native binary on Linux
 - [x] By hand in tmux with a temporary home: Up in project A doesn't show B's prompt
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

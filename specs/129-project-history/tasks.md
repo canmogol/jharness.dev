@@ -15,7 +15,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Check
 - [x] T004 `mvn -o verify -DskipNative`; `tui-tmux-check.py` with the native binary; Up in tmux across two projects (AC-03, AC-05)
-- [ ] T005 CI green
+- [x] T005 CI green
 
 ## Traceability
 
