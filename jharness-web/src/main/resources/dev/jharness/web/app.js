@@ -229,7 +229,12 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
   // After the reader's wheel or key, scroll events still at that spot (a pin's, sent late) don't resume following.
   let heldAt = null;
-  function unfollow() { following = false; heldAt = window.scrollY; }
+  // A page too short to scroll has nothing to scroll back from, so it keeps following.
+  function unfollow() {
+    if (pageEl.scrollHeight <= window.innerHeight) return;
+    following = false;
+    heldAt = window.scrollY;
+  }
   function follow() { following = true; heldAt = null; showJump(false); pin(); }
   window.addEventListener("scroll", () => {
     if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }
