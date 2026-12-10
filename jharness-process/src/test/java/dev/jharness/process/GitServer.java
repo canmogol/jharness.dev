@@ -46,6 +46,12 @@ final class GitServer implements AutoCloseable {
     final Path sessionDir;
     final Path git;
     final List<String> authorizations = new CopyOnWriteArrayList<>();
+    /** Spec 134: every request as {@code PATH AUTHORIZATION}, the second part "-" when none was sent. */
+    final List<String> requests = new CopyOnWriteArrayList<>();
+    /** Spec 134: the token a push to a repository path (such as {@code /a/x.git}) needs; others need {@link #TOKEN}. */
+    final Map<String, String> repoTokens = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Spec 134: path prefixes answered with a redirect to another path, such as {@code /moved/} to {@code /b/}. */
+    final Map<String, String> redirects = new java.util.concurrent.ConcurrentHashMap<>();
     volatile boolean requireAuth = true;
 
     GitServer(Path tmp, Path workspace, EventBus bus) throws Exception {
@@ -59,6 +65,13 @@ final class GitServer implements AutoCloseable {
         sh(seed, git.toString(), "add", "README.md");
         sh(seed, git.toString(), "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "seed");
         sh(seed, git.toString(), "push", "-q", root.resolve("repo.git").toString(), "main");
+        // Spec 134: owner/repository paths for per-owner and per-repository tokens.
+        for (String r : List.of("a/x.git", "a/y.git", "b/x.git")) {
+            Files.createDirectories(root.resolve(r).getParent());
+            sh(root, git.toString(), "init", "-q", "--bare", "-b", "main", r);
+            sh(root, git.toString(), "--git-dir=" + r, "config", "http.receivepack", "true");
+            sh(seed, git.toString(), "push", "-q", root.resolve(r).toString(), "main");
+        }
 
         Path ks = tmp.resolve("server.p12");
         String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
@@ -111,6 +124,16 @@ final class GitServer implements AutoCloseable {
         return "https://" + hostKey() + "/repo.git";
     }
 
+    /** Spec 134: the URL of a served repository path such as {@code a/x.git}. */
+    String url(String path) {
+        return "https://" + hostKey() + "/" + path;
+    }
+
+    /** Spec 134: the requests whose path starts with the prefix, such as {@code /a/x.git/}. */
+    List<String> requestsTo(String prefix) {
+        return requests.stream().filter(r -> r.startsWith(prefix)).toList();
+    }
+
     /** The test-only config that makes git trust the self-signed certificate. */
     List<Map.Entry<String, String>> caConfig() {
         // Next to the proxy socket, which the sandbox binds read-only; a bubblewrap child doesn't see the host's /tmp (spec 101).
@@ -145,8 +168,19 @@ final class GitServer implements AutoCloseable {
             }
             String query = x.getRequestURI().getRawQuery();
             String path = x.getRequestURI().getPath();
+            requests.add(path + " " + (auth == null ? "-" : auth));
+            for (Map.Entry<String, String> r : redirects.entrySet()) {
+                if (path.startsWith(r.getKey())) {
+                    x.getResponseHeaders().add("Location", "https://" + hostKey() + r.getValue() + path.substring(r.getKey().length())
+                            + (query == null ? "" : "?" + query));
+                    x.sendResponseHeaders(302, -1);
+                    return;
+                }
+            }
             boolean push = path.endsWith("/git-receive-pack") || "service=git-receive-pack".equals(query);
-            if (push && requireAuth && !("Basic " + GitOperations.basic(TOKEN)).equals(auth)) {
+            String repo = path.contains(".git/") ? path.substring(0, path.indexOf(".git/") + 4) : path;
+            String needed = repoTokens.getOrDefault(repo, TOKEN);
+            if (push && requireAuth && !("Basic " + GitOperations.basic(needed)).equals(auth)) {
                 x.getResponseHeaders().add("WWW-Authenticate", "Basic realm=\"git\"");
                 x.sendResponseHeaders(401, -1);
                 return;
