@@ -46,7 +46,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 ## Checks
 
 - [x] `mvn -o verify -DskipNative` passes
-- [x] The user's case with a placeholder token: push with no key, then the hint and the TUI notice read as expected
+- [x] The user's case with a placeholder token: the hint and the TUI notice read as expected (JVM tests for push, the native binary in tmux for `pr`)
+- [x] Native build; `scripts/tui-tmux-check.py` passes
 - [ ] CI green
 
 ## Risks
