@@ -41,7 +41,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 ## Checks
 
 - [x] `mvn verify` passes
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

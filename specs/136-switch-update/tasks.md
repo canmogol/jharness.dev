@@ -19,7 +19,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Check
 - [x] T008 `mvn verify` (AC-01 to AC-07)
-- [ ] T009 CI green
+- [x] T009 CI green
 
 ## Traceability
 
