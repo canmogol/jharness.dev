@@ -236,6 +236,9 @@ class PluginRunnerTest {
             log = s.logPath();
         }
         events = SessionLog.read(log);
+        assertEquals("no git · 0 files changed", of("plugins.display").getFirst().get("line").asText(), "init ran first");
+        assertEquals(1, of("plugin.changes.count").getLast().get("files").asInt(), "its own event");
+        assertTrue(of("api.call").stream().anyMatch(e -> e.get("agent").asText().equals("plugin-changes") && e.get("api").asText().equals("git")));
         String line = lastDisplay("changes").get("line").asText();
         assertEquals("no git · 1 file changed", line, of("plugins.failed").toString());
     }
