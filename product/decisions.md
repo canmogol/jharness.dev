@@ -2977,15 +2977,21 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 | Browser | A pane on the right, a section per plugin, built from events; buttons on the control link; resized with `resizable(pane, "left", "jharness.pluginsWidth", …)` (D-164); `textContent` only, CSP unchanged |
 | Limits | `plugins.apiCallsPerRun` (20), `apiCallsPerMinute` (60), `eventsPerMinute` (120), `failuresToDisable` (3); bounded, 0 means none |
 | Where not | `-p`, `--no-plugins`, `plugins.enabled: false`, `plugins.disabled`; only the user's settings set `plugins`; a project plugin can't take a user plugin's name |
+| First load | `plugin.js` runs once to find its functions; every `api` call in that run is refused (it has no call budget or question queue yet) |
+| Network | The egress proxy knows the caller (per-caller proxy credentials); a plugin's connection question names `plugin-NAME`, is held, takes yes or no and counts toward the 3; a background subagent's waits like its other questions |
+| Code checked before a save | The caller's gate refusals (tools, a narrowed agent's tools, plan mode for a plugin) come first; the check's own `api` calls go through the caller's gate, not the session's |
 
 - **`todos` and `proposePlan`.** A plugin's `todos` is its own list (`plugin-NAME`), not an agent's. `proposePlan` works only for the main agent and only in plan mode, where plugin calls are refused.
-- **Events.** `plugins.loaded`, `plugins.ran`, `plugins.failed`, `plugins.display`, `plugins.action`, `plugins.toggled`, `plugins.limited`.
+- **Events.** `plugins.loaded`, `plugins.ran`, `plugins.failed`, `plugins.display`, `plugins.action`, `plugins.toggled`, `plugins.limited`. `permission.asked`, `permission.rule_added`, `review.skipped` and `network.*` carry the agent or plugin they are for.
+- **`saveAgent`.** An agent a plugin saves isn't held to the plugin's `tools`; the question shows the whole file and takes yes or no.
+- **Trust.** Trusting a project covers plugins it adds later, as for hooks and skills.
+- **Security review (2026-12-10).** Code submitted to `saveFunction` or `saveCommand` used to load through the session's gate before the caller's gate was asked: a plugin or a narrowed custom agent or subagent could read past its tools. Fixed for all three, with regression tests (REPO-14).
 
 **Why.** The user wanted small tools that watch the session, show what they find beside the conversation and suggest next steps, with the full `api` through the gate (2026-12-09). Hooks and the status line already run guest code on events in isolates; plugins add a display, actions and their own events on the same rules. Messages to agents go only through the user's click, so the three agent-control methods are barred.
 
 **Rejected.** Plugin HTML or scripts in the browser (the CSP and every theme rule would have to bend). No `api` or a read-only `api` (the user chose the full `api`). Barring more methods, such as saving extensions (the user: "Plugins get the full api through the gate"). Plugin changes asking in every mode (the user: "A plugin's calls follow the current mode exactly as the agent's do"). Actions that send on a click (plugin text is untrusted; the user reads it in the input first). "Always" answers to a plugin's questions (a saved rule would also allow the agent). A context kept between runs (Article III; the host keeps `state`). Timers.
 
-**Source.** User, 2026-12-09 and 2026-12-10 (full `api` through the gate; messages only by a user's click; structured display; TUI rows and a resizable right pane; answers to P-01 to P-13). Specifying 128-plugins. Follows D-017, D-072, D-073, D-080, D-164.
+**Source.** User, 2026-12-09 and 2026-12-10 (full `api` through the gate; messages only by a user's click; structured display; TUI rows and a resizable right pane; answers to P-01 to P-13). Specifying 128-plugins; the PR's security review, 2026-12-10. Follows D-017, D-072, D-073, D-080, D-164.
 
 ## Questions and answers
 

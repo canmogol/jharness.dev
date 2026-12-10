@@ -244,6 +244,11 @@ A result is `{state, display: {line, badge, rows}, emit, actions}`, each optiona
 
 Its `api` calls follow your permission mode, as the agent's do. Plan mode refuses them all. A question it asks waits like a background subagent's (`/answer plugin-NAME`), takes only yes or no, and is refused after `agent.backgroundQuestionWait`. Hooks see it as agent `plugin-NAME`. Limits under `plugins` in settings cap its calls and events; 3 failed runs in a row turn it off. `--no-plugins` loads none, and `-p` never does.
 
+- **Where to call `api`.** Call it from `init`, `onEvents` or `onAction`. JHarness first runs `plugin.js` once to see which functions it defines, and refuses every `api` call in that run.
+- **Network.** A connection a plugin opens with `api.http` or `api.fetch` that no rule allows asks as `connect HOST:PORT (for plugin-NAME)`, held like its other questions, yes or no only. A refusal counts toward the 3.
+- **Saving code.** `saveFunction` and `saveCommand` load the code once to check it before asking. That happens only when `tools` lists the method and plan mode is off, and the code's own `api` calls then go through the plugin's tools, not the session's.
+- **`saveAgent`.** An agent a plugin saves isn't held to the plugin's `tools`: it gets the tools its file names. The question still shows the whole file and takes yes or no, so read it before you allow it.
+
 | Where | What you do |
 | --- | --- |
 | Terminal | Rows under the input; `/plugins` lists them, `/plugins NAME` shows one, `/plugins NAME ACTION` picks, `/plugins off\|on NAME` |
