@@ -25,6 +25,9 @@ final class PluginGate implements PermissionGate {
 
         /** Whether too many of its questions were refused for it to ask again (P-09). */
         boolean silenced();
+
+        /** Whether plugin.js is still loading: no call counts or asks then, so every one is refused. */
+        boolean loading();
     }
 
     private final PermissionGate next;
@@ -55,6 +58,9 @@ final class PluginGate implements PermissionGate {
 
     /** The refusals that need no question: barred, unlisted, plan mode, silenced changes; null when none applies. */
     private Decision refusal(Operation op) {
+        if (budget.loading()) {
+            return Decision.deny("plugin " + name + " makes no api calls while plugin.js loads; call api from init, onEvents or onAction");
+        }
         if (PluginLibrary.BARRED.contains(op.api())) {
             return Decision.deny("plugins can't use api." + op.api() + ": messages to agents go only through the user");
         }

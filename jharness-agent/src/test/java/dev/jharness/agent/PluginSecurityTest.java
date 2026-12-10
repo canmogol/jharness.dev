@@ -251,6 +251,30 @@ class PluginSecurityTest {
         assertFalse(Files.exists(ws.resolve("b.txt")));
     }
 
+    /**
+     * Security review of spec 128: plugin.js is first run once, to see which functions it defines, before the plugin has a call
+     * budget or a place to hold questions; every api call in that run is refused, even one its manifest lists. Its later runs
+     * (top level, then the entry) count and hold calls as usual.
+     */
+    @Test
+    void apiCallsWhilePluginJsFirstLoadsAreRefused() throws Exception {
+        plugin("early", "{\"description\": \"early\", \"events\": [\"turn.completed\"], \"tools\": [\"readFile\"]}", """
+                let atLoad;
+                try { api.readFile('a.txt'); atLoad = 'ok'; } catch (e) { atLoad = String(e.message).slice(0, 190); }
+                function onEvents(events, state) {
+                  return {display: {line: 'x', rows: [atLoad, api.readFile('a.txt')]}};
+                }
+                """);
+        session("{}", true, Prompter.Answer.ONCE, s -> {});
+        List<String> r = rows("early");
+        assertEquals(List.of("ok", "old"), r, "the later runs read as usual");
+        List<JsonNode> refused = of("permission.decided").stream()
+                .filter(e -> e.get("agent").asText().equals("plugin-early") && !e.get("allowed").asBoolean()).toList();
+        assertEquals(1, refused.size(), "the first load's read was refused: " + of("permission.decided"));
+        assertTrue(refused.getFirst().get("reason").asText().contains("no api calls while plugin.js loads"), refused.toString());
+        assertEquals(0, asked.get(), "nothing was asked");
+    }
+
     @Test
     void nothingReachesTheAgentWithoutTheUsersPick() throws Exception {
         plugin("suggest", "{\"description\": \"suggests\", \"events\": [\"turn.completed\"]}", """

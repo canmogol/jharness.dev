@@ -291,12 +291,18 @@ final class PluginRunner implements AutoCloseable {
         PluginGate.Budget budget = new PluginGate.Budget() {
             @Override
             public String take(Operation op) {
-                return self[0] == null ? null : PluginRunner.this.take(self[0], op);
+                return self[0] == null ? "plugin " + pl.name() + " makes no api calls while plugin.js loads" : PluginRunner.this.take(self[0], op);
             }
 
             @Override
             public boolean silenced() {
                 return self[0] != null && self[0].refusedQuestions.get() >= MAX_REFUSED_QUESTIONS;
+            }
+
+            @Override
+            public boolean loading() {
+                // Security review of spec 128: the load runs before the plugin has a call budget or a place to hold questions.
+                return self[0] == null;
             }
         };
         PermissionGate gate = new PluginGate(base.gate(), pl.name(), pl.manifest().tools(),
