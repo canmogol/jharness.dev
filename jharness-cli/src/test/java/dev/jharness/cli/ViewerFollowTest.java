@@ -115,7 +115,8 @@ class ViewerFollowTest {
         assertTrue(app.contains("else if (e.key === \"End\") follow();"));
         assertTrue(app.contains("/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)"), "keys in the message box or a list are the field's");
         assertTrue(app.contains("if (e.defaultPrevented"), "keys the menu's edge took are its own");
-        assertTrue(app.contains("function unfollow() { following = false; heldAt = window.scrollY; }"));
+        assertTrue(app.contains("function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n    following = false;\n    heldAt = window.scrollY;"),
+                "a page too short to scroll keeps following");
         assertTrue(app.contains("if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }"),
                 "a late scroll event from a pin, still at the bottom, doesn't undo the reader's wheel or key");
     }
