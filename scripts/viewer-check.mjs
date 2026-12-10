@@ -349,7 +349,7 @@ function startLivePlugins(bin, tmp, timeout) {
   return { url, stop, screen };
 }
 
-async function checkPlugins(pw, name, url, out, timeout, screen) {
+async function checkPlugins(pw, name, url, out, timeout, screen, last) {
   const fails = [];
   const browser = await pw[name].launch();
   try {
@@ -360,8 +360,12 @@ async function checkPlugins(pw, name, url, out, timeout, screen) {
     page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
-    await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
-      null, { timeout: timeout * 1000 });
+    try {
+      await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
+        null, { timeout: timeout * 1000 });
+    } catch (e) {
+      throw new Error("no \"1 file changed\" line; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
     const facts = await page.evaluate(() => {
       const sec = document.querySelector("#plugins details.plugin");
       return {
@@ -386,7 +390,7 @@ async function checkPlugins(pw, name, url, out, timeout, screen) {
     // A send action fills the message box and sends nothing.
     const prompts = await page.evaluate(() => document.querySelectorAll("#log .prompt").length);
     await page.click("#plugins details.plugin button:text('Review changes')");
-    await page.waitForFunction(() => document.getElementById("message").value.startsWith("Review the files changed"), null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("message").value.startsWith("Review the changed files"), null, { timeout: timeout * 1000 });
     await page.waitForTimeout(1500);
     if (await page.evaluate(() => document.querySelectorAll("#log .prompt").length) !== prompts) fails.push("the send action sent a message");
     if (!screen().includes("from the browser: /plugins changes review")) fails.push("the terminal didn't note the pick");
@@ -415,11 +419,15 @@ async function checkPlugins(pw, name, url, out, timeout, screen) {
     await page.reload();
     await page.waitForFunction(() => document.querySelector("#plugins details.plugin"), null, { timeout: timeout * 1000 });
     if (Math.abs(await width() - 416) > 2) fails.push("after a reload the pane is " + await width() + " px, want 416");
-    // Turn off.
-    await page.click("#plugins details.plugin button:text('Turn off')");
-    await page.waitForFunction(() => (document.querySelector("#plugins .pill") || {}).textContent === "off", null, { timeout: timeout * 1000 });
+    // Turn off, in the last browser only: the browsers share the session, and turning it back on starts it afresh.
+    if (last) {
+      await page.click("#plugins details.plugin button:text('Turn off')");
+      await page.waitForFunction(() => (document.querySelector("#plugins .pill") || {}).textContent === "off", null, { timeout: timeout * 1000 });
+    }
     const csp = await page.evaluate(() => window.__cspViolations || []);
     for (const v of csp) fails.push("CSP violation: " + v);
+    // Playwright's element screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
+    const judged = [...fails];
     const shots = [];
     for (const theme of ["dracula", "solarized-light"]) {
       await page.selectOption("#theme", theme);
@@ -428,8 +436,7 @@ async function checkPlugins(pw, name, url, out, timeout, screen) {
       shots.push(shot);
     }
     await page.selectOption("#theme", "");
-    await page.evaluate(() => { window.localStorage.removeItem("jharness.pluginsWidth"); });
-    return { version: browser.version(), fails, shots };
+    return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
   }
@@ -757,7 +764,7 @@ async function main() {
         for (const name of url ? cardBrowsers : []) {
           let r;
           try {
-            r = await checkPlugins(pw, name, url, args.out, args.timeout, live.screen);
+            r = await checkPlugins(pw, name, url, args.out, args.timeout, live.screen, name === cardBrowsers[cardBrowsers.length - 1]);
           } catch (e) {
             r = { fails: [String(e.message).split("\n")[0]], shots: [] };
           }

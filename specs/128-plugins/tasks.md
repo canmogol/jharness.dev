@@ -21,27 +21,27 @@ The user answered P-01 to P-13 on 2026-12-10 (`plan.md`).
 - [x] T010 `Session` wiring, `pluginAction`, toggles, `extensions("plugins")`; no plugins in `-p` and with `--no-plugins` (AC-08, AC-11, AC-16)
 
 ## Group 3 — TUI
-- [ ] T011 `PluginRows` and the status area in `TuiScreen`: rows, order, `+N more`, small windows, tones, hidden while asking; `TuiPluginRowsTest` (AC-10)
-- [ ] T012 `/plugins` (list, one, pick, off, on), Tab, `/extensions plugins`, `/help`, `guide.md`, the trust question, `EventPrinter` and `LogFormat` lines; `TuiTest.plugins`, `MainTest`, `GuideTest` (AC-01, AC-08, AC-11, AC-15, AC-16)
+- [x] T011 `PluginRows` and the status area in `TuiScreen`: rows, order, `+N more`, small windows, tones, hidden while asking; `TuiPluginRowsTest` (AC-10)
+- [x] T012 `/plugins` (list, one, pick, off, on), Tab, `/extensions plugins`, `/help`, `guide.md`, the trust question, `EventPrinter` and `LogFormat` lines; `TuiTest.plugins`, `MainTest`, `GuideTest` (AC-01, AC-08, AC-11, AC-15, AC-16)
 
 ## Group 4 — Browser view
-- [ ] T013 `index.html`, `app.js`, `app.css`: the pane, its button, sections from events, pills, tones, calls, the question, actions; `resizable(pane, "left", "jharness.pluginsWidth", …)`; `send` fills the message box; `ViewerPluginsTest`, `ViewerResizeTest` (the left edge), `SessionViewerTest` (CSP unchanged, no `innerHTML`) (AC-12, AC-13, AC-14)
-- [ ] T014 `BrowserControl.act` `plugin.action` and `plugin.toggle`; answers to plugin questions; `TuiBrowserControlTest` (AC-07, AC-08, AC-13)
+- [x] T013 `index.html`, `app.js`, `app.css`: the pane, its button, sections from events, pills, tones, calls, the question, actions; `resizable(pane, "left", "jharness.pluginsWidth", …)`; `send` fills the message box; `ViewerPluginsTest`, `ViewerResizeTest` (the left edge), `SessionViewerTest` (CSP unchanged, no `innerHTML`) (AC-12, AC-13, AC-14)
+- [x] T014 `BrowserControl.act` `plugin.action` and `plugin.toggle`; answers to plugin questions; `TuiBrowserControlTest` (AC-07, AC-08, AC-13)
 
 ## Group 5 — Example and docs
-- [ ] T015 `examples/.jharness/plugins/changes/` and `PluginRunnerTest.theExampleWorks`; a CI native step runs it (AC-17)
-- [ ] T016 [P] `docs/extensions.md`: a Plugins section, the table row, the rules list, the example quoted (AC-17, AC-19)
-- [ ] T017 [P] User guide (`/plugins`, the pane, `plugins` and `ui.pluginRows` in the settings reference), README, `product/tech-stack.md` (the `plugin` column) (AC-19)
-- [ ] T018 [P] Roadmap row: "Plugins: folders with a manifest and JS that follow the session's events, show rows in the TUI and a resizable pane in the browser view, offer actions the user picks, and call the `api` through the gate (D-167, spec 128)" (AC-19)
+- [x] T015 `examples/.jharness/plugins/changes/` and `PluginRunnerTest.theExampleWorks`; a CI native step runs it (AC-17)
+- [x] T016 [P] `docs/extensions.md`: a Plugins section, the table row, the rules list, the example quoted (AC-17, AC-19)
+- [x] T017 [P] User guide (`/plugins`, the pane, `plugins` and `ui.pluginRows` in the settings reference), README, `product/tech-stack.md` (the `plugin` column) (AC-19)
+- [x] T018 [P] Roadmap row: "Plugins: folders with a manifest and JS that follow the session's events, show rows in the TUI and a resizable pane in the browser view, offer actions the user picks, and call the `api` through the gate (D-167, spec 128)" (AC-19)
 - [x] T019 D-167 in `product/decisions.md` with the user's answers: index row, `## D-167` section, Q178 row, `Last updated` (AC-19)
 
 ## Group 6 — Manual checks
-- [ ] T020 `scripts/viewer-check.mjs`: a live session with the example plugin; the pane opens and closes, drags and takes keys on its left edge, keeps its width; a section's rows, pill and calls; a `send` action fills the message box and sends nothing; screenshots in a dark and a light theme (AC-12, AC-13, AC-14, AC-19)
-- [ ] T021 `scripts/tui-tmux-check.py`: the plugin rows at 80x24, 120x40 and 50x16, none at 50x9; typing and Enter while rows redraw; `/plugins changes review` puts the text in the input without sending (AC-08, AC-10, AC-19)
-- [ ] T022 `docs/manual-checks.md` Results rows for Linux and macOS (AC-19)
+- [x] T020 `scripts/viewer-check.mjs`: a live session with the example plugin; the pane opens and closes, drags and takes keys on its left edge, keeps its width; a section's rows, pill and calls; a `send` action fills the message box and sends nothing; screenshots in a dark and a light theme (AC-12, AC-13, AC-14, AC-19)
+- [x] T021 `scripts/tui-tmux-check.py`: the plugin rows at 80x24, 120x40 and 50x16, none at 50x9; typing and Enter while rows redraw; `/plugins changes review` puts the text in the input without sending (AC-08, AC-10, AC-19)
+- [x] T022 `docs/manual-checks.md` Results rows for Linux and macOS (AC-19)
 
 ## Group 7 — Check
-- [ ] T023 `mvn -o verify` (AC-18)
+- [x] T023 `mvn -o verify` (AC-18)
 - [ ] T024 CI green
 
 ## Traceability

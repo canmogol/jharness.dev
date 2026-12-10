@@ -509,7 +509,7 @@ def check_plugins(args, w, h, tmp):
         def wait(text, seconds=15):
             end = time.time() + seconds
             while time.time() < end:
-                if text in tmux("capture-pane", "-p", "-J", "-t", target):
+                if text in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", target):
                     return True
                 time.sleep(0.1)
             return False
@@ -521,7 +521,7 @@ def check_plugins(args, w, h, tmp):
             return ["no trust question"]
         tmux("send-keys", "-t", target, "n", "Enter")
         if not wait("/help for commands"):
-            return ["no banner"]
+            return ["no banner: %r" % screen()[-300:]]
         if h < 10:
             time.sleep(1.5)
             plain = bottom()
