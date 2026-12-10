@@ -6,6 +6,18 @@ default ask
 allow repo.maven.apache.org
 allow registry.npmjs.org
 
+# pnpm and Yarn use the npm registry above; Yarn classic's default registry and Yarn Berry's own releases.
+allow registry.yarnpkg.com
+allow repo.yarnpkg.com
+
+# Python packages, for the uv and pip tools: the package index and the files it serves.
+allow pypi.org
+allow files.pythonhosted.org
+
+# Rust crates, for the cargo tool: the sparse index and the crate files.
+allow index.crates.io
+allow static.crates.io
+
 # Go modules, for the go tool: the module proxy, the checksum database, and golang.org,
 # which the proxy's go.dev pages redirect through.
 allow proxy.golang.org

@@ -36,6 +36,34 @@ class ExecutablesTest {
         assertTrue(Executables.resolve("git", ws.resolve("bin") + ":bin", ws).isEmpty());
     }
 
+    /** Spec 118: rustup's cargo is a link to rustup, which acts on its name, so it starts through the link; a moved link is refused. */
+    @Test
+    void aMultiCallBinaryStartsThroughItsLink() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Path bin = Files.createDirectories(tmp.resolve("cargo/bin"));
+        Files.setPosixFilePermissions(bin, PosixFilePermissions.fromString("rwx------"));
+        Path rustup = Files.writeString(bin.resolve("rustup"), "#!/bin/sh\n");
+        Files.setPosixFilePermissions(rustup, PosixFilePermissions.fromString("rwx------"));
+        Path cargo = Files.createSymbolicLink(bin.resolve("cargo"), Path.of("rustup"));
+        Executable e = Executables.resolve("cargo", bin.toString(), ws).orElseThrow();
+        assertEquals(rustup.toRealPath(), e.path(), "pinned to the real file");
+        assertEquals(cargo, e.launchPath(), "started as cargo");
+        assertDoesNotThrow(e::verify);
+        Path other = Files.writeString(bin.resolve("other"), "#!/bin/sh\n");
+        Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("rwx------"));
+        Files.delete(cargo);
+        Files.createSymbolicLink(cargo, Path.of("other"));
+        assertThrows(OperationException.class, e::verify, "the link points elsewhere now");
+        Files.setPosixFilePermissions(bin, PosixFilePermissions.fromString("rwx---rwx"));
+        assertTrue(Executables.resolve("cargo", bin.toString(), ws).isEmpty(), "a link in a folder others can write");
+        Path npmCli = Files.writeString(bin.resolve("npm-cli.js"), "");
+        Files.setPosixFilePermissions(bin, PosixFilePermissions.fromString("rwx------"));
+        Files.setPosixFilePermissions(npmCli, PosixFilePermissions.fromString("rwx------"));
+        Files.createSymbolicLink(bin.resolve("npm"), Path.of("npm-cli.js"));
+        Executable npm = Executables.resolve("npm", bin.toString(), ws).orElseThrow();
+        assertEquals(npm.path(), npm.launchPath(), "a script named after its tool starts as before");
+    }
+
     @Test
     void missingToolIsEmpty() {
         assertTrue(Executables.resolve("rg", tmp.toString(), tmp).isEmpty());

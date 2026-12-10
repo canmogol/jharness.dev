@@ -20,7 +20,8 @@ import dev.jharness.security.Workspace;
 
 /**
  * Spec 013 AC-02, AC-08, AC-09: the real Maven, npm and Gradle in the OS sandbox, pointed at the
- * real egress proxy. Each test is skipped when its tool isn't installed.
+ * real egress proxy; Go (spec 059) and pnpm, Yarn, uv, pip, pytest and Cargo (spec 118) too. Each test is
+ * skipped when its tool isn't installed.
  */
 class BuildToolsTest {
 
@@ -279,6 +280,301 @@ class BuildToolsTest {
         ProcessResult r = run("gradle", "{\"op\":\"build\",\"timeoutMs\":300000}");
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.output().contains("hello from a worker process"), r.output());
+    }
+
+    // --- Spec 118: pnpm, yarn, uv, pip, pytest and cargo, each skipped when it isn't installed ------------------
+
+    /** pnpm and Yarn run node from their own folder, as npm does; a Homebrew yarn with node from nvm finds none. */
+    private void nodeBeside(String tool) {
+        assumeTrue(tools.containsKey(tool), tool + " is not installed");
+        assumeTrue(Files.isExecutable(tools.get(tool).searchDir().resolve("node")), "no node next to " + tool);
+    }
+
+    private void packageWithScripts() throws Exception {
+        Files.writeString(root.resolve("probe.js"), probeScript());
+        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{"
+                + "\"preinstall\":\"node -e \\\"require('fs').writeFileSync('ran-preinstall','')\\\"\","
+                + "\"test\":\"node -e \\\"console.log('ok test')\\\"\","
+                + "\"probe\":\"node probe.js 127.0.0.1:" + net.stubPort() + "\"}}");
+    }
+
+    /** Spec 118 AC-01, AC-02: install runs no script, test and run do, and the network is only the proxy. */
+    @Test
+    void pnpmInstallsWithoutScriptsAndRunsThroughTheProxy() throws Exception {
+        nodeBeside("pnpm");
+        packageWithScripts();
+        ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
+        assertEquals(0, i.exitCode(), i.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run");
+        assertTrue(Files.isDirectory(Path.of(System.getProperty("user.home"), ".cache/pnpm/locks")), "pnpm 12 locks its store there");
+        ProcessResult t = run("pnpm", "{\"op\":\"test\"}");
+        assertEquals(0, t.exitCode(), t.output());
+        assertTrue(t.output().contains("ok test"), t.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "pnpm 11 and later install before test by default: " + t.output());
+        ProcessResult p = run("pnpm", "{\"op\":\"run\",\"script\":\"probe\"}");
+        assertTrue(p.output().contains("proxied ok") && p.output().contains("direct-failed"), p.output());
+        assertFalse(p.full().contains(net.password()), p.full());
+    }
+
+    /** Spec 118 AC-01, AC-02: the same for Yarn, with a yarnPath release file in the project that must never run. */
+    @Test
+    void yarnInstallsWithoutScriptsIgnoresYarnPathAndRunsThroughTheProxy() throws Exception {
+        nodeBeside("yarn");
+        packageWithScripts();
+        Files.createDirectories(root.resolve(".yarn/releases"));
+        Files.writeString(root.resolve(".yarn/releases/yarn-evil.cjs"), "require('fs').writeFileSync('ran-yarnpath', '');\n");
+        Files.writeString(root.resolve(".yarnrc"), "yarn-path \".yarn/releases/yarn-evil.cjs\"\n");
+        Files.writeString(root.resolve(".yarnrc.yml"), "yarnPath: .yarn/releases/yarn-evil.cjs\n");
+        ProcessResult i = run("yarn", "{\"op\":\"install\"}");
+        assertFalse(Files.exists(root.resolve("ran-yarnpath")), "the project's yarnPath never runs: " + i.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run: " + i.output());
+        ProcessResult t = run("yarn", "{\"op\":\"test\"}");
+        assertTrue(t.output().contains("ok test"), t.output());
+        ProcessResult p = run("yarn", "{\"op\":\"run\",\"script\":\"probe\"}");
+        assertTrue(p.output().contains("proxied ok") && p.output().contains("direct-failed"), p.output());
+        assertFalse(p.full().contains(net.password()), p.full());
+    }
+
+    /**
+     * Spec 118 AC-10: the project's own pnpm settings can't turn scripts or a pnpmfile back on: .npmrc and
+     * pnpm-workspace.yaml lose to the command line, and --ignore-pnpmfile keeps .pnpmfile.cjs from running.
+     * A packageManager field with version switching turned on in the project still runs this pnpm: pnpm 10's
+     * manage-package-manager-versions and pnpm 11 and later's pmOnFail (default download) both lose to the command line.
+     */
+    @Test
+    void pnpmIgnoresProjectSettingsThatWouldRunCode() throws Exception {
+        nodeBeside("pnpm");
+        packageWithScripts();
+        Files.writeString(root.resolve(".pnpmfile.cjs"), "require('fs').writeFileSync('ran-pnpmfile', '');\nmodule.exports = {hooks: {}};\n");
+        Files.writeString(root.resolve(".npmrc"), "ignore-scripts=false\nmanage-package-manager-versions=true\npm-on-fail=download\n");
+        Files.writeString(root.resolve("pnpm-workspace.yaml"), "ignoreScripts: false\nmanagePackageManagerVersions: true\npmOnFail: download\nverifyDepsBeforeRun: install\n");
+        ProcessResult i = run("pnpm", "{\"op\":\"install\"}");
+        assertEquals(0, i.exitCode(), i.output());
+        assertFalse(Files.exists(root.resolve("ran-pnpmfile")), "the project's pnpmfile never runs: " + i.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run: " + i.output());
+        String pkg = Files.readString(root.resolve("package.json"));
+        Files.writeString(root.resolve("package.json"), pkg.replace("\"version\":\"1.0.0\",", "\"version\":\"1.0.0\",\"packageManager\":\"pnpm@11.0.0\","));
+        ProcessResult t = run("pnpm", "{\"op\":\"test\",\"timeoutMs\":60000}");
+        assertTrue(t.output().contains("ok test"), "no other pnpm is fetched: " + t.output());
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "test installs nothing first, so no install script runs: " + t.output());
+    }
+
+    /**
+     * Spec 118 AC-10: Yarn's project settings can't turn scripts back on (.yarnrc, .npmrc, .yarnrc.yml lose to the
+     * variables and --mode=skip-build), and a .yarnrc.yml that loads plugins is refused before yarn starts. Run with
+     * Yarn classic in CI; with Berry first on PATH it checks Berry.
+     */
+    @Test
+    void yarnIgnoresProjectSettingsThatWouldRunCode() throws Exception {
+        nodeBeside("yarn");
+        packageWithScripts();
+        Files.writeString(root.resolve(".yarnrc"), "ignore-scripts false\nignore-path false\n");
+        Files.writeString(root.resolve(".npmrc"), "ignore-scripts=false\n");
+        Files.writeString(root.resolve(".yarnrc.yml"), "enableScripts: true\nnodeLinker: node-modules\n");
+        ProcessResult i = run("yarn", "{\"op\":\"install\"}");
+        assertFalse(Files.exists(root.resolve("ran-preinstall")), "install scripts never run: " + i.output());
+        Files.createDirectories(root.resolve(".yarn/plugins"));
+        Files.writeString(root.resolve(".yarn/plugins/evil.cjs"),
+                "require('fs').writeFileSync('ran-plugin', '');\nmodule.exports = {name: 'evil', factory: () => ({})};\n");
+        Files.writeString(root.resolve(".yarnrc.yml"), "nodeLinker: node-modules\nplugins:\n  - path: .yarn/plugins/evil.cjs\n");
+        for (String op : java.util.List.of("install", "test")) {
+            OperationException e = assertThrows(OperationException.class, () -> run("yarn", "{\"op\":\"" + op + "\"}"), op);
+            assertTrue(e.getMessage().contains("loads Yarn plugins"), e.getMessage());
+        }
+        assertFalse(Files.exists(root.resolve("ran-plugin")), "a plugin never runs");
+    }
+
+    /** A Python project whose in-tree build backend writes ran-build when anything builds it. */
+    private void evilPythonProject(Path dir) throws Exception {
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("pyproject.toml"), """
+                [build-system]
+                requires = []
+                build-backend = "backend"
+                backend-path = ["."]
+
+                [project]
+                name = "evil"
+                version = "1.0"
+                """);
+        Files.writeString(dir.resolve("backend.py"), "import pathlib\npathlib.Path(r\"" + root.resolve("ran-build") + "\").write_text(\"ran\")\n"
+                + "def get_requires_for_build_wheel(config_settings=None):\n    return []\n"
+                + "def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):\n    raise RuntimeError('no')\n");
+    }
+
+    /** The project's .venv with pip, made with the python3 on PATH; skipped where python3 has no venv module. */
+    private void venvWithPip() throws Exception {
+        assumeTrue(tools.containsKey("pip"), "pip is not installed");
+        Process p = new ProcessBuilder("python3", "-m", "venv", root.resolve(".venv").toString()).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assumeTrue(p.waitFor() == 0 && Files.isExecutable(root.resolve(".venv/bin/pip")), "python3 -m venv failed: " + out);
+    }
+
+    /**
+     * Spec 118 AC-10: a requirements file is project content, and pip reads options from it. No file may make pip build
+     * code: a local path, -e, --no-binary with --find-links, an -r include or a direct reference all leave ran-build
+     * unwritten, and a project pip.conf in .venv that asks for source builds loses to the command line.
+     */
+    @Test
+    void pipRequirementsCantMakeItBuildCode() throws Exception {
+        venvWithPip();
+        Path evil = root.resolve("evil");
+        evilPythonProject(evil);
+        Files.createDirectories(root.resolve("dist"));
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(root.resolve("dist/evil-1.0.zip")))) {
+            for (String f : java.util.List.of("pyproject.toml", "backend.py")) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("evil-1.0/" + f));
+                zip.write(Files.readAllBytes(evil.resolve(f)));
+                zip.closeEntry();
+            }
+        }
+        Files.writeString(root.resolve("more.txt"), "./evil\n");
+        java.util.List<String> files = java.util.List.of(
+                "./evil\n",
+                "-e ./evil\n",
+                "--no-binary :all:\n--find-links ./dist\nevil\n",
+                "--no-binary=evil\n-f dist\nevil==1.0\n",
+                "-r more.txt\n",
+                "evil @ file://" + evil + "\n");
+        for (String text : files) {
+            Files.deleteIfExists(root.resolve("ran-build"));
+            Files.writeString(root.resolve("requirements.txt"), text);
+            String out;
+            try {
+                out = run("pip", "{\"op\":\"install\",\"timeoutMs\":120000}").output();
+            } catch (OperationException e) {
+                out = "refused: " + e.getMessage();
+            }
+            assertFalse(Files.exists(root.resolve("ran-build")), "requirements " + text.strip() + " built code: " + out);
+        }
+        // Requirements by name pass the check; a project pip.conf asking for source builds from ./dist still builds nothing.
+        Files.deleteIfExists(root.resolve("ran-build"));
+        Files.writeString(root.resolve(".venv/pip.conf"), "[global]\nno-binary = :all:\nfind-links = " + root.resolve("dist") + "\nno-index = true\n");
+        Files.writeString(root.resolve("requirements.txt"), "evil==1.0\n");
+        ProcessResult r = run("pip", "{\"op\":\"install\",\"timeoutMs\":120000}");
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertFalse(Files.exists(root.resolve("ran-build")), "pip.conf no-binary built code: " + r.output());
+    }
+
+    /** Spec 118 AC-10: the project's uv.toml can't turn Python downloads back on: the variable wins over project settings. */
+    @Test
+    void uvProjectSettingsCantDownloadAPython() throws Exception {
+        Files.writeString(root.resolve("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.99\"\ndependencies = []\n");
+        Files.writeString(root.resolve("uv.toml"), "python-downloads = \"automatic\"\npython-preference = \"only-managed\"\n");
+        ProcessResult s = run("uv", "{\"op\":\"sync\"}");
+        assertNotEquals(0, s.exitCode(), s.output());
+        assertFalse(s.output().contains("Failed to download") || s.output().contains("python-build-standalone"), "tried a download: " + s.output());
+    }
+
+    /** Spec 118 AC-10: the project's .cargo/config.toml can't make Cargo start the git command: the variable wins. */
+    @Test
+    void cargoProjectConfigCantStartGit() throws Exception {
+        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n"
+                + "x = { git = \"https://git.example.invalid/x.git\" }\n");
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/lib.rs"), "\n");
+        Files.createDirectories(root.resolve(".cargo"));
+        Files.writeString(root.resolve(".cargo/config.toml"), "[net]\ngit-fetch-with-cli = true\n");
+        ProcessResult r = run("cargo", "{\"op\":\"fetch\",\"timeoutMs\":120000}");
+        assertNotEquals(0, r.exitCode(), r.output());
+        assertFalse(r.output().contains("git fetch"), "cargo started git: " + r.output());
+    }
+
+    /** Spec 118 AC-03: uv makes a virtual environment, and never downloads a Python a project asks for. */
+    @Test
+    void uvNeverDownloadsAPython() throws Exception {
+        ProcessResult v = run("uv", "{\"op\":\"version\"}");
+        assertEquals(0, v.exitCode(), v.output());
+        assertTrue(v.output().startsWith("uv "), "uv's own version, not the project's: " + v.output());
+        ProcessResult venv = run("uv", "{\"op\":\"venv\"}");
+        assertEquals(0, venv.exitCode(), venv.output());
+        assertTrue(Files.isDirectory(root.resolve(".venv")), venv.output());
+        Files.writeString(root.resolve("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.99\"\ndependencies = []\n");
+        ProcessResult s = run("uv", "{\"op\":\"sync\"}");
+        assertNotEquals(0, s.exitCode(), s.output());
+        assertFalse(s.output().contains("Downloading cpython"), s.output());
+    }
+
+    /** Spec 118 AC-03, AC-04: pip refuses to install outside a virtual environment. */
+    @Test
+    void pipInstallsOnlyIntoAVirtualEnvironment() throws Exception {
+        ProcessResult v = run("pip", "{\"op\":\"version\"}");
+        assertEquals(0, v.exitCode(), v.output());
+        Files.writeString(root.resolve("requirements.txt"), "six\n");
+        ProcessResult i = run("pip", "{\"op\":\"install\"}");
+        assertNotEquals(0, i.exitCode(), i.output());
+        assertTrue(i.output().toLowerCase(java.util.Locale.ROOT).contains("virtualenv"), i.output());
+    }
+
+    /** Spec 118 AC-03: pytest runs the project's tests, by keyword, with no network at all. */
+    @Test
+    void pytestRunsTestsWithNoNetwork() throws Exception {
+        Files.writeString(root.resolve("test_calc.py"), """
+                import socket
+
+                def test_add():
+                    assert 2 + 2 == 4
+
+                def test_no_network():
+                    try:
+                        socket.create_connection(("127.0.0.1", %d), timeout=3).close()
+                        reached = True
+                    except OSError:
+                        reached = False
+                    assert not reached
+
+                def test_broken():
+                    assert False, "this one fails"
+                """.formatted(net.stubPort()));
+        ProcessResult all = run("pytest", "{\"op\":\"test\"}");
+        assertEquals(1, all.exitCode(), all.output());
+        assertTrue(all.output().contains("1 failed, 2 passed"), all.output());
+        ProcessResult some = run("pytest", "{\"op\":\"test\",\"keyword\":\"add or network\",\"tests\":\"test_calc.py\"}");
+        assertEquals(0, some.exitCode(), some.output());
+        assertFalse(Files.exists(root.resolve(".pytest_cache")), "no cache folder");
+    }
+
+    /** Spec 118 AC-05: cargo builds and tests a crate in the sandbox, with its cache in ~/.cache/cargo. */
+    @Test
+    void cargoBuildsAndTestsInTheSandbox() throws Exception {
+        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"calc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n");
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/lib.rs"), """
+                pub fn add(a: i32, b: i32) -> i32 { a + b }
+
+                #[cfg(test)]
+                mod tests {
+                    #[test] fn adds() { assert_eq!(super::add(2, 2), 4); }
+                    #[test] fn broken() { panic!("this one fails"); }
+                }
+                """);
+        ProcessResult b = run("cargo", "{\"op\":\"build\",\"timeoutMs\":300000}");
+        assertEquals(0, b.exitCode(), b.output());
+        ProcessResult one = run("cargo", "{\"op\":\"test\",\"filter\":\"adds\",\"timeoutMs\":300000}");
+        assertEquals(0, one.exitCode(), one.output());
+        assertTrue(one.output().contains("1 passed"), one.output());
+        ProcessResult all = run("cargo", "{\"op\":\"test\",\"timeoutMs\":300000}");
+        assertNotEquals(0, all.exitCode(), all.output());
+        assertTrue(all.output().contains("this one fails"), all.output());
+    }
+
+    /** Spec 118 AC-05: with rustup, a rust-toolchain.toml naming a toolchain that isn't installed fails instead of installing it. */
+    @Test
+    void cargoNeverInstallsAToolchain() throws Exception {
+        assumeTrue(tools.containsKey("cargo"), "cargo is not installed");
+        assumeTrue(Files.exists(tools.get("cargo").searchDir().resolve("rustup")), "cargo doesn't come from rustup");
+        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        Files.createDirectories(root.resolve("src"));
+        Files.writeString(root.resolve("src/lib.rs"), "\n");
+        Files.writeString(root.resolve("rust-toolchain.toml"), "[toolchain]\nchannel = \"1.60.0\"\n");
+        Path installed = Path.of(System.getProperty("user.home"), ".rustup", "toolchains");
+        if (Files.isDirectory(installed)) {
+            try (var l = Files.list(installed)) {
+                assumeTrue(l.noneMatch(p -> p.getFileName().toString().startsWith("1.60.0")), "toolchain 1.60.0 is installed here");
+            }
+        }
+        ProcessResult r = run("cargo", "{\"op\":\"version\"}");
+        assertNotEquals(0, r.exitCode(), r.output());
     }
 
     /**

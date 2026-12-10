@@ -39,10 +39,26 @@ public final class Executable {
     }
 
     Executable(String name, Path path, Path searchDir) {
+        this(name, path, searchDir, null);
+    }
+
+    /**
+     * @param link the {@code PATH} entry to start instead of {@code path}, for a multi-call binary that reads its own
+     *     name, such as rustup's {@code cargo} (spec 118); it must keep pointing at {@code path}
+     */
+    Executable(String name, Path path, Path searchDir, Path link) {
         this.name = name;
         this.path = path;
         this.searchDir = searchDir;
+        this.link = link;
         this.pin = Pin.of(path);
+    }
+
+    private final Path link;
+
+    /** What the process starts as: the link for a multi-call binary, otherwise the resolved file. */
+    public Path launchPath() {
+        return link != null ? link : path;
     }
 
     /** The {@code PATH} folder it was found in (before symlinks); npm needs {@code node} from there. */
@@ -60,8 +76,16 @@ public final class Executable {
 
     /** Throws if the file is no longer the one that was resolved (replaced, rewritten or removed). */
     void verify() {
-        if (!Objects.equals(Pin.of(path), pin)) {
+        if (!Objects.equals(Pin.of(path), pin) || link != null && !pointsAtPath()) {
             throw new OperationException(name + " changed since it was resolved (" + path + "); restart JHarness");
+        }
+    }
+
+    private boolean pointsAtPath() {
+        try {
+            return link.toRealPath().equals(path);
+        } catch (java.io.IOException e) {
+            return false;
         }
     }
 

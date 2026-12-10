@@ -217,7 +217,7 @@ function stop(turn) {
 
 ## Tool definitions
 
-A tool definition, `NAME.json`, lets the agent run one program with typed options: `api.tool("NAME", {op, ...fields})`. Nothing from the request reaches the command line except checked field values, each in a fixed place, and the approval question shows them. The shipped Maven, Gradle, npm, Go and gofmt definitions are in [`examples/.jharness/tools/`](../examples/.jharness/tools). `jharness tools check` validates your files.
+A tool definition, `NAME.json`, lets the agent run one program with typed options: `api.tool("NAME", {op, ...fields})`. Nothing from the request reaches the command line except checked field values, each in a fixed place, and the approval question shows them. The shipped Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo definitions are in [`examples/.jharness/tools/`](../examples/.jharness/tools). `jharness tools check` validates your files.
 
 The smallest one:
 
@@ -247,9 +247,9 @@ Top-level keys:
 | Key | Holds |
 | --- | --- |
 | `description` | One line the agent sees in `api.tools()` |
-| `executable` | A program on `PATH`. Shells and command runners (`sh`, `bash`, `env`, `sudo`, `xargs`, `timeout` and others) are refused |
-| `wrapper` | `{"file": "mvnw", "checksum": "path/to/properties"}`: a project script used instead when present. Your files only |
-| `proxy` | How it reaches the egress proxy: `env` (`HTTP_PROXY` and friends), `java-options`, `maven-settings` (adds `{proxySettings}`), `npm`, or `none` (no network) |
+| `executable` | A program on `PATH`. Shells and command runners (`sh`, `bash`, `env`, `sudo`, `xargs`, `timeout`, `make`, `gmake` and others) are refused; make runs each recipe through `/bin/sh` |
+| `wrapper` | `{"file": "mvnw", "checksum": "path/to/properties"}`: a project file used instead when present, in the project root or up to three folders below it (`.venv/bin/pytest`). Your files only |
+| `proxy` | How it reaches the egress proxy: `env` (`HTTP_PROXY` and friends), `java-options`, `maven-settings` (adds `{proxySettings}`), `npm`, `yarn` (the npm variables and `YARN_HTTP_PROXY`, `YARN_HTTPS_PROXY`), `pnpm` (the npm variables, `pnpm_config_proxy` and `pnpm_config_https_proxy`, and `XDG_RUNTIME_DIR`, an owner-only `locks` folder in the first `writable` folder), or `none` (no network) |
 | `javaHome` | true passes the `JAVA_HOME` JHarness was started with, its `bin` first on `PATH` |
 | `env` | Variables to set. `~/` at the start means your home. Loader, shell, path, proxy and `GIT_`/`SSH_` variables are refused |
 | `writable` | Home folders it may write besides the workspace, such as `~/.npm`. Your files only; `.ssh`, `.config`, `.jharness` and other sensitive folders are refused |
@@ -259,6 +259,7 @@ Top-level keys:
 | `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments. `"serves": PORT` (1024–65535; your files only) makes a background run reachable at `http://localhost:PORT` (D-126). `"serves": "FIELD"` names an integer field instead: its `min`–`max` (within 1024–65535) are the ports allowed, it needs a `default` or `required`, and the operation's args must use `{FIELD}` (D-129). `"userTemp": true` (your files only) lets it also write your temp folder on macOS, as `native-image` needs; Linux gives every build a private `/tmp` anyway (D-134) |
 | `fields` | Field name to its type and arguments (below) |
 | `conflicts` | Lists of fields that can't be used together, such as `[["tests", "skipTests"]]` |
+| `checks` | Host checks of the project before each run: `["yarn-plugins"]` refuses a project whose `.yarnrc.yml` loads Yarn plugins |
 | `disabled` | true hides a shipped tool; only `description` may stand beside it |
 
 Field types; each field's `args` gives its arguments, with `{}` for the value:
@@ -266,7 +267,7 @@ Field types; each field's `args` gives its arguments, with `{}` for the value:
 | Type | Value | Keys |
 | --- | --- | --- |
 | `flag` | true or false; adds `args` when true | |
-| `string` | Must match `pattern` whole; never starts with `-` | `pattern` (required), `check: "npm-script"` |
+| `string` | Must match `pattern` whole; never starts with `-` | `pattern` (required), `check: "npm-script"` (a script in `package.json`) or `check: "pip-requirements"` (a requirements file that only names packages) |
 | `enum` | One of `values`, each with its own arguments: `{"short": ["-short"], "full": []}` | `values` |
 | `integer` | A whole number | `min`, `max` |
 | `folder` | A folder inside the workspace | |

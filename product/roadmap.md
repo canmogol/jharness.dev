@@ -167,7 +167,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] More dev servers, on a port the agent can choose: Spring Boot, Quarkus, `npm run dev`, `npm start` (D-129, spec 096)
 - Windows
 - Extensions installed from a git URL
-- More build tools: pnpm, yarn, Python (uv, pip, pytest), Cargo, make, Docker
+- [x] More build tools: shipped pnpm, Yarn, uv, pip, pytest and Cargo definitions; make and Docker left out (D-152, spec 118)
 - Image input and web search
 - A Java SDK for embedding JHarness
 - In-process local models with ModelJars, when D-035's conditions are met
@@ -201,3 +201,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] One answer per question across the terminal and the browser (D-154, spec 120)
 - [x] Browser view: routine lines (allowed decisions, exit 0, ok api calls) hidden as in the TUI, with a "details" checkbox to show them (D-161, spec 126)
 - [x] TUI prompt history per project, in `~/.jharness/projects/<folder>/history`; the old shared file is left alone (D-163, spec 129)
+- [x] Browser view: the menu is resized by dragging its edge (or with the keyboard), remembered per browser; the same helper for the plugins pane (D-164, spec 130)
