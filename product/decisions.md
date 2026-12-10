@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ---
 
@@ -171,6 +171,7 @@ Last updated: 2026-12-09
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
 | D-160 | The slow-terminal buffer (D-136) wraps JLine 4's flattened system terminal: a terminal of the same JLine kind whose writer and output stream are the buffer, with the real terminal's input, size, signals and attributes; any other kind of terminal fails the tests and is reported on stderr instead of running unbuffered unnoticed | Accepted |
 | D-161 | The browser view hides routine step lines the TUI doesn't show (an allowed decision nobody was asked about, a foreground process's exit 0 or silent exit 1, an `ok` api call) behind a "details" checkbox in the menu, off by default and remembered per browser; everything that needs attention still shows | Accepted |
+| D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 
 ---
 
@@ -2831,6 +2832,27 @@ Every other line shows as before: the prompt, the reply, the step start and resu
 
 **Source.** User, 2026-12-09 (how to turn off the browser view's approval, exit and api lines). Specifying 126-web-step-details. Follows D-150.
 
+## D-164 — The browser view's panes are resized by their edge
+
+**Decision.** Spec 130. The menu on the left has a drag handle on its inner (right) edge: a few pixels wide, a `col-resize` cursor, shown in the theme's line color on hover and its accent color on keyboard focus.
+
+| Piece | Choice |
+| --- | --- |
+| Drag | Pointer events with pointer capture, so mouse, touch and pen work; no text is selected while dragging |
+| Limits | At least 160 px, at most half the window; a smaller window narrows the pane, and it grows back to the chosen width when the window does |
+| Memory | Per browser in local storage (`jharness.menuWidth`), on the watch and control links alike; a double-click on the edge forgets it and gives the default, 280 px |
+| Keyboard | The edge is focusable, `role=separator`, vertical, with its value, minimum and maximum; Left and Right move it 16 px, Home and End give the minimum and the maximum |
+| Layout | Closing the menu (☰) hides the edge; a narrow window (860 px or less), where the menu opens over the page, keeps a 280 px menu and no edge |
+| CSP | Unchanged: the width is a custom property (`--pane-width`) set through the CSSOM, the ARIA through element properties; no inline style or script, no new dependency |
+
+One helper, `resizable(pane, edge, key, options)` in `app.js`, adds the handle beside the pane: `edge` is `right` for a pane on the left and `left` for a pane on the right. Spec 128's plugins pane on the right will use it with its own storage key.
+
+**Why.** The user asked to set the menu's width by grabbing its edge, and the same for the plugins pane on the right. A fixed 280 px menu is too narrow for long agent and command names, and too wide on a small laptop.
+
+**Rejected.** A width setting in the menu (slower than dragging, and less direct). CSS `resize: horizontal` (a corner grip only, no keyboard, no limits tied to the window, no reset). A resize library (a dependency for some 80 lines).
+
+**Source.** User, 2026-12-10 ("A user should be able to adjust the menu width by grabbing the menu edge with the mouse. The same applies to the right side, the plugins pane."). Specifying 130-resizable-menu. Follows D-150.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3008,6 +3030,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
 | Q171 | Why can a stalled terminal stall the agent again, and how should the buffer fit JLine 4? | JLine 4.7.1 builds a flattened `FfmUnixSysTerminal`, which `BufferedTerminal` skipped; wrap it in a JLine system terminal whose writer and output are the buffer, and fail the tests on any other kind | Spec 103's AC-10 was off on Linux and macOS since the JLine upgrade, and no test noticed | D-160 |
 | Q172 | Can the browser view stop showing every approval, process exit and api call as its own line? | Yes: a "details" checkbox under View, off by default and remembered per browser; off hides allowed decisions nobody was asked about, foreground exits of 0 (or 1 with no output) and `ok` api calls, as the TUI does; denials, failures, questions and diffs always show | Each `api.git` call gave four lines, and only "thinking" and "every event" could be switched | D-161 |
+| Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 
 ---
 

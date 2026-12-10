@@ -63,9 +63,19 @@ button.icon:hover:not(:disabled) { background: var(--card); border-color: var(--
 button.icon:disabled { opacity: 0.35; cursor: default; }
 button.icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .layout { display: flex; align-items: flex-start; }
-aside { position: sticky; top: var(--header, 57px); flex: 0 0 280px; width: 280px; height: calc(100vh - var(--header, 57px));
+aside { position: sticky; top: var(--header, 57px); flex: 0 0 var(--pane-width, 280px); width: var(--pane-width, 280px); height: calc(100vh - var(--header, 57px));
   overflow-y: auto; border-right: 1px solid var(--line); padding: 12px 14px 24px; font-size: 13px; background: var(--bg); }
 body.menu-closed aside { display: none; }
+/* Spec 130: a pane's inner edge, dragged (or moved with the arrow keys) to change its width; app.js adds it next to the pane
+   and sets --pane-width. It overlaps the page beside the pane by a few pixels, so the pane's scroll bar stays usable. */
+.resizer { position: sticky; top: var(--header, 57px); height: calc(100vh - var(--header, 57px)); flex: 0 0 6px; z-index: 1;
+  cursor: col-resize; touch-action: none; background: transparent; transition: background-color 0.1s; }
+.resizer.edge-right { margin-right: -6px; }
+.resizer.edge-left { margin-left: -6px; }
+.resizer:hover, body.resizing .resizer { background: var(--line); }
+.resizer:focus-visible { outline: none; background: var(--accent); }
+body.resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+body.menu-closed #menu + .resizer { display: none; }
 aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); margin: 14px 0 8px; font-weight: 600; }
 aside section:first-child h2 { margin-top: 0; }
 aside .field { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
@@ -99,7 +109,8 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 .control .composer-buttons button.stop:not(:disabled) { color: var(--del); border-color: var(--line); }
 .control .hidden, aside .hidden { display: none; }
 @media (max-width: 860px) {
-  aside { position: fixed; left: 0; z-index: 2; box-shadow: 2px 0 12px rgba(0, 0, 0, 0.15); }
+  aside { position: fixed; left: 0; z-index: 2; width: 280px; box-shadow: 2px 0 12px rgba(0, 0, 0, 0.15); }
+  .resizer { display: none; }
   body:not(.menu-open) aside { display: none; }
   body.menu-open aside { display: block; }
 }

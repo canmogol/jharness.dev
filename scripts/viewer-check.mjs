@@ -13,6 +13,7 @@
 //   - no response of 400 or more (the favicon included) and no failed request;
 //   - the reply rendered as Markdown: <strong>, <pre>, <li>, <table>, and <a> with an https href;
 //   - the step's routine lines (spec 126) are hidden until "details" is checked, which the browser remembers;
+//   - the menu's edge (spec 130) resizes it by mouse and keyboard, within its limits, remembered, reset by a double-click;
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
@@ -226,12 +227,16 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     await page.check("#details");
     const on = await page.evaluate(() => [...document.querySelectorAll(".step.detail")].filter(e => e.classList.contains("hidden")).length);
     if (on) fails.push("details on left " + on + " routine lines hidden");
+    // Spec 130: the menu's edge, dragged before this reload and checked after it. One reload for both: the server takes
+    // 8 viewers, and the streams of a finished session's closed pages are only noticed when it writes again.
+    const resize = await dragMenu(page);
     await page.reload();
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
     const kept = await page.evaluate(() => [document.getElementById("details").checked,
       [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length]);
     if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
     await page.uncheck("#details");
+    fails.push(...await afterReload(page, resize));
     // Playwright's WebKit screenshot injects a <style> (to hide the caret) that the page's CSP refuses, which would show
     // as a console error; the page is judged before the screenshot.
     const judged = [...fails];
@@ -240,6 +245,84 @@ async function withPlaywright(pw, name, url, shot, timeout) {
   } finally {
     await browser.close();
   }
+}
+
+// Spec 130: the menu's edge. A mouse drag changes the width between 160 px and half the window, selects no text and is
+// remembered after a reload; the arrow keys, Home and End move it too; a smaller window narrows it until the window grows
+// back; a double-click goes back to 280 px.
+function menuHelpers(page, fails) {
+  const menuWidth = () => page.evaluate(() => Math.round(document.getElementById("menu").getBoundingClientRect().width));
+  // The window's resize event, and a drag's last move, may land a frame later: wait up to a second for the width.
+  async function near(want, what) {
+    let got = await menuWidth();
+    for (let i = 0; i < 20 && Math.abs(got - want) > 2; i++) {
+      await page.waitForTimeout(50);
+      got = await menuWidth();
+    }
+    if (Math.abs(got - want) > 2) fails.push("menu width " + what + ": " + got + ", want " + want);
+  }
+  const edge = () => page.locator("#menu + .resizer");
+  // A drag of dx pixels, kept inside the window (a pointer outside it is reported differently by each browser).
+  async function drag(dx) {
+    const b = await edge().boundingBox();
+    if (!b) throw new Error("the menu has no edge to drag");
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    dx = Math.max(5 - x, Math.min(page.viewportSize().width - 5 - x, dx));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y, { steps: 4 });
+    await page.mouse.move(x + dx, y, { steps: 4 });
+    await page.mouse.up();
+  }
+  return { menuWidth, near, edge, drag };
+}
+
+async function dragMenu(page) {
+  const fails = [];
+  const { near, edge, drag } = menuHelpers(page, fails);
+  const half = Math.floor(page.viewportSize().width / 2);
+  await near(280, "at first");
+  const aria = await edge().evaluate(e => [e.role, e.ariaOrientation, e.ariaValueMin, e.ariaValueMax, e.tabIndex]);
+  if (aria.join() !== ["separator", "vertical", "160", String(half), 0].join()) fails.push("the edge's ARIA: " + aria.join(", "));
+  await drag(120);
+  await near(400, "after dragging 120 px right");
+  if (await page.evaluate(() => String(window.getSelection())) !== "") fails.push("dragging selected text");
+  await drag(2000);
+  await near(half, "dragged to the window's right edge");
+  await drag(-2000);
+  await near(160, "dragged to the window's left edge");
+  await drag(200);
+  await near(360, "dragged back");
+  return fails;
+}
+
+async function afterReload(page, before) {
+  const fails = [...before];
+  const { near, edge } = menuHelpers(page, fails);
+  const half = Math.floor(page.viewportSize().width / 2);
+  await near(360, "after a reload");
+  const saved = await page.evaluate(() => window.localStorage.getItem("jharness.menuWidth"));
+  if (saved !== "360") fails.push("jharness.menuWidth is " + saved + ", want 360");
+  await edge().focus();
+  await page.keyboard.press("ArrowRight");
+  await near(376, "after ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await near(344, "after ArrowLeft twice");
+  await page.keyboard.press("End");
+  await near(half, "after End");
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1000, height: size.height });
+  await near(500, "in a 1000 px window");
+  await page.setViewportSize(size);
+  await near(half, "with the window back");
+  await page.keyboard.press("Home");
+  await near(160, "after Home");
+  await edge().dblclick();
+  await near(280, "after a double-click");
+  const reset = await page.evaluate(() => window.localStorage.getItem("jharness.menuWidth"));
+  if (reset !== null) fails.push("a double-click left jharness.menuWidth at " + reset);
+  return fails;
 }
 
 async function freePort() {
