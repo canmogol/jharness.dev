@@ -42,6 +42,11 @@ final class StatusState {
     double cost;
     boolean priced;
     String workspace = "";
+    /** Spec 137: the workspace's branch, or the short commit id of a detached HEAD; null outside git. */
+    String branch;
+    boolean detached;
+    /** Spec 137: the most of a branch name the line shows; a longer one ends in "…". */
+    static final int BRANCH_MAX = 32;
     /** Background subagents and whether each is held on a question. */
     final Map<String, Boolean> agents = new LinkedHashMap<>();
     /** The main agent's questions held during a background turn (spec 055). */
@@ -171,6 +176,11 @@ final class StatusState {
                 boolean was = waiting.remove(e.agent()) != null;
                 return agents.remove(e.agent()) != null || was;
             }
+            case "git.branch" -> {
+                // Spec 137: published only when HEAD changed.
+                branch = b.path("branch").isTextual() ? b.get("branch").asText() : null;
+                detached = b.path("detached").asBoolean(false);
+            }
             case "question.waiting" -> {
                 mainHeld++;
                 waiting.put("main", b.path("summary").asText(""));
@@ -209,6 +219,7 @@ final class StatusState {
         }
         o.put("turn", turn).put("busy", busy).put("waiting", busy && waitingSince != 0)
                 .put("busySeconds", busy ? seconds(busySince) : 0).put("workspace", workspace);
+        o.put("branch", branch).put("detached", branch != null && detached);
         o.put("line", line(items));
         return o;
     }
@@ -268,7 +279,7 @@ final class StatusState {
                 case "cache" -> cacheRead > 0 ? "cache " + kilo(cacheRead) + " read" : null;
                 case "cost" -> priced ? Usage.dollars(cost) : null;
                 case "turn" -> turn > 0 ? "turn " + turn + (busy ? " · " + busyText() : "") : busy ? busyText() : null;
-                case "workspace" -> workspace.isEmpty() ? null : workspace;
+                case "workspace" -> workspace.isEmpty() ? null : branch == null || branch.isEmpty() ? workspace : workspace + " (" + cut(branch) + ")";
                 default -> null;
             };
             if (p != null && !p.isEmpty()) {
@@ -276,6 +287,16 @@ final class StatusState {
             }
         }
         return String.join(" · ", parts);
+    }
+
+    /** Spec 137: a branch name of at most {@link #BRANCH_MAX} characters, with "…" when it was cut. */
+    static String cut(String name) {
+        if (name.length() <= BRANCH_MAX) {
+            return name;
+        }
+        int end = BRANCH_MAX - 1;
+        // Never half of a surrogate pair.
+        return name.substring(0, Character.isHighSurrogate(name.charAt(end - 1)) ? end - 1 : end) + "…";
     }
 
     /** Spec 078: "waiting for the model 4s" from a request to its first chunk, else "working 12s" since the turn began. */

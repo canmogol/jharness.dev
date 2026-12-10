@@ -177,6 +177,7 @@ Last updated: 2026-12-10
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
+| D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
 
 ---
 
@@ -2958,6 +2959,29 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Limits.** A broad rule skips the model for every matching action: "always" for `git commit` or `POST api.example.com` covers every commit or every POST to that host in this project. Remove the rule from `~/.jharness/projects/<hash>/permissions.json` to have the model look again.
 
+## D-172 — The git branch in the status line
+
+**Decision.** Spec 137. In a git working tree the status line's `workspace` item reads `NAME (BRANCH)`, such as `menu.stream (master)`. On by default.
+
+| Case | Shows |
+| --- | --- |
+| A branch | `menu.stream (master)` |
+| A detached HEAD | The commit's first 7 hex digits: `menu.stream (3714d5d)` |
+| Not a git working tree | `menu.stream`, as before |
+| A name over 32 characters | Its first 31 and `…`; the terminal still cuts the whole line at its width |
+
+- **No separate item.** The branch belongs to the workspace item; `ui.statusLine` without `workspace` shows neither. A script that wants only one of them has `s.workspace`, `s.branch` and `s.detached`.
+- **Read by the host, no process.** `GitHead` finds the nearest `.git` at or above the workspace: a folder, or a file whose `gitdir:` line names the folder holding `HEAD` (worktrees, submodules). It reads only regular files, never through a link, at most 4 KB each; a link, a FIFO or anything else means no branch. The agent's deny list for `.git` doesn't change: nothing of this reaches the agent.
+- **Escaped.** A branch name is a cloned repository's text. The whole line is escaped with `TerminalSafe` as before, so ESC, CSI, OSC, C1 and bidi characters show as `\e`, `\x9b`, `\u202e`; the script's result is escaped the same way; the browser replaces them with `?` and sets the text with `textContent`.
+- **Refresh.** `Session.watchBranch` (the TUI starts it) reads HEAD again on its own thread right after each `api.call` for `git` (switch, pull, clone, commit, restore and the rest), and every 2 seconds for a `git switch` run outside JHarness. Nothing is published, and nothing redrawn, unless HEAD changed. Not in `-p`.
+- **Events.** `session.started` carries `branch` (or null) and `detached`. `git.branch` (`branch`, `detached`, `before`) is a host event, published only on a change. The status line, the watch link and the control link follow it; the control state also has `branch`.
+
+**Why.** The user wanted to see the branch without running `git status`, and chose on by default. Reading `HEAD` costs two small file reads and starts no process, so a timer can check often, and a slow or locked repository can't stall the line.
+
+**Rejected.** Running `git rev-parse` or `git status` (a process every 2 seconds, and Article IV allows git only for the agent's typed operations). A separate `branch` item (one more name for a value that only makes sense next to the workspace; the script covers other layouts). A file watcher on `.git` (platform-specific and heavier than a 2 s read). Following a `.git` link (a cloned tree could point it anywhere).
+
+**Source.** User, 2026-12-10: the status line should read `menu.stream (master)`; asked "on by default or opt-in", the user chose on by default. Specifying 137-status-branch. Extends D-080 and spec 115's header.
+
 **Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
 
 ## Questions and answers
@@ -3143,6 +3167,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 | Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
+| Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
 
 ---
 

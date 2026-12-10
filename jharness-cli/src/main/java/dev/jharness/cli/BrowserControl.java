@@ -40,6 +40,9 @@ final class BrowserControl implements dev.jharness.web.Control {
         }
         o.put("mode", session.permissionMode());
         o.put("status", status());
+        // Spec 137: the header's branch, as the status line has it.
+        var head = session.gitHead();
+        o.put("branch", head == null ? null : head.name());
         var m = o.putArray("modes");
         Tui.BROWSER_MODES.forEach(m::add);
         panels(o);

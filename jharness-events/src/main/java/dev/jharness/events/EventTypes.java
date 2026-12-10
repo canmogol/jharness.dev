@@ -113,6 +113,7 @@ public final class EventTypes {
         HOST.put("network.blocked", List.of("host", "port", "reason"));
         HOST.put("network.asked", List.of("host", "port", "reason"));
         HOST.put("sandbox.os", List.of("mechanism", "available"));
+        HOST.put("git.branch", List.of("branch", "detached", "before"));
     }
 
     private EventTypes() {}

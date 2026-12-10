@@ -19,6 +19,8 @@
 // background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
 // name, the status pill with its icon, the steps, the elapsed time, the task clamped to two lines with "more", the reply
 // preview, the current question and Stop; it saves screenshots of the menu in a dark and a light theme.
+// Spec 137: the header shows the workspace with its git branch, on the watch link from the log and on the control link
+// after a switch made outside JHarness.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -115,7 +117,7 @@ function record(bin, tmp) {
     name: "viewcheck", kind: "light", colors: { background: "#fafaf0", text: "#202020" } }));
   fs.writeFileSync(path.join(home, ".jharness", "settings.json"), JSON.stringify({ ui: { theme: "viewcheck" } }));
   // Spec 126: a step first, whose read and git run give routine lines (an allowed decision, git's exit 0, ok api calls).
-  spawnSync("git", ["init", "-q", ws]);
+  spawnSync("git", ["init", "-q", "-b", "viewcheck", ws]);
   fs.writeFileSync(path.join(ws, "note.txt"), "note\n");
   const replay = path.join(tmp, "replay.jsonl");
   fs.writeFileSync(replay, JSON.stringify({ reply: STEP }) + "\n" + JSON.stringify({ reply: REPLY }) + "\n");
@@ -177,6 +179,7 @@ function pageFacts() {
     keyword: (() => { const k = md && md.querySelector("pre .tok-keyword"); return k ? k.textContent + " " + getComputedStyle(k).color : ""; })(),
     background: getComputedStyle(document.body).backgroundColor,
     csp: window.__cspViolations || [],
+    where: (document.getElementById("where") || {}).textContent || "",
   };
 }
 
@@ -205,6 +208,7 @@ function judge(f) {
   for (const b of f.badShown) fails.push("a failure shown for a step that went fine: " + b);
   if (f.keyword !== "int rgb(23, 146, 153)") fails.push("the java block's keyword isn't highlighted in the theme's color (" + f.keyword + ")");
   for (const v of f.csp) fails.push("CSP violation: " + v);
+  if (!/\/ws \(viewcheck\) · /.test(f.where)) fails.push("the header doesn't show the branch: " + JSON.stringify(f.where));
   return fails;
 }
 
@@ -275,6 +279,7 @@ function startLive(bin, tmp, timeout) {
   fs.mkdirSync(home);
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "note.txt"), "note\n");
+  spawnSync("git", ["init", "-q", "-b", "live-check", ws]);
   const replay = path.join(tmp, "agents.jsonl");
   fs.writeFileSync(replay, AGENT_REPLIES.map(r => JSON.stringify({ reply: r })).join("\n") + "\n");
   const sock = "jharness-viewer-check-" + process.pid;
@@ -303,7 +308,7 @@ function startLive(bin, tmp, timeout) {
     if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
     return /Control: (http\S+)/.exec(screen())[1];
   })();
-  return { url, stop };
+  return { url, stop, ws };
 }
 
 // Runs in the page: the agent cards (spec 131).
@@ -352,7 +357,7 @@ function judgeCards(cards) {
   return fails;
 }
 
-async function checkCards(pw, name, url, out, timeout) {
+async function checkCards(pw, name, url, out, timeout, ws) {
   const fails = [];
   const browser = await pw[name].launch();
   try {
@@ -381,6 +386,16 @@ async function checkCards(pw, name, url, out, timeout) {
     const after = await page.evaluate(() => document.querySelector("#agents .agent-card[data-agent=sub-2] .card-time").textContent);
     if (before === after) fails.push("the waiting agent's elapsed time didn't change (" + before + ")");
     await page.click("#agents .agent-card[data-agent=sub-1] .card-more"); // "less": the screenshots show the clamp
+    // Spec 137: the header names the branch, and follows a switch made outside JHarness within a few seconds.
+    const where = await page.evaluate(() => document.getElementById("where").textContent);
+    if (!/\/ws-agents \([^)]+\) · /.test(where)) fails.push("the header doesn't show the branch: " + JSON.stringify(where));
+    spawnSync("git", ["-C", ws, "symbolic-ref", "HEAD", "refs/heads/view-" + name]);
+    try {
+      await page.waitForFunction(b => document.getElementById("where").textContent.includes("(" + b + ")"), "view-" + name, { timeout: 8000 });
+    } catch {
+      fails.push("the header didn't follow an outside switch to view-" + name + ": "
+        + JSON.stringify(await page.evaluate(() => document.getElementById("where").textContent)));
+    }
     const csp = await page.evaluate(() => window.__cspViolations || []);
     for (const v of csp) fails.push("CSP violation: " + v);
     const judged = [...fails];
@@ -601,7 +616,7 @@ async function main() {
         for (const name of url ? cardBrowsers : []) {
           let r;
           try {
-            r = await checkCards(pw, name, url, args.out, args.timeout);
+            r = await checkCards(pw, name, url, args.out, args.timeout, live.ws);
           } catch (e) {
             r = { fails: [String(e.message).split("\n")[0]], shots: [] };
           }

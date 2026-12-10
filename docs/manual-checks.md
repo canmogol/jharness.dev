@@ -28,6 +28,7 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 
 | Check | Fails on |
 | --- | --- |
+| Branch (spec 137) | The header doesn't end the workspace with `(viewcheck)` on the watch link, or with the live repository's branch on the control link; after an outside `git symbolic-ref` to `view-BROWSER` the header doesn't show it within 8 seconds |
 | Agent cards (spec 131) | Not two cards; the waiting `sub-2` not first; a pill without its icon (`? waiting`, `✓ done`) or both pills one color; a second row other than `0 steps · 0s` on the finished card (a replayed reply without code is no step); the long task not clamped to two lines with **more**, or **more** not showing it whole; no reply preview (`Found three notes in note.txt`) on the finished card or a current step on it; no `Asks: write c.txt …` on the waiting card; buttons other than Show and Stop (waiting) or Show (finished); the waiting card's clock not moving; a console error or CSP violation (Playwright browsers only) |
 
 It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards need tmux.
@@ -63,6 +64,8 @@ node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chr
 3. checks that the status line is the last row and appears once;
 4. resizes the window larger, then smaller, and checks the status line again;
 5. sends Ctrl-D and checks that JHarness exited 0.
+
+At the first size it also checks the branch (spec 137): in a git repository on `master` the status line ends with `ws-branch (master)`, then `(agent-branch)` after the agent's `git switch` and `(outside)` within 6 seconds after a `git switch` run outside JHarness.
 
 At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply. It also checks that a thin line stays under the sent message once the reply comes (spec 112), and that only the prompt's own line shows under it while the model thinks.
 
@@ -114,6 +117,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 129) | Linux x86-64 | Not run: the viewer didn't change | 80x24, 120x40 and 50x16 pass; by hand in tmux with a temporary home: Up and Ctrl-R in project B don't find project A's prompt, Up in A brings it back; each history is 0600 in its own 0700 `projects/<folder>/`, and no `~/.jharness/history` is made |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 130) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the menu width included: mouse drags within 160 px and half the window, the reload, the keys, a 1000 px window and the double-click. A third reload per browser hit the server's 8-viewer limit (a finished session doesn't notice closed streams), so the width check shares the details check's reload | Not run: no TUI change |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 131) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the agent cards included: a waiting card first with `? waiting`, its question and Stop, a finished card with `✓ done`, a clamped task with more/less and its reply preview; the menu looked at in Dracula and Solarized Light | Not run: no TUI layout change |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 137) | Linux x86-64 | RESULT_VIEWER | RESULT_TUI |
 
 Notes:
 

@@ -58,6 +58,15 @@ function jharnessAgentCard(a) {
   };
 }
 
+// Spec 137: the header's place: the workspace with its branch, "/src/shop (main)", then trusted and offline. The branch is
+// cut to 32 characters, and controls and bidi marks become "?" (it is a cloned repository's text).
+function jharnessWhere(w) {
+  let b = typeof w.branch === "string" ? w.branch.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "?") : "";
+  if (b.length > 32) b = b.slice(0, 31) + "…";
+  return [(w.workspace || "") + (b ? " (" + b + ")" : ""), w.trusted ? "trusted" : "not trusted", w.offline ? "offline" : ""]
+    .filter(Boolean).join(" · ");
+}
+
 // Spec 130: a pane's width in pixels: the wanted width (a number or the stored text), or the fallback when there's none,
 // kept between min and max; a window too narrow for both gets min.
 function jharnessPaneWidth(wanted, fallback, min, max) {
@@ -352,6 +361,7 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
   // Spec 115: the header's status. A watch link builds it from the events: the model (after /model too) and the turn.
   // A control link shows the terminal's status items instead (control/state), so it follows the session exactly.
   const watched = { model: "", turn: 0 };
+  let placed = { workspace: "", branch: null, trusted: false, offline: false };
   let serverStatus = false;
   function watchStatus() {
     if (serverStatus) return;
@@ -367,7 +377,8 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
     switch (ev.type) {
       case "session.started":
         document.getElementById("title").textContent = "JHarness session " + (ev.session || "");
-        where.textContent = [ev.workspace, ev.trusted ? "trusted" : "not trusted", ev.offline ? "offline" : ""].filter(Boolean).join(" · ");
+        placed = { workspace: ev.workspace, branch: ev.branch, trusted: ev.trusted, offline: ev.offline };
+        where.textContent = jharnessWhere(placed);
         watched.model = ev.model || "";
         watchStatus();
         followTheme(ev.theme, ev.themeColors);
@@ -375,6 +386,11 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
       case "ui.theme":
         followTheme(ev.theme, ev.colors);
         step(ev, "theme: " + ev.theme);
+        break;
+      case "git.branch":
+        placed.branch = ev.branch;
+        where.textContent = jharnessWhere(placed);
+        step(ev, "branch: " + (ev.branch || "none"));
         break;
       case "session.model_changed":
         watched.model = !ev.profile || ev.profile === ev.model ? ev.model : ev.profile + " (" + ev.model + ")";
@@ -531,6 +547,7 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
       }
       stopBtn.disabled = !st.busy;
       if (typeof st.status === "string") { serverStatus = true; statusLine.textContent = st.status; }
+      if (st.branch !== undefined && st.branch !== placed.branch) { placed.branch = st.branch; where.textContent = jharnessWhere(placed); }
       busyEl.textContent = st.busy ? "working" + (st.queued ? ", " + st.queued + " queued" : "") : "idle";
       const modes = st.modes.includes(st.mode) ? st.modes : st.modes.concat([st.mode]);
       if (modeSel.options.length !== modes.length || modeSel.value !== st.mode) {

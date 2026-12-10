@@ -370,6 +370,9 @@ final class Tui {
         debug = true;
     }
 
+    /** Spec 137: how often HEAD is read again for a branch changed outside JHarness. */
+    static final java.time.Duration BRANCH_CHECK = java.time.Duration.ofSeconds(2);
+
     void run(Session session) {
         events(debug ? "all" : session.settings().ui().events());
         showThinking = debug || session.settings().ui().thinking().equals("show");
@@ -381,6 +384,8 @@ final class Tui {
         // Spec 078: the status line starts before the screen is cleared, so its first draw reserves the last row on an
         // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line away.
         screen.startStatus(session);
+        // Spec 137: a git switch run outside JHarness shows within BRANCH_CHECK; the agent's own git calls at once.
+        session.watchBranch(BRANCH_CHECK);
         if (live && screen.status != null) {
             // Spec 111: Ctrl+G dictates; it shows in the status area, so it needs one.
             dictation = new Dictation(Dictation.forTui(this, session), Recorder::forThisSystem);
