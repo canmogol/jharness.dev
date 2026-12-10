@@ -537,7 +537,7 @@ public final class Main implements Callable<Integer> {
         Terminal t = terminal != null ? terminal : BufferedTerminal.system();
         try {
             errColumns = t.getType().startsWith("dumb") ? 0 : t.getColumns();
-            Tui tui = new Tui(t, h.resolve(".jharness").resolve("history"));
+            Tui tui = new Tui(t, Tui.historyFile(h, ws));
             var saved = trust.trusted(ws);
             Map<String, String> hashes = ToolDefinitions.projectHashes(ws);
             boolean trusted = saved.orElseGet(() -> tui.askTrust(ws, ToolDefinitions.describeProject(h, ws), dev.jharness.agent.Session.projectHooks(ws),

@@ -13,6 +13,51 @@ function jharnessDetail(ev) {
   }
 }
 
+// Spec 131: the Agents panel's cards. How long an agent ran, or has run so far: "0s", "45s", "2m", "1h 5m".
+function jharnessElapsed(ms) {
+  const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + "m";
+  return Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+}
+
+// Whether an agent is still at work: its card gets Stop, a live clock and its current step.
+function jharnessAgentLive(a) {
+  return a.status === "running" || a.status === "waiting";
+}
+
+// Running and waiting agents first, then the rest; newest first in each (the host lists them oldest first).
+function jharnessAgentOrder(agents) {
+  const newest = agents.slice().reverse();
+  return newest.filter(jharnessAgentLive).concat(newest.filter(a => !jharnessAgentLive(a)));
+}
+
+// What a card shows, as plain strings: the page sets them with textContent. The pill has an icon as well as a color.
+function jharnessAgentCard(a) {
+  const pills = {
+    running: ["running", "●", "running"], waiting: ["waiting", "?", "waiting"], done: ["done", "✓", "done"],
+    stopped: ["stopped", "■", "stopped"], interrupted: ["stopped", "■", "interrupted"],
+    error: ["failed", "✕", "failed"], max_steps: ["failed", "✕", "out of steps"],
+  };
+  const p = pills[a.status] || ["stopped", "■", String(a.status || "").replace(/_/g, " ")];
+  const live = jharnessAgentLive(a);
+  const steps = Number(a.steps) || 0;
+  const meta = [];
+  if (a.customAgent && a.customAgent !== "default") meta.push(a.customAgent);
+  meta.push(steps + " step" + (steps === 1 ? "" : "s"));
+  return {
+    name: String(a.name || ""),
+    pill: { cls: p[0], icon: p[1], label: p[2] },
+    meta,
+    elapsed: jharnessElapsed(a.durationMs),
+    live,
+    task: String(a.task || ""),
+    now: live && a.current ? (a.status === "waiting" ? "Asks: " : "Now: ") + a.current : "",
+    reply: !live && a.reply ? a.reply : "",
+  };
+}
+
 // Spec 130: a pane's width in pixels: the wanted width (a number or the stored text), or the fallback when there's none,
 // kept between min and max; a window too narrow for both gets min.
 function jharnessPaneWidth(wanted, fallback, min, max) {
@@ -513,6 +558,75 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
     }
     const opened = new Set();
 
+    // Spec 131: one card per subagent. Its elapsed time ticks between polls while it runs; "more" shows a long task whole.
+    const clocks = new Map(); // name -> { span, ms, at, live }
+    const expanded = new Set();
+    function agentCard(a) {
+      const c = jharnessAgentCard(a);
+      const card = el("div", "agent-card " + c.pill.cls);
+      card.dataset.agent = c.name;
+      const top = el("div", "card-top");
+      top.appendChild(el("span", "card-name", c.name));
+      const pill = el("span", "pill " + c.pill.cls);
+      const icon = el("span", "pill-icon", c.pill.icon);
+      icon.ariaHidden = "true";
+      pill.append(icon, el("span", "", c.pill.label));
+      top.appendChild(pill);
+      card.appendChild(top);
+      const meta = el("div", "card-meta");
+      c.meta.forEach(m => meta.append(el("span", "", m), " · "));
+      const time = el("span", "card-time", c.elapsed);
+      time.title = c.live ? "running for" : "ran for";
+      meta.appendChild(time);
+      card.appendChild(meta);
+      const task = el("div", "card-task" + (expanded.has(c.name) ? "" : " clamped"), c.task);
+      card.appendChild(task);
+      const more = button(expanded.has(c.name) ? "less" : "more", () => {
+        if (expanded.has(c.name)) expanded.delete(c.name); else expanded.add(c.name);
+        const open = expanded.has(c.name);
+        task.classList.toggle("clamped", !open);
+        more.textContent = open ? "less" : "more";
+        more.ariaExpanded = String(open);
+      }, "link card-more hidden");
+      more.ariaExpanded = String(expanded.has(c.name));
+      card.appendChild(more);
+      for (const [cls, text] of [["card-now", c.now], ["card-reply", c.reply]]) {
+        if (!text) continue;
+        const line = el("div", "card-line " + cls, text);
+        line.title = text;
+        card.appendChild(line);
+      }
+      const row = el("div", "card-buttons");
+      row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
+      if (c.live) row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
+      card.appendChild(row);
+      clocks.set(c.name, { span: time, ms: Number(a.durationMs) || 0, at: Date.now(), live: c.live });
+      return card;
+    }
+    // Each poll brings the host's elapsed time; between polls a running agent's clock counts on.
+    function agentClock(list) {
+      for (const a of list) {
+        const k = clocks.get(a.name);
+        if (k) Object.assign(k, { ms: Number(a.durationMs) || 0, at: Date.now() });
+      }
+      tick();
+    }
+    function tick() {
+      const now = Date.now();
+      clocks.forEach(k => { const t = jharnessElapsed(k.ms + (k.live ? now - k.at : 0)); if (k.span.textContent !== t) k.span.textContent = t; });
+    }
+    setInterval(tick, 1000);
+    // "more" only where the task is longer than its two lines, or is open; measured again when the panel opens or resizes.
+    function fitTasks() {
+      document.querySelectorAll("#agents .agent-card").forEach(card => {
+        const task = card.querySelector(".card-task");
+        const more = card.querySelector(".card-more");
+        more.classList.toggle("hidden", !expanded.has(card.dataset.agent) && task.scrollHeight <= task.clientHeight + 1);
+      });
+    }
+    document.getElementById("pAgents").addEventListener("toggle", fitTasks);
+    if (window.ResizeObserver) new ResizeObserver(fitTasks).observe(document.getElementById("agents"));
+
     function panels(st) {
       last.mode = st.mode;
       if (changed("to", [st.agents.filter(a => a.open).map(a => a.name), st.talking])) {
@@ -537,18 +651,15 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
         options(modelSel, st.models, st.model);
         document.getElementById("modelLabel").classList.toggle("hidden", st.models.length < 2);
       }
-      if (changed("agents", st.agents)) {
-        const running = st.agents.filter(a => a.status === "running" || a.status === "waiting").length;
+      agentClock(st.agents);
+      if (changed("agents", st.agents.map(a => Object.assign({}, a, { durationMs: 0 })))) {
+        const running = st.agents.filter(jharnessAgentLive).length;
         document.getElementById("nAgents").textContent = st.agents.length ? st.agents.length + (running ? ", " + running + " running" : "") : "";
         const none = el("div", "dim", "No subagents yet.");
-        document.getElementById("agents").replaceChildren(...(st.agents.length ? [] : [none]), ...st.agents.map(a => {
-          const row = el("div", "item");
-          row.appendChild(el("span", "who", a.name));
-          row.appendChild(el("span", "", (a.customAgent !== "default" ? a.customAgent + " · " : "") + a.status + " · " + count(a.steps, "step") + " · " + a.task));
-          row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
-          if (a.status === "running" || a.status === "waiting") row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
-          return row;
-        }));
+        clocks.clear();
+        document.getElementById("agents").replaceChildren(...(st.agents.length ? [] : [none]), ...jharnessAgentOrder(st.agents).map(agentCard));
+        agentClock(st.agents);
+        fitTasks();
         options(document.getElementById("todoAgent"), ["main"].concat(st.agents.map(a => a.name)));
       }
       if (changed("customAgents", st.customAgents)) {

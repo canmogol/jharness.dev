@@ -151,3 +151,30 @@ body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #
 .tok-added { color: var(--add); }
 .tok-removed { color: var(--del); }
 .tok-hunk { color: var(--accent); }
+/* Spec 131: the Agents panel's cards. Colors come from the theme's roles; each status pill has an icon too. */
+.agent-card { border: 1px solid var(--line); border-left: 3px solid var(--dim); border-radius: 8px; background: var(--card);
+  padding: 8px 10px; margin: 8px 0; overflow-wrap: anywhere; }
+.agent-card.running { border-left-color: var(--accent); }
+.agent-card.waiting { border-left-color: var(--warn); }
+.agent-card.done { border-left-color: var(--add); }
+.agent-card.failed { border-left-color: var(--del); }
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-name { font-weight: 600; color: var(--fg); }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px;
+  font-size: 11.5px; line-height: 18px; white-space: nowrap; color: var(--dim); }
+.pill.running { color: var(--accent); }
+.pill.waiting { color: var(--warn); }
+.pill.done { color: var(--add); }
+.pill.failed { color: var(--del); }
+.pill-icon { font-size: 10px; }
+.card-meta { color: var(--dim); font-size: 12px; margin-top: 2px; }
+.card-time { font-variant-numeric: tabular-nums; }
+.card-task { margin-top: 6px; color: var(--fg); }
+.card-task.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+aside button.link { background: none; border: 0; padding: 0; color: var(--accent); font-size: 12px; }
+aside button.link:hover { text-decoration: underline; }
+.card-line { color: var(--dim); font-size: 12px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-now { color: var(--fg); }
+.card-reply::before { content: "↳ "; }
+.card-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.card-buttons button { background: var(--bg); }

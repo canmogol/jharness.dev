@@ -24,7 +24,13 @@ Both take a native binary and write what they saw under `target/`.
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and exits 1 if any check fails.
+Then (spec 131) it starts a live session in tmux, on a tmux server of its own, whose main agent starts a subagent that replies at once and a background one that waits on a question; it opens `/view`'s control link and checks the menu's Agents panel:
+
+| Check | Fails on |
+| --- | --- |
+| Agent cards (spec 131) | Not two cards; the waiting `sub-2` not first; a pill without its icon (`? waiting`, `✓ done`) or both pills one color; a second row other than `0 steps · 0s` on the finished card (a replayed reply without code is no step); the long task not clamped to two lines with **more**, or **more** not showing it whole; no reply preview (`Found three notes in note.txt`) on the finished card or a current step on it; no `Asks: write c.txt …` on the waiting card; buttons other than Show and Stop (waiting) or Show (finished); the waiting card's clock not moving; a console error or CSP violation (Playwright browsers only) |
+
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards need tmux.
 
 ### Setup
 
@@ -105,7 +111,9 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
 | 2026-12-09 | 0.1.0-SNAPSHOT (spec 121) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, themes included: the page follows a user theme and the menu picks Dracula | 80x24, 120x40 and 50x16 pass; `/theme` by hand in tmux: 24-bit with `COLORTERM=truecolor`, xterm-256 without, none with `NO_COLOR`; the prompt takes typing after a switch |
 | 2026-12-09 | 0.1.0-SNAPSHOT (spec 127) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, highlighting included: the `java` block's keyword in the user theme's `step` color, then Dracula's pink | 80x24, 120x40 and 50x16 pass; a reply with `js`, `python` and `rust` blocks by hand in tmux with Night Owl: tokens in 24-bit with `COLORTERM=truecolor`, an ESC in a string shown as `\e`, the `rust` block in the code color, nothing with `NO_COLOR` |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 129) | Linux x86-64 | Not run: the viewer didn't change | 80x24, 120x40 and 50x16 pass; by hand in tmux with a temporary home: Up and Ctrl-R in project B don't find project A's prompt, Up in A brings it back; each history is 0600 in its own 0700 `projects/<folder>/`, and no `~/.jharness/history` is made |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 130) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the menu width included: mouse drags within 160 px and half the window, the reload, the keys, a 1000 px window and the double-click. A third reload per browser hit the server's 8-viewer limit (a finished session doesn't notice closed streams), so the width check shares the details check's reload | Not run: no TUI change |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 131) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the agent cards included: a waiting card first with `? waiting`, its question and Stop, a finished card with `✓ done`, a clamped task with more/less and its reply preview; the menu looked at in Dracula and Solarized Light | Not run: no TUI layout change |
 
 Notes:
 
