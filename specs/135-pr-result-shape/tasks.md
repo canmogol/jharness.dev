@@ -16,7 +16,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Check
 - [x] T005 `mvn -o verify -DskipNative` (AC-01, AC-02, AC-03, AC-04, AC-05)
-- [ ] T006 CI green
+- [x] T006 CI green
 
 ## Traceability
 

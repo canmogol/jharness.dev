@@ -38,7 +38,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 
 - [x] Unit tests pass (`GitHubPullsTest`, `ApiReferenceTest`, `ApiTest`)
 - [x] `mvn -o verify -DskipNative`
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
