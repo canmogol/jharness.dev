@@ -38,9 +38,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 
 ## Checks
 
-- [ ] `mvn -o verify`
-- [ ] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux, the jump button looked at in Dracula and Solarized Light
-- [ ] `tui-tmux-check.py` on Linux
+- [x] `mvn -o verify`
+- [x] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux, the jump button looked at in Dracula and Solarized Light
+- [x] `tui-tmux-check.py` on Linux
 - [ ] CI green
 
 ## Risks
@@ -49,5 +49,6 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 | --- | --- |
 | A pin mistaken for the reader scrolling up, so the page stops following (the old `atBottom` bug) | Only a move up stops it; growth and the page's own scrolls never move it up |
 | A pin fights a slow wheel or a smooth key scroll | The wheel and keys stop following before their scroll starts |
+| A pin's scroll event, sent late, arrives at the bottom after the reader's wheel or key and resumes following (seen once in WebKit) | Scroll events still at the spot where the reader acted are ignored until the page moves |
 | End during a fast stream lands short of the new bottom | End resumes following itself |
 | Replay is shared by agents, so a cancel ends whichever paced reply runs | Only paced recordings wait; tests and checks use them for one agent |

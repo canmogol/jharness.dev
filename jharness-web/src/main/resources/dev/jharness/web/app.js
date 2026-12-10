@@ -208,28 +208,32 @@ function jharnessFollowing(following, y, lastY, gap) {
   const jump = document.getElementById("jump");
   let following = true;
   let lastY = window.scrollY;
-  let scrolledThisFrame = false;
+  let scrolledAt = null; // the frame (its timeline time) that scrolled last
   let retry = false;
   const gap = () => pageEl.scrollHeight - window.innerHeight - window.scrollY;
   function showJump(on) { if (jump.classList.contains("hidden") === on) jump.classList.toggle("hidden", !on); }
   function pin() {
     if (!following || gap() <= 0) return;
-    if (scrolledThisFrame) {
+    const frame = document.timeline ? document.timeline.currentTime : null;
+    if (frame !== null && frame === scrolledAt) {
       // This frame has scrolled once already: the next one catches up.
       if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }
       return;
     }
-    scrolledThisFrame = true;
-    requestAnimationFrame(() => { scrolledThisFrame = false; });
+    scrolledAt = frame;
     window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });
   }
   // New content out of view: the jump button offers it (while following, the ResizeObserver shows it).
   function arrived() {
     if (!following) showJump(true);
   }
-  function unfollow() { following = false; }
-  function follow() { following = true; showJump(false); pin(); }
+  // After the reader's wheel or key, scroll events still at that spot (a pin's, sent late) don't resume following.
+  let heldAt = null;
+  function unfollow() { following = false; heldAt = window.scrollY; }
+  function follow() { following = true; heldAt = null; showJump(false); pin(); }
   window.addEventListener("scroll", () => {
+    if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }
+    heldAt = null;
     following = jharnessFollowing(following, window.scrollY, lastY, gap());
     lastY = window.scrollY;
     if (following) showJump(false);

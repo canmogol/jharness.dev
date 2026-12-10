@@ -97,7 +97,7 @@ class ViewerFollowTest {
         assertTrue(app.contains("window.addEventListener(\"resize\", pin);"), "a window resize");
         assertTrue(app.contains("window.scrollTo({ top: pageEl.scrollHeight, behavior: \"auto\" });"), "instant, not smooth");
         assertEquals(1, count(app, "scrollTo("), "one place scrolls the page");
-        assertTrue(app.contains("requestAnimationFrame(() => { scrolledThisFrame = false; });"), "at most one scroll a frame");
+        assertTrue(app.contains("if (frame !== null && frame === scrolledAt) {"), "at most one scroll a frame");
         assertTrue(app.contains("if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }"),
                 "a second change in the same frame is caught up in the next");
         assertTrue(app.contains("if (!following || gap() <= 0) return;"));
@@ -115,6 +115,9 @@ class ViewerFollowTest {
         assertTrue(app.contains("else if (e.key === \"End\") follow();"));
         assertTrue(app.contains("/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)"), "keys in the message box or a list are the field's");
         assertTrue(app.contains("if (e.defaultPrevented"), "keys the menu's edge took are its own");
+        assertTrue(app.contains("function unfollow() { following = false; heldAt = window.scrollY; }"));
+        assertTrue(app.contains("if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }"),
+                "a late scroll event from a pin, still at the bottom, doesn't undo the reader's wheel or key");
     }
 
     /** AC-04, AC-06, AC-07: the jump button: a real button, hidden until needed, styled from the theme, CSP kept. */
@@ -124,7 +127,7 @@ class ViewerFollowTest {
         assertTrue(html.contains("<button id=\"jumpBtn\" type=\"button\""), "a button: Tab reaches it, Enter and Space press it");
         assertTrue(html.contains("Jump to latest"));
         assertTrue(app.contains("document.getElementById(\"jumpBtn\").addEventListener(\"click\", follow);"));
-        assertTrue(app.contains("function follow() { following = true; showJump(false); pin(); }"));
+        assertTrue(app.contains("function follow() { following = true; heldAt = null; showJump(false); pin(); }"));
         assertTrue(app.contains("if (!following) showJump(true);"), "shown only when content arrives out of view");
         assertTrue(app.contains("document.documentElement.style.setProperty(\"--footer\", footer.offsetHeight + \"px\")"));
         assertTrue(css.contains(".jump.hidden { display: none; }"));

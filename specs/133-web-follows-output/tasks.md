@@ -16,10 +16,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T005 `jharnessFollowing`, the ResizeObserver pin, the reader's intent and `arrived()` in `app.js`; `#jump` in `index.html`; its styles in `app.css` (AC-01 to AC-07)
 
 ## Group 4 — Docs
-- [ ] T006 User guide, release test, manual checks, D-168, Q179, roadmap (AC-09)
+- [x] T006 User guide, release test, manual checks, D-168, Q179, roadmap (AC-09)
 
 ## Group 5 — Check
-- [ ] T007 `mvn -o verify`; `viewer-check.mjs` in Chromium, Firefox and WebKit; `tui-tmux-check.py` (AC-09)
+- [x] T007 `mvn -o verify`; `viewer-check.mjs` in Chromium, Firefox and WebKit; `tui-tmux-check.py` (AC-09)
 - [ ] T008 CI green
 
 ## Traceability

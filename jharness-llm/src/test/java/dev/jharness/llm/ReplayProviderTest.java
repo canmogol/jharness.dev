@@ -57,7 +57,7 @@ class ReplayProviderTest {
         // A cancel ends the wait (the second reply's is capped at a second, and never runs out here).
         Thread canceller = new Thread(() -> {
             try {
-                Thread.sleep(100);
+                Thread.sleep(100); // real time: the cancel must land while the paced reply waits
             } catch (InterruptedException e) {
                 return;
             }

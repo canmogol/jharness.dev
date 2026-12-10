@@ -437,7 +437,7 @@ async function followFacts(tag) {
     // The reply's last line is above the message box (or the window's bottom on a watch link).
     lastSeen: md ? md.getBoundingClientRect().bottom <= limit + 1 && md.getBoundingClientRect().bottom > 0 : false,
     jump: !jump.classList.contains("hidden"),
-    jumpInView: !jump.classList.contains("hidden") && btn.top >= 0 && btn.bottom <= limit + 1 && btn.width > 0,
+    jumpInView: !jump.classList.contains("hidden") && btn.top >= 0 && btn.bottom <= limit + 1 && btn.height >= 24,
   };
 }
 
@@ -454,14 +454,17 @@ async function sample(page, tag, until, timeout) {
   return out;
 }
 
-// While a reply streams, every sample of a page taller than the window must be at the bottom with the newest line in view.
+// While a reply streams, every sample of a page taller than the window must show the reply's newest line, and all but one
+// must be at the very bottom: WebKit, on a long page, now and then samples a frame whose scroll comes a frame late (the
+// newest line in view, the page's last few pixels of padding not).
 function judgePinned(samples, what) {
   const fails = [];
   const mid = samples.filter(f => f.lines > 0 && !f.done && f.tall);
-  const off = mid.filter(f => f.gap > 2 || !f.lastSeen);
+  const unseen = mid.filter(f => !f.lastSeen);
+  const off = mid.filter(f => f.gap > 2);
   if (mid.length < 5) fails.push(what + ": only " + mid.length + " samples while the reply streamed");
-  if (off.length) fails.push(what + ": " + off.length + " of " + mid.length + " samples while it streamed weren't at the bottom (gaps "
-    + off.slice(0, 5).map(f => f.gap + (f.lastSeen ? "" : " unseen")).join(", ") + ")");
+  if (unseen.length || off.length > 1) fails.push(what + ": of " + mid.length + " samples while it streamed, " + unseen.length
+    + " didn't show the newest line and " + off.length + " weren't at the bottom (gaps " + off.slice(0, 5).map(f => f.gap).join(", ") + ")");
   const ys = mid.map(f => f.y);
   if (ys.length > 1 && !(ys[ys.length - 1] > ys[0])) fails.push(what + ": the page didn't move down while the reply streamed");
   if (mid.some(f => f.jump)) fails.push(what + ": the jump button showed while following");

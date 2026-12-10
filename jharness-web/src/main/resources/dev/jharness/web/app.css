@@ -180,7 +180,7 @@ aside button.link:hover { text-decoration: underline; }
 .card-buttons button { background: var(--bg); }
 /* Spec 133: "Jump to latest", over the conversation's bottom edge (above the message box) while the reader is scrolled up
    and new content arrives. app.js sets --footer to the message box's height. */
-.jump { position: sticky; bottom: var(--footer, 0px); height: 0; display: flex; justify-content: center; z-index: 1; pointer-events: none; }
+.jump { position: sticky; bottom: var(--footer, 0px); height: 0; display: flex; justify-content: center; align-items: flex-start; z-index: 1; pointer-events: none; }
 .jump.hidden { display: none; }
 .jump button { pointer-events: auto; transform: translateY(calc(-100% - 12px)); display: inline-flex; align-items: center; gap: 6px;
   font: inherit; font-size: 13px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 999px;
