@@ -39,7 +39,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 ## Checks
 
 - [x] `mvn -o verify -DskipNative`
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
