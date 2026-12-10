@@ -96,7 +96,8 @@ class BackgroundProcessApiTest {
                         "done"), bus, turns))) {
             assumeTrue(s.backgroundProcesses() != null);
             s.loop().turn("go", d -> {});
-            assertTrue(s.backgroundProcesses().stream().noneMatch(p -> p.process().alive()));
+            // A stopped or failed process may still be exiting when the turn ends on a busy machine.
+            Await.until("every background process to end", () -> s.backgroundProcesses().stream().noneMatch(p -> p.process().alive()));
             log = s.logPath();
         }
         assumeTrue(!resultOf(1).contains("no OS sandbox"), resultOf(1));
