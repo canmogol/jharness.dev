@@ -8,11 +8,16 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 - **Running (AC-02, AC-03, AC-09).** `PluginRunner` keeps, per plugin: one `AgentIsolate` from `IsolateManager.create("plugin-NAME", "plugin")`, a bounded event queue, the last `state`, display and actions, counters, and one platform thread. A bus subscriber filters each event by the manifest's patterns and the fixed exclusions, cuts it to 16 KB and queues it; it never blocks the publisher (an `offer` that drops the oldest). The thread runs `onEvents` at most once per `minInterval`, in a fresh context, with the batch and the state as JSON strings, the way `HookRunner.invoke` passes a call. The isolate's own `sandbox.*` events go to a private bus (as `StatusScript`'s).
 - **Results (AC-04, AC-08, AC-15).** `PluginResult` parses and checks the returned JSON against the caps; any breach fails the run as a whole (nothing of it applies). `emit` events go through a new `EventBus.publishPlugin(origin, name, raw)`: the guest path's size check, the type must start with `plugin.NAME.`, envelope fields removed, agent `plugin-NAME`. `display` and `actions` are compared with the last ones; a change publishes `plugins.display`, coalesced to once a second.
 - **The `api` (AC-05 to AC-07, AC-09).** Each plugin gets `ApiServices` like a hook's, with the session's hooks (a hook guards plugin calls too) and MCP, without subagents and planning. Its gate is a `PluginGate` around the session's gate, as `ToolsGate` wraps it for custom agents. In order it:
-  1. refuses excluded methods and methods outside `tools`;
+  1. refuses `spawnAgent`, `messageAgent`, `stopAgent` and methods outside `tools`;
   2. refuses every call in plan mode;
   3. counts calls against `apiCallsPerRun` and `apiCallsPerMinute`;
   4. refuses state-changing calls without asking after 3 refused questions;
-  5. passes the rest on, under `Caller.as("plugin-NAME")`, with `PermissionEngine.limit("plugin-NAME", ASK)` set at load, so `auto` and `accept-edits` don't widen.
+  5. passes the rest on, under `Caller.as("plugin-NAME")`, decided in the session's mode as the agent's calls are.
+
+  `api.emit` from a plugin goes through `EventBus.publishPlugin`, so it takes only `plugin.NAME.*` types.
+- **`todos` and `proposePlan` from a plugin.** Neither steers an agent without the user:
+  - `todos` reads and sets the caller's own list (`PlanState.todos(agent, …)` keys it by the envelope agent), so a plugin has its own `plugin-NAME` list; no agent's list or prompt changes. It shows in the Todos panel under `plugin-NAME`.
+  - `proposePlan` is refused for any caller but `main` (`PlanState.proposePlan`), and it only works in plan mode, where every plugin call is refused (P-05). Even for `main`, the plan goes to the user's yes or no.
 
   Questions are held through the background subagents' path (`SubagentRunner.await`), moved to a small `HeldQuestions` class both use, so `/answer`, the waiting row and the browser's answers work unchanged. The reviewer's request state gets `plugin NAME: DESCRIPTION` as the task.
 - **Actions (AC-08).** `Session.pluginAction(name, id, by)`: a `send` action returns its text, which the TUI puts into the next prompt's buffer and the browser into its message box; a `run` action queues an `onAction` run on the plugin's thread. Both publish `plugins.action`.
@@ -25,12 +30,12 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 | Article | Answer | Pass |
 | --- | --- | --- |
 | I One binary | Plugins run in isolates inside the process; no process, server or runtime | Yes |
-| II Host owns side effects | Plugins act only through the `api`; every call goes through the hooks, the gate and the reviewer (`PluginGate` only narrows). Plugins act without a user's request, so P-04 makes their changes ask in every mode | Yes |
+| II Host owns side effects | Plugins act only through the `api`; every call goes through the hooks, the gate and the reviewer (`PluginGate` only narrows); the mode applies as for the agent, by the user's choice (P-04) | Yes |
 | III Untrusted | One isolate (`Engine`) per plugin, a fresh `Context` per run, `UNTRUSTED` policy and host access, internal isolate mode, one thread, a watchdog. A new `plugin` profile adds smaller limit values; none can be removed, and policy, isolate mode and threads stay fixed | Yes |
 | IV No shell | No process of its own; `api.tool` and `api.git` go through `ProcessRunner` as for the agent | Yes |
 | V Proxy | `api.http`, `api.fetch` and MCP over HTTP go through the egress proxy; nothing else opens a connection | Yes |
 | VI Strings | Events, state, results and calls cross as JSON strings; no host object reaches the guest | Yes |
-| VII Safe by default | Project plugins need trust and are named with their `tools`; nothing approves; questions go to the user only; plugin calls ask in every mode and are refused in plan mode; nothing reaches an agent without the user's pick and send; plugin text never becomes markup and the CSP is unchanged; secrets: events are already redacted, the `plugins` settings hold none | Yes |
+| VII Safe by default | Project plugins need trust and are named with their `tools`; nothing approves; questions go to the user only, yes or no; plugin calls follow the mode and are refused in plan mode; nothing reaches an agent without the user's pick and send; plugin text never becomes markup and the CSP is unchanged; secrets: events are already redacted, the `plugins` settings hold none | Yes |
 | VIII Events | `plugins.loaded`, `.ran`, `.failed`, `.display`, `.action`, `.toggled`, `.limited`; `api.call` and `permission.*` with `plugin-NAME`; emitted `plugin.NAME.*` events host-stamped | Yes |
 | IX Native first | No dependency; JSON and GraalJS only; the example plugin runs in the native binary in CI | Yes |
 | X Tested | `PluginSecurityTest` on the JVM and the native binary, and new attack cases (AC-18) | Yes |
@@ -55,40 +60,29 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 
 About 30 files: 7 new classes, some 15 changed, 3 web resources, the example, 2 scripts, 7 docs.
 
-## Proposed safeguards
+## Safeguards and the user's answers
 
-Not confirmed by the user. Each is written into the spec's ACs so the spec is complete; a "no" removes or changes the AC named.
+The user answered on 2026-12-10.
 
-| ID | Proposal | AC | Recommendation |
+| ID | Safeguard | AC | Answer |
 | --- | --- | --- | --- |
 | P-01 | Load only from `~/.jharness/plugins/` and, in trusted projects, `.jharness/plugins/`; the trust question names project plugins and their `tools` | AC-01 | Yes |
-| P-02 | The manifest's `tools` lists the `api` methods a plugin may call; none by default | AC-05 | Yes: least privilege, and the trust question can show it |
-| P-03 | Never for plugins: `spawnAgent`, `messageAgent`, `stopAgent` (they would reach agents without a click), `todos`, `proposePlan` (they belong to an agent), `requestMount`, `emit` (the result's `emit` replaces it), `skill` (it loads helpers into the caller), and saving or deleting agents, commands, functions and skills (they change what agents are told) | AC-05 | Yes. It narrows "the same api as the agent", so the user must confirm |
-| P-04 | A plugin's state-changing calls ask unless a saved rule allows them, in every mode; `auto` and `accept-edits` don't widen for plugins | AC-06 | Yes: in `auto` a plugin would otherwise write without anyone asking for it |
+| P-02 | The manifest's `tools` lists the `api` methods a plugin may call; none by default | AC-05 | Yes |
+| P-03 | Methods plugins never call | AC-05 | Changed: "Plugins get the full api through the gate. The only methods barred are `spawnAgent`, `messageAgent` and `stopAgent`", since messages to agents go only by a user's click |
+| P-04 | Changes ask in every mode | AC-06 | Rejected: "A plugin's calls follow the current mode exactly as the agent's do: `auto` allows, `accept-edits` allows writes, and saved rules apply" |
 | P-05 | No plugin `api` calls in plan mode, reads included | AC-06 | Yes |
 | P-06 | Limits from configuration: a `plugin` sandbox profile (isolate 128 MB, heap 64 MB, CPU 2 s a run, wall clock 60 s, watchdog as the subagent's) and `plugins` settings (`minInterval` 500 ms, 100 ms to 60 s; `apiCallsPerRun` 20, 0 to 100; `apiCallsPerMinute` 60, 0 to 600; `eventsPerMinute` 120, 0 to 600; `failuresToDisable` 3, 1 to 10). 0 means none allowed, never unlimited | AC-02, AC-09 | Yes |
-| P-07 | Plugins never get streamed chunks, events of any plugin's own calls, or `plugin.*` and `plugins.*` events (no loops between plugins); 200 events a run, 16 KB an event, a queue of 1,000 | AC-03 | Yes |
-| P-08 | A `send` action fills the input (TUI) or message box (browser); the user reads it and sends it | AC-08 | Yes: plugin text is untrusted, and the user sees exactly what goes |
-| P-09 | After 3 refused questions in a session, a plugin's state-changing calls are refused without asking until it is turned off and on | AC-07 | Yes: stops a plugin from wearing the user down with questions |
-| P-10 | `/plugins off NAME` and `on NAME` for the session; the last calls in `/plugins` and the pane | AC-11, AC-12 | Yes |
-| P-11 | A project plugin with a user plugin's name is not used | AC-01 | Yes: a repository can't stand in for the user's own plugin and its display |
-| P-12 | Plugins don't load in `-p`, with `--no-plugins`, or with `plugins.enabled: false`; `plugins.disabled` lists names never to load; only user settings set `plugins` | AC-16 | Yes: headless runs have no display and deny every question |
-| P-13 | A plugin's question offers yes and no only, no "always": a saved rule would also allow the agent's same action (rules have no caller) | AC-07 | Yes |
+| P-07 | No streamed chunks, events of plugins' own calls, or `plugin.*` and `plugins.*` events to plugins; 200 events a run, 16 KB an event, a queue of 1,000 | AC-03 | Yes |
+| P-08 | A `send` action fills the input or message box; the user sends it | AC-08 | Yes |
+| P-09 | After 3 refused questions, changes are refused without asking until turned off and on | AC-07 | Yes |
+| P-10 | `/plugins off NAME` and `on NAME`; the last calls in `/plugins` and the pane | AC-11, AC-12 | Yes |
+| P-11 | A project plugin with a user plugin's name is not used | AC-01 | Yes |
+| P-12 | No plugins in `-p`, with `--no-plugins` or `plugins.enabled: false`; `plugins.disabled`; user settings only | AC-16 | Yes |
+| P-13 | Plugin questions offer yes and no only | AC-07 | Yes |
 
-## Open questions for the user
+## D-167
 
-| Question | Recommendation |
-| --- | --- |
-| P-03: narrow "the same api as the agent" by the methods listed? | Yes |
-| P-04: plugin changes ask even in `auto`? | Yes |
-| P-08: a picked action fills the input rather than sending at once? | Fill the input |
-| P-12: no plugins in `-p` runs? | Yes; a later spec can add them if needed |
-| P-13: no "always" answer for plugin questions? | Yes |
-| The rest (P-01, P-02, P-05 to P-07, P-09 to P-11) | Accept as written |
-
-## Draft D-167
-
-Not yet in `decisions.md`; added by T019 after the user confirms the proposals.
+Added to `decisions.md` with the user's answers (T019); the text there is the one that counts.
 
 > ## D-167 — Plugins
 >
@@ -100,7 +94,7 @@ Not yet in `decisions.md`; added by T019 after the user confirms the proposals.
 > | Isolate | One per plugin, a fresh context per run, the new `plugin` sandbox profile; its own thread; runs never overlap; at most once per `plugins.minInterval` |
 > | Events in | The types its manifest names; never streamed chunks, plugins' own calls, or `plugin.*` and `plugins.*` |
 > | Events out | `plugin.NAME.*` only, host-stamped with agent `plugin-NAME`; nothing else can be forged |
-> | `api` | The methods in `tools`, never agent control, todos, plans, mounts or saving extensions; through the hooks, the gate, the rule checks and the reviewer; changes ask in every mode; nothing in plan mode; questions held as a background subagent's, yes or no only, never answered by a plugin |
+> | `api` | The methods in `tools`, never `spawnAgent`, `messageAgent` or `stopAgent`; `emit` only `plugin.NAME.*`; through the hooks, the gate, the rule checks and the reviewer, in the session's mode; nothing in plan mode; questions held as a background subagent's, yes or no only, never answered by a plugin |
 > | Agents | Nothing reaches an agent unless the user picks a `send` action and sends the text it put in the input |
 > | TUI | Up to `ui.pluginRows` (3) rows under the input, `NAME · line`; no keys; `/plugins` lists, picks, turns off and on |
 > | Browser | A pane on the right, a section per plugin, from events only; buttons on the control link; resized with `resizable(pane, "left", "jharness.pluginsWidth", …)`; `textContent` only, CSP unchanged |
@@ -132,7 +126,8 @@ Q178 row (also added by T019): "How should users add tools that watch the sessio
 | A plugin's rows hide the conversation on a small window | At most 3 rows; 1 under 16 rows, none under 10; `ui.pluginRows: 0` |
 | A slow plugin delays the agent | Its own thread; the bus subscriber only queues; a full queue drops the oldest |
 | A plugin steers the agent through a `send` text | The user sees the text in the input and sends it; the plugin is named in `plugins.action` |
-| A malicious project plugin | Trust, named with its `tools`; changes ask in every mode; P-11 |
+| A malicious project plugin | Trust, named with its `tools`; only the methods in `tools`; P-11 |
+| A plugin writes in `auto` mode without anyone asking for it | The user chose the mode to apply as for the agent (P-04); `tools` limits what it can call, and `/plugins off` stops it |
 | Two plugins feed each other | They never get `plugin.*` events or events of plugins' calls (P-07) |
 | A hook blocks every plugin call | Intended: hooks guard plugins as they guard agents; `hook.ran` names it |
 | Spec 130's helper assumed one pane | It takes an edge and a key; the plugins pane is its second user (D-164) |

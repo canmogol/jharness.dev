@@ -177,6 +177,7 @@ Last updated: 2026-12-10
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
+| D-167 | Plugins: `~/.jharness/plugins/NAME/` or a trusted project's, `plugin.json` and `plugin.js`; they follow named events, keep a display (TUI rows, a resizable right pane in the browser), emit `plugin.NAME.*` events and offer actions; the full `api` through the gate in the session's mode except `spawnAgent`, `messageAgent` and `stopAgent`; nothing in plan mode; questions yes or no; nothing reaches an agent without the user's pick and send | Accepted |
 
 ---
 
@@ -2960,6 +2961,32 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
 
+## D-167 — Plugins
+
+**Decision.** Spec 128. A plugin is `~/.jharness/plugins/NAME/` or a trusted project's `.jharness/plugins/NAME/` with `plugin.json` (`description`, `events`, `tools`) and `plugin.js`. It follows the session's events, keeps a display, emits its own events, offers actions, and calls the `api` through the gate.
+
+| Piece | Choice |
+| --- | --- |
+| Code | `init(ctx)`, `onEvents(events, state)`, `onAction(id, state)`; each returns `{state, display, emit, actions}` |
+| Isolate | One per plugin, a fresh context per run, the `plugin` sandbox profile (128 MB isolate, 64 MB heap, 2 s CPU, 60 s wall clock); its own thread; runs never overlap; at most once per `plugins.minInterval` (500 ms) |
+| Events in | The types its manifest names; never streamed chunks, plugins' own calls, or `plugin.*` and `plugins.*`; 200 a run, 16 KB each, a queue of 1,000 |
+| Events out | `plugin.NAME.*` only (the result's `emit` and `api.emit`), host-stamped with agent `plugin-NAME`; agent, permission and process events can't be forged |
+| `api` | Only the methods in `tools`; never `spawnAgent`, `messageAgent` or `stopAgent`; through the hooks, the gate, the rule checks and the reviewer, in the session's mode as the agent's calls; every call refused in plan mode; questions held as a background subagent's (D-072), yes or no only, never answered by a plugin; after 3 refused questions its changes are refused without asking |
+| Agents | Nothing reaches an agent unless the user picks a `send` action, which fills the input, and sends it |
+| TUI | Up to `ui.pluginRows` (3) rows under the input, `NAME · line`; no keys; `/plugins` lists, picks, turns off and on |
+| Browser | A pane on the right, a section per plugin, built from events; buttons on the control link; resized with `resizable(pane, "left", "jharness.pluginsWidth", …)` (D-164); `textContent` only, CSP unchanged |
+| Limits | `plugins.apiCallsPerRun` (20), `apiCallsPerMinute` (60), `eventsPerMinute` (120), `failuresToDisable` (3); bounded, 0 means none |
+| Where not | `-p`, `--no-plugins`, `plugins.enabled: false`, `plugins.disabled`; only the user's settings set `plugins`; a project plugin can't take a user plugin's name |
+
+- **`todos` and `proposePlan`.** A plugin's `todos` is its own list (`plugin-NAME`), not an agent's. `proposePlan` works only for the main agent and only in plan mode, where plugin calls are refused.
+- **Events.** `plugins.loaded`, `plugins.ran`, `plugins.failed`, `plugins.display`, `plugins.action`, `plugins.toggled`, `plugins.limited`.
+
+**Why.** The user wanted small tools that watch the session, show what they find beside the conversation and suggest next steps, with the full `api` through the gate (2026-12-09). Hooks and the status line already run guest code on events in isolates; plugins add a display, actions and their own events on the same rules. Messages to agents go only through the user's click, so the three agent-control methods are barred.
+
+**Rejected.** Plugin HTML or scripts in the browser (the CSP and every theme rule would have to bend). No `api` or a read-only `api` (the user chose the full `api`). Barring more methods, such as saving extensions (the user: "Plugins get the full api through the gate"). Plugin changes asking in every mode (the user: "A plugin's calls follow the current mode exactly as the agent's do"). Actions that send on a click (plugin text is untrusted; the user reads it in the input first). "Always" answers to a plugin's questions (a saved rule would also allow the agent). A context kept between runs (Article III; the host keeps `state`). Timers.
+
+**Source.** User, 2026-12-09 and 2026-12-10 (full `api` through the gate; messages only by a user's click; structured display; TUI rows and a resizable right pane; answers to P-01 to P-13). Specifying 128-plugins. Follows D-017, D-072, D-073, D-080, D-164.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3143,6 +3170,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 | Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
+| Q178 | How should users add tools that watch the session, show what they find and suggest next steps? | Plugins: a manifest and JS per folder, run on named events in their own isolates; TUI rows and a browser pane from structured data; `plugin.NAME.*` events; the full `api` through the gate except agent control; messages to agents only through the user's pick and send | Hooks only block and the status line shows one line; nothing could keep a display, offer actions or emit its own events | D-167 |
 
 ---
 
