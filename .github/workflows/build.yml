@@ -391,7 +391,9 @@ jobs:
           # Action reviewer (spec 038): a fake System One server doubts a write, so auto mode still refuses it.
           python3 -I jharness-agent/src/test/resources/fake_systemone_server.py "$tmp/so.port" 0.05 &
           so=$!
-          for _ in $(seq 50); do [ -s "$tmp/so.port" ] && break; sleep 0.1; done
+          # A runner's first python3 start can take seconds; wait up to 30 s and say so if it never listens.
+          for _ in $(seq 300); do [ -s "$tmp/so.port" ] && break; sleep 0.1; done
+          if [ ! -s "$tmp/so.port" ]; then echo "::error::the fake System One server didn't start"; exit 1; fi
           mkdir -p "$tmp/home-rev/.jharness"
           printf '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": true, "url": "http://127.0.0.1:%s/v1/systemone"}}' "$(cat "$tmp/so.port")" > "$tmp/home-rev/.jharness/settings.json"
           printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"reviewed.txt\", \"x\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Tried."}' > "$tmp/rev.jsonl"
