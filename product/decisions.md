@@ -177,6 +177,7 @@ Last updated: 2026-12-10
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
+| D-171 | `api.git({op: "switch", branch, update: true})` fast-forwards the local branch to its upstream as last fetched (no fetch inside), then switches; `.jharness/` is checked against that end state before any ref moves; fast-forward only, never forced. A plain switch git would make from a remote branch is checked against it. Follows D-148 | Accepted |
 
 ---
 
@@ -2960,6 +2961,38 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
 
+## D-171 — Switch with update
+
+**Decision.** Spec 136. `api.git({op: "switch", branch, update: true})` fast-forwards the existing local branch to its upstream, then switches.
+
+| Case | Result |
+| --- | --- |
+| Branch behind its remote upstream | `update-ref refs/heads/B NEW OLD`, then `git switch B`; the result starts `Fast-forwarded B from OLD to NEW (N commits, origin/B).` |
+| Already at the upstream | A plain switch |
+| The current branch | `merge --ff-only` to the upstream |
+| No local branch | Nothing to move: a plain switch, which git makes from the remote branch |
+| Local commits the upstream doesn't have (ahead or diverged) | Refused; nothing moves |
+| No upstream, an upstream that is a local branch, or one not fetched | Refused, before asking |
+| `update` with `create` | Refused |
+| Checked out in another worktree | Refused; nothing moves |
+| `.jharness/` at the upstream's commit differs from HEAD's | Refused as D-148's switch is; nothing moves |
+| git refuses the switch (local changes) | The branch moves back with `update-ref OLD NEW` |
+
+- **No fetch inside.** The upstream is the remote-tracking ref as the last `fetch` left it. The question can name the exact move (`git switch master (fast-forward to origin/master: 6 commits)`) before anything runs, the op needs no proxy or token, and it works offline. The agent runs `fetch` first, which is a read.
+- **Asks.** A git write, as `switch` is (D-148): it asks in `ask` and `accept-edits` unless a rule allows it, plan mode denies it, and `auto` runs it.
+- **Never forced.** Only a fast-forward: an ancestor check (`rev-list --count UPSTREAM..B` is 0) and `update-ref` with the old value, so a concurrent change fails it. No `-f`, `-B`, `--force` or `+` refspec is reachable; branch names are checked as before.
+- **Undo.** `/undo` doesn't move the branch back. Its note says the turn ran `git switch with update`, and the result names the old commit.
+- **Hint.** A plain `switch` refused for `.jharness/`, to a branch that is only behind an upstream whose `.jharness/` matches HEAD's, says so and suggests `update: true`.
+- **Plain switch fix.** With no local branch, `git switch B` makes one from `origin/B`. The `.jharness/` check looked only for a local `B`, found none and let the switch through. It now checks each remote branch git could use. A security fix to D-148's rule, with a regression test.
+
+**The `.jharness/` rule.** D-148 refuses a `switch` that would change `.jharness/`, because the agent can't change project configuration (D-041). That rule is about the end state of the working tree. A stale local branch on the way to an up-to-date one is not a change the user asked for or would see; the check now runs against the commit the switch ends on, before any ref moves, so the rule holds unchanged.
+
+**Why.** The user's report, 2026-12-10: after "I merged the PR", the agent fetched and switched to master; local master was 6 commits behind `origin/master`, from before `.jharness/` was added, so the switch was refused, though `origin/master` had exactly the `.jharness/` in the working tree. The user had to run `git switch master && git pull --ff-only` by hand.
+
+**Rejected.** Fetching inside `switch` (network before the question, or a question that can't say where the branch goes; the proxy, token and offline paths for a local op). Switching, then pulling (the stale stop is what the rule refuses). Moving a diverged branch, or `git branch -f` (loses commits). Erroring on a missing local branch (git's own switch already starts it at the upstream). Letting `/undo` move the branch back (undo covers files; git history stays the user's, as for `commit`).
+
+**Source.** User report, 2026-12-10. Specifying 136-switch-update. Follows D-148; D-055 for git's hardening.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3143,6 +3176,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 | Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
+| Q182 | Can the agent switch to a branch that is behind its upstream when the old commit lacks `.jharness/` but the upstream has the current one? | Yes: `switch` with `update: true` fast-forwards the branch to its upstream as last fetched, then switches; `.jharness/` is checked against the upstream's commit before any ref moves; fast-forward only, never forced; no fetch inside | After "I merged the PR", the switch to a stale master was refused and the user had to run `git switch master && git pull --ff-only` | D-171 |
 
 ---
 
