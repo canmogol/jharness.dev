@@ -197,7 +197,12 @@ final class SubagentRunner implements Subagents {
             return "";
         }
         String one = s.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").replaceAll("\\s+", " ").strip();
-        return one.length() <= max ? one : one.substring(0, max) + "…";
+        if (one.length() <= max) {
+            return one;
+        }
+        // Never half of a surrogate pair (an emoji, say).
+        int end = Character.isHighSurrogate(one.charAt(max - 1)) ? max - 1 : max;
+        return one.substring(0, end) + "…";
     }
 
     /** Spec 131: a reply's first line with text, without a heading's {@code #}s, for the card's preview. */

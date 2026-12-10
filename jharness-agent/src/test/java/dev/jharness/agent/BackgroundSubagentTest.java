@@ -440,6 +440,8 @@ class BackgroundSubagentTest {
         String long1 = SubagentRunner.cardLine("y".repeat(500), 200);
         assertEquals(201, long1.length());
         assertTrue(long1.endsWith("…"));
+        // An emoji across the cut goes whole.
+        assertEquals("y".repeat(199) + "…", SubagentRunner.cardLine("y".repeat(199) + "😀 tail", 200));
         assertEquals("First", SubagentRunner.firstLine("\n\n  # First\nsecond"));
         assertEquals("After the fence", SubagentRunner.firstLine("```\nAfter the fence\n```"));
         assertEquals("", SubagentRunner.firstLine(" \n\t\n"));
