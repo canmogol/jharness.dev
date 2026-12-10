@@ -159,7 +159,9 @@ var JHarnessMarkdown = (function () {
         i++; // the closing fence, or the end of a reply still streaming
         const pre = el("pre", "code");
         if (m[2]) pre.dataset.lang = m[2];
-        pre.appendChild(el("code", null, body.join("\n")));
+        const code = pre.appendChild(el("code", null, body.join("\n")));
+        // Spec 127: a known language's tokens in the theme's colors (highlight.js, loaded before this file).
+        if (m[2] && typeof JHarnessHighlight !== "undefined") JHarnessHighlight.render(code, code.textContent, m[2]);
         parent.appendChild(pre);
       } else if (!line.trim()) {
         flush();

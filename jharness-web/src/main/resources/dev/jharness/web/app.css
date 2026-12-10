@@ -1,6 +1,8 @@
-:root { --bg: #fdfdfc; --fg: #1d1d1b; --dim: #6b6b66; --line: #e4e3df; --card: #f4f3f0; --add: #1f7a3a; --del: #b3261e; --accent: #2f5fb3; --warn: #9a5b00; }
+:root { --bg: #fdfdfc; --fg: #1d1d1b; --dim: #6b6b66; --line: #e4e3df; --card: #f4f3f0; --add: #1f7a3a; --del: #b3261e; --accent: #2f5fb3; --warn: #9a5b00;
+  --tok-keyword: #cf222e; --tok-string: #0a3069; --tok-number: #0550ae; --tok-comment: #6e7781; --tok-function: #8250df; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #161615; --fg: #e8e7e3; --dim: #9a9993; --line: #2c2c2a; --card: #1f1f1d; --add: #6fcf8a; --del: #f28b82; --accent: #8ab4f8; --warn: #e0a84f; }
+  :root { --bg: #161615; --fg: #e8e7e3; --dim: #9a9993; --line: #2c2c2a; --card: #1f1f1d; --add: #6fcf8a; --del: #f28b82; --accent: #8ab4f8; --warn: #e0a84f;
+    --tok-keyword: #ff7b72; --tok-string: #a5d6ff; --tok-number: #79c0ff; --tok-comment: #8b949e; --tok-function: #d2a8ff; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -109,16 +111,32 @@ aside h2 .status:not(:empty)::before { content: "· "; }
 /* Spec 121: the themes, chosen in the menu or following the terminal's ui.theme; app.js sets body's data-theme. The
    default theme is the light and dark pair above. The values match the TUI's palettes (Theme.java; ThemeTest checks). */
 body[data-theme="dracula"] { color-scheme: dark; --bg: #282a36; --fg: #f8f8f2; --dim: #6272a4; --line: #44475a; --card: #21222c;
-  --add: #50fa7b; --del: #ff5555; --accent: #bd93f9; --warn: #ffb86c; --code: #f1fa8c; }
+  --add: #50fa7b; --del: #ff5555; --accent: #bd93f9; --warn: #ffb86c; --code: #f1fa8c;
+  --tok-keyword: #ff79c6; --tok-string: #f1fa8c; --tok-number: #ffb86c; --tok-comment: #6272a4; --tok-function: #50fa7b; }
 body[data-theme="night-owl"] { color-scheme: dark; --bg: #011627; --fg: #d6deeb; --dim: #637777; --line: #122d42; --card: #0b2942;
-  --add: #c5e478; --del: #ef5350; --accent: #82aaff; --warn: #ffcb8b; --code: #ecc48d; }
+  --add: #c5e478; --del: #ef5350; --accent: #82aaff; --warn: #ffcb8b; --code: #ecc48d;
+  --tok-keyword: #c792ea; --tok-string: #ecc48d; --tok-number: #f78c6c; --tok-comment: #637777; --tok-function: #82aaff; }
 body[data-theme="catppuccin-mocha"] { color-scheme: dark; --bg: #1e1e2e; --fg: #cdd6f4; --dim: #9399b2; --line: #313244; --card: #181825;
-  --add: #a6e3a1; --del: #f38ba8; --accent: #89b4fa; --warn: #fab387; --code: #f9e2af; }
+  --add: #a6e3a1; --del: #f38ba8; --accent: #89b4fa; --warn: #fab387; --code: #f9e2af;
+  --tok-keyword: #cba6f7; --tok-string: #a6e3a1; --tok-number: #fab387; --tok-comment: #9399b2; --tok-function: #89b4fa; }
 body[data-theme="catppuccin-latte"] { color-scheme: light; --bg: #eff1f5; --fg: #4c4f69; --dim: #7c7f93; --line: #ccd0da; --card: #e6e9ef;
-  --add: #40a02b; --del: #d20f39; --accent: #1e66f5; --warn: #fe640b; --code: #8839ef; }
+  --add: #40a02b; --del: #d20f39; --accent: #1e66f5; --warn: #fe640b; --code: #8839ef;
+  --tok-keyword: #8839ef; --tok-string: #3d9829; --tok-number: #e2590a; --tok-comment: #7c7f93; --tok-function: #1e66f5; }
 body[data-theme="ayu-light"] { color-scheme: light; --bg: #fcfcfc; --fg: #5c6166; --dim: #8a9199; --line: #eaecee; --card: #ebeef0;
-  --add: #6cbf43; --del: #e65050; --accent: #22a4e6; --warn: #f29718; --code: #fa8532; }
+  --add: #6cbf43; --del: #e65050; --accent: #22a4e6; --warn: #f29718; --code: #fa8532;
+  --tok-keyword: #d06e2a; --tok-string: #6f9500; --tok-number: #9e76c6; --tok-comment: #87888a; --tok-function: #b57e00; }
 body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #586e75; --dim: #93a1a1; --line: #eee8d5; --card: #eee8d5;
-  --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900; }
+  --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900;
+  --tok-keyword: #7a8d00; --tok-string: #27948c; --tok-number: #d33682; --tok-comment: #7b8787; --tok-function: #268bd2; }
 .md code { color: var(--code, inherit); }
 .md pre code { color: inherit; }
+
+/* Spec 127: highlighted code (highlight.js) in the theme's syntax colors; diff blocks in its diff colors. */
+.tok-keyword { color: var(--tok-keyword); }
+.tok-string { color: var(--tok-string); }
+.tok-number { color: var(--tok-number); }
+.tok-comment { color: var(--tok-comment); }
+.tok-function { color: var(--tok-function); }
+.tok-added { color: var(--add); }
+.tok-removed { color: var(--del); }
+.tok-hunk { color: var(--accent); }
