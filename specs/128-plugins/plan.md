@@ -82,32 +82,7 @@ The user answered on 2026-12-10.
 
 ## D-167
 
-Added to `decisions.md` with the user's answers (T019); the text there is the one that counts.
-
-> ## D-167 — Plugins
->
-> **Decision.** Spec 128. A plugin is `~/.jharness/plugins/NAME/` or a trusted project's `.jharness/plugins/NAME/` with `plugin.json` (`description`, `events`, `tools`) and `plugin.js`. It follows the session's events, keeps a display, emits its own events, offers actions, and calls the `api` through the gate.
->
-> | Piece | Choice |
-> | --- | --- |
-> | Code | `init(ctx)`, `onEvents(events, state)`, `onAction(id, state)`; each returns `{state, display, emit, actions}` |
-> | Isolate | One per plugin, a fresh context per run, the new `plugin` sandbox profile; its own thread; runs never overlap; at most once per `plugins.minInterval` |
-> | Events in | The types its manifest names; never streamed chunks, plugins' own calls, or `plugin.*` and `plugins.*` |
-> | Events out | `plugin.NAME.*` only, host-stamped with agent `plugin-NAME`; nothing else can be forged |
-> | `api` | The methods in `tools`, never `spawnAgent`, `messageAgent` or `stopAgent`; `emit` only `plugin.NAME.*`; through the hooks, the gate, the rule checks and the reviewer, in the session's mode; nothing in plan mode; questions held as a background subagent's, yes or no only, never answered by a plugin |
-> | Agents | Nothing reaches an agent unless the user picks a `send` action and sends the text it put in the input |
-> | TUI | Up to `ui.pluginRows` (3) rows under the input, `NAME · line`; no keys; `/plugins` lists, picks, turns off and on |
-> | Browser | A pane on the right, a section per plugin, from events only; buttons on the control link; resized with `resizable(pane, "left", "jharness.pluginsWidth", …)`; `textContent` only, CSP unchanged |
-> | Limits | `plugins.apiCallsPerRun`, `apiCallsPerMinute`, `eventsPerMinute`, `failuresToDisable`; off for the session after 3 failures in a row or after 3 refused questions for changes |
-> | Where not | `-p`, `--no-plugins`, `plugins.enabled: false`, `plugins.disabled` |
->
-> **Why.** The user wanted small tools that watch the session, show what they find beside the conversation and suggest next steps, with the full `api` (2026-12-09). Hooks and the status line already run guest code on events in isolates; plugins add a display, actions and their own events on the same rules. Plugins act without a request from the user, so their changes always ask, and only the user's click and send reach an agent.
->
-> **Rejected.** Plugin HTML or scripts in the browser (the CSP and every theme rule would have to bend). No `api` or a read-only `api` (the user chose the full `api` through the gate). Actions that message the agent on a click (plugin text is untrusted). A context kept between runs (Article III; the host keeps `state`). Timers (polling; events and actions are enough for now).
->
-> **Source.** User, 2026-12-09 and 2026-12-10 (full `api` through the gate; messages only by a user's click; structured display; TUI rows and a resizable right pane). Specifying 128-plugins. Follows D-017, D-073, D-080, D-164.
-
-Q178 row (also added by T019): "How should users add tools that watch the session, show results and suggest next steps?" · plugins as in D-167 · "Hooks block and the status line shows one line; nothing could keep a display, offer actions or emit events" · D-167.
+In `product/decisions.md` (D-167, Q178), with the user's answers.
 
 ## Checks
 

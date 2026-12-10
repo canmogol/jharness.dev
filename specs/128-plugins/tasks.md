@@ -4,10 +4,10 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-10
 
 Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
 
-Before Group 1: the user's answers to P-01 to P-13 (`plan.md`); a "no" changes the ACs named there first.
+The user answered P-01 to P-13 on 2026-12-10 (`plan.md`).
 
 ## Group 1 — Security tests first
-- [ ] T001 [P] `PluginSecurityTest`: forged types (`agent.*`, `permission.*`, `process.*`, `plugin.other.*`) refused and envelopes replaced; methods outside `tools` and the excluded ones refused; changes ask in `auto` and `accept-edits`; every call refused in plan mode; hooks and the reviewer see `plugin-NAME`; questions held, yes or no only, refused after the wait, never answered by a plugin; changes refused after 3 refused questions; nothing reaches an agent without a pick (AC-04, AC-05, AC-06, AC-07, AC-08, AC-18)
+- [ ] T001 [P] `PluginSecurityTest`: forged types (`agent.*`, `permission.*`, `process.*`, `plugin.other.*`) refused and envelopes replaced; methods outside `tools` and `spawnAgent`, `messageAgent`, `stopAgent` refused; `api.emit` only `plugin.NAME.*`; the mode applies as for the agent; every call refused in plan mode; hooks and the reviewer see `plugin-NAME`; questions held, yes or no only, refused after the wait, never answered by a plugin; changes refused after 3 refused questions; nothing reaches an agent without a pick (AC-04, AC-05, AC-06, AC-07, AC-08, AC-18)
 - [ ] T002 [P] `PluginRunnerTest`: event filter and exclusions, the 16 KB and 200-event caps, the queue's drop and `plugins.dropped`, `minInterval`, no overlap, state kept and cleared, result caps, failures keep the last state, off after `failuresToDisable`, a loop ended by the CPU limit and the watchdog, the call and event limits and `plugins.limited` (AC-02, AC-03, AC-09, AC-15)
 - [ ] T003 [P] `PluginLibraryTest`: both folders, trust, names, sizes, links, others-writable files, bad manifests, missing functions, the cap of 10, a project plugin with a user plugin's name, `plugins.enabled` and `plugins.disabled` (AC-01, AC-16)
 - [ ] T004 [P] `SecuritySuite` attack cases in `jharness-testkit`: a malicious project plugin before and after trust; a plugin that tries to message the agent and to forge a permission event; run on the JVM and the native binary (AC-18)
@@ -33,7 +33,7 @@ Before Group 1: the user's answers to P-01 to P-13 (`plan.md`); a "no" changes t
 - [ ] T016 [P] `docs/extensions.md`: a Plugins section, the table row, the rules list, the example quoted (AC-17, AC-19)
 - [ ] T017 [P] User guide (`/plugins`, the pane, `plugins` and `ui.pluginRows` in the settings reference), README, `product/tech-stack.md` (the `plugin` column) (AC-19)
 - [ ] T018 [P] Roadmap row: "Plugins: folders with a manifest and JS that follow the session's events, show rows in the TUI and a resizable pane in the browser view, offer actions the user picks, and call the `api` through the gate (D-167, spec 128)" (AC-19)
-- [ ] T019 D-167 in `product/decisions.md` from the plan's draft, with the user's answers: index row, `## D-167` section, Q178 row, `Last updated` (AC-19)
+- [x] T019 D-167 in `product/decisions.md` with the user's answers: index row, `## D-167` section, Q178 row, `Last updated` (AC-19)
 
 ## Group 6 — Manual checks
 - [ ] T020 `scripts/viewer-check.mjs`: a live session with the example plugin; the pane opens and closes, drags and takes keys on its left edge, keeps its width; a section's rows, pill and calls; a `send` action fills the message box and sends nothing; screenshots in a dark and a light theme (AC-12, AC-13, AC-14, AC-19)
