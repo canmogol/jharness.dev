@@ -108,6 +108,12 @@ class BufferedTerminalTest {
                 }
             });
             Await.until("the buffer to drain into the pty", Duration.ofSeconds(30), () -> read(result).contains("drained"));
+            // "drained" means the bytes are in the pty; python still copies them to the pipe this thread reads.
+            Await.until("the last line through the pty", Duration.ofSeconds(30), () -> {
+                synchronized (seen) {
+                    return seen.toString(StandardCharsets.UTF_8).contains("line 2047 ");
+                }
+            });
             String text;
             synchronized (seen) {
                 text = seen.toString(StandardCharsets.UTF_8);

@@ -84,7 +84,7 @@ class SessionViewerTest {
         // Spec 052: an empty inline icon, so the browser doesn't ask for /favicon.ico without the token (a 403).
         assertTrue(links.remove("data:,"), html);
         assertTrue(CSP_ALLOWS_DATA_IMAGES.matcher(SessionViewer.CSP).find(), SessionViewer.CSP);
-        assertEquals(3, links.size(), "app.css, markdown.js and app.js: " + html);
+        assertEquals(4, links.size(), "app.css, highlight.js, markdown.js and app.js: " + html);
         for (String link : links) {
             URI u = page.resolve(link);
             var res = get(u.getRawPath() + "?" + u.getRawQuery());
@@ -157,7 +157,7 @@ class SessionViewerTest {
 
     @Test
     void thePageNeverTurnsEventTextIntoMarkup() throws Exception {
-        for (String file : List.of("app.js", "markdown.js")) {
+        for (String file : List.of("app.js", "markdown.js", "highlight.js")) {
             String js;
             try (InputStream in = SessionViewer.class.getResourceAsStream(file)) {
                 js = new String(in.readAllBytes(), StandardCharsets.UTF_8);

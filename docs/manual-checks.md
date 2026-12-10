@@ -21,6 +21,7 @@ Both take a native binary and write what they saw under `target/`.
 | Terminal | `jharness view` didn't print `session.started`, `turn.started`, `model.completed` and `turn.completed` |
 | Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in the menu doesn't give `#282a36` (Playwright browsers only) |
 | Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with **details** off; checking it doesn't show them all, or a reload forgets it (Playwright browsers only) |
+| Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 
 It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and exits 1 if any check fails.
 
@@ -102,6 +103,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | macOS 27.2.1 arm64 | Chromium and Playwright's WebKit, with `web.hosts` set: the QR code `/view` draws in the terminal decodes (jsQR) to the pairing link; that code pairs a fresh browser, whose page has controls and no token in its address; a used code is refused; the 097 to 099 steps again. Not through a real `tailscale serve`: see the spec's plan | Not run: no TUI layout change |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
 | 2026-12-09 | 0.1.0-SNAPSHOT (spec 121) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, themes included: the page follows a user theme and the menu picks Dracula | 80x24, 120x40 and 50x16 pass; `/theme` by hand in tmux: 24-bit with `COLORTERM=truecolor`, xterm-256 without, none with `NO_COLOR`; the prompt takes typing after a switch |
+| 2026-12-09 | 0.1.0-SNAPSHOT (spec 127) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, highlighting included: the `java` block's keyword in the user theme's `step` color, then Dracula's pink | 80x24, 120x40 and 50x16 pass; a reply with `js`, `python` and `rust` blocks by hand in tmux with Night Owl: tokens in 24-bit with `COLORTERM=truecolor`, an ESC in a string shown as `\e`, the `rust` block in the code color, nothing with `NO_COLOR` |
 
 Notes:
 

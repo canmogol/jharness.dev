@@ -25,6 +25,7 @@ final class Styler {
     private static final String GREEN = "\u001b[32m";
     private static final String YELLOW = "\u001b[33m";
     private static final String BLUE = "\u001b[34m";
+    private static final String MAGENTA = "\u001b[35m";
     private static final String CYAN = "\u001b[36m";
 
     private static final Pattern FENCE = Pattern.compile("^[ \\t]{0,3}(`{3,}|~{3,}).*$");
@@ -43,8 +44,9 @@ final class Styler {
      * terminal's color; {@code after} ends a span inside a reply line and goes back to the reply text's color.
      */
     record Codes(String text, String dim, String step, String heading, String code, String added, String removed, String error,
-            String warn) {
-        static final Codes DEFAULT = new Codes("", DIM, CYAN, BOLD + BLUE, YELLOW, GREEN, RED, RED, YELLOW);
+            String warn, String keyword, String string, String number, String comment, String function) {
+        /** Spec 127: the default theme highlights code in the terminal's own sixteen colors too. */
+        static final Codes DEFAULT = new Codes("", DIM, CYAN, BOLD + BLUE, YELLOW, GREEN, RED, RED, YELLOW, MAGENTA, GREEN, CYAN, DIM, BLUE);
 
         static Codes of(Theme t, boolean truecolor) {
             if (!t.palette()) {
@@ -52,7 +54,22 @@ final class Styler {
             }
             java.util.function.Function<String, String> fg = role -> TermColors.fg(t.color(role), truecolor);
             return new Codes(fg.apply("text"), fg.apply("dim"), fg.apply("step"), BOLD + fg.apply("heading"), fg.apply("code"),
-                    fg.apply("added"), fg.apply("removed"), fg.apply("error"), fg.apply("warning"));
+                    fg.apply("added"), fg.apply("removed"), fg.apply("error"), fg.apply("warning"), fg.apply("keyword"), fg.apply("string"),
+                    fg.apply("number"), fg.apply("comment"), fg.apply("function"));
+        }
+
+        /** Spec 127: the code for a {@link Highlighter} token; diff lines take the diff colors, hunks the step color. */
+        String token(String type) {
+            return switch (type) {
+                case Highlighter.KEYWORD -> keyword;
+                case Highlighter.STRING -> string;
+                case Highlighter.NUMBER -> number;
+                case Highlighter.COMMENT -> comment;
+                case Highlighter.FUNCTION -> function;
+                case Highlighter.ADDED -> added;
+                case Highlighter.REMOVED -> removed;
+                default -> step;
+            };
         }
 
         String after() {
@@ -85,6 +102,10 @@ final class Styler {
     private int keptChars;
     private int blocks;
     private String blockLang;
+    /** Spec 127: the open block's highlighted language (null for none, or past the cap), its scanner state and next offset. */
+    private String hlLang;
+    private int hlMode;
+    private int hlAt;
     private StringBuilder block;
     private java.util.function.IntSupplier width = () -> 80;
     /** Spec 072: false for text other than the session's own replies, whose blocks {@code /copy} doesn't number. */
@@ -198,6 +219,9 @@ final class Styler {
     private synchronized void startBlock(String lang) {
         blocks++;
         blockLang = lang;
+        hlLang = Highlighter.lang(lang);
+        hlMode = Highlighter.NORMAL;
+        hlAt = 0;
         block = new StringBuilder();
     }
 
@@ -248,7 +272,11 @@ final class Styler {
                     block.append(original).append('\n');
                 }
             }
-            return color ? codes.code() + line + RESET : line;
+            if (!color) {
+                return line;
+            }
+            String shown = highlight(line, codes);
+            return shown != null ? shown : codes.code() + line + RESET;
         }
         if (!color) {
             return line;
@@ -265,6 +293,35 @@ final class Styler {
             return inline(line, c);
         }
         return c.text() + inline(line, c) + RESET;
+    }
+
+    /**
+     * Spec 127: a line of a code block in a language {@link Highlighter} knows, its tokens in the theme's syntax colors and
+     * the rest in the reply text's; null for another language or past {@link Highlighter#MAX_CHARS}. The line is already
+     * {@link TerminalSafe#text safe}, so nothing in it is an escape sequence.
+     */
+    private synchronized String highlight(String line, Codes c) {
+        if (hlLang == null) {
+            return null;
+        }
+        int end = hlAt + line.length();
+        if (end > Highlighter.MAX_CHARS) {
+            hlLang = null;
+            return null;
+        }
+        List<Highlighter.Token> tokens = new java.util.ArrayList<>();
+        hlMode = Highlighter.line(line, hlLang, hlMode, 0, tokens);
+        hlAt = end + 1;
+        if (line.isEmpty()) {
+            return line;
+        }
+        StringBuilder b = new StringBuilder(line.length() + 16 * tokens.size() + 16).append(c.text());
+        int at = 0;
+        for (Highlighter.Token t : tokens) {
+            b.append(line, at, t.start()).append(c.token(t.type())).append(line, t.start(), t.end()).append(RESET).append(c.text());
+            at = t.end();
+        }
+        return b.append(line, at, line.length()).append(RESET).toString();
     }
 
     /** Inline code and bold text; after each span the reply text's color again. */
