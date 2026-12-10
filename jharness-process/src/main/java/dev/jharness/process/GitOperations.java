@@ -129,7 +129,7 @@ public final class GitOperations {
 
     /**
      * @param offline refuse network operations at once (D-033, D-055)
-     * @param tokens host (optionally {@code host:port}) to token, from the user's {@code git.credentials} (AC-06)
+     * @param tokens key ({@code HOST}, {@code HOST/OWNER} or {@code HOST/OWNER/REPO}) to token, from the user's {@code git.credentials} (AC-06)
      */
     public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
             Map<String, String> tokens) {
@@ -731,7 +731,7 @@ public final class GitOperations {
 
     /**
      * {@code GIT_CONFIG_*} entries for a network operation (AC-05, AC-06): the proxy with its
-     * credentials, Basic proxy auth, and an {@code extraHeader} with the token for each mapped host.
+     * credentials, Basic proxy auth, and at most one {@code extraHeader}: the most specific key's token, scoped to the remote's URL (spec 134).
      */
     List<Map.Entry<String, String>> networkConfig(ChildSandbox.ProxyRoute route, String url) {
         List<Map.Entry<String, String>> c = new ArrayList<>();
