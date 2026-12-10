@@ -1,0 +1,5 @@
+{
+  "description": "Shows the branch and the files changed in this session, and offers to review them",
+  "events": ["file.changed", "turn.completed"],
+  "tools": ["git"]
+}

@@ -122,6 +122,10 @@ public final class PermissionEngine implements PermissionGate {
                 .put("summary", op.summary()));
         AnsweredBy.clear();
         Prompter.Answer a = prompter.ask(op);
+        if (a == Prompter.Answer.ALWAYS && op.yesNoOnly()) {
+            // Spec 128 (D-167): a question that takes yes or no saves no rule, whoever answered "always".
+            a = Prompter.Answer.ONCE;
+        }
         // Spec 120: who answered, for permission.decided.
         String by = AnsweredBy.take();
         return answered(op, a).by(by);

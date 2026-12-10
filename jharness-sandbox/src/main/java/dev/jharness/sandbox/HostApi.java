@@ -1298,7 +1298,11 @@ public final class HostApi {
 
     @HostAccess.Export
     public String emit(String json) {
-        return call("emit", Operation.Kind.EMIT, "emit event", Json.object(),
-                () -> s.bus().publishGuest(s.origin().get(), json).id());
+        return call("emit", Operation.Kind.EMIT, "emit event", Json.object(), () -> {
+            dev.jharness.events.Origin o = s.origin().get();
+            // Spec 128 (D-167): a plugin emits only its own plugin.NAME.* events.
+            return o.agent().startsWith("plugin-") ? s.bus().publishPlugin(o, o.agent().substring("plugin-".length()), json).id()
+                    : s.bus().publishGuest(o, json).id();
+        });
     }
 }

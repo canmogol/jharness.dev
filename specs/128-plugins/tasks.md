@@ -7,18 +7,18 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 The user answered P-01 to P-13 on 2026-12-10 (`plan.md`).
 
 ## Group 1 — Security tests first
-- [ ] T001 [P] `PluginSecurityTest`: forged types (`agent.*`, `permission.*`, `process.*`, `plugin.other.*`) refused and envelopes replaced; methods outside `tools` and `spawnAgent`, `messageAgent`, `stopAgent` refused; `api.emit` only `plugin.NAME.*`; the mode applies as for the agent; every call refused in plan mode; hooks and the reviewer see `plugin-NAME`; questions held, yes or no only, refused after the wait, never answered by a plugin; changes refused after 3 refused questions; nothing reaches an agent without a pick (AC-04, AC-05, AC-06, AC-07, AC-08, AC-18)
-- [ ] T002 [P] `PluginRunnerTest`: event filter and exclusions, the 16 KB and 200-event caps, the queue's drop and `plugins.dropped`, `minInterval`, no overlap, state kept and cleared, result caps, failures keep the last state, off after `failuresToDisable`, a loop ended by the CPU limit and the watchdog, the call and event limits and `plugins.limited` (AC-02, AC-03, AC-09, AC-15)
-- [ ] T003 [P] `PluginLibraryTest`: both folders, trust, names, sizes, links, others-writable files, bad manifests, missing functions, the cap of 10, a project plugin with a user plugin's name, `plugins.enabled` and `plugins.disabled` (AC-01, AC-16)
-- [ ] T004 [P] `SecuritySuite` attack cases in `jharness-testkit`: a malicious project plugin before and after trust; a plugin that tries to message the agent and to forge a permission event; run on the JVM and the native binary (AC-18)
+- [x] T001 [P] `PluginSecurityTest`: forged types (`agent.*`, `permission.*`, `process.*`, `plugin.other.*`) refused and envelopes replaced; methods outside `tools` and `spawnAgent`, `messageAgent`, `stopAgent` refused; `api.emit` only `plugin.NAME.*`; the mode applies as for the agent; every call refused in plan mode; hooks and the reviewer see `plugin-NAME`; questions held, yes or no only, refused after the wait, never answered by a plugin; changes refused after 3 refused questions; nothing reaches an agent without a pick (AC-04, AC-05, AC-06, AC-07, AC-08, AC-18)
+- [x] T002 [P] `PluginRunnerTest`: event filter and exclusions, the 16 KB and 200-event caps, the queue's drop and `plugins.dropped`, `minInterval`, no overlap, state kept and cleared, result caps, failures keep the last state, off after `failuresToDisable`, a loop ended by the CPU limit and the watchdog, the call and event limits and `plugins.limited` (AC-02, AC-03, AC-09, AC-15)
+- [x] T003 [P] `PluginLibraryTest`: both folders, trust, names, sizes, links, others-writable files, bad manifests, missing functions, the cap of 10, a project plugin with a user plugin's name, `plugins.enabled` and `plugins.disabled` (AC-01, AC-16)
+- [x] T004 [P] `SecuritySuite` attack cases in `jharness-testkit`: a malicious project plugin before and after trust; a plugin that tries to message the agent and to forge a permission event; run on the JVM and the native binary (AC-18)
 
 ## Group 2 — Host
-- [ ] T005 `PluginSettings`, `Settings.TOP`, bounds, user settings only; the `plugin` sandbox profile; `ui.pluginRows`; `PluginSettingsTest`, `SandboxSettingsTest` (AC-02, AC-09, AC-10, AC-16)
-- [ ] T006 `EventTypes` host types and `EventBus.publishPlugin`; `EventBusTest` (AC-04, AC-15)
-- [ ] T007 `PluginLibrary`: loading, checks, probes, `projectPlugins` (AC-01, AC-16)
-- [ ] T008 `PluginRunner` and `PluginResult`: queue, thread, isolate, private bus, results, display coalescing, limits, failures, toggles (AC-02, AC-03, AC-04, AC-09, AC-15)
-- [ ] T009 `PluginGate`; `HeldQuestions` taken out of `SubagentRunner` and used by both; the reviewer's task for plugins; `PermissionEngine.limit` at load (AC-05, AC-06, AC-07)
-- [ ] T010 `Session` wiring, `pluginAction`, toggles, `extensions("plugins")`; no plugins in `-p` and with `--no-plugins` (AC-08, AC-11, AC-16)
+- [x] T005 `PluginSettings`, `Settings.TOP`, bounds, user settings only; the `plugin` sandbox profile; `ui.pluginRows`; `PluginSettingsTest`, `SandboxSettingsTest` (AC-02, AC-09, AC-10, AC-16)
+- [x] T006 `EventTypes` host types and `EventBus.publishPlugin`; `EventBusTest` (AC-04, AC-15)
+- [x] T007 `PluginLibrary`: loading, checks, probes, `projectPlugins` (AC-01, AC-16)
+- [x] T008 `PluginRunner` and `PluginResult`: queue, thread, isolate, private bus, results, display coalescing, limits, failures, toggles (AC-02, AC-03, AC-04, AC-09, AC-15)
+- [x] T009 `PluginGate`; held questions in `PluginRunner`, answered through the same `Session` methods as a subagent's; yes or no only (`Operation.yesNoOnly`) (AC-05, AC-06, AC-07)
+- [x] T010 `Session` wiring, `pluginAction`, toggles, `extensions("plugins")`; no plugins in `-p` and with `--no-plugins` (AC-08, AC-11, AC-16)
 
 ## Group 3 — TUI
 - [ ] T011 `PluginRows` and the status area in `TuiScreen`: rows, order, `+N more`, small windows, tones, hidden while asking; `TuiPluginRowsTest` (AC-10)

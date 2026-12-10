@@ -19,7 +19,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
   - `todos` reads and sets the caller's own list (`PlanState.todos(agent, …)` keys it by the envelope agent), so a plugin has its own `plugin-NAME` list; no agent's list or prompt changes. It shows in the Todos panel under `plugin-NAME`.
   - `proposePlan` is refused for any caller but `main` (`PlanState.proposePlan`), and it only works in plan mode, where every plugin call is refused (P-05). Even for `main`, the plan goes to the user's yes or no.
 
-  Questions are held through the background subagents' path (`SubagentRunner.await`), moved to a small `HeldQuestions` class both use, so `/answer`, the waiting row and the browser's answers work unchanged. The reviewer's request state gets `plugin NAME: DESCRIPTION` as the task.
+  Questions are held by `PluginRunner` the way `SubagentRunner.await` holds a background subagent's, with the same `subagent.waiting` and `subagent.wait_ended` events; `Session.heldSubagents`, `answer`, `answerSubagent` and `heldQuestions` include plugins, so `/answer`, the waiting row and the browser's answers work unchanged. `Operation.yesNoOnly` drops "always" from the question, and `PermissionEngine` saves no rule for it. The reviewer sees `plugin-NAME` as the agent and no task: a description written by the plugin would count as the request in the rule checks (D-110) and could let an action through.
 - **Actions (AC-08).** `Session.pluginAction(name, id, by)`: a `send` action returns its text, which the TUI puts into the next prompt's buffer and the browser into its message box; a `run` action queues an `onAction` run on the plugin's thread. Both publish `plugins.action`.
 - **TUI (AC-10, AC-11).** `PluginRows` renders the rows from the last `plugins.display` per plugin (like `WaitingLine`, it only follows events and renders); `TuiScreen.drawStatus` adds them at the top of the status area, under the input, through the same lock and widget as the waiting line, so no new key handling. `/plugins` in `TuiCommands`, Tab in `Completion`, the trust question in `TrustQuestions`, the table in `Session.extensions("plugins")`, lines in `EventPrinter` and `LogFormat`.
 - **Browser view (AC-12 to AC-14).** `index.html` gets `<aside id="plugins">` after `<main>` and a header button. `app.js` builds the sections from events with `el()` and `textContent` (top-level `jharnessPluginSection` and `jharnessPluginTone`, testable in GraalJS like the agent-card functions) and calls `resizable(pane, "left", "jharness.pluginsWidth", {width: 280, min: 160, label: "Plugins width"})`. `app.css` reuses the panel, pill and `.resizer.edge-left` rules. `BrowserControl.act` gains `plugin.action` and `plugin.toggle`.
@@ -47,7 +47,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 | --- | --- |
 | Loading, manifest | `jharness-agent/.../PluginLibrary.java` (new) |
 | Runs, queue, results, limits | `jharness-agent/.../PluginRunner.java`, `PluginResult.java` (new) |
-| Gate | `jharness-agent/.../PluginGate.java` (new, beside `ToolsGate`); `HeldQuestions.java` (new, from `SubagentRunner`) |
+| Gate | `jharness-agent/.../PluginGate.java` (new, beside `ToolsGate`); `Operation.yesNoOnly`, `PermissionEngine`, `TerminalPrompter` (yes or no only) |
 | Wiring | `Session.java`, `SubagentRunner.java` |
 | Events | `jharness-events/.../EventTypes.java`, `EventBus.java` |
 | Settings | `jharness-config/.../PluginSettings.java` (new), `Settings.java`, `SandboxSettings.java`, `UiSettings.java` |
