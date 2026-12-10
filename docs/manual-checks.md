@@ -20,6 +20,7 @@ Both take a native binary and write what they saw under `target/`.
 | Markdown | No `<strong>`, `<pre>`, list items, `<table>`, or `<a>` with an `https` address; raw `**` or fences left |
 | Terminal | `jharness view` didn't print `session.started`, `turn.started`, `model.completed` and `turn.completed` |
 | Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in the menu doesn't give `#282a36` (Playwright browsers only) |
+| Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with **details** off; checking it doesn't show them all, or a reload forgets it (Playwright browsers only) |
 
 It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and exits 1 if any check fails.
 

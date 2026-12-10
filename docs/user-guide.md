@@ -344,9 +344,10 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
   - Background subagents, the todo list and plan mode start fresh, and earlier turns can't be undone.
 - **The browser view.**
   - `jharness view [ID]`, or `/view` for the running session, prints an address such as `http://127.0.0.1:49731/?t=…`.
-  - The page shows each turn's prompt, the streamed reply as Markdown, steps, approvals, diffs, subagents and, on request, the thinking and every event.
+  - The page shows each turn's prompt, the streamed reply as Markdown, steps, questions, denials and failures, diffs, subagents and, on request, the details, the thinking and every event.
+  - **details** in the menu (off by default; the browser remembers it) also shows the routine lines the terminal leaves out: each allowed decision no one was asked about, a process's exit 0, or exit 1 with no output, which means nothing found (git runs twice per `api.git` call: a config check, then the command) and each api call that went fine. Turning it on or off changes the lines already shown.
   - The header shows the session, its folder and its status: the current model (after `/model` too) and the turn; with the control link, the terminal's status items, such as `sonnet (claude-sonnet-5-5) · 2% of 1M · main · ask · cache 19K read · $0.1300 · turn 2`.
-  - The menu on the left (the ☰ button opens and closes it; a wide window remembers) holds the view filters: the agent, thinking and every event; and the [theme](#themes).
+  - The menu on the left (the ☰ button opens and closes it; a wide window remembers) holds the view filters: the agent, details, thinking and every event; and the [theme](#themes).
   - `/view` prints two links. **Watch** only shows the session; share it for a demo. **Control** also sends messages to the main agent (queued while a turn runs), answers its questions (once, always or no, with the diff), stops the running turn and switches the mode. The message box is as wide as the conversation, with Send and Stop inside it; ⌘+Enter on a Mac (Ctrl+Enter elsewhere) sends. The control link adds to the menu (specs 098, 099 and 115):
     - **Agents** lists the subagents with their status; Show filters the timeline to one, Stop ends it, and Start runs one of your custom agents on a task, as `/a-NAME TASK` does.
     - **Todos** shows each agent's list; Add, Done and Remove change it, as `/todos` does.

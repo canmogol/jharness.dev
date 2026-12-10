@@ -12,6 +12,7 @@
 //   - no console errors, page errors or CSP violations;
 //   - no response of 400 or more (the favicon included) and no failed request;
 //   - the reply rendered as Markdown: <strong>, <pre>, <li>, <table>, and <a> with an https href;
+//   - the step's routine lines (spec 126) are hidden until "details" is checked, which the browser remembers;
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
@@ -42,6 +43,7 @@ const REPLY = [
   "",
   "See [the docs](https://example.com/docs).",
 ].join("\n");
+const STEP = "```js\napi.readFile(\"note.txt\");\napi.git({op: \"status\"});\n\"read\"\n```";
 const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "turn.completed"];
 
 function usage(msg) {
@@ -96,8 +98,11 @@ function record(bin, tmp) {
   fs.writeFileSync(path.join(home, ".jharness", "themes", "viewcheck.json"), JSON.stringify({
     name: "viewcheck", kind: "light", colors: { background: "#fafaf0", text: "#202020" } }));
   fs.writeFileSync(path.join(home, ".jharness", "settings.json"), JSON.stringify({ ui: { theme: "viewcheck" } }));
+  // Spec 126: a step first, whose read and git run give routine lines (an allowed decision, git's exit 0, ok api calls).
+  spawnSync("git", ["init", "-q", ws]);
+  fs.writeFileSync(path.join(ws, "note.txt"), "note\n");
   const replay = path.join(tmp, "replay.jsonl");
-  fs.writeFileSync(replay, JSON.stringify({ reply: REPLY }) + "\n");
+  fs.writeFileSync(replay, JSON.stringify({ reply: STEP }) + "\n" + JSON.stringify({ reply: REPLY }) + "\n");
   const p = spawnSync(bin, ["--home", home, "--cwd", ws, "--replay", replay, "-p", "Show some Markdown."],
     { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" }, timeout: 60_000 });
   if (p.status !== 0) {
@@ -130,7 +135,8 @@ function startView(bin, s, timeout) {
 
 // Runs in the page: what loaded and what rendered.
 function pageFacts() {
-  const md = document.querySelector(".reply .md");
+  const mds = document.querySelectorAll(".reply .md");
+  const md = mds[mds.length - 1]; // the last reply: the first is the step's (spec 126)
   const a = md && md.querySelector("a");
   const header = document.querySelector("header");
   return {
@@ -145,6 +151,12 @@ function pageFacts() {
     link: a ? a.href : "",
     rawMarkdownLeft: md ? /\*\*|```/.test(md.textContent) : true,
     theme: document.body.dataset.theme || "",
+    // Spec 126: routine lines are there but hidden until "details" is on; the step lines show.
+    details: document.querySelectorAll(".step.detail").length,
+    detailsShown: [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length,
+    stepsShown: [...document.querySelectorAll(".step:not(.detail)")].filter(e => !e.classList.contains("hidden")).length,
+    detailsBox: !!(document.getElementById("details") || {}).checked,
+    badShown: [...document.querySelectorAll(".step.bad")].filter(e => !e.classList.contains("hidden")).map(e => e.textContent),
     background: getComputedStyle(document.body).backgroundColor,
     csp: window.__cspViolations || [],
   };
@@ -167,6 +179,12 @@ function judge(f) {
   if (f.theme !== "custom" || f.background !== "rgb(250, 250, 240)") {
     fails.push("the page didn't follow the terminal's user theme (" + f.theme + ", " + f.background + ")");
   }
+  if (!f.details || f.detailsShown || f.detailsBox || f.stepsShown < 3) {
+    fails.push("details: " + f.details + " routine lines, " + f.detailsShown + " shown, " + f.stepsShown + " step lines shown, box "
+      + (f.detailsBox ? "on" : "off") + "; want some, none shown, at least 3 step lines, off");
+  }
+  // git's config query that finds nothing exits 1 with no output: not a failure to show.
+  for (const b of f.badShown) fails.push("a failure shown for a step that went fine: " + b);
   for (const v of f.csp) fails.push("CSP violation: " + v);
   return fails;
 }
@@ -204,6 +222,16 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const picked = await page.evaluate(() => [document.body.dataset.theme, getComputedStyle(document.body).backgroundColor]);
     if (picked[0] !== "dracula" || picked[1] !== "rgb(40, 42, 54)") fails.push("picking Dracula gave " + picked.join(", "));
     await page.selectOption("#theme", "");
+    // Spec 126: "details" shows the routine lines at once, and the browser remembers it after a reload.
+    await page.check("#details");
+    const on = await page.evaluate(() => [...document.querySelectorAll(".step.detail")].filter(e => e.classList.contains("hidden")).length);
+    if (on) fails.push("details on left " + on + " routine lines hidden");
+    await page.reload();
+    await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    const kept = await page.evaluate(() => [document.getElementById("details").checked,
+      [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length]);
+    if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
+    await page.uncheck("#details");
     // Playwright's WebKit screenshot injects a <style> (to hide the caret) that the page's CSP refuses, which would show
     // as a console error; the page is judged before the screenshot.
     const judged = [...fails];
