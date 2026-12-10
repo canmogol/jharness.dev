@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ---
 
@@ -171,6 +171,7 @@ Last updated: 2026-12-09
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
 | D-160 | The slow-terminal buffer (D-136) wraps JLine 4's flattened system terminal: a terminal of the same JLine kind whose writer and output stream are the buffer, with the real terminal's input, size, signals and attributes; any other kind of terminal fails the tests and is reported on stderr instead of running unbuffered unnoticed | Accepted |
 | D-161 | The browser view hides routine step lines the TUI doesn't show (an allowed decision nobody was asked about, a foreground process's exit 0 or silent exit 1, an `ok` api call) behind a "details" checkbox in the menu, off by default and remembered per browser; everything that needs attention still shows | Accepted |
+| D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
 
 ---
 
@@ -554,10 +555,10 @@ The reviewer endpoint is allowed through the proxy automatically, like the model
 | `noul` | Effect |
 | --- | --- |
 | At or above `askBelow` | Decision unchanged |
-| Below `askBelow` | Asks the user, with the reviewer's reason, even in bypass or accept-edits mode or with a saved rule |
+| Below `askBelow` | Asks the user, with the reviewer's reason, even in bypass or accept-edits mode (a saved rule skips the model: D-166) |
 | Below `denyBelow` | Denied without asking |
 
-- Reviewed: every state-changing operation that plan mode doesn't deny, before the mode and saved rules. Not reviewed: reads, events, session state and the proxy's own network questions.
+- Reviewed: every state-changing operation that plan mode doesn't deny, before the mode and saved rules; since D-166, one a saved rule covers gets only the rule checks. Not reviewed: reads, events, session state and the proxy's own network questions.
 - Failure: any status other than 200, no answer within `timeoutMs`, or no `noul` from 0 to 1. `onError` is `ask` (the default; denied when no one can answer) or `deny`.
 - User-only: a project's `reviewer` is ignored, because it could send the context to its own server or turn the reviewer off. A named key that isn't set stops start-up.
 - Events: `reviewer.ready`, `review.verdict` (confidence, outcome `keep`, `ask` or `deny`) and `review.failed`; spec 077 adds `review.check` (D-110).
@@ -567,7 +568,7 @@ The reviewer endpoint is allowed through the proxy automatically, like the model
 
 **Costs.** A local decision model such as Laya is a separate server, outside the one-binary principle, so it stays optional and user-run. Jev sends the action and its context off the machine. Each reviewed operation adds latency.
 
-**Source.** User request and acceptance on 2026-11-17. Changed by the user on 2026-11-24: one System One API back-end (Jev or a local equivalent such as Laya) instead of Kev, Jev or an own model profile. Refined by spec 038 on 2026-11-24: the `model` key, one `noul` question, the review order and user-only settings. Extended by D-108 on 2026-12-01: `"model": "local"` runs Laya in the shipped `jharness-model-helper`, and every reviewer asks the short proposition.
+**Source.** User request and acceptance on 2026-11-17. Changed by the user on 2026-11-24: one System One API back-end (Jev or a local equivalent such as Laya) instead of Kev, Jev or an own model profile. Refined by spec 038 on 2026-11-24: the `model` key, one `noul` question, the review order and user-only settings. Extended by D-108 on 2026-12-01: `"model": "local"` runs Laya in the shipped `jharness-model-helper`, and every reviewer asks the short proposition. Changed by D-166 on 2026-12-10: a saved project rule answers before the model.
 
 ## D-032 — Model profiles
 
@@ -2831,6 +2832,33 @@ Every other line shows as before: the prompt, the reply, the step start and resu
 
 **Source.** User, 2026-12-09 (how to turn off the browser view's approval, exit and api lines). Specifying 126-web-step-details. Follows D-150.
 
+## D-166 — A saved project rule answers before the reviewer's model
+
+**Decision.** Spec 132. With the action reviewer on, a state-changing operation that a saved project rule covers (`ProjectRules.allows`: the exact path for a write or delete, both paths for a move, the git operation, `<tool> <op>` for a build, `<server>/<tool>` for MCP, `<METHOD> <host>` for an HTTP write) skips the reviewer's model in every mode (`ask`, `accept-edits`, `auto`). `PermissionEngine.decide` now runs:
+
+| Step | Effect |
+| --- | --- |
+| 1. Reads | Allowed |
+| 2. Plan mode | Denied |
+| 3. Reviewer on, a saved rule covers it (not CONFIG) | The rule checks alone (`ActionReviewer.checks`): a match asks; else allowed as "saved project rule", with `review.skipped` (`api`, `kind`, `reason`) |
+| 4. Reviewer on, no saved rule | The rule checks, then the model, as before: keep, ask or deny |
+| 5. CONFIG | Asks (spec 069); a saved rule never answers for it |
+| 6. Mode, then saved rules | As before: `auto` allows, `accept-edits` allows writes, a saved rule allows, else asks |
+
+- **The model isn't asked.** For a covered action, the model is skipped, so it can't ask and can't deny, even where it would have scored below `denyBelow`.
+- **The rule checks still ask.** `ci`, `setup`, `manifest`, `test-delete`, `push`, `pr` and `mcp` (D-110) run for a covered action too; an "always" for `.github/workflows/ci.yml` doesn't turn the `ci` check off.
+- **Immediate.** Answering "always" to a reviewer's question saves the rule, and the next matching action in the same session passes without a question.
+- **No reviewer.** Unchanged: `auto` allows, `ask` and `accept-edits` use the saved rule.
+- **Changes D-031.** D-031 asked the reviewer before saved rules, so its question overrode them. That stays true for everything a saved rule doesn't cover.
+
+**Why.** The user's report, 2026-12-10: in `auto` mode Laya scored an edit to `docs/DESIGN.md` 0.07, below the write threshold, and asked; the user answered "always for this project", and the next edit to the same file asked again. The rule was saved but never read: the reviewer ran first and `auto` returned before the saved rules. A saved rule is the user's own explicit answer for this project, so honouring it is not the reviewer loosening a decision: the reviewer still only tightens what the mode and rules allow, and it is still not the only gate (the file policy, deny list, proxy rules and rule checks run as before).
+
+**Rejected.** Keeping D-031's order (an "always" that does nothing is a broken promise, and the question keeps coming back). Letting a saved rule skip the rule checks too (they catch what Laya can't judge, and an "always" for one CI edit shouldn't silence the check for the next one the request doesn't mention). Still asking the model and only skipping its ask (a deny after "always" would surprise the user just as much). A new answer such as "always, skip the reviewer" (one more choice in every question for what "always" already means).
+
+**Limits.** A broad rule skips the model for every matching action: "always" for `git commit` or `POST api.example.com` covers every commit or every POST to that host in this project. Remove the rule from `~/.jharness/projects/<hash>/permissions.json` to have the model look again.
+
+**Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3008,6 +3036,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
 | Q171 | Why can a stalled terminal stall the agent again, and how should the buffer fit JLine 4? | JLine 4.7.1 builds a flattened `FfmUnixSysTerminal`, which `BufferedTerminal` skipped; wrap it in a JLine system terminal whose writer and output are the buffer, and fail the tests on any other kind | Spec 103's AC-10 was off on Linux and macOS since the JLine upgrade, and no test noticed | D-160 |
 | Q172 | Can the browser view stop showing every approval, process exit and api call as its own line? | Yes: a "details" checkbox under View, off by default and remembered per browser; off hides allowed decisions nobody was asked about, foreground exits of 0 (or 1 with no output) and `ok` api calls, as the TUI does; denials, failures, questions and diffs always show | Each `api.git` call gave four lines, and only "thinking" and "every event" could be switched | D-161 |
+| Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
 
 ---
 

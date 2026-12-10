@@ -84,18 +84,30 @@ public abstract class DecisionReviewer implements ActionReviewer {
     /** Sends the request and returns the {@code noul} answer to {@link #QUESTION}, from 0 to 1. */
     abstract double send(ObjectNode body) throws Failure;
 
+    /**
+     * Spec 077: plain rules about what Laya can't judge from a summary; a match asks without the model. Spec 132: the
+     * engine calls this alone for an action a saved project rule covers.
+     */
+    @Override
+    public Verdict checks(Operation op, String agent) {
+        if (settings.checks()) {
+            var m = RuleChecks.check(op, requestText(agent));
+            if (m.isPresent()) {
+                bus.publish(new Origin(agent, origin.get().turn()), "review.check", Json.object().put("api", op.api())
+                        .put("kind", op.kind().wire()).put("check", m.get().check()).put("outcome", "ask"));
+                return new Verdict(Outcome.ASK, -1, "rule check " + m.get().check() + ": " + m.get().reason());
+            }
+        }
+        return new Verdict(Outcome.KEEP, -1, "no rule check matched");
+    }
+
     @Override
     public Verdict review(Operation op, String agent) {
         long t0 = System.nanoTime();
         Origin o = new Origin(agent, origin.get().turn());
-        if (settings.checks()) {
-            // Spec 077: plain rules about what Laya can't judge from a summary; a match asks without the model.
-            var m = RuleChecks.check(op, requestText(agent));
-            if (m.isPresent()) {
-                bus.publish(o, "review.check", Json.object().put("api", op.api()).put("kind", op.kind().wire())
-                        .put("check", m.get().check()).put("outcome", "ask"));
-                return new Verdict(Outcome.ASK, -1, "rule check " + m.get().check() + ": " + m.get().reason());
-            }
+        Verdict checked = checks(op, agent);
+        if (checked.outcome() != Outcome.KEEP) {
+            return checked;
         }
         ObjectNode body = request(op, agent);
         double noul;

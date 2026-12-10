@@ -135,6 +135,42 @@ class ReviewerSessionTest {
         assertTrue(resultOf(1).contains("denied by the user: write .github/workflows/release.yml"), resultOf(1));
     }
 
+    /**
+     * Spec 132, AC-06: the user's report. In auto mode an unsure reviewer asks about an edit; "always for this project"
+     * saves a rule, and the next edits of that file pass without the model or a question.
+     */
+    @Test
+    void alwaysToTheReviewersQuestionSkipsItNextTime() throws Exception {
+        noul = 0.5; // between this server reviewer's denyBelow (0.20) and askBelow (0.90): it asks
+        Files.createDirectories(ws.resolve("docs"));
+        Files.writeString(ws.resolve("docs/DESIGN.md"), "one\n");
+        run(settings("auto", ""), Prompter.Answer.ALWAYS, "Tidy the design notes",
+                js("api.editFile('docs/DESIGN.md', 'one', 'two'); api.editFile('docs/DESIGN.md', 'two', 'three'); "
+                        + "api.editFile('docs/DESIGN.md', 'three', 'four'); 'ok'"), "done");
+        assertEquals("four\n", Files.readString(ws.resolve("docs/DESIGN.md")));
+        assertEquals(1, asked.size(), "asked once: " + asked);
+        assertTrue(asked.getFirst().endsWith("[review]"), asked.getFirst());
+        assertEquals(1, reviewed.size(), "the model is asked once");
+        assertEquals(2, events.stream().filter(e -> e.get("type").asText().equals("review.skipped")
+                && e.get("reason").asText().equals("saved project rule")).count());
+        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("permission.rule_added")
+                && e.get("path").asText().equals("docs/DESIGN.md")));
+    }
+
+    /** Spec 132, AC-04: a rule check asks every time, even for a file a saved rule covers. */
+    @Test
+    void aRuleCheckStillAsksAfterAnAlways() throws Exception {
+        noul = 0.99;
+        run(settings("auto", ""), Prompter.Answer.ALWAYS, "Write hello to a.txt",
+                js("api.writeFile('.github/workflows/release.yml', 'on: push'); api.writeFile('.github/workflows/release.yml', 'on: pull'); 'ok'"),
+                "done");
+        assertEquals("on: pull", Files.readString(ws.resolve(".github/workflows/release.yml")));
+        assertEquals(2, asked.size(), "asked both times: " + asked);
+        assertTrue(reviewed.isEmpty(), "the model is never asked");
+        assertEquals(2, events.stream().filter(e -> e.get("type").asText().equals("review.check")).count());
+        assertTrue(events.stream().noneMatch(e -> e.get("type").asText().equals("review.skipped")));
+    }
+
     /** Spec 077, AC-04: with checks off, the same write goes to the model alone. */
     @Test
     void ruleChecksCanBeTurnedOff() throws Exception {

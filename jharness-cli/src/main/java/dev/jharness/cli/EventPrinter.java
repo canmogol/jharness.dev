@@ -241,6 +241,13 @@ final class EventPrinter {
             }
             case "review.check" -> tui.raw.println(tui.styler.dim("▸ rule check " + e.body().get("check").asText() + " asks about "
                     + e.body().get("api").asText()));
+            case "review.skipped" -> {
+                if (steps) {
+                    // Spec 132: says why the reviewer didn't look at this call.
+                    tui.raw.println(tui.styler.dim("▸ " + who + e.body().get("api").asText() + ": " + e.body().get("reason").asText()
+                            + ", reviewer's model skipped"));
+                }
+            }
             case "review.failed" -> tui.raw.println(tui.styler.error("▸ reviewer failed on " + e.body().get("api").asText() + ": "
                     + e.body().get("error").asText() + (e.body().get("outcome").asText().equals("deny") ? "; refused" : "; asking you")));
             case "model.retry" -> {

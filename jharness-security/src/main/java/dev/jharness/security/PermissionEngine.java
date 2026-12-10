@@ -11,8 +11,9 @@ import dev.jharness.events.Origin;
  * {@code plan} denies; {@code auto} allows; {@code accept-edits} allows file writes; a saved project
  * rule allows; otherwise the {@link Prompter} is asked. The file policy is checked before the gate,
  * so no mode can reach a denied or read-only path. An optional {@link ActionReviewer} (spec 038, D-031)
- * is asked after the plan check and before the mode and rules: it can deny, or make an allowed operation
- * ask, but never allows.
+ * is asked after the plan check and before the mode: it can deny, or make an allowed operation ask, but
+ * never allows. Spec 132 (D-166): with a reviewer on, an operation a saved project rule covers runs only
+ * the reviewer's rule checks (D-110), not its model; the rule is the user's own answer for this project.
  */
 public final class PermissionEngine implements PermissionGate {
 
@@ -76,7 +77,10 @@ public final class PermissionEngine implements PermissionGate {
         }
         ActionReviewer r = reviewer;
         if (r != null) {
-            ActionReviewer.Verdict v = r.review(op, Caller.current());
+            // Spec 132 (D-166): a saved rule answers instead of the model, never instead of the rule checks.
+            // CONFIG has no saved rules (spec 069); the check keeps that true even for a hand-edited rules file.
+            boolean saved = op.kind() != Operation.Kind.CONFIG && rules.allows(op);
+            ActionReviewer.Verdict v = saved ? r.checks(op, Caller.current()) : r.review(op, Caller.current());
             if (v.outcome() == ActionReviewer.Outcome.DENY) {
                 return Decision.deny(v.reason() + ": " + op.summary());
             }
@@ -84,6 +88,11 @@ public final class PermissionEngine implements PermissionGate {
                 var d = op.detail() == null ? Json.object() : op.detail().deepCopy();
                 d.putObject("review").put("reason", v.reason()).put("confidence", v.confidence());
                 return ask(new Operation(op.api(), op.kind(), op.summary(), d));
+            }
+            if (saved) {
+                bus.publish(new Origin(Caller.current(), origin.get().turn()), "review.skipped", Json.object().put("api", op.api())
+                        .put("kind", op.kind().wire()).put("reason", "saved project rule"));
+                return Decision.allow("saved project rule");
             }
         }
         if (op.kind() == Operation.Kind.CONFIG) {

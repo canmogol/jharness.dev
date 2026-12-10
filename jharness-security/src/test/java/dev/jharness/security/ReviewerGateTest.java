@@ -15,7 +15,10 @@ import org.junit.jupiter.api.io.TempDir;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Origin;
 
-/** Spec 038, AC-03: the reviewer only tightens; it runs after plan mode and before the mode and the saved rules. */
+/**
+ * Spec 038, AC-03: the reviewer only tightens; it runs after plan mode and before the mode. Spec 132 (D-166): a saved
+ * project rule skips its model.
+ */
 class ReviewerGateTest {
 
     @TempDir
@@ -62,7 +65,7 @@ class ReviewerGateTest {
     }
 
     @Test
-    void askOverridesASavedRule() throws Exception {
+    void aSavedRuleSkipsTheReviewersQuestion() throws Exception {
         PermissionEngine e = engine("ask", Prompter.Answer.ALWAYS, ActionReviewer.Outcome.KEEP);
         assertTrue(e.decide(WRITE).allowed());
         assertTrue(e.decide(WRITE).allowed());
@@ -72,8 +75,8 @@ class ReviewerGateTest {
             return Prompter.Answer.DENY;
         }, new EventBus("s-rev2"), () -> Origin.main(1));
         doubting.useReviewer((op, agent) -> new ActionReviewer.Verdict(ActionReviewer.Outcome.ASK, 0.4, "unsure"));
-        assertFalse(doubting.decide(WRITE).allowed(), "a saved rule doesn't skip the reviewer's question");
-        assertEquals(2, asked.size());
+        assertTrue(doubting.decide(WRITE).allowed(), "spec 132: the saved rule answers before the reviewer's model");
+        assertEquals(1, asked.size());
     }
 
     @Test

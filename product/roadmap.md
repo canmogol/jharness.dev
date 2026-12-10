@@ -199,3 +199,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Web companion UI for a running session: prompts and approval answers from the browser; phone and tablet access with real authentication and TLS (D-053; done by D-130, D-131, D-132, D-133 and D-154)
 - [x] One answer per question across the terminal and the browser (D-154, spec 120)
 - [x] Browser view: routine lines (allowed decisions, exit 0, ok api calls) hidden as in the TUI, with a "details" checkbox to show them (D-161, spec 126)
+- [x] An "always for this project" answer to the action reviewer's question takes effect: a saved rule answers before the reviewer's model in every mode; rule checks still ask (D-166, spec 132)
