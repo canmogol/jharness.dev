@@ -50,7 +50,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-09
 - [x] `mvn -o verify`
 - [x] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux
 - [x] `tui-tmux-check.py` with the native build; a highlighted reply in tmux with `COLORTERM=truecolor`, without, and with `NO_COLOR`
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

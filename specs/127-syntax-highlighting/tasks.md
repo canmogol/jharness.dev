@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 `viewer-check.mjs` in Chromium, Firefox and WebKit; `tui-tmux-check.py` and a highlighted reply in tmux (AC-04)
 
 ## Group 5 — Check
-- [ ] T009 CI green
+- [x] T009 CI green
 
 ## Traceability
 
