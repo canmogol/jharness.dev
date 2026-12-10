@@ -30,7 +30,14 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 | --- | --- |
 | Agent cards (spec 131) | Not two cards; the waiting `sub-2` not first; a pill without its icon (`? waiting`, `✓ done`) or both pills one color; a second row other than `0 steps · 0s` on the finished card (a replayed reply without code is no step); the long task not clamped to two lines with **more**, or **more** not showing it whole; no reply preview (`Found three notes in note.txt`) on the finished card or a current step on it; no `Asks: write c.txt …` on the waiting card; buttons other than Show and Stop (waiting) or Show (finished); the waiting card's clock not moving; a console error or CSP violation (Playwright browsers only) |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards need tmux.
+Then (spec 133) it starts a second live session whose replay streams long replies a line every 25 ms (`"deltaMs": 25`), opens `/view`'s control link in a 1100 px window (menu beside the page) and its watch link in an 800 px one (menu open over the page), sends three messages from the control link and checks:
+
+| Check | Fails on |
+| --- | --- |
+| Follows (spec 133) | Fewer than 5 samples while a reply streams, or any sample (taken once the frame is drawn) not at the bottom with the reply's newest line in view, on either link; the page not moving down while it streams; the jump button showing while following |
+| Stops and resumes (spec 133) | After a wheel up (control) or PageUp (watch) while the reply grows: the page still at the bottom, or moving, or no **Jump to latest** in view; after Tab to it and Enter (control) or End (watch): not following again, or the button still showing; a console error or CSP violation |
+
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards and the follow check need tmux.
 
 ### Setup
 

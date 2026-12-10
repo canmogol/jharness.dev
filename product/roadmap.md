@@ -204,3 +204,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Browser view: the menu is resized by dragging its edge (or with the keyboard), remembered per browser; the same helper for the plugins pane (D-164, spec 130)
 - [x] Browser view: agent cards with a status pill, elapsed time, the current step and a reply preview (D-165, spec 131)
 - [x] An "always for this project" answer to the action reviewer's question takes effect: a saved rule answers before the reviewer's model in every mode; rule checks still ask (D-166, spec 132)
+- [ ] Browser view: follows the conversation as it streams while the reader is at the bottom; scrolling up stops it, Jump to latest resumes it (D-168, spec 133)
