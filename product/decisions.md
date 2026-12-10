@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ---
 
@@ -171,6 +171,7 @@ Last updated: 2026-12-09
 | D-159 | A pull request asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the docs say so. Diffs count lines as git does. A refused tunnel to `api.github.com` says the proxy refused it and how to allow it | Accepted |
 | D-160 | The slow-terminal buffer (D-136) wraps JLine 4's flattened system terminal: a terminal of the same JLine kind whose writer and output stream are the buffer, with the real terminal's input, size, signals and attributes; any other kind of terminal fails the tests and is reported on stderr instead of running unbuffered unnoticed | Accepted |
 | D-161 | The browser view hides routine step lines the TUI doesn't show (an allowed decision nobody was asked about, a foreground process's exit 0 or silent exit 1, an `ok` api call) behind a "details" checkbox in the menu, off by default and remembered per browser; everything that needs attention still shows | Accepted |
+| D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 
 ---
 
@@ -2831,6 +2832,26 @@ Every other line shows as before: the prompt, the reply, the step start and resu
 
 **Source.** User, 2026-12-09 (how to turn off the browser view's approval, exit and api lines). Specifying 126-web-step-details. Follows D-150.
 
+## D-165 — Agent cards in the browser view
+
+**Decision.** Spec 131. The control link's **Agents** panel shows one card per subagent instead of one line:
+
+| Row | Shows |
+| --- | --- |
+| Top | The name and a status pill: ● running, ? waiting, ✓ done, ■ stopped, ✕ failed or out of steps, colored from the theme's roles (`--accent`, `--warn`, `--add`, `--dim`, `--del`) |
+| Second | The custom agent (not `default`) · steps · elapsed time (`45s`, `2m`, `1h 5m`), counting each second while it runs |
+| Task | Two lines; **more** and **less** |
+| Now or reply | Running: its latest api call's summary; waiting: its question; finished: its last reply's first line, on one line |
+| Buttons | Show; Stop while it runs or waits |
+
+Running and waiting agents come first, then the rest, newest first in each. The host adds `current` and `reply` to the control state's agent rows: `current` comes from the `api.call` events the subagent already emits (or the question it holds), `reply` from the reply's first line with text; both one line without control or format characters, at most 200 characters. The elapsed time is the existing `durationMs`. Text goes on the page with `textContent` only; no event, log line, `api.agents` field or TUI output changes. The start form stays.
+
+**Why.** The panel showed each agent as one run-on line with the whole task, so it was hard to see which agents were working, on what, for how long, and what the finished ones said.
+
+**Rejected.** Start and end times from the host (the browser's clock may differ; `durationMs` is already live). A new event for the current step (the `api.call` events already say it). Building the card's markup from strings (`textContent` only). New colors (the themes' roles cover every status).
+
+**Source.** User, 2026-12-10: "The agents' view is just text and not very user-friendly. Let's make it more human friendly/readable." The user chose cards, with elapsed time, a reply preview and the current step. Specifying 131-agent-cards. Follows D-150 and D-161.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3008,6 +3029,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q170 | Should `api.git({op: "pr"})` ask in `auto` mode, as the guide's "asks every time" suggested? | No: keep spec 114 (asks in `ask` and `accept-edits` unless a rule allows it; plan denies; offline refuses; `auto` doesn't ask) and fix the docs | Release test round 2 finding F-03: the docs and the behaviour disagreed | D-159 |
 | Q171 | Why can a stalled terminal stall the agent again, and how should the buffer fit JLine 4? | JLine 4.7.1 builds a flattened `FfmUnixSysTerminal`, which `BufferedTerminal` skipped; wrap it in a JLine system terminal whose writer and output are the buffer, and fail the tests on any other kind | Spec 103's AC-10 was off on Linux and macOS since the JLine upgrade, and no test noticed | D-160 |
 | Q172 | Can the browser view stop showing every approval, process exit and api call as its own line? | Yes: a "details" checkbox under View, off by default and remembered per browser; off hides allowed decisions nobody was asked about, foreground exits of 0 (or 1 with no output) and `ok` api calls, as the TUI does; denials, failures, questions and diffs always show | Each `api.git` call gave four lines, and only "thinking" and "every event" could be switched | D-161 |
+| Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 
 ---
 

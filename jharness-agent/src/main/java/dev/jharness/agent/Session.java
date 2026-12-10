@@ -996,12 +996,23 @@ public final class Session implements AutoCloseable {
     /** {@code /agents}: this session's subagents, oldest first (spec 027). */
     public List<Subagent> subagents() {
         return subagents.list().stream().map(i -> new Subagent(i.name(), i.task(), i.customAgent(), i.model(), i.background(), i.status(),
-                i.steps(), i.durationMs(), i.open(), i.mode())).toList();
+                i.steps(), i.durationMs(), i.open(), i.mode(), i.current(), i.replyLine())).toList();
     }
 
-    /** One subagent for {@code /agents}; {@code status} is {@code running} or how it ended. */
+    /**
+     * One subagent for {@code /agents}; {@code status} is {@code running} or how it ended. Spec 131: {@code current} is what a
+     * running one did last (its latest api call, or the question it waits on), {@code replyLine} its last reply's first line;
+     * both one line of at most 200 characters, without control characters, or empty.
+     */
     public record Subagent(String name, String task, String customAgent, String model, boolean background, String status, int steps,
-            long durationMs, boolean open, String mode) {}
+            long durationMs, boolean open, String mode, String current, String replyLine) {
+
+        /** Without a current step or reply line. */
+        public Subagent(String name, String task, String customAgent, String model, boolean background, String status, int steps,
+                long durationMs, boolean open, String mode) {
+            this(name, task, customAgent, model, background, status, steps, durationMs, open, mode, "", "");
+        }
+    }
 
     /** {@code /switch NAME} then a message (spec 032): a turn in that subagent's conversation. */
     public TurnResult talk(String name, String message, java.util.function.Consumer<String> onDelta) {

@@ -274,6 +274,10 @@ class TuiBrowserControlTest {
         assertEquals("sub-1", got.get(1).path("name").asText(), got.get(1).toString());
         assertEquals("jack", got.get(1).path("customAgent").asText());
         assertEquals("check the build", got.get(1).path("task").asText());
+        // Spec 131: a finished agent's card has its reply's first line and no current step; durationMs gives the elapsed time.
+        assertEquals("Checked everything.", got.get(1).path("reply").asText(), got.get(1).toString());
+        assertEquals("", got.get(1).path("current").asText());
+        assertTrue(got.get(1).path("durationMs").asLong() >= 0, got.get(1).toString());
         for (int i = 2; i <= 5; i++) {
             assertTrue(got.get(i).path("ok").asBoolean(), got.get(i).toString());
         }

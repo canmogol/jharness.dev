@@ -82,6 +82,7 @@ final class SubagentRunner implements Subagents {
         this.secrets = secrets;
         this.bus = bus;
         this.parentTurns = parentTurns;
+        bus.subscribe(this::observe);
     }
 
     /** Once the session's services and loop exist: the workspace context and memory go into each subagent's prompt. */
@@ -121,6 +122,10 @@ final class SubagentRunner implements Subagents {
         final java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
         volatile long durationMs = -1;
         volatile String reply = "";
+        /** Spec 131: the latest api call's summary while it runs, for the browser's agent card; null before the first. */
+        volatile String current;
+        /** Spec 131: the first line of its last reply, one line and capped, for the browser's agent card. */
+        volatile String replyLine = "";
         volatile boolean stopped;
         volatile boolean collected;
         volatile Thread thread;
@@ -181,7 +186,48 @@ final class SubagentRunner implements Subagents {
 
     /** For {@code /agents} and {@code api.agents}: one row per subagent, oldest first. */
     record Info(String name, String task, String customAgent, String model, boolean background, String status, int steps, long durationMs,
-            boolean open, String mode, boolean byUser, int contextTokens) {}
+            boolean open, String mode, boolean byUser, int contextTokens, String current, String replyLine) {}
+
+    /** Spec 131: how long the card's current step and reply preview may be. */
+    static final int CARD_LINE = 200;
+
+    /** Spec 131: text on one line for the browser's agent card: control characters gone, spaces collapsed, at most {@code max}. */
+    static String cardLine(String s, int max) {
+        if (s == null) {
+            return "";
+        }
+        String one = s.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").replaceAll("\\s+", " ").strip();
+        return one.length() <= max ? one : one.substring(0, max) + "…";
+    }
+
+    /** Spec 131: a reply's first line with text, without a heading's {@code #}s, for the card's preview. */
+    static String firstLine(String reply) {
+        if (reply == null) {
+            return "";
+        }
+        for (String line : reply.split("\\R")) {
+            String t = line.strip().replaceFirst("^#{1,6}\\s+", "");
+            if (!t.isEmpty() && !t.startsWith("```")) {
+                return cardLine(t, CARD_LINE);
+            }
+        }
+        return "";
+    }
+
+    /** Spec 131: keeps each running subagent's latest api call, from the {@code api.call} events it already emits. */
+    private void observe(dev.jharness.events.Event e) {
+        if (!e.type().equals("api.call") || e.agent() == null) {
+            return;
+        }
+        for (Run r : runs) {
+            if (r.name.equals(e.agent()) && r.running()) {
+                JsonNode summary = e.body().get("summary");
+                JsonNode api = e.body().get("api");
+                String text = summary != null && !summary.asText().isBlank() ? summary.asText() : api == null ? "" : api.asText();
+                r.current = cardLine(text, CARD_LINE);
+            }
+        }
+    }
 
     /** Spec 069: the session's permission engine, for subagents that run stricter; null with a fixed gate (tests). */
     private volatile dev.jharness.security.PermissionEngine engine;
@@ -655,6 +701,8 @@ final class SubagentRunner implements Subagents {
         if (reply.length() > max) {
             reply = "[" + (reply.length() - max) + " characters cut]\n" + reply.substring(reply.length() - max);
         }
+        run.replyLine = firstLine(r.reply());
+        run.current = null;
         run.reply = reply;
         // Spec 072: the reply and status are set before the event, so a listener (the TUI) can read them.
         run.status = stop;
@@ -729,7 +777,8 @@ final class SubagentRunner implements Subagents {
                 }
             }
             out.add(new Info(r.name, r.task, r.customAgent, r.model, r.background, r.waiting != null && r.running() ? "waiting" : r.status,
-                    r.stepsSoFar(), r.elapsedMs(), r.open, modeOf(r), r.byUser, tokens));
+                    r.stepsSoFar(), r.elapsedMs(), r.open, modeOf(r), r.byUser, tokens,
+                    r.running() ? cardLine(r.waiting != null ? r.waiting : r.current, CARD_LINE) : "", r.replyLine));
         }
         return out;
     }
@@ -794,6 +843,7 @@ final class SubagentRunner implements Subagents {
             run.status = "running";
         }
         run.stopped = false;
+        run.current = null;
         run.done = new CompletableFuture<>();
         run.t0 = System.nanoTime();
         run.durationMs = -1;
@@ -858,6 +908,7 @@ final class SubagentRunner implements Subagents {
         }
         run.status = "running";
         run.stopped = false;
+        run.current = null;
         // The user took the conversation over; the main agent isn't handed this reply.
         run.collected = true;
         AgentLoop loop = run.loop;
@@ -871,6 +922,8 @@ final class SubagentRunner implements Subagents {
         run.status = r.stopReason();
         run.steps.addAndGet(r.steps());
         run.reply = r.reply() == null ? "" : r.reply();
+        run.replyLine = firstLine(r.reply());
+        run.current = null;
         return r;
     }
 

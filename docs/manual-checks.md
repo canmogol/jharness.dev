@@ -22,7 +22,13 @@ Both take a native binary and write what they saw under `target/`.
 | Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in the menu doesn't give `#282a36` (Playwright browsers only) |
 | Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with **details** off; checking it doesn't show them all, or a reload forgets it (Playwright browsers only) |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and exits 1 if any check fails.
+Then (spec 131) it starts a live session in tmux, on a tmux server of its own, whose main agent starts a subagent that replies at once and a background one that waits on a question; it opens `/view`'s control link and checks the menu's Agents panel:
+
+| Check | Fails on |
+| --- | --- |
+| Agent cards (spec 131) | Not two cards; the waiting `sub-2` not first; a pill without its icon (`? waiting`, `✓ done`) or both pills one color; a second row other than `0 steps · 0s` on the finished card (a replayed reply without code is no step); the long task not clamped to two lines with **more**, or **more** not showing it whole; no reply preview (`Found three notes in note.txt`) on the finished card or a current step on it; no `Asks: write c.txt …` on the waiting card; buttons other than Show and Stop (waiting) or Show (finished); the waiting card's clock not moving; a console error or CSP violation (Playwright browsers only) |
+
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`) and the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards need tmux.
 
 ### Setup
 
@@ -102,6 +108,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | macOS 27.2.1 arm64 | Chromium and Playwright's WebKit, with `web.hosts` set: the QR code `/view` draws in the terminal decodes (jsQR) to the pairing link; that code pairs a fresh browser, whose page has controls and no token in its address; a used code is refused; the 097 to 099 steps again. Not through a real `tailscale serve`: see the spec's plan | Not run: no TUI layout change |
 | 2026-12-06 | 0.1.0-SNAPSHOT (spec 100) | Linux x86-64 | The same in Chromium, Firefox and WebKit | Not run: no TUI layout change |
 | 2026-12-09 | 0.1.0-SNAPSHOT (spec 121) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, themes included: the page follows a user theme and the menu picks Dracula | 80x24, 120x40 and 50x16 pass; `/theme` by hand in tmux: 24-bit with `COLORTERM=truecolor`, xterm-256 without, none with `NO_COLOR`; the prompt takes typing after a switch |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 131) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the agent cards included: a waiting card first with `? waiting`, its question and Stop, a finished card with `✓ done`, a clamped task with more/less and its reply preview; the menu looked at in Dracula and Solarized Light | Not run: no TUI layout change |
 
 Notes:
 

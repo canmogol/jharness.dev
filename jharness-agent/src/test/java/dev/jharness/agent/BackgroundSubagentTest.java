@@ -396,4 +396,54 @@ class BackgroundSubagentTest {
             assertTrue(e.getMessage().contains("agent.autoTurns"), e.getMessage());
         }
     }
+
+    /** Spec 131 AC-06: a running subagent's latest api call, from its api.call events; cleared when it ends. */
+    @Test
+    void aRunningSubagentShowsItsLatestCall() throws Exception {
+        try (Session s = open(List.of(js("api.spawnAgent({task: 'spin', background: true}); 'started'"), "Started."),
+                Map.of("sub-1", List.of(js("api.readFile('a.txt');\nwhile (true) {}"), "never")))) {
+            s.loop().turn("go", d -> {});
+            waitFor(() -> !s.subagents().getFirst().current().isEmpty());
+            Session.Subagent a = s.subagents().getFirst();
+            assertEquals("running", a.status());
+            assertTrue(a.current().contains("a.txt"), a.current());
+            assertEquals("", a.replyLine());
+            assertTrue(s.stopSubagent("sub-1"));
+            waitFor(() -> s.runningSubagents().isEmpty());
+            assertEquals("", s.subagents().getFirst().current(), "only a running one has a current step");
+        }
+    }
+
+    /** Spec 131 AC-06, AC-07: a waiting subagent shows its question; a finished one its reply's first line, and no step. */
+    @Test
+    void aWaitingSubagentShowsItsQuestionAndADoneOneItsReply() throws Exception {
+        interactive = true;
+        try (Session s = open(List.of(js("api.spawnAgent({task: 'write', background: true}); 'started'"), "Started."),
+                Map.of("sub-1", List.of(js("api.writeFile('a.txt', 'x')"), "## Wrote a.txt\n\nIt holds x now.")))) {
+            s.loop().turn("go", d -> {});
+            waitFor(() -> s.subagents().getFirst().status().equals("waiting"));
+            assertEquals("write a.txt (1 bytes)", s.subagents().getFirst().current());
+            s.attend("sub-1");
+            waitFor(() -> s.runningSubagents().isEmpty());
+            Session.Subagent a = s.subagents().getFirst();
+            assertEquals("done", a.status());
+            assertEquals("Wrote a.txt", a.replyLine());
+            assertEquals("", a.current());
+        }
+    }
+
+    /** Spec 131 AC-08: the card's lines are one line, without control characters, at most 200 characters. */
+    @Test
+    void cardLinesAreSafeAndShort() {
+        assertEquals("a b c d e", SubagentRunner.cardLine("a\u001bb\tc\u2028d\r\ne\u0000", 200));
+        assertFalse(SubagentRunner.cardLine("x\u001by\u202ez", 200).chars().anyMatch(ch -> ch < 0x20 || ch == 0x202e));
+        String long1 = SubagentRunner.cardLine("y".repeat(500), 200);
+        assertEquals(201, long1.length());
+        assertTrue(long1.endsWith("…"));
+        assertEquals("First", SubagentRunner.firstLine("\n\n  # First\nsecond"));
+        assertEquals("After the fence", SubagentRunner.firstLine("```\nAfter the fence\n```"));
+        assertEquals("", SubagentRunner.firstLine(" \n\t\n"));
+        assertEquals("", SubagentRunner.firstLine(null));
+        assertEquals(201, SubagentRunner.firstLine("z".repeat(300) + "\nmore").length());
+    }
 }

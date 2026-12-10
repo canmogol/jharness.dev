@@ -109,7 +109,8 @@ final class BrowserControl implements dev.jharness.web.Control {
         for (Session.Subagent a : session.subagents()) {
             ag.addObject().put("name", a.name()).put("customAgent", a.customAgent()).put("task", Tui.cut(a.task(), 300))
                     .put("status", a.status()).put("steps", a.steps()).put("durationMs", a.durationMs()).put("model", a.model())
-                    .put("open", a.open()).put("talkedTo", a.name().equals(t) || browserTalks.contains(a.name()));
+                    .put("open", a.open()).put("talkedTo", a.name().equals(t) || browserTalks.contains(a.name()))
+                    .put("current", a.current()).put("reply", a.replyLine());
             todoJson(td, a.name());
         }
         var ps = o.putArray("processes");
