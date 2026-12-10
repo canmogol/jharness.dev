@@ -41,7 +41,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 - [x] `mvn -o verify`
 - [x] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux, the jump button looked at in Dracula and Solarized Light
 - [x] `tui-tmux-check.py` on Linux
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
