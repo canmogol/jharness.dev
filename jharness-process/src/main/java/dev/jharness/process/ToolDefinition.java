@@ -41,6 +41,14 @@ public final class ToolDefinition {
         JAVA_OPTIONS("java-options"),
         /** {@code npm_config_proxy} and {@code npm_config_https_proxy}. */
         NPM("npm"),
+        /** {@code npm_config_proxy} and {@code npm_config_https_proxy} for Yarn classic, {@code YARN_HTTP_PROXY} and {@code YARN_HTTPS_PROXY} for Yarn Berry (spec 118). */
+        YARN("yarn"),
+        /**
+         * The npm variables for pnpm 10 and {@code pnpm_config_proxy} and {@code pnpm_config_https_proxy} for pnpm 11 and
+         * later, which read no {@code npm_config_} variable; and {@code XDG_RUNTIME_DIR}, an owner-only {@code locks}
+         * folder in the tool's first writable folder, where pnpm 12 locks its store instead of {@code /tmp} (spec 118).
+         */
+        PNPM("pnpm"),
         /** {@code HTTP_PROXY}, {@code HTTPS_PROXY} and their lower-case forms, with {@code NO_PROXY} for loopback. */
         ENV("env"),
         /** No network at all: the OS sandbox gives the tool none. */
@@ -88,15 +96,34 @@ public final class ToolDefinition {
     /** Executables a definition may never name: shells and programs that run another command (Article IV). */
     public static final Set<String> REFUSED = Set.of("sh", "bash", "dash", "zsh", "ksh", "mksh", "csh", "tcsh", "fish", "ash", "env",
             "sudo", "su", "doas", "xargs", "nohup", "nice", "timeout", "busybox", "script", "setsid", "chroot", "exec", "eval",
-            "command", "stdbuf", "unbuffer", "watch", "strace", "ltrace", "gdb");
+            "command", "stdbuf", "unbuffer", "watch", "strace", "ltrace", "gdb",
+            // make runs each recipe line through /bin/sh -c (spec 118, D-152).
+            "make", "gmake");
 
     /** Variables a definition may not set: the loader, the shell, the paths and the proxy wiring belong to JHarness. */
     static final Pattern ENV_DENIED = Pattern.compile("(?i)LD_.*|DYLD_.*|PATH|HOME|TMPDIR|TMP|TEMP|LANG|LC_.*|IFS|ENV|BASH_ENV|"
             + "BASH_FUNC_.*|SHELL|PS4|PROMPT_COMMAND|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_HOME|"
-            + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|NPM_CONFIG_(HTTPS_)?PROXY|NPM_CONFIG_NOPROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
+            + "(HTTP|HTTPS|FTP|ALL|NO)_PROXY|(P?NPM)_CONFIG_(HTTPS?_)?PROXY|(P?NPM)_CONFIG_NOPROXY|YARN_HTTPS?_PROXY|PIP_PROXY|CARGO_HTTP_PROXY|GIT_.*|SSH_.*|GNUPGHOME|NODE_OPTIONS|"
             + "PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|XDG_.*");
     static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     static final Pattern TOOL_NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");
+    /** One segment of a wrapper's path in the project (spec 118: {@code .venv/bin/pytest}); {@code .} and {@code ..} are refused apart. */
+    static final Pattern WRAPPER_SEGMENT = Pattern.compile("[A-Za-z0-9._][A-Za-z0-9._+-]{0,63}");
+
+    /** A wrapper is a file in the project root or up to three folders below it, with no {@code .} or {@code ..} segment. */
+    static boolean wrapperFile(String f) {
+        String[] parts = f.split("/", -1);
+        if (parts.length > 4) {
+            return false;
+        }
+        for (String x : parts) {
+            if (!WRAPPER_SEGMENT.matcher(x).matches() || x.equals(".") || x.equals("..")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static final Pattern EXECUTABLE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}");
     static final Pattern OP_NAME = Pattern.compile("[a-z][A-Za-z0-9:_-]{0,63}");
     static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
@@ -105,12 +132,16 @@ public final class ToolDefinition {
     static final Set<String> SENSITIVE = Set.of(".jharness", ".ssh", ".gnupg", ".aws", ".config", ".local", ".kube", ".docker", "Library",
             ".bashrc", ".zshrc", ".profile", ".bash_profile");
     static final String PROXY_SETTINGS = "proxySettings";
+    /** Host checks of a field's value (spec 118 adds pip-requirements). */
+    static final Set<String> FIELD_CHECKS = Set.of("npm-script", "pip-requirements");
+    /** Host checks of the project for a whole tool (spec 118). */
+    static final Set<String> TOOL_CHECKS = Set.of("yarn-plugins");
     static final int MAX_PATTERN = 500;
     static final int MAX_ARG = 1000;
     static final int MIN_PORT = 1024;
 
     private static final Set<String> KEYS = Set.of("description", "executable", "wrapper", "proxy", "javaHome", "env", "writable",
-            "loopback", "args", "offline", "operations", "fields", "conflicts", "disabled");
+            "loopback", "args", "offline", "operations", "fields", "conflicts", "checks", "disabled");
     private static final Set<String> FIELD_KEYS = Set.of("type", "pattern", "values", "min", "max", "required", "default", "check", "args",
             "description");
     private static final Set<String> RESERVED_FIELDS = Set.of("op", "timeoutMs", PROXY_SETTINGS);
@@ -137,6 +168,7 @@ public final class ToolDefinition {
     private final Set<String> userTemp;
     private final Map<String, Field> fields;
     private final List<List<String>> conflicts;
+    private final List<String> checks;
 
     private ToolDefinition(Builder b) {
         this.name = b.name;
@@ -161,6 +193,7 @@ public final class ToolDefinition {
         this.userTemp = Set.copyOf(b.userTemp);
         this.fields = Collections.unmodifiableMap(b.fields);
         this.conflicts = List.copyOf(b.conflicts);
+        this.checks = List.copyOf(b.checks);
     }
 
     private static final class Builder {
@@ -186,6 +219,7 @@ public final class ToolDefinition {
         Set<String> userTemp = new LinkedHashSet<>();
         Map<String, Field> fields = new LinkedHashMap<>();
         List<List<String>> conflicts = new ArrayList<>();
+        List<String> checks = new ArrayList<>();
     }
 
     /** A problem with a definition file; the message names the file and the key. */
@@ -262,8 +296,8 @@ public final class ToolDefinition {
                 }
             }
             String f = text(w, "file", where + ": wrapper");
-            if (!EXECUTABLE.matcher(f).matches()) {
-                throw new DefinitionException(where + ": wrapper.file must be a file name in the project root, such as mvnw");
+            if (!wrapperFile(f)) {
+                throw new DefinitionException(where + ": wrapper.file must be a file in the project, such as mvnw or .venv/bin/pytest");
             }
             String c = w.has("checksum") ? text(w, "checksum", where + ": wrapper") : null;
             if (c != null && (c.startsWith("/") || c.contains("..") || c.contains("\\"))) {
@@ -274,7 +308,7 @@ public final class ToolDefinition {
         String proxy = text(root, "proxy", where);
         b.proxy = Proxy.of(proxy);
         if (b.proxy == null) {
-            throw new DefinitionException(where + ": \"proxy\" must be one of maven-settings, java-options, npm, env or none");
+            throw new DefinitionException(where + ": \"proxy\" must be one of maven-settings, java-options, npm, yarn, env or none");
         }
         if (root.has("javaHome")) {
             if (!root.get("javaHome").isBoolean()) {
@@ -459,6 +493,15 @@ public final class ToolDefinition {
                 b.conflicts.add(group);
             }
         }
+        JsonNode ck = root.get("checks");
+        if (ck != null) {
+            for (String c : strings(ck, where + ": checks")) {
+                if (!TOOL_CHECKS.contains(c)) {
+                    throw new DefinitionException(where + ": checks: the only check is \"yarn-plugins\", not \"" + c + "\"");
+                }
+                b.checks.add(c);
+            }
+        }
         return new ToolDefinition(b);
     }
 
@@ -575,8 +618,8 @@ public final class ToolDefinition {
         String check = null;
         if (n.has("check")) {
             check = text(n, "check", where);
-            if (!check.equals("npm-script") || type != Type.STRING) {
-                throw new DefinitionException(where + ".check: the only check is \"npm-script\", on a string field");
+            if (!FIELD_CHECKS.contains(check) || type != Type.STRING) {
+                throw new DefinitionException(where + ".check: the checks are \"npm-script\" and \"pip-requirements\", on a string field");
             }
         }
         String desc = optText(n, "description", where, "");
@@ -871,5 +914,10 @@ public final class ToolDefinition {
 
     public List<List<String>> conflicts() {
         return conflicts;
+    }
+
+    /** Host checks of the project before every run, such as {@code yarn-plugins} (spec 118). */
+    public List<String> checks() {
+        return checks;
     }
 }

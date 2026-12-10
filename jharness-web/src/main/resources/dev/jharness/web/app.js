@@ -58,6 +58,14 @@ function jharnessAgentCard(a) {
   };
 }
 
+// Spec 130: a pane's width in pixels: the wanted width (a number or the stored text), or the fallback when there's none,
+// kept between min and max; a window too narrow for both gets min.
+function jharnessPaneWidth(wanted, fallback, min, max) {
+  let w = typeof wanted === "number" ? wanted : parseFloat(wanted);
+  if (!isFinite(w)) w = fallback;
+  return Math.round(Math.max(min, Math.min(max, w)));
+}
+
 (function () {
   // The token the server put in this script's address: the one in the page's address, or, for a paired browser (spec 100),
   // the control token, as its address has none.
@@ -208,6 +216,84 @@ function jharnessAgentCard(a) {
   });
   narrow.addEventListener("change", () => { document.body.classList.remove("menu-open"); syncMenu(); });
   syncMenu();
+  // Spec 130: a pane can be made wider or narrower by dragging its inner edge, or with the arrow keys on that edge; this
+  // browser remembers the width, and a double-click on the edge goes back to the default. The edge is the pane's "right"
+  // (a pane on the left, the menu) or "left" (a pane on the right, spec 128's). The width is a custom property set
+  // through the CSSOM, which the CSP allows; the stylesheet hides the edge where the pane is closed or overlays the page.
+  function resizable(pane, edge, key, opts) {
+    const def = opts.width, min = opts.min || 160, stepPx = 16;
+    const max = () => Math.max(min, Math.floor(window.innerWidth * 0.5));
+    // ARIA through the element's properties, as for the menu button: the page sets no attributes by name.
+    const handle = el("div", "resizer edge-" + edge);
+    handle.tabIndex = 0;
+    handle.role = "separator";
+    handle.ariaOrientation = "vertical";
+    handle.ariaControlsElements = [pane];
+    handle.ariaLabel = opts.label;
+    handle.title = opts.label + ": drag, or double-click for the default";
+    pane.insertAdjacentElement(edge === "right" ? "afterend" : "beforebegin", handle);
+    let wanted = stored(key);
+    let shown = def;
+    function apply() {
+      shown = jharnessPaneWidth(wanted, def, min, max());
+      pane.style.setProperty("--pane-width", shown + "px");
+      handle.ariaValueNow = String(shown);
+      handle.ariaValueMin = String(min);
+      handle.ariaValueMax = String(max());
+    }
+    function set(w) {
+      wanted = jharnessPaneWidth(w, def, min, max());
+      store(key, String(wanted));
+      apply();
+    }
+    let drag = null;
+    handle.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.focus();
+      handle.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, w: shown, id: e.pointerId };
+      document.body.classList.add("resizing");
+    });
+    handle.addEventListener("pointermove", e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      wanted = jharnessPaneWidth(drag.w + (edge === "right" ? dx : -dx), def, min, max());
+      drag.moved = true;
+      apply();
+    });
+    // A click that didn't move (half of a double-click, say) stores nothing.
+    function end(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const moved = drag.moved;
+      drag = null;
+      document.body.classList.remove("resizing");
+      if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+      if (moved) store(key, String(wanted));
+    }
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    handle.addEventListener("lostpointercapture", end);
+    handle.addEventListener("dblclick", () => {
+      wanted = null;
+      try { window.localStorage.removeItem(key); } catch (e) { /* private windows may refuse */ }
+      apply();
+    });
+    handle.addEventListener("keydown", e => {
+      // The arrows move the edge; Home and End give the narrowest and the widest pane.
+      const grow = edge === "right" ? 1 : -1;
+      if (e.key === "ArrowRight") set(shown + grow * stepPx);
+      else if (e.key === "ArrowLeft") set(shown - grow * stepPx);
+      else if (e.key === "Home") set(min);
+      else if (e.key === "End") set(max());
+      else return;
+      e.preventDefault();
+    });
+    window.addEventListener("resize", apply);
+    apply();
+    return handle;
+  }
+  resizable(document.getElementById("menu"), "right", "jharness.menuWidth", { width: 280, min: 160, label: "Menu width" });
   // Spec 121: the theme. "terminal's" follows the TUI's ui.theme (session.started, then ui.theme events); another choice is
   // this browser's and is remembered. A built-in theme's colors come from the stylesheet's body[data-theme] rules; a user's
   // theme comes as data, and only #rrggbb values are set, as custom properties through the CSSOM.

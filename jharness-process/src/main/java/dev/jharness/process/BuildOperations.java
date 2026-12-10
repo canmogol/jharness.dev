@@ -126,6 +126,9 @@ public final class BuildOperations {
 
     /** The checked field values of a request, by field name (flags only when true). */
     private Map<String, JsonNode> values(ToolDefinition d, String op, ObjectNode req) {
+        if (d.checks().contains("yarn-plugins")) {
+            ProjectChecks.yarnPlugins(workspace);
+        }
         List<String> takes = d.fieldsOf(op);
         for (Iterator<String> it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
@@ -160,6 +163,9 @@ public final class BuildOperations {
             }
             if ("npm-script".equals(f.check()) && !scripts().contains(v.asText())) {
                 throw new OperationException("package.json has no script \"" + v.asText() + "\" (scripts: " + String.join(", ", new TreeSet<>(scripts())) + ")");
+            }
+            if ("pip-requirements".equals(f.check())) {
+                ProjectChecks.pipRequirements(workspace, v.asText());
             }
             out.put(name, v);
         }
@@ -277,6 +283,20 @@ public final class BuildOperations {
         return sum.matches("[0-9a-fA-F]{64}");
     }
 
+    /**
+     * An owner-only folder (spec 118): pnpm 12 locks its store in {@code $XDG_RUNTIME_DIR} only when that is a folder
+     * of the user's that nobody else may write, and in {@code /tmp} otherwise, which the macOS sandbox refuses.
+     */
+    private static Path ownerOnlyFolder(Path dir) {
+        try {
+            Files.createDirectories(dir);
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot create " + dir, e);
+        }
+        return dir;
+    }
+
     /** The folders the tool may write besides the workspace and the temp folder (AC-08). */
     List<Path> caches(ToolDefinition d) {
         return d.writable().stream().map(home::resolve).toList();
@@ -305,6 +325,22 @@ public final class BuildOperations {
             case NPM -> {
                 env.put("npm_config_proxy", proxyUrl);
                 env.put("npm_config_https_proxy", proxyUrl);
+            }
+            case PNPM -> {
+                env.put("npm_config_proxy", proxyUrl);
+                env.put("npm_config_https_proxy", proxyUrl);
+                env.put("pnpm_config_proxy", proxyUrl);
+                env.put("pnpm_config_https_proxy", proxyUrl);
+                List<Path> caches = caches(d);
+                if (!caches.isEmpty()) {
+                    env.put("XDG_RUNTIME_DIR", ownerOnlyFolder(caches.get(0).resolve("locks")).toString());
+                }
+            }
+            case YARN -> {
+                env.put("npm_config_proxy", proxyUrl);
+                env.put("npm_config_https_proxy", proxyUrl);
+                env.put("YARN_HTTP_PROXY", proxyUrl);
+                env.put("YARN_HTTPS_PROXY", proxyUrl);
             }
             case ENV -> {
                 for (String k : List.of("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")) {

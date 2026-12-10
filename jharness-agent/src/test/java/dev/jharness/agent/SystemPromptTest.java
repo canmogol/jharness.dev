@@ -32,4 +32,25 @@ class SystemPromptTest {
         assertTrue(big.contains("[cut at 32 KB]"));
         assertFalse(big.contains("x".repeat(32 * 1024 + 1)));
     }
+
+    /** Spec 118 AC-07: a tool that isn't installed costs one line; installed ones list their operations and fields. */
+    @Test
+    void toolsThatArentInstalledGetOneLine() {
+        var defaults = dev.jharness.process.ToolDefinitions.defaults().tools().values();
+        var none = dev.jharness.events.Json.array();
+        var all = dev.jharness.events.Json.array();
+        for (var d : defaults) {
+            none.add(d.describe().put("available", false).put("reason", d.executable() + " was not found on PATH outside the workspace"));
+            all.add(d.describe().put("available", true));
+        }
+        String missing = SystemPrompt.tools(dev.jharness.events.Json.write(none));
+        assertTrue(missing.contains("- cargo (not available: cargo was not found on PATH outside the workspace)\n\n- go ("), missing);
+        assertFalse(missing.contains("operations:"), missing);
+        String installed = SystemPrompt.tools(dev.jharness.events.Json.write(all));
+        assertTrue(installed.contains("- cargo: Cargo for Rust.") && installed.contains("test (package, release, locked, filter)"), installed);
+        assertTrue(installed.length() < 9_000, "every shipped tool installed: " + installed.length());
+        String untrusted = SystemPrompt.tools("[{\"name\":\"uv\",\"available\":false,\"reason\":\"this project isn't trusted\","
+                + "\"operations\":{\"sync\":[]}}]");
+        assertTrue(untrusted.contains("operations: sync"), "only a missing program shortens the entry: " + untrusted);
+    }
 }
