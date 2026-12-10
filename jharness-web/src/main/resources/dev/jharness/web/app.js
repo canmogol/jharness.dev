@@ -878,8 +878,15 @@ function jharnessPluginTone(tone) {
       act("todo", { agent: document.getElementById("todoAgent").value, change: "add", value: text.value }).then(r => { if (r.ok) text.value = ""; });
     };
 
+    // Leaving or reloading the page ends the polls first: WebKit reports a poll the navigation cuts off as an access-control
+    // error, though nothing was refused. A page restored from the back-forward cache polls again.
+    let leaving = new AbortController();
+    window.addEventListener("beforeunload", () => leaving.abort());
+    window.addEventListener("pagehide", () => leaving.abort());
+    window.addEventListener("pageshow", e => { if (e.persisted) { leaving = new AbortController(); refresh(); } });
     function refresh() {
-      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token } })
+      if (leaving.signal.aborted) return;
+      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token }, signal: leaving.signal })
         .then(r => (r.ok ? r.json() : null)).then(render).catch(() => {});
     }
     refreshSoon = () => { if (!refreshSoon.t) refreshSoon.t = setTimeout(() => { refreshSoon.t = null; refresh(); }, 150); };
