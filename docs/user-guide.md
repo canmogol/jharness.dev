@@ -103,6 +103,7 @@ Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does]
 
   JHarness records itself, through AudioQueue on macOS and ALSA on Linux, so no recorder is needed. The first time, macOS asks whether your terminal may use the microphone; if it may not, the recording is silence and JHarness says where to allow it (System Settings → Privacy & Security → Microphone). `whisper-cli` runs from `PATH` (not from the workspace) in the OS sandbox, with no network, on the CPU; base.en takes a few seconds for a minute of speech. The agent's code can't reach the microphone.
 - **Code blocks.** A code block shows between two dim lines, the top one numbered: `── code 3 · java ───`. Nothing goes to the left of the code, so selecting it with the mouse copies only code.
+- **Syntax highlighting.** Code blocks labelled `js`, `javascript`, `ts`, `typescript` (and `jsx`, `tsx`, `mjs`, `cjs`), `java`, `python` (`py`), `sh`, `bash`, `zsh`, `shell`, `json` or `diff` (`patch`) show keywords, strings, numbers, comments and function names in the theme's syntax colors, the rest in the reply text's color; the agent's own code is always `js`. Other languages and unlabelled blocks keep the code color. The default theme uses the terminal's own magenta, green, cyan, dim and blue. Only a block's first 20,000 characters are highlighted; the rest shows without highlighting. With `NO_COLOR` or a dumb terminal nothing changes.
 - **Copying.** `/copy` puts the last reply's Markdown on the clipboard, `/copy 3` code block 3, and `/copy code` the last code block. Numbers count for the whole session; the last 200 blocks are kept, at most 1 MB each. It uses OSC 52, which reaches your own clipboard over SSH too. iTerm2 (allow clipboard access in its settings), WezTerm, kitty, Ghostty, Alacritty, foot and Windows Terminal accept it; xterm needs `allowWindowOps`, and tmux `set -g set-clipboard on`.
 - **Colors.** `NO_COLOR=1` turns them off. `/theme` picks a color theme; see [Themes](#themes).
 
@@ -130,7 +131,17 @@ Six themes besides the default, for the terminal UI and the browser view (spec 1
 
 - **Choosing.** `/theme` lists the themes, yours too, with the current one marked; `/theme NAME` (Tab completes it) switches at once and saves `"ui": {"theme": "NAME"}` in `~/.jharness/settings.json`, which keeps the file's other keys and is written again with two-space indents. A project's trusted settings can set `ui.theme` too.
 - **The terminal.** A theme colors reply text, headings, code, step lines, the thin lines, diffs, errors, the status line, the waiting line and dictation's line. With `COLORTERM=truecolor` (or `24bit`) the colors are exact; otherwise each is the nearest of xterm's 256 colors. `NO_COLOR` and dumb terminals stay without color. A terminal program can't change its window's background, so pick a light theme for a light terminal background and a dark one for a dark background; the default theme suits either.
-- **The browser view.** The menu's **Theme** starts at *terminal's*: the page follows `ui.theme` and `/theme`, on the watch link too. Another choice holds for that browser only. The default theme follows the system's light or dark setting.
+- **The browser view.** The menu's **Theme** starts at *terminal's*: the page follows `ui.theme` and `/theme`, on the watch link too. Another choice holds for that browser only. The default theme follows the system's light or dark setting. Code blocks are highlighted as in the terminal, in the theme's syntax colors; the default theme's are GitHub's light and dark syntax colors ([github-vscode-theme](https://github.com/primer/github-vscode-theme), MIT).
+- **Syntax colors.** Each built-in theme's `keyword`, `string`, `number`, `comment` and `function` colors come from its published syntax colors, and each is at least 3:1 on the theme's background and code background; a test checks it. A few on the light themes are darkened just enough to reach 3:1, and the theme file names the original:
+
+  | Theme | keyword | string | number | comment | function |
+  | --- | --- | --- | --- | --- | --- |
+  | `dracula` | `#ff79c6` | `#f1fa8c` | `#ffb86c` | `#6272a4` | `#50fa7b` |
+  | `night-owl` | `#c792ea` | `#ecc48d` | `#f78c6c` | `#637777` | `#82aaff` |
+  | `catppuccin-mocha` | `#cba6f7` | `#a6e3a1` | `#fab387` | `#9399b2` | `#89b4fa` |
+  | `catppuccin-latte` | `#8839ef` | `#3d9829` (from `#40a02b`) | `#e2590a` (from `#fe640b`) | `#7c7f93` | `#1e66f5` |
+  | `ayu-light` | `#d06e2a` (from `#fa8532`) | `#6f9500` (from `#86b300`) | `#9e76c6` (from `#a37acc`) | `#87888a` (from `#adaeb1`) | `#b57e00` (from `#eba400`) |
+  | `solarized-light` | `#7a8d00` (from `#859900`) | `#27948c` (from `#2aa198`) | `#d33682` | `#7b8787` (from `#93a1a1`) | `#268bd2` |
 - **Contrast.** Body text meets WCAG AA (4.5:1) on each theme's background; a test checks it. Solarized Light's text is its `base01`, since its usual `base00` is 4.1:1. Other colors (dim text, code, diffs) keep the theme's own values: on Ayu Light and Solarized Light some are near 2.5:1.
 - **Your own themes.** Put `NAME.json` in `~/.jharness/themes/` (a project can't add themes). It names the theme, says `dark` or `light`, and gives colors as `#rrggbb` for any of the roles below; the others come from `base`, a built-in theme, or else from `dracula` (dark) or `catppuccin-latte` (light):
 
@@ -169,9 +180,12 @@ Six themes besides the default, for the terminal UI and the browser view (spec 1
   | `error` | errors, dictation's mark | — |
   | `warning` | the waiting questions' row | questions' border |
   | `line`, `card` | — | borders; code and panel background |
+  | `keyword`, `string`, `number`, `comment`, `function` | highlighted code | highlighted code |
+
+  The five syntax roles are optional. A theme with a `base` takes the base's syntax colors for those it leaves out. Without a `base`, each takes one of the theme's own roles, so code matches the rest of it: `keyword` the `step` color, `string` `added`, `number` `warning`, `comment` `dim` and `function` `heading`.
 
   The name is lower-case letters, digits and dashes and matches the file's name; a built-in theme's name can't be reused. Unknown keys and anything but `#rrggbb` are refused. `/theme` names each file it can't use and why, and a broken or missing theme at start falls back to the default with a notice; the session still starts. A theme whose text is under 4.5:1 on its background still loads, with a warning.
-- **Credits.** The built-in palettes are the themes' published colors, each under the MIT License: Dracula, Copyright (c) 2023 Dracula Theme; Night Owl, Copyright (c) 2018 Sarah Drasner; Catppuccin, Copyright (c) 2021 Catppuccin; ayu, Copyright (c) Konstantin Pschera; Solarized, Copyright (c) 2011 Ethan Schoonover. Each file in `jharness-config/src/main/resources/dev/jharness/config/themes/` names its source.
+- **Credits.** The built-in palettes are the themes' published colors, each under the MIT License: Dracula, Copyright (c) 2023 Dracula Theme; Night Owl, Copyright (c) 2018 Sarah Drasner; Catppuccin, Copyright (c) 2021 Catppuccin; ayu, Copyright (c) Konstantin Pschera; Solarized, Copyright (c) 2011 Ethan Schoonover; Solarized Light's syntax colors as in Visual Studio Code's theme, Copyright (c) Microsoft Corporation; the browser view's default syntax colors from GitHub's VS Code theme, Copyright (c) 2020 GitHub Inc. Each file in `jharness-config/src/main/resources/dev/jharness/config/themes/` names its source.
 
 ## Permissions and trust
 
@@ -354,9 +368,10 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
   - Background subagents, the todo list and plan mode start fresh, and earlier turns can't be undone.
 - **The browser view.**
   - `jharness view [ID]`, or `/view` for the running session, prints an address such as `http://127.0.0.1:49731/?t=…`.
-  - The page shows each turn's prompt, the streamed reply as Markdown, steps, approvals, diffs, subagents and, on request, the thinking and every event.
+  - The page shows each turn's prompt, the streamed reply as Markdown, steps, questions, denials and failures, diffs, subagents and, on request, the details, the thinking and every event.
+  - **details** in the menu (off by default; the browser remembers it) also shows the routine lines the terminal leaves out: each allowed decision no one was asked about, a process's exit 0, or exit 1 with no output, which means nothing found (git runs twice per `api.git` call: a config check, then the command) and each api call that went fine. Turning it on or off changes the lines already shown.
   - The header shows the session, its folder and its status: the current model (after `/model` too) and the turn; with the control link, the terminal's status items, such as `sonnet (claude-sonnet-5-5) · 2% of 1M · main · ask · cache 19K read · $0.1300 · turn 2`.
-  - The menu on the left (the ☰ button opens and closes it; a wide window remembers) holds the view filters: the agent, thinking and every event; and the [theme](#themes).
+  - The menu on the left (the ☰ button opens and closes it; a wide window remembers) holds the view filters: the agent, details, thinking and every event; and the [theme](#themes).
   - `/view` prints two links. **Watch** only shows the session; share it for a demo. **Control** also sends messages to the main agent (queued while a turn runs), answers its questions (once, always or no, with the diff), stops the running turn and switches the mode. The message box is as wide as the conversation, with Send and Stop inside it; ⌘+Enter on a Mac (Ctrl+Enter elsewhere) sends. The control link adds to the menu (specs 098, 099 and 115):
     - **Agents** lists the subagents with their status; Show filters the timeline to one, Stop ends it, and Start runs one of your custom agents on a task, as `/a-NAME TASK` does.
     - **Todos** shows each agent's list; Add, Done and Remove change it, as `/todos` does.

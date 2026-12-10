@@ -49,6 +49,7 @@ public final class SessionViewer implements AutoCloseable {
             "/", new String[] {"index.html", "text/html; charset=utf-8"},
             "/app.js", new String[] {"app.js", "text/javascript; charset=utf-8"},
             "/markdown.js", new String[] {"markdown.js", "text/javascript; charset=utf-8"},
+            "/highlight.js", new String[] {"highlight.js", "text/javascript; charset=utf-8"},
             "/app.css", new String[] {"app.css", "text/css; charset=utf-8"});
 
     /** Spec 097: what the control link may post. */

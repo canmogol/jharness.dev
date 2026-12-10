@@ -2,7 +2,7 @@
   "name": "night-owl",
   "title": "Night Owl",
   "kind": "dark",
-  "source": "Night Owl by Sarah Drasner, github.com/sdras/night-owl-vscode-theme (MIT)",
+  "source": "Night Owl by Sarah Drasner, github.com/sdras/night-owl-vscode-theme (MIT); syntax roles from themes/Night Owl-color-theme.json",
   "colors": {
     "background": "#011627",
     "text": "#d6deeb",
@@ -15,6 +15,11 @@
     "error": "#ef5350",
     "warning": "#ffcb8b",
     "line": "#122d42",
-    "card": "#0b2942"
+    "card": "#0b2942",
+    "keyword": "#c792ea",
+    "string": "#ecc48d",
+    "number": "#f78c6c",
+    "comment": "#637777",
+    "function": "#82aaff"
   }
 }
