@@ -448,11 +448,11 @@ public final class EgressProxy implements AutoCloseable {
         try {
             ips = resolver.resolve(host);
         } catch (UnknownHostException e) {
-            blocked(host, port, null, "cannot resolve " + host);
+            blocked(caller, host, port, null, "cannot resolve " + host);
             return null;
         }
         if (ips == null || ips.length == 0) {
-            blocked(host, port, null, "cannot resolve " + host);
+            blocked(caller, host, port, null, "cannot resolve " + host);
             return null;
         }
         NetworkRules r = rules;
@@ -462,7 +462,7 @@ public final class EgressProxy implements AutoCloseable {
             NetworkRules.Decision d = r.decide(host, port, ip);
             switch (d.action()) {
                 case DENY -> {
-                    blocked(host, port, ip, d.reason());
+                    blocked(caller, host, port, ip, d.reason());
                     return null;
                 }
                 case ASK -> ask = true;
@@ -481,7 +481,7 @@ public final class EgressProxy implements AutoCloseable {
                 return null;
             }
         }
-        bus.publish(origin.get(), "network.allowed", event(host, port, pinned, reason));
+        bus.publish(originOf(caller), "network.allowed", event(host, port, pinned, reason));
         return pinned;
     }
 
@@ -494,10 +494,10 @@ public final class EgressProxy implements AutoCloseable {
         if (caller != null && !caller.equals("main") && asker != null) {
             // Another agent's or a plugin's connection: the question names it and goes where its other questions go. It may
             // be held for a while, so it doesn't hold up the session's other questions.
-            bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
+            bus.publish(originOf(caller), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress()).put("caller", caller);
             Prompter.Answer a = asker.ask(caller, new Operation("network", Operation.Kind.NETWORK, "connect " + key + " (for " + caller + ")", detail));
-            return answered(a, host, port, ip, key);
+            return answered(a, caller, host, port, ip, key);
         }
         synchronized (asking) {
             if (sessionAllows.contains(key)) {
@@ -505,11 +505,11 @@ public final class EgressProxy implements AutoCloseable {
             }
             bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress());
-            return answered(prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)), host, port, ip, key);
+            return answered(prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)), caller, host, port, ip, key);
         }
     }
 
-    private String answered(Prompter.Answer a, String host, int port, InetAddress ip, String key) {
+    private String answered(Prompter.Answer a, String caller, String host, int port, InetAddress ip, String key) {
         switch (a) {
             case ONCE -> {
                 sessionAllows.add(key);
@@ -525,11 +525,11 @@ public final class EgressProxy implements AutoCloseable {
                 return "allowed by the user; saved to " + projectRules;
             }
             case UNATTENDED -> {
-                blocked(host, port, ip, "no one could answer (no turn was running, or a background subagent asked)");
+                blocked(caller, host, port, ip, "no one could answer (no turn was running, or a background subagent asked)");
                 return null;
             }
             default -> {
-                blocked(host, port, ip, "denied by the user");
+                blocked(caller, host, port, ip, "denied by the user");
                 return null;
             }
         }
@@ -552,8 +552,14 @@ public final class EgressProxy implements AutoCloseable {
         return key(host.toLowerCase(Locale.ROOT), port);
     }
 
-    private void blocked(String host, int port, InetAddress ip, String reason) {
-        bus.publish(origin.get(), "network.blocked", event(host, port, ip, reason));
+    private void blocked(String caller, String host, int port, InetAddress ip, String reason) {
+        bus.publish(originOf(caller), "network.blocked", event(host, port, ip, reason));
+    }
+
+    /** The session's origin for main's connections; the caller's own for another agent's or a plugin's. */
+    private Origin originOf(String caller) {
+        Origin o = origin.get();
+        return caller == null || caller.equals("main") ? o : new Origin(caller, o.turn());
     }
 
     private static com.fasterxml.jackson.databind.node.ObjectNode event(String host, int port, InetAddress ip, String reason) {

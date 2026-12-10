@@ -216,6 +216,9 @@ class PluginSecurityTest {
         assertEquals("yes", Files.readString(ws.resolve("a.txt")));
         assertTrue(of("permission.rule_added").isEmpty(), "an answer to a plugin saves no rule");
         assertTrue(of("subagent.waiting").stream().anyMatch(e -> e.get("agent").asText().equals("plugin-writer")));
+        // Security review of spec 128: the question's events carry the plugin, not main.
+        assertFalse(of("permission.asked").isEmpty());
+        assertTrue(of("permission.asked").stream().allMatch(e -> e.get("agent").asText().equals("plugin-writer")), of("permission.asked").toString());
     }
 
     @Test
@@ -247,6 +250,8 @@ class PluginSecurityTest {
         assertEquals(3, waits.size(), "each network question held for the plugin: " + r);
         assertTrue(waits.getFirst().get("summary").asText().contains("plugin-net"), waits.getFirst().toString());
         assertTrue(of("network.asked").stream().allMatch(e -> e.path("caller").asText().equals("plugin-net")), of("network.asked").toString());
+        assertTrue(of("network.asked").stream().allMatch(e -> e.get("agent").asText().equals("plugin-net")), of("network.asked").toString());
+        assertTrue(of("network.blocked").stream().allMatch(e -> e.get("agent").asText().equals("plugin-net")), of("network.blocked").toString());
         assertTrue(r.get(3).contains("3 of its questions were refused"), "the network refusals count: " + r);
         assertFalse(Files.exists(ws.resolve("b.txt")));
     }

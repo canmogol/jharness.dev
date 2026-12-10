@@ -90,7 +90,7 @@ public final class PermissionEngine implements PermissionGate {
                 return ask(new Operation(op.api(), op.kind(), op.summary(), d));
             }
             if (saved) {
-                bus.publish(new Origin(Caller.current(), origin.get().turn()), "review.skipped", Json.object().put("api", op.api())
+                bus.publish(callerOrigin(), "review.skipped", Json.object().put("api", op.api())
                         .put("kind", op.kind().wire()).put("reason", "saved project rule"));
                 return Decision.allow("saved project rule");
             }
@@ -117,8 +117,15 @@ public final class PermissionEngine implements PermissionGate {
         return ask(op);
     }
 
+    /** The agent the decision is for (a subagent, a plugin), so its events carry that agent, not main (security review of spec 128). */
+    private Origin callerOrigin() {
+        Origin o = origin.get();
+        String c = Caller.current();
+        return c.equals("main") ? o : new Origin(c, o.turn());
+    }
+
     private Decision ask(Operation op) {
-        bus.publish(origin.get(), "permission.asked", Json.object().put("api", op.api()).put("kind", op.kind().wire())
+        bus.publish(callerOrigin(), "permission.asked", Json.object().put("api", op.api()).put("kind", op.kind().wire())
                 .put("summary", op.summary()));
         AnsweredBy.clear();
         Prompter.Answer a = prompter.ask(op);
@@ -143,7 +150,7 @@ public final class PermissionEngine implements PermissionGate {
                     rules.add(r);
                     var e = Json.object().put("kind", r.kind().wire());
                     e.put(r.kind() == Operation.Kind.WRITE || r.kind() == Operation.Kind.DELETE ? "path" : "op", r.key());
-                    bus.publish(origin.get(), "permission.rule_added", e);
+                    bus.publish(callerOrigin(), "permission.rule_added", e);
                 }
                 yield Decision.allow("approved by the user for this project");
             }
