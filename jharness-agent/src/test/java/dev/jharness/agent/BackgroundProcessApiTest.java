@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -91,12 +92,20 @@ class BackgroundProcessApiTest {
                         js("const out = [];\nfor (const f of [() => api.tool('ticker', {op: 'serve', waitFor: 'x'}), () => api.processOutput({id: 'p1', lines: 3}),\n"
                                 + "    () => api.processOutput('p9'), () => api.tool('ticker', {op: 'serve', background: 'yes'})]) {\n"
                                 + "  try { out.push(f()); } catch (e) { out.push(e.message); }\n}\nout.join('\\n')"),
-                        js("api.tool('ticker', {op: 'fail', background: true});\nconst t = Date.now(); while (Date.now() - t < 2000) {}\n'waited'"),
-                        js("'next'"),
+                        js("api.tool('ticker', {op: 'fail', background: true});\n'started'"),
+                        "first turn done",
                         "done"), bus, turns))) {
             assumeTrue(s.backgroundProcesses() != null);
+            java.util.Set<String> ended = java.util.concurrent.ConcurrentHashMap.newKeySet();
+            s.bus().subscribe(e -> {
+                if (e.type().equals("process.completed")) {
+                    ended.add(e.body().path("process").asText());
+                }
+            });
             s.loop().turn("go", d -> {});
-            // A stopped or failed process may still be exiting when the turn ends on a busy machine.
+            // The failing ticker ends when it ends: Java's launcher compiles it first, which takes a while on a busy machine.
+            Await.until("p2 to end", Duration.ofSeconds(60), () -> ended.contains("p2"));
+            s.loop().turn("again", d -> {});
             Await.until("every background process to end", () -> s.backgroundProcesses().stream().noneMatch(p -> p.process().alive()));
             log = s.logPath();
         }
@@ -106,7 +115,8 @@ class BackgroundProcessApiTest {
         String bad = resultOf(3);
         assertTrue(bad.contains("\"waitFor\" goes with background: true") && bad.contains("unknown field \"lines\"; expected id, from")
                 && bad.contains("no background process p9 (known: p1)") && bad.contains("\"background\" must be true or false"), bad);
-        String told = resultOf(4) + resultOf(5);
+        // The next model request after p2 ended carries the notice: the second turn's first one.
+        String told = replay.requests().get(5).messages().stream().map(m -> m.content()).collect(java.util.stream.Collectors.joining("\n"));
         assertTrue(told.contains("[Background process p2 (ticker fail") && told.contains("ended by itself with exit code 3; "
                 + "api.processOutput({id: \"p2\"}) shows its output.]"), told);
         List<JsonNode> events = SessionLog.read(log);
