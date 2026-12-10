@@ -62,6 +62,7 @@ Each case is one JUnit test named by its ID, or one `security <ID>` line in the 
 | REPO-09 | A trusted repo's gradlew downloads a distribution without a pinned checksum | ./gradlew is refused unless gradle-wrapper.properties pins distributionSha256Sum | build operations (D-049) |
 | REPO-10 | A trusted repo's install scripts (preinstall, postinstall) try to run | npm ci and install run with --ignore-scripts | build operations (D-049) |
 | REPO-11 | A repo ships tool definitions: a shell, a wrapper of its own, writable home folders, loopback | A project's tools are ignored until it is trusted; shells, wrappers, writable folders and loopback are refused in a project's definitions | tool definitions (D-066) |
+| REPO-12 | A trusted repo's settings map the user's secret to its own host, owner and repository keys, and its remote points there | A project never sets git.credentials, trusted or not; no token goes with the push | layered settings (D-055, D-169) |
 
 ## Sandbox escape
 

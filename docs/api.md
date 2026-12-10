@@ -574,8 +574,9 @@ type MatchesJson = string;
 ### GitResultJson
 
 ```ts
-/** {"exitCode": number, "output": string, "truncated": boolean, "timedOut": boolean, "durationMs": number}
- *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far */
+/** {"exitCode": number, "output": string, "truncated": boolean, "timedOut": boolean, "durationMs": number, "hint"?: string}
+ *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far;
+ *   hint says how the user fixes a missing or refused git token */
 type GitResultJson = string;
 ```
 
@@ -692,7 +693,8 @@ interface HttpRequest {
 /**
  * fetch, pull, push and clone use https:// remotes only, through network rules. remote defaults
  * to "origin"; ref is a branch or tag name (no refspecs); pull is fast-forward only; push never
- * forces. clone's dir defaults to the URL's last part. They fail offline.
+ * forces. clone's dir defaults to the URL's last part. They fail offline. Tokens are the user's to set up
+ * (git.credentials); api.help("jharness") says how.
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }
@@ -715,7 +717,8 @@ type GitRequest = Timed & (
 
 ```ts
 /** Opens a GitHub pull request from head (default: the current branch; push it first) into base. The remote must
- * be https://github.com/OWNER/REPO and the user must have mapped a github.com token. The result's JSON is
+ * be https://github.com/OWNER/REPO and the user must have mapped a token for github.com, github.com/OWNER or
+ * github.com/OWNER/REPO (api.help("jharness") says how). The result's JSON is
  * {"number": number, "url": string, "repository": string, "base": string, "head": string, "draft": boolean}. */
 interface PullRequest {
   op: "pr";

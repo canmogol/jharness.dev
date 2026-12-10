@@ -177,6 +177,7 @@ Last updated: 2026-12-10
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
+| D-169 | `git.credentials` keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`; the most specific key that matches the remote wins, and git gets that one token, scoped to the remote's URL; a remote URL with userinfo is refused; a missing or refused token gets a hint naming the key, the secret file, the permissions and the restart, and `api.help("jharness")` explains setup. Extends D-055 | Accepted |
 
 ---
 
@@ -908,6 +909,8 @@ The file policy applies in every mode, `bypass` included: paths stay inside the 
 **Why.** US-2.6 and US-3.3. HTTPS through the proxy keeps Article V intact for git. A per-host token mapped by the user makes push useful without giving the repository or the model a say over secrets. Keeping explicit `allow` rules in offline mode lets a LAN mirror or a local model keep working.
 
 **Rejected.** SSH remotes (they bypass the HTTP proxy). Plain-HTTP remotes (tokens in clear). The user's own git credential helpers (programs outside JHarness's control). Proxy settings on argv (visible in `ps`). Offline mode that ignores `allow` rules (it would break local mirrors).
+
+**Note (D-169, spec 134).** Keys may also be `HOST/OWNER` or `HOST/OWNER/REPO`; the most specific match wins, and git gets one token per run, scoped to the remote's URL rather than `https://HOST/`. A remote URL with userinfo is refused.
 
 **Source.** Recommended options accepted while the user was away, specifying 017-git-network-and-offline-mode, 2026-11-22.
 
@@ -2960,6 +2963,29 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
 
+## D-169 — Git tokens per owner and repository, and errors that say how to set one up
+
+**Decision.** Spec 134. Extends D-055 and D-148.
+
+| Part | Rule |
+| --- | --- |
+| Keys | `git.credentials` keys are `HOST` (with an optional port), `HOST/OWNER` or `HOST/OWNER/REPO`, such as `github.com`, `github.com/canmogol`, `github.com/acme/menu.stream`. Checked strictly at start: no scheme, user name, trailing `/`, `%`, empty or `.`/`..` segment, `.git` ending or fourth part; two keys that differ only in case are an error |
+| Matching | The most specific key that covers the remote's URL wins: repository, then owner, then host. Exact per path segment after the trailing `/` and `.git` are stripped. The host and owner ignore case, as GitHub does; the repository doesn't. Port 443 is the default. An encoded path (`%`) or a segment that isn't a plain name matches host keys only. A repository key needs exactly two segments; an owner key covers deeper paths |
+| Sending | One token per git run: the chosen key's, as `http.<remote URL>.extraHeader`, so git sends it only to that URL and below. The URL is read for each call (push URL for push, fetch URL otherwise, the request's for clone). Before, every mapped host's token went with every run, scoped to `https://HOST/`. `pr` uses the token for `github.com/OWNER/REPO`, sent only to `api.github.com`. Redirects stay off for both |
+| Userinfo | A remote URL with a user name or password is refused for fetch, pull, push and `pr`, before git starts, and messages never show it |
+| Errors | A network op whose output says the server wanted or refused credentials gets a `hint` in its result: the exact key to add (and the owner and host keys), `~/.jharness/settings.json`, the secret in `~/.jharness/secrets` (mode 0600) or the environment, the fine-grained permissions (Contents read and write for push, read otherwise; Pull requests read and write for `pr`) and a restart. A refused token names its secret and key. `pr` without a key, and GitHub's 401 and 403, say the same. Never a token |
+| Restart | Settings and secrets are read only at start, so every message says to restart JHarness. A mapped secret that isn't set still stops start-up (spec 017), now saying where it goes |
+| Visible | `git.credentials_needed` (`op`, `target`, `key`, `secret`, `refused`, `notice`) shows as a TUI notice; `/extensions git` lists keys and secret names; `api.help("jharness")` has a "Git tokens" part |
+| Projects | Still only the user's settings set `git.credentials`; a project's `git` is ignored, trusted or not (`REPO-12`) |
+
+**Notes on D-055.** D-055's "tokens per host, scoped to that host" becomes "per key, scoped to the remote's URL"; a `HOST` key behaves as before for each remote on that host. D-055 rejected tokens in URLs; refusing a remote URL with userinfo now enforces it for remotes, as `clone` already did for its URL.
+
+**Why.** The user's report, 2026-12-10: `api.git({op: "push"})` failed with git's "could not read Username" because no token was mapped. The agent searched `api.help("jharness")`, found nothing and told the user JHarness's help doesn't explain token setup; it was only in the user guide. The user also wanted one token per owner or repository, so a token for one project's repository never goes with another's request.
+
+**Rejected.** Prefix matching for repository keys (a key for `acme/x` would cover `acme/x/anything`, which isn't that repository). Case-insensitive repository names (a host that treats them as distinct would get the wrong token; failing closed costs only a second key). Sending every matching header and letting git pick (git sends every matching `extraHeader`, so a run could carry two tokens). Reading settings again during a session (D-043's layering and trust are settled at start). Allowing `user:token@` remotes (JHarness can't redact or scope a token it doesn't know).
+
+**Source.** User report and choice ("both parts": clear errors and per-owner and per-repository tokens), 2026-12-10. Specifying 134-git-token-setup. Extends D-055, D-148.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3143,6 +3169,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 | Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
+| Q180 | How does a user find out how to set up a git token, and can a token be limited to one owner or repository? | A missing or refused token's result and TUI notice name the exact key, the secrets file (0600), the token's permissions and the restart, and `api.help("jharness")` explains it; keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`, the most specific match wins, one token per run scoped to the remote's URL | A push failed with "could not read Username" and the agent found nothing in its help; one host-wide token went to every repository | D-169 |
 
 ---
 
