@@ -1,0 +1,65 @@
+# Spec 133 — Browser view follows the conversation
+
+Status: Draft · Phase: After v0.1 · Created: 2026-12-10
+
+## Summary
+
+The TUI scrolls with the model's reply; the browser view doesn't. It scrolled only when a new line was appended, so a reply streaming into its existing block stayed below the fold until the next step, and a reply that ended the turn was never brought into view. The page now stays pinned to the newest content while the reader is at the bottom, whatever changes its height, and stops following when the reader scrolls up. A **Jump to latest** button brings the reader back and resumes following.
+
+## Roadmap items
+
+- Browser view: follows the conversation as it streams while the reader is at the bottom; scrolling up stops it, Jump to latest resumes it (D-168, spec 133)
+
+## User stories
+
+| ID | Story | From |
+| --- | --- | --- |
+| — | Watching or controlling a session in the browser, I see the reply as it streams, as in the terminal, and I can scroll back without being pulled down | User, 2026-12-10 ("The TUI scrolls with the model's response just fine, but the Web UI either waits and then jumps to the latest once the model's response is done. Or it doesn't go to the latest message at all and stays on the previous messages. The Web UI should follow the messages just like the TUI.") |
+
+## Cause
+
+| Symptom | Cause in `app.js` |
+| --- | --- |
+| Jumps only once the reply is done | `add()` scrolled when a node was appended; `model.delta` grows the existing reply through `setReply`, which renders Markdown in a later frame and never scrolled |
+| Stays on the previous messages | A reply that ends the turn has no node after it, so nothing scrolled; and the scroll listener set `atBottom` off when the page grew between `add()`'s scroll and its scroll event, so the page stopped following for good |
+| A tall diff or block below the fold | `add()` scrolled before the Markdown or diff was laid out |
+
+## Behaviour
+
+| Reader | Result |
+| --- | --- |
+| At the bottom (or within 40 px, coming down) | Follows: every change in the page's height (a streamed chunk, a Markdown re-render, a diff, thinking, the message box, a window resize) keeps the newest content in view |
+| Scrolls up (wheel, touch, PageUp, ArrowUp, Home, Shift+Space, the scroll bar) | Stops following; the page stays where the reader put it while content arrives |
+| Scrolled up when new content arrives | **Jump to latest** shows above the message box (above the window's bottom on a watch link) |
+| Presses Jump to latest (click, or Tab and Enter or Space), presses End, or scrolls back to the bottom | Follows again; the button hides |
+| Types in the message box or a field | The keys are the field's; following doesn't change |
+
+## Acceptance criteria
+
+| ID | Criterion |
+| --- | --- |
+| AC-01 | While following, the page stays at the bottom with the newest line in view as a reply streams, not only when it ends; one `ResizeObserver` on the conversation's column pins it after layout and before paint. |
+| AC-02 | Scrolling up by wheel, touch, keys or the scroll bar stops following; the page then doesn't move while content arrives. |
+| AC-03 | The page's own scrolls and content that grows never count as the reader scrolling up. |
+| AC-04 | Coming back to the bottom, End, or Jump to latest resumes following. |
+| AC-05 | Pinning scrolls instantly (`behavior: "auto"`), at most once a frame. |
+| AC-06 | Jump to latest is a `<button>`, hidden until new content arrives out of view, reachable with Tab, styled from the theme's roles like the other controls, in every theme. |
+| AC-07 | The same on the watch and control links, in a narrow window (860 px or less, the menu over the page) and a wide one with the resizable menu. The CSP doesn't change: no inline style or script, no `setAttribute`, no new dependency. |
+| AC-08 | A replay line may give `deltaMs` (0 to 1000): the wait before each streamed line after the first, so a check can watch a reply arrive; a cancel ends the wait. Without it, replay is unchanged. |
+| AC-09 | `ViewerFollowTest` and `ReplayProviderTest` cover AC-01 to AC-08 statically; `viewer-check.mjs` checks a live streamed reply in Chromium, Firefox and WebKit: following while it streams, a wheel and PageUp stopping it, the jump button and End resuming it. The user guide, manual checks, D-168, Q179 and the roadmap say so. |
+
+## Out of scope
+
+- Smooth scrolling while following (instant keeps up with fast streams and doesn't fight the reader).
+- A count of unseen messages on the button.
+- Keeping the reading position across a reload.
+- The TUI, which already follows.
+
+## Dependencies and assumptions
+
+- The browser view's layout and menu (spec 115, D-150), the resizable menu (spec 130, D-164), the themes (spec 121).
+- `ResizeObserver` in every supported browser (Chromium, Firefox, WebKit and Safari have it since 2020).
+
+## Open questions
+
+None.
