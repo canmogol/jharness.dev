@@ -17,7 +17,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Check
 - [x] T006 `mvn -o verify`; `viewer-check.mjs` twice and `tui-tmux-check.py` on the native binary on Linux (AC-05)
-- [ ] T007 CI green
+- [x] T007 CI green
 
 ## Traceability
 
