@@ -529,7 +529,8 @@ def check_plugins(args, w, h, tmp):
                 fails.append("plugin rows in a window under 10 rows: %r" % plain[h - 4:])
         else:
             want = ["alpha \u00b7 alpha ready", "bravo \u00b7 bravo ready"] if h >= 16 else ["+2 more \u00b7 /plugins"]
-            if not wait(want[-1], 10):
+            # Each plugin's init runs on its own thread, so their rows can arrive in either order: wait for all of them.
+            if not all(wait(t, 10) for t in want):
                 tmux("capture-pane", "-p", "-t", target)
                 return ["no plugin rows: %r" % bottom()[h - 5:]]
             plain = [r.rstrip() for r in bottom()]
