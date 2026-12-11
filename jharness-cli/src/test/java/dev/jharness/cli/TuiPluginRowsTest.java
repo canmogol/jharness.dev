@@ -74,4 +74,13 @@ class TuiPluginRowsTest {
         assertFalse(TerminalSafe.escape(r.render(40, 80).getFirst().text()).contains("\u001b"));
         assertTrue(Files.exists(tmp));
     }
+
+    /** A line shown before the rows followed the events is drawn; a later event's line wins. */
+    @Test
+    void linesShownBeforeTheRowsExistAreDrawn() {
+        PluginRows r = new PluginRows(3);
+        r.onEvent(display("bravo", "bravo now"));
+        r.seed(java.util.Map.of("alpha", "alpha ready", "bravo", "bravo old", "charlie", ""));
+        assertEquals(List.of("alpha ready", "bravo now"), r.render(40, 80).stream().map(PluginRows.Row::text).toList());
+    }
 }
