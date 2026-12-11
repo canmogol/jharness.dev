@@ -340,6 +340,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     else if (e.key === "End") follow(); // the end of the page, wherever it has got to by then
   });
   document.getElementById("jumpBtn").addEventListener("click", follow);
+  // pin only scrolls, which changes no observed size, so it runs in the callback: before the frame is painted.
   if (window.ResizeObserver) new ResizeObserver(pin).observe(document.querySelector(".content"));
   window.addEventListener("resize", pin);
 
@@ -566,7 +567,7 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Spec 133: the jump button sits just above the message box (none on a watch link).
   const footer = document.getElementById("control");
   const footerHeight = () => document.documentElement.style.setProperty("--footer", footer.offsetHeight + "px");
-  // In the next frame too, as for the header: the property moves the jump button.
+  // In the next frame, as the header's (a size change inside the callback is a ResizeObserver loop).
   if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(footerHeight)).observe(footer);
   footerHeight();
 
