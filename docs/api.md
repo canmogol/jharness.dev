@@ -188,7 +188,7 @@ Types: [`GitRequest`](#gitrequest), [`GitResultJson`](#gitresultjson)
 api.tool(name: string, request: ToolRequest | string): BuildResultJson | ProcessJson
 ```
 
-Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}). Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so they need a trusted project and approval. They run in an OS sandbox: they can write only to the workspace and their own folders, and reach the network only through the user's network rules. A non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true, waitFor: "Watching"}) returns a ProcessJson at once, or once the output contains waitFor (or it ended, or timeoutMs passed). It runs until it ends, you stop it, or the session ends; you're told when it ends by itself. An operation whose api.tools() entry lists it under serves, such as maven's spring-boot:run on 8080, is reachable by the user at the result's url; tell them it. If serves names a field and its default is taken, pass a port in from..to. You and api.http can't reach a server; tests you run reach it inside their sandbox.
+Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}). Tools run the project's own code, so they need a trusted project and approval. For an app in a subfolder pass folder (api.tools() lists it): {op: "vet", folder: "api"}. They run in an OS sandbox: they can write only to the workspace and their own folders, and reach the network only through the user's network rules. A non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true, waitFor: "Watching"}) returns a ProcessJson at once, or once the output contains waitFor (or it ended, or timeoutMs passed). It runs until it ends, you stop it, or the session ends; you're told when it ends by itself. An operation whose api.tools() entry lists it under serves, such as maven's spring-boot:run on 8080, is reachable by the user at the result's url; tell them it. If serves names a field and its default is taken, pass a port in from..to. You and api.http can't reach a server; tests you run reach it inside their sandbox.
 
 Types: [`ToolRequest`](#toolrequest), [`BuildResultJson`](#buildresultjson), [`ProcessJson`](#processjson)
 
@@ -740,8 +740,6 @@ interface PullRequest {
  * op: one of the tool's operations; the other keys are the fields that operation takes, as
  * api.tools() lists them (flags are true/false, strings must match the field's pattern, integers stay
  * in range, folders are workspace folders). A string is the op. No other options are accepted.
- * folder, when the tool's api.tools() entry has it: the workspace folder the operation runs in, for an app
- * in a subfolder, such as {op: "vet", folder: "api"}; default the workspace root.
  */
 type ToolRequest = Timed & { op: string; [field: string]: string | number | boolean | undefined };
 ```

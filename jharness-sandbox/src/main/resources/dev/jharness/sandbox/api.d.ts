@@ -162,8 +162,6 @@ interface PullRequest {
  * op: one of the tool's operations; the other keys are the fields that operation takes, as
  * api.tools() lists them (flags are true/false, strings must match the field's pattern, integers stay
  * in range, folders are workspace folders). A string is the op. No other options are accepted.
- * folder, when the tool's api.tools() entry has it: the workspace folder the operation runs in, for an app
- * in a subfolder, such as {op: "vet", folder: "api"}; default the workspace root.
  */
 type ToolRequest = Timed & { op: string; [field: string]: string | number | boolean | undefined };
 
@@ -412,8 +410,8 @@ declare const api: {
   git(request: GitRequest | string): GitResultJson;
   /**
    * Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}).
-   * Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so
-   * they need a trusted project and approval. They run in an OS sandbox: they can write only to the
+   * Tools run the project's own code, so they need a trusted project and approval. For an app in a
+   * subfolder pass folder (api.tools() lists it): {op: "vet", folder: "api"}. They run in an OS sandbox: they can write only to the
    * workspace and their own folders, and reach the network only through the user's network rules. A
    * non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an
    * operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true,
