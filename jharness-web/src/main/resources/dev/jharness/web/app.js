@@ -33,6 +33,17 @@ function jharnessAgentOrder(agents) {
   return newest.filter(jharnessAgentLive).concat(newest.filter(a => !jharnessAgentLive(a)));
 }
 
+// Spec 140: the model a subagent runs, resolved at its start, named as the header names main's: the profile, and
+// "profile (model-id)" when they differ. The card shows the label (cut to 24 characters), the tooltip the whole name.
+// Logs from before spec 140 have no model id; their "session" (a replay's shared provider) names nothing.
+function jharnessModelName(model, modelId) {
+  const p = typeof model === "string" && model !== "session" ? model : "";
+  const id = typeof modelId === "string" ? modelId : "";
+  const name = p || id;
+  const title = !p ? id : !id || p === id ? p : p + " (" + id + ")";
+  return { label: name.length > 24 ? name.slice(0, 23) + "…" : name, title };
+}
+
 // What a card shows, as plain strings: the page sets them with textContent. The pill has an icon as well as a color.
 function jharnessAgentCard(a) {
   const pills = {
@@ -50,6 +61,7 @@ function jharnessAgentCard(a) {
     name: String(a.name || ""),
     pill: { cls: p[0], icon: p[1], label: p[2] },
     meta,
+    model: jharnessModelName(a.model, a.modelId),
     elapsed: jharnessElapsed(a.durationMs),
     live,
     task: String(a.task || ""),
@@ -718,9 +730,12 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "process.completed":
         step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""), ev.exitCode === 0 ? "" : "bad");
         break;
-      case "subagent.started":
-        onMain(step(ev, "started" + (ev.background ? " in the background" : "") + ": " + cut(ev.task, 200) + " (Agent: " + ev.agent + " shows its steps)"));
+      case "subagent.started": {
+        // Spec 140: the watch link names the model it runs, from the event's resolved profile and model id.
+        const m = jharnessModelName(ev.model, ev.modelId).title;
+        onMain(step(ev, "started" + (ev.background ? " in the background" : "") + (m ? " on " + m : "") + ": " + cut(ev.task, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
+      }
       case "subagent.continued":
         onMain(step(ev, "continued" + (ev.background ? " in the background" : "") + ": " + cut(ev.message, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
@@ -870,6 +885,11 @@ function jharnessFollowing(following, y, lastY, gap) {
       top.appendChild(pill);
       card.appendChild(top);
       const meta = el("div", "card-meta");
+      if (c.model.label) {
+        const m = el("span", "card-model", c.model.label);
+        m.title = "model: " + c.model.title;
+        meta.append(m, " · ");
+      }
       c.meta.forEach(m => meta.append(el("span", "", m), " · "));
       const time = el("span", "card-time", c.elapsed);
       time.title = c.live ? "running for" : "ran for";

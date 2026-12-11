@@ -263,7 +263,7 @@ jobs:
           grep '"agent":"main"' "$tmp/bg-turns.jsonl" | grep '"auto":true' >/dev/null
           "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --agent sub-1 --type subagent. > "$tmp/bg-log.txt"
           cat "$tmp/bg-log.txt"
-          grep -q "\[sub-1\]  subagent.started  customAgent=default model=session maxSteps=100 background=true" "$tmp/bg-log.txt"
+          grep -q "\[sub-1\]  subagent.started  customAgent=default model=replay modelId=replay maxSteps=100 background=true" "$tmp/bg-log.txt"
           grep -q "\[sub-1\]  subagent.completed  stopReason=done steps=1" "$tmp/bg-log.txt"
           # Tool definitions (spec 028): the shipped files come from the binary, and api.tools() lists them.
           test -f "$tmp/home/.jharness/tools/maven.json"
