@@ -67,7 +67,7 @@ final class CommandStore {
     }
 
     /** Checks a save ({@code delete} false) or delete request; throws {@link IllegalArgumentException} for a bad one. */
-    Change check(String json, boolean delete) {
+    Change check(String json, boolean delete, dev.jharness.security.PermissionGate gate) {
         JsonNode q;
         try {
             q = Json.parse(json);
@@ -135,7 +135,7 @@ final class CommandStore {
             throw new IllegalArgumentException(f.getFileName() + " isn't a regular file");
         }
         try {
-            runner.get().check(name, kind, f, text);
+            runner.get().check(name, kind, f, text, gate);
         } catch (IOException e) {
             throw new IllegalArgumentException("the command wouldn't load: " + e.getMessage());
         }

@@ -47,6 +47,8 @@ final class TuiScreen {
 
     /** Spec 110: the animated waiting line, drawn above the status line; null when off or without a status area. */
     WaitingLine waiting;
+    /** Spec 128: the plugins' rows under the input; null without a status area. */
+    PluginRows plugins;
     private java.util.concurrent.ScheduledExecutorService frames;
     private volatile String statusText = "";
     private final Object rowsLock = new Object();
@@ -113,6 +115,9 @@ final class TuiScreen {
         statusLine = new StatusLine(session, items, script, this::paintStatus, this::notice);
         if (session.settings().ui().waitingLine()) {
             waiting = new WaitingLine(session.settings().ui().thinking().equals("show"));
+        }
+        if (!session.plugins().isEmpty()) {
+            plugins = new PluginRows(session.settings().ui().pluginRows());
         }
         // The frames drive the waiting line (spec 110) and dictation's line (spec 111), which is always on.
         frames = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
@@ -267,6 +272,30 @@ final class TuiScreen {
         String text = statusText;
         List<AttributedString> lines = new java.util.ArrayList<>(4);
         StatusLine sl = statusLine;
+        // Spec 128: the plugins' rows, right under the input; escaped, cut to the width, and never a key binding.
+        PluginRows pr = plugins;
+        if (pr != null) {
+            for (PluginRows.Row r : pr.render(tui.terminal.getRows(), tui.terminal.getColumns())) {
+                String rowText = TerminalSafe.escape(r.text());
+                var b = new org.jline.utils.AttributedStringBuilder();
+                if (!r.name().isEmpty()) {
+                    String name = TerminalSafe.escape(r.name()) + " · ";
+                    if (tui.styler.color()) {
+                        b.styled(tui.styler.rowStyle("dim", AttributedStyle.DEFAULT.faint()), name);
+                    } else {
+                        b.append(name);
+                    }
+                }
+                if (tui.styler.color() && r.tone().equals("error")) {
+                    b.styled(tui.styler.rowStyle("error", AttributedStyle.DEFAULT.foreground(AttributedStyle.RED)), rowText);
+                } else if (tui.styler.color() && r.tone().equals("dim")) {
+                    b.styled(tui.styler.rowStyle("dim", AttributedStyle.DEFAULT.faint()), rowText);
+                } else {
+                    b.append(rowText);
+                }
+                lines.add(b.toAttributedString());
+            }
+        }
         // Spec 111: dictation's line goes on top: the user started it and it says how to stop it.
         Dictation d = tui.dictation;
         String dict = d == null ? null : d.render(frame, unicode(), tui.terminal.getColumns());

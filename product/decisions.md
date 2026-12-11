@@ -177,7 +177,9 @@ Last updated: 2026-12-10
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
+| D-167 | Plugins: `~/.jharness/plugins/NAME/` or a trusted project's, `plugin.json` and `plugin.js`; they follow named events, keep a display (TUI rows, a resizable right pane in the browser), emit `plugin.NAME.*` events and offer actions; the full `api` through the gate in the session's mode except `spawnAgent`, `messageAgent` and `stopAgent`; nothing in plan mode; questions yes or no; nothing reaches an agent without the user's pick and send | Accepted |
 | D-168 | The browser view follows the conversation while the reader is at the bottom: one ResizeObserver pins the newest content after every height change, instantly and at most once a frame; scrolling up stops it, and "Jump to latest", End or the bottom resumes it, on the watch and control links alike | Accepted |
+| D-171 | `api.git({op: "switch", branch, update: true})` fast-forwards the local branch to its upstream as last fetched (no fetch inside), then switches; `.jharness/` is checked against that end state before any ref moves; fast-forward only, never forced. A plain switch git would make from a remote branch is checked against it. Follows D-148 | Accepted |
 | D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
 
 ---
@@ -2960,6 +2962,40 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Limits.** A broad rule skips the model for every matching action: "always" for `git commit` or `POST api.example.com` covers every commit or every POST to that host in this project. Remove the rule from `~/.jharness/projects/<hash>/permissions.json` to have the model look again.
 
+**Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
+
+## D-167 — Plugins
+
+**Decision.** Spec 128. A plugin is `~/.jharness/plugins/NAME/` or a trusted project's `.jharness/plugins/NAME/` with `plugin.json` (`description`, `events`, `tools`) and `plugin.js`. It follows the session's events, keeps a display, emits its own events, offers actions, and calls the `api` through the gate.
+
+| Piece | Choice |
+| --- | --- |
+| Code | `init(ctx)`, `onEvents(events, state)`, `onAction(id, state)`; each returns `{state, display, emit, actions}` |
+| Isolate | One per plugin, a fresh context per run, the `plugin` sandbox profile (128 MB isolate, 64 MB heap, 2 s CPU, 60 s wall clock); its own thread; runs never overlap; at most once per `plugins.minInterval` (500 ms) |
+| Events in | The types its manifest names; never streamed chunks, plugins' own calls, or `plugin.*` and `plugins.*`; 200 a run, 16 KB each, a queue of 1,000 |
+| Events out | `plugin.NAME.*` only (the result's `emit` and `api.emit`), host-stamped with agent `plugin-NAME`; agent, permission and process events can't be forged |
+| `api` | Only the methods in `tools`; never `spawnAgent`, `messageAgent` or `stopAgent`; through the hooks, the gate, the rule checks and the reviewer, in the session's mode as the agent's calls; every call refused in plan mode; questions held as a background subagent's (D-072), yes or no only, never answered by a plugin; after 3 refused questions its changes are refused without asking |
+| Agents | Nothing reaches an agent unless the user picks a `send` action, which fills the input, and sends it |
+| TUI | Up to `ui.pluginRows` (3) rows under the input, `NAME · line`; no keys; `/plugins` lists, picks, turns off and on |
+| Browser | A pane on the right, a section per plugin, built from events; buttons on the control link; resized with `resizable(pane, "left", "jharness.pluginsWidth", …)` (D-164); `textContent` only, CSP unchanged |
+| Limits | `plugins.apiCallsPerRun` (20), `apiCallsPerMinute` (60), `eventsPerMinute` (120), `failuresToDisable` (3); bounded, 0 means none |
+| Where not | `-p`, `--no-plugins`, `plugins.enabled: false`, `plugins.disabled`; only the user's settings set `plugins`; a project plugin can't take a user plugin's name |
+| First load | `plugin.js` runs once to find its functions; every `api` call in that run is refused (it has no call budget or question queue yet) |
+| Network | The egress proxy knows the caller (per-caller proxy credentials, for its HTTP requests and the processes it starts); a plugin's connection question names `plugin-NAME`, is held, takes yes or no and counts toward the 3; a background subagent's waits like its other questions. A process gets only its caller's credentials: Maven settings sit in a per-caller folder, the others hidden from it |
+| Code checked before a save | The caller's gate refusals (tools, a narrowed agent's tools, plan mode for a plugin) come first; the check's own `api` calls go through the caller's gate, not the session's |
+
+- **`todos` and `proposePlan`.** A plugin's `todos` is its own list (`plugin-NAME`), not an agent's. `proposePlan` works only for the main agent and only in plan mode, where plugin calls are refused.
+- **Events.** `plugins.loaded`, `plugins.ran`, `plugins.failed`, `plugins.display`, `plugins.action`, `plugins.toggled`, `plugins.limited`. `permission.asked`, `permission.rule_added`, `review.skipped` and `network.*` carry the agent or plugin they are for.
+- **`saveAgent`.** An agent a plugin saves isn't held to the plugin's `tools`; the question shows the whole file and takes yes or no.
+- **Trust.** Trusting a project covers plugins it adds later, as for hooks and skills.
+- **Security review (2026-12-10).** Code submitted to `saveFunction` or `saveCommand` used to load through the session's gate before the caller's gate was asked: a plugin or a narrowed custom agent or subagent could read past its tools. Fixed for all three, with regression tests (REPO-14).
+
+**Why.** The user wanted small tools that watch the session, show what they find beside the conversation and suggest next steps, with the full `api` through the gate (2026-12-09). Hooks and the status line already run guest code on events in isolates; plugins add a display, actions and their own events on the same rules. Messages to agents go only through the user's click, so the three agent-control methods are barred.
+
+**Rejected.** Plugin HTML or scripts in the browser (the CSP and every theme rule would have to bend). No `api` or a read-only `api` (the user chose the full `api`). Barring more methods, such as saving extensions (the user: "Plugins get the full api through the gate"). Plugin changes asking in every mode (the user: "A plugin's calls follow the current mode exactly as the agent's do"). Actions that send on a click (plugin text is untrusted; the user reads it in the input first). "Always" answers to a plugin's questions (a saved rule would also allow the agent). A context kept between runs (Article III; the host keeps `state`). Timers.
+
+**Source.** User, 2026-12-09 and 2026-12-10 (full `api` through the gate; messages only by a user's click; structured display; TUI rows and a resizable right pane; answers to P-01 to P-13). Specifying 128-plugins; the PR's security review, 2026-12-10. Follows D-017, D-072, D-073, D-080, D-164.
+
 ## D-168 — The browser view follows the conversation
 
 **Decision.** Spec 133. The browser view keeps the newest content in view while the reader is at the bottom, as the TUI does:
@@ -2980,6 +3016,38 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 **Rejected.** Scroll calls after each kind of change (every new kind of content would need one, which is how the reply was missed). Smooth scrolling while following (it lags a fast stream, and a running animation fights the reader). CSS `overflow-anchor` alone (it keeps a position, it doesn't follow). Following always (it pulls the reader away from what they scrolled up to read).
 
 **Source.** User report, 2026-12-10 ("The Web UI should follow the messages just like the TUI."). Specifying 133-web-follows-output. Follows D-150 and D-164.
+
+## D-171 — Switch with update
+
+**Decision.** Spec 136. `api.git({op: "switch", branch, update: true})` fast-forwards the existing local branch to its upstream, then switches.
+
+| Case | Result |
+| --- | --- |
+| Branch behind its remote upstream | `update-ref refs/heads/B NEW OLD`, then `git switch B`; the result starts `Fast-forwarded B from OLD to NEW (N commits, origin/B).` |
+| Already at the upstream | A plain switch |
+| The current branch | `merge --ff-only` to the upstream |
+| No local branch | Nothing to move: a plain switch, which git makes from the remote branch |
+| Local commits the upstream doesn't have (ahead or diverged) | Refused; nothing moves |
+| No upstream, an upstream that is a local branch, or one not fetched | Refused, before asking |
+| `update` with `create` | Refused |
+| Checked out in another worktree | Refused; nothing moves |
+| `.jharness/` at the upstream's commit differs from HEAD's | Refused as D-148's switch is; nothing moves |
+| git refuses the switch (local changes) | The branch moves back with `update-ref OLD NEW` |
+
+- **No fetch inside.** The upstream is the remote-tracking ref as the last `fetch` left it. The question can name the exact move (`git switch master (fast-forward to origin/master: 6 commits)`) before anything runs, the op needs no proxy or token, and it works offline. The agent runs `fetch` first, which is a read.
+- **Asks.** A git write, as `switch` is (D-148): it asks in `ask` and `accept-edits` unless a rule allows it, plan mode denies it, and `auto` runs it.
+- **Never forced.** Only a fast-forward: an ancestor check (`rev-list --count UPSTREAM..B` is 0) and `update-ref` with the old value, so a concurrent change fails it. No `-f`, `-B`, `--force` or `+` refspec is reachable; branch names are checked as before.
+- **Undo.** `/undo` doesn't move the branch back. Its note says the turn ran `git switch with update`, and the result names the old commit.
+- **Hint.** A plain `switch` refused for `.jharness/`, to a branch that is only behind an upstream whose `.jharness/` matches HEAD's, says so and suggests `update: true`.
+- **Plain switch fix.** With no local branch, `git switch B` makes one from `origin/B`. The `.jharness/` check looked only for a local `B`, found none and let the switch through. It now checks each remote branch git could use. A security fix to D-148's rule, with a regression test.
+
+**The `.jharness/` rule.** D-148 refuses a `switch` that would change `.jharness/`, because the agent can't change project configuration (D-041). That rule is about the end state of the working tree. A stale local branch on the way to an up-to-date one is not a change the user asked for or would see; the check now runs against the commit the switch ends on, before any ref moves, so the rule holds unchanged.
+
+**Why.** The user's report, 2026-12-10: after "I merged the PR", the agent fetched and switched to master; local master was 6 commits behind `origin/master`, from before `.jharness/` was added, so the switch was refused, though `origin/master` had exactly the `.jharness/` in the working tree. The user had to run `git switch master && git pull --ff-only` by hand.
+
+**Rejected.** Fetching inside `switch` (network before the question, or a question that can't say where the branch goes; the proxy, token and offline paths for a local op). Switching, then pulling (the stale stop is what the rule refuses). Moving a diverged branch, or `git branch -f` (loses commits). Erroring on a missing local branch (git's own switch already starts it at the upstream). Letting `/undo` move the branch back (undo covers files; git history stays the user's, as for `commit`).
+
+**Source.** User report, 2026-12-10. Specifying 136-switch-update. Follows D-148; D-055 for git's hardening.
 
 ## D-172 — The git branch in the status line
 
@@ -3003,8 +3071,6 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 **Rejected.** Running `git rev-parse` or `git status` (a process every 2 seconds, and Article IV allows git only for the agent's typed operations). A separate `branch` item (one more name for a value that only makes sense next to the workspace; the script covers other layouts). A file watcher on `.git` (platform-specific and heavier than a 2 s read). Following a `.git` link (a cloned tree could point it anywhere).
 
 **Source.** User, 2026-12-10: the status line should read `menu.stream (master)`; asked "on by default or opt-in", the user chose on by default. Specifying 137-status-branch. Extends D-080 and spec 115's header.
-
-**Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
 
 ## Questions and answers
 
@@ -3189,7 +3255,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 | Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
+| Q178 | How should users add tools that watch the session, show what they find and suggest next steps? | Plugins: a manifest and JS per folder, run on named events in their own isolates; TUI rows and a browser pane from structured data; `plugin.NAME.*` events; the full `api` through the gate except agent control; messages to agents only through the user's pick and send | Hooks only block and the status line shows one line; nothing could keep a display, offer actions or emit its own events | D-167 |
 | Q179 | Why doesn't the browser view follow a streamed reply the way the TUI does? | It scrolled only when a node was appended, before layout; a streamed reply grows its existing block. Now one ResizeObserver keeps the newest content in view while the reader is at the bottom; scrolling up stops it and "Jump to latest" resumes it | The page jumped to the reply once it ended, or stayed on the previous messages | D-168 |
+| Q182 | Can the agent switch to a branch that is behind its upstream when the old commit lacks `.jharness/` but the upstream has the current one? | Yes: `switch` with `update: true` fast-forwards the branch to its upstream as last fetched, then switches; `.jharness/` is checked against the upstream's commit before any ref moves; fast-forward only, never forced; no fetch inside | After "I merged the PR", the switch to a stale master was refused and the user had to run `git switch master && git pull --ff-only` | D-171 |
 | Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
 
 ---

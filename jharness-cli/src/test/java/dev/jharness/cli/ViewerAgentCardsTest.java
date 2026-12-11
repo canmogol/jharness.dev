@@ -136,4 +136,17 @@ class ViewerAgentCardsTest {
             assertTrue(cards.contains(role), role);
         }
     }
+
+    /** Each ResizeObserver changes sizes only in the next frame, never in its callback (WebKit reports a loop otherwise). */
+    @Test
+    void resizeObserversDeferTheirWork() {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("new ResizeObserver\\(([^)]*\\))?").matcher(app);
+        int n = 0;
+        while (m.find()) {
+            n++;
+            String at = app.substring(m.start(), Math.min(app.length(), m.start() + 120));
+            assertTrue(at.contains("requestAnimationFrame"), "an observer that works in its callback: " + at);
+        }
+        assertTrue(n >= 2, "the header's and the Agents panel's observers");
+    }
 }

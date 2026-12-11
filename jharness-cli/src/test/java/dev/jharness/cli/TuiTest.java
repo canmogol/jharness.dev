@@ -828,6 +828,59 @@ class TuiTest {
         assertTrue(sc.matches("(?s).*  1\\.  ✓ read the code\\R  2\\.  ☐ fix it.*"), sc);
     }
 
+    /** Spec 128 AC-08, AC-11: /plugins lists, shows, picks (a send only fills the input) and turns a plugin off. */
+    @Test
+    void pluginsCommand() throws Exception {
+        Path home = tmp.resolve("home128");
+        Path ws = Files.createDirectories(tmp.resolve("ws128"));
+        Path d = Files.createDirectories(home.resolve(".jharness/plugins/note"));
+        Files.writeString(d.resolve("plugin.json"), "{\"description\": \"notes\", \"events\": [\"turn.completed\"]}");
+        Files.writeString(d.resolve("plugin.js"), """
+                function init() { return {display: {line: 'ready', rows: ['one']}, actions: [{id: 'ask', label: 'Ask', send: 'Summarize the notes'}, {id: 'redo', label: 'Redo'}]}; }
+                function onAction(id, state) { return {display: {line: 'ran ' + id}}; }
+                """);
+        ReplayProvider[] replay = new ReplayProvider[1];
+        Tui tui = new Tui(terminal("/plugins\n/plugins note\n/plugins note redo\n/plugins note ask\n\n/plugins off note\n/plugins nope\n/extensions plugins\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).plugins(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
+            assertTrue(session.awaitPlugins(java.time.Duration.ofSeconds(30)), "init ran");
+            tui.run(session);
+            assertEquals("off", session.plugins().getFirst().status());
+            assertEquals("Summarize the notes", replay[0].requests().getFirst().messages().getLast().content(), "sent only when the user pressed Enter");
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Plugins: note (/plugins)"), sc);
+        assertTrue(sc.contains("note") && sc.contains("on"), sc);
+        assertTrue(sc.contains("/plugins note ask   Ask (fills your input)"), sc);
+        assertTrue(sc.contains("The action's text is in your input"), sc);
+        assertTrue(sc.contains("Summarize the notes"), "the input was filled: " + sc);
+        assertTrue(sc.contains("Plugin note runs redo."), sc);
+        assertTrue(sc.contains("Plugin note is off."), sc);
+        assertTrue(sc.contains("No plugin nope. Known: note."), sc);
+        assertTrue(sc.contains("Plugins · react to events"), sc);
+    }
+
+    /** Spec 128: a plugin's steps stay out of the conversation; its failures, turn-offs by the host and limits show. */
+    @Test
+    void pluginStepsAreQuiet() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        var now = java.time.Instant.now();
+        tui.onEvent(new dev.jharness.events.Event("e1", now, "s", "plugin-p", 1, "host", "api.call",
+                dev.jharness.events.Json.object().put("api", "readFile").put("summary", "secret-step").put("kind", "read").put("status", "ok")));
+        tui.onEvent(new dev.jharness.events.Event("e2", now, "s", "plugin-p", 1, "host", "plugins.ran", dev.jharness.events.Json.object().put("plugin", "p")));
+        tui.onEvent(new dev.jharness.events.Event("e3", now, "s", "plugin-p", 1, "host", "plugins.failed",
+                dev.jharness.events.Json.object().put("plugin", "p").put("entry", "onEvents").put("reason", "error").put("error", "boom")));
+        tui.onEvent(new dev.jharness.events.Event("e4", now, "s", "plugin-p", 1, "host", "plugins.toggled",
+                dev.jharness.events.Json.object().put("plugin", "p").put("on", false).put("by", "host").put("reason", "3 runs failed")));
+        tui.onEvent(new dev.jharness.events.Event("e5", now, "s", "plugin-p", 1, "host", "plugins.limited",
+                dev.jharness.events.Json.object().put("plugin", "p").put("limit", "apiCallsPerRun")));
+        String sc = screen();
+        assertFalse(sc.contains("secret-step"), sc);
+        assertTrue(sc.contains("▸ plugin p failed (onEvents): boom"), sc);
+        assertTrue(sc.contains("▸ plugin p is off: 3 runs failed"), sc);
+        assertTrue(sc.contains("▸ plugin p reached plugins.apiCallsPerRun"), sc);
+    }
+
     /** Spec 020 AC-06. */
     @Test
     void modelRetriesShowAsSteps() throws Exception {
@@ -1122,7 +1175,7 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/mount", "/network", "/processes", "/rewind", "/stop", "/switch",
+                "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/rewind", "/stop", "/switch",
                 "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
@@ -1307,7 +1360,7 @@ class TuiTest {
             assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
             assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
             assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
-            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "mcp"), Tui.argChoices("/extensions", List.of(), s));
+            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp"), Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }
@@ -1524,7 +1577,7 @@ class TuiTest {
         assertTrue(sc.matches("(?s).*\\| Function       \\| Description +\\| File                           \\|.*"), sc);
         assertTrue(sc.matches("(?s).*\\| fn.files\\(glob\\) \\| The files that match a glob. +\\| ~/.jharness/functions/files.js \\|.*"), sc);
         assertTrue(sc.contains("~/.jharness/functions/bad.js: the first line must be a // comment"), sc);
-        assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|hooks|mcp]"), sc);
+        assertTrue(sc.contains("Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp]"), sc);
         assertFalse(sc.contains("Hooks ·"), "one kind only: " + sc);
     }
 

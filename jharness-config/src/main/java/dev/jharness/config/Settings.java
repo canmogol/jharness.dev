@@ -20,22 +20,29 @@ import dev.jharness.events.Json;
  * User settings from {@code ~/.jharness/settings.json}: {@code model}, {@code models}, {@code sandbox},
  * {@code timeouts}, {@code agent},
  * {@code permissions}, {@code files}, {@code ui}, {@code http}, {@code git}, {@code offline}, {@code mcp}, {@code reviewer} and
- * {@code processes} (spec 092) and {@code web} (spec 100). Project and session layers come with the layered-settings feature. Unknown
+ * {@code processes} (spec 092), {@code web} (spec 100) and {@code plugins} (spec 128). Project and session layers come with the layered-settings feature. Unknown
  * keys and bad values throw {@link ConfigException}, which stops start-up.
  */
 public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent,
         PermissionSettings permissions, FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline,
-        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes, WebSettings web) {
+        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes, WebSettings web, PluginSettings plugins) {
 
     /** The top-level keys; docs/user-guide.md names each one (spec 065, DocsTest). */
     public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
-            "mcp", "reviewer", "processes", "web");
+            "mcp", "reviewer", "processes", "web", "plugins");
+
+    /** Without the {@code plugins} section (spec 128): its defaults. */
+    public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
+            FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline, McpSettings mcp, ReviewerSettings reviewer,
+            ProcessSettings processes, WebSettings web) {
+        this(models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, PluginSettings.defaults());
+    }
 
     public static Settings defaults() {
         return new Settings(ModelProfiles.empty(), SandboxSettings.defaults(), Timeouts.defaults(), AgentSettings.defaults(),
                 PermissionSettings.defaults(), FileSettings.defaults(), UiSettings.defaults(), HttpSettings.defaults(),
                 GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults(), ProcessSettings.defaults(),
-                WebSettings.defaults());
+                WebSettings.defaults(), PluginSettings.defaults());
     }
 
     public static Path userFile(Path home) {
@@ -78,7 +85,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         for (Map.Entry<String, JsonNode> e : root.properties()) {
             if (!TOP.contains(e.getKey())) {
                 throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent,"
-                        + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web)");
+                        + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins)");
             }
         }
         JsonNode offline = root.get("offline");
@@ -99,7 +106,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 McpSettings.parse(root.get("mcp"), source),
                 ReviewerSettings.parse(root.get("reviewer"), source),
                 ProcessSettings.parse(root.get("processes"), source),
-                WebSettings.parse(root.get("web"), source));
+                WebSettings.parse(root.get("web"), source),
+                PluginSettings.parse(root.get("plugins"), source));
     }
 
     // --- Layers (D-043) ------------------------------------------------------------------------
@@ -126,8 +134,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         parse(user, uf.toString(), false);
         List<String> ignored = new ArrayList<>();
         // A project never sets git tokens, MCP servers or the reviewer: they start programs, send secrets
-        // or send the session's context somewhere (D-055, D-076, D-031).
-        for (String userOnly : List.of("git", "mcp", "reviewer")) {
+        // or send the session's context somewhere (D-055, D-076, D-031). Nor plugins' limits (spec 128).
+        for (String userOnly : List.of("git", "mcp", "reviewer", "plugins")) {
             if (project.has(userOnly)) {
                 project = project.deepCopy();
                 project.remove(userOnly);

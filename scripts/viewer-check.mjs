@@ -19,6 +19,10 @@
 // background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
 // name, the status pill with its icon, the steps, the elapsed time, the task clamped to two lines with "more", the reply
 // preview, the current question and Stop; it saves screenshots of the menu in a dark and a light theme.
+// Spec 128: a live session with the example plugin (examples/.jharness/plugins/changes): on the control link the plugins
+// pane opens and closes from the header, its left edge drags and takes keys and its width is remembered after a reload;
+// the section shows the line, the rows, the pill and the calls; "Review changes" fills the message box and sends nothing;
+// "Turn off" turns it off; screenshots of the pane in a dark and a light theme.
 // Spec 133: a second live session, whose replay streams long replies a line every 25 ms ("deltaMs"), checks that the page
 // follows the conversation: on the control link in a wide window and the watch link in a narrow one with the menu open over
 // it, the reply's newest line stays in view while it streams; a wheel or PageUp stops following and the page stays put while
@@ -329,6 +333,138 @@ function startLive(bin, tmp, timeout, tag, lines, prompt, until) {
     return { watch: /Watch: +(http\S+)/.exec(text)[1], control: /Control: (http\S+)/.exec(text)[1] };
   })();
   return { urls, stop, ws };
+}
+
+// Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks).
+function startLivePlugins(bin, tmp, timeout) {
+  const home = path.join(tmp, "home-plugins");
+  const ws = path.join(tmp, "ws-plugins");
+  fs.mkdirSync(path.join(home, ".jharness", "plugins"), { recursive: true });
+  fs.cpSync(path.join(ROOT, "examples", ".jharness", "plugins", "changes"), path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
+  fs.mkdirSync(ws);
+  fs.writeFileSync(path.join(ws, "a.txt"), "old\n");
+  const replay = path.join(tmp, "plugins.jsonl");
+  fs.writeFileSync(replay, ["```js\napi.writeFile('a.txt', 'new');\n'ok'\n```", "Changed a.txt."].map(r => JSON.stringify({ reply: r })).join("\n") + "\n");
+  const sock = "jharness-viewer-plugins-" + process.pid;
+  const name = "vp" + process.pid;
+  const tmux = (...a) => spawnSync("tmux", ["-u", "-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8" });
+  const screen = () => tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=" + name + ":").stdout || "";
+  const waitFor = async (text) => {
+    const end = Date.now() + timeout * 1000;
+    while (Date.now() < end) {
+      if (screen().includes(text)) return true;
+      await new Promise(r => setTimeout(r, 200));
+    }
+    return false;
+  };
+  const stop = () => tmux("kill-server");
+  const url = (async () => {
+    const r = tmux("new-session", "-d", "-s", name, "-x", "220", "-y", "50", "env", "TERM=xterm-256color", "NO_COLOR=1", bin,
+      "--home", home, "--cwd", ws, "--replay", replay, "--mode", "auto");
+    if (r.status !== 0) throw new Error("tmux couldn't start the session: " + (r.stderr || r.error));
+    if (!await waitFor("[y] trust")) throw new Error("no trust question:\n" + screen().trim().slice(-400));
+    tmux("send-keys", "-t", "=" + name + ":", "n", "Enter");
+    if (!await waitFor("/help for commands")) throw new Error("no banner");
+    tmux("send-keys", "-t", "=" + name + ":", "change a.txt", "Enter");
+    if (!await waitFor("Changed a.txt.")) throw new Error("the agent didn't answer:\n" + screen().trim().slice(-600));
+    tmux("send-keys", "-t", "=" + name + ":", "/view", "Enter");
+    if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
+    return /Control: (http\S+)/.exec(screen())[1];
+  })();
+  return { url, stop, screen };
+}
+
+async function checkPlugins(pw, name, url, out, timeout, screen, last) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    try {
+      await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
+        null, { timeout: timeout * 1000 });
+    } catch (e) {
+      throw new Error("no \"1 file changed\" line; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
+    const facts = await page.evaluate(() => {
+      const sec = document.querySelector("#plugins details.plugin");
+      return {
+        visible: !document.getElementById("plugins").classList.contains("hidden"),
+        name: sec.querySelector("summary").firstChild.textContent,
+        pill: (sec.querySelector(".pill") || {}).textContent || "",
+        line: sec.querySelector(".line").textContent,
+        rows: [...sec.querySelectorAll(".prow")].map(r => r.textContent + "|" + r.className),
+        calls: [...sec.querySelectorAll(".pcall")].map(r => r.textContent),
+        buttons: [...sec.querySelectorAll("button")].map(b => b.textContent),
+        conversationSteps: [...document.querySelectorAll("#log .step")].filter(s => /plugin-/.test(s.textContent)).length,
+      };
+    });
+    if (!facts.visible) fails.push("the plugins pane is hidden");
+    if (facts.name !== "changes") fails.push("the section's name is " + JSON.stringify(facts.name));
+    if (facts.pill !== "on") fails.push("the pill is " + JSON.stringify(facts.pill));
+    if (!/ · 1 file changed$/.test(facts.line)) fails.push("the line is " + JSON.stringify(facts.line));
+    if (facts.rows.join() !== "a.txt|prow tone-accent") fails.push("the rows are " + facts.rows.join(", "));
+    if (!facts.calls.some(c => /^git/.test(c))) fails.push("no git call in the section: " + facts.calls.join(", "));
+    if (facts.buttons.join() !== "Review changes,Refresh,Turn off") fails.push("the buttons are " + facts.buttons.join(","));
+    if (facts.conversationSteps) fails.push("plugin steps in the conversation: " + facts.conversationSteps);
+    // A send action fills the message box and sends nothing.
+    const prompts = await page.evaluate(() => document.querySelectorAll("#log .prompt").length);
+    await page.click("#plugins details.plugin button:text('Review changes')");
+    await page.waitForFunction(() => document.getElementById("message").value.startsWith("Review the changed files"), null, { timeout: timeout * 1000 });
+    await page.waitForTimeout(1500);
+    if (await page.evaluate(() => document.querySelectorAll("#log .prompt").length) !== prompts) fails.push("the send action sent a message");
+    if (!screen().includes("from the browser: /plugins changes review")) fails.push("the terminal didn't note the pick");
+    await page.evaluate(() => { document.getElementById("message").value = ""; });
+    // The header button closes and opens the pane, remembered.
+    await page.click("#pluginsBtn");
+    if (!await page.evaluate(() => document.getElementById("plugins").classList.contains("hidden"))) fails.push("the button didn't close the pane");
+    await page.click("#pluginsBtn");
+    if (await page.evaluate(() => document.getElementById("plugins").classList.contains("hidden"))) fails.push("the button didn't open the pane");
+    // The left edge: a drag to the left widens it; keys move it; a reload keeps the width.
+    const width = () => page.evaluate(() => Math.round(document.getElementById("plugins").getBoundingClientRect().width));
+    const edge = page.locator("#plugins").locator("xpath=preceding-sibling::div[contains(@class,'resizer')][1]");
+    const b = await edge.boundingBox();
+    if (!b) throw new Error("the plugins pane has no edge");
+    await page.mouse.move(b.x + b.width / 2, b.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 - 60, b.y + 200, { steps: 4 });
+    await page.mouse.move(b.x + b.width / 2 - 120, b.y + 200, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    if (Math.abs(await width() - 400) > 2) fails.push("after dragging the edge 120 px left the pane is " + await width() + " px, want 400");
+    await edge.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForTimeout(100);
+    if (Math.abs(await width() - 416) > 2) fails.push("ArrowLeft made it " + await width() + " px, want 416");
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#plugins details.plugin"), null, { timeout: timeout * 1000 });
+    if (Math.abs(await width() - 416) > 2) fails.push("after a reload the pane is " + await width() + " px, want 416");
+    // Turn off, in the last browser only: the browsers share the session, and turning it back on starts it afresh.
+    if (last) {
+      await page.click("#plugins details.plugin button:text('Turn off')");
+      await page.waitForFunction(() => (document.querySelector("#plugins .pill") || {}).textContent === "off", null, { timeout: timeout * 1000 });
+    }
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp) fails.push("CSP violation: " + v);
+    // Playwright's element screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
+    const judged = [...fails];
+    const shots = [];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await page.selectOption("#theme", theme);
+      const shot = path.join(out, "plugins-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#plugins").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await page.selectOption("#theme", "");
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
 }
 
 // Runs in the page: the agent cards (spec 131).
@@ -800,6 +936,33 @@ async function main() {
           const ok = r.fails.length === 0;
           failed = failed || !ok;
           console.log("agents " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
+    // Spec 128: the plugins pane, on a live session's control link.
+    if (cardBrowsers.length) {
+      const live = startLivePlugins(args.bin, tmp, args.timeout);
+      try {
+        let url = null;
+        try {
+          url = await live.url;
+        } catch (e) {
+          console.log("plugins fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of url ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkPlugins(pw, name, url, args.out, args.timeout, live.screen, name === cardBrowsers[cardBrowsers.length - 1]);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("plugins " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
             + (ok ? "" : "\n  " + r.fails.join("\n  ")));
         }
       } finally {

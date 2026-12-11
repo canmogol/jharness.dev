@@ -75,6 +75,81 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
   return Math.round(Math.max(min, Math.min(max, w)));
 }
 
+// The control link's state polls (spec 128). A navigation may cut off a poll before pagehide (WebKit on macOS cancels its
+// fetches when the navigation starts), so beforeunload ends the poll in flight and resumes a second later: a page that
+// really goes never resumes, and one that stays (a cancelled navigation, a download) polls again. pagehide stops them;
+// a page restored from the back-forward cache polls again.
+function jharnessPolls(fetchState, controller, later) {
+  let ctl = controller();
+  let resume = null;
+  const p = {
+    refresh() { if (!ctl.signal.aborted) fetchState(ctl.signal); },
+    leaving() {
+      ctl.abort();
+      if (resume) resume();
+      resume = later(1000, () => { resume = null; ctl = controller(); p.refresh(); });
+    },
+    gone() {
+      if (resume) { resume(); resume = null; }
+      ctl.abort();
+    },
+    restored() { ctl = controller(); p.refresh(); },
+  };
+  return p;
+}
+
+// Spec 128: the plugins pane's data, kept from events. plugins maps a name to {line, badge, rows, actions, status, error};
+// returns true when the pane must be drawn again. Only plugins.* events change it.
+function jharnessPluginApply(plugins, ev) {
+  const agent = String(ev.agent || "");
+  const name = ev.plugin || (agent.startsWith("plugin-") ? agent.slice(7) : "");
+  const fresh = () => ({ line: "", badge: "", rows: [], actions: [], calls: [], status: "on", asking: "", error: "", description: "" });
+  switch (ev.type) {
+    case "plugins.loaded":
+      for (const p of ev.plugins || []) {
+        if (!plugins[p.name]) plugins[p.name] = Object.assign(fresh(), { description: String(p.description || "") });
+      }
+      return true;
+    case "plugins.display": {
+      const p = plugins[name] || (plugins[name] = fresh());
+      p.line = String(ev.line || "");
+      p.badge = String(ev.badge || "");
+      p.rows = Array.isArray(ev.rows) ? ev.rows : [];
+      p.actions = Array.isArray(ev.actions) ? ev.actions : [];
+      return true;
+    }
+    case "plugins.failed":
+      if (!plugins[name]) return false;
+      plugins[name].error = String(ev.error || ev.reason || "");
+      return true;
+    case "plugins.toggled":
+      if (!plugins[name]) return false;
+      plugins[name].status = ev.on ? "on" : ev.by === "host" ? "failed" : "off";
+      if (ev.on) plugins[name].error = "";
+      return true;
+    case "api.call":
+      // Its last 5 api calls.
+      if (!plugins[name] || !agent.startsWith("plugin-")) return false;
+      plugins[name].calls = plugins[name].calls.concat([{ api: String(ev.api || ""), summary: String(ev.summary || ""), status: String(ev.status || "") }]).slice(-5);
+      return true;
+    case "subagent.waiting":
+      if (!plugins[name] || !agent.startsWith("plugin-")) return false;
+      plugins[name].asking = String(ev.api || "") + ": " + String(ev.summary || "");
+      return true;
+    case "subagent.wait_ended":
+      if (!plugins[name] || !agent.startsWith("plugin-")) return false;
+      plugins[name].asking = "";
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Spec 128: a row's tone as its class; anything else is "normal". The page never takes markup or styles from a plugin.
+function jharnessPluginTone(tone) {
+  return ["normal", "dim", "accent", "ok", "warn", "error"].includes(tone) ? "tone-" + tone : "tone-normal";
+}
+
 // Spec 133: whether the view keeps following the newest content after a scroll. gap is how far the page's bottom lies below
 // the window's; y and lastY are the scroll position now and at the previous scroll. At the bottom it follows; a move up (the
 // reader) stops it; a move down that ends near the bottom (the reader coming back) resumes it. Content that grows never moves
@@ -370,6 +445,69 @@ function jharnessFollowing(following, y, lastY, gap) {
     return handle;
   }
   resizable(document.getElementById("menu"), "right", "jharness.menuWidth", { width: 280, min: 160, label: "Menu width" });
+  // Spec 128: the plugins pane on the right, built from events with textContent only. The watch link shows the rows;
+  // the control link adds the actions and the off and on buttons. It shows only when a plugin is loaded.
+  const pluginPane = document.getElementById("plugins");
+  const pluginList = document.getElementById("pluginList");
+  const pluginsBtn = document.getElementById("pluginsBtn");
+  const pluginData = {};
+  let pluginActs = null;
+  resizable(pluginPane, "left", "jharness.pluginsWidth", { width: 280, min: 160, label: "Plugins width" });
+  const pluginsHidden = () => stored("jharness.pluginsHidden") === "1";
+  function syncPlugins() {
+    const any = Object.keys(pluginData).length > 0;
+    pluginsBtn.classList.toggle("hidden", !any);
+    pluginPane.classList.toggle("hidden", !any || pluginsHidden());
+    pluginPane.previousElementSibling.classList.toggle("hidden", !any || pluginsHidden());
+    pluginsBtn.ariaExpanded = String(any && !pluginsHidden());
+  }
+  pluginsBtn.addEventListener("click", () => { store("jharness.pluginsHidden", pluginsHidden() ? "0" : "1"); syncPlugins(); });
+  const pluginOpen = new Set();
+  function drawPlugins() {
+    const sections = Object.keys(pluginData).sort().map(name => {
+      const p = pluginData[name];
+      // A collapsible section, as the menu's panels; open ones stay open when it is drawn again.
+      const sec = el("details", "plugin" + (p.status === "on" ? "" : " off"));
+      sec.open = !pluginOpen.has("closed:" + name);
+      sec.addEventListener("toggle", () => { if (sec.open) pluginOpen.delete("closed:" + name); else pluginOpen.add("closed:" + name); });
+      const head = el("summary", "", name);
+      if (p.badge) head.appendChild(el("span", "badge", p.badge));
+      const pill = p.asking ? "asking" : p.status;
+      head.appendChild(el("span", "pill pill-" + pill, pill));
+      sec.appendChild(head);
+      if (p.line) sec.appendChild(el("div", "line", p.line));
+      for (const r of p.rows || []) {
+        const text = typeof r === "string" ? r : r && r.text;
+        sec.appendChild(el("div", "prow " + jharnessPluginTone(r && r.tone), text));
+      }
+      if (p.error) sec.appendChild(el("div", "prow tone-error", p.error));
+      if (p.asking) sec.appendChild(el("div", "prow tone-warn", "waiting for you: " + p.asking));
+      for (const c of p.calls || []) {
+        sec.appendChild(el("div", "pcall" + (c.status === "ok" ? "" : " tone-error"), c.api + (c.summary ? ": " + cut(c.summary, 120) : "") + (c.status === "ok" ? "" : " (" + c.status + ")")));
+      }
+      if (pluginActs) {
+        const row = el("div", "row");
+        if (p.status === "on") {
+          for (const a of p.actions || []) {
+            const b = el("button", "", a.label || a.id);
+            b.type = "button";
+            b.title = a.kind === "send" ? "Puts its text in the message box; nothing is sent" : "Runs the plugin's onAction";
+            b.onclick = () => pluginActs.action(name, a);
+            row.appendChild(b);
+          }
+        }
+        const t = el("button", p.status === "on" ? "deny" : "", p.status === "on" ? "Turn off" : "Turn on");
+        t.type = "button";
+        t.onclick = () => pluginActs.toggle(name, p.status !== "on");
+        row.appendChild(t);
+        sec.appendChild(row);
+      }
+      return sec;
+    });
+    pluginList.replaceChildren(...sections);
+    syncPlugins();
+  }
+  syncPlugins();
   // Spec 121: the theme. "terminal's" follows the TUI's ui.theme (session.started, then ui.theme events); another choice is
   // this browser's and is remembered. A built-in theme's colors come from the stylesheet's body[data-theme] rules; a user's
   // theme comes as data, and only #rrggbb values are set, as custom properties through the CSSOM.
@@ -422,7 +560,8 @@ function jharnessFollowing(following, y, lastY, gap) {
   // The menu and the conversation start under the header, whose height follows the window's width.
   const header = document.querySelector("header");
   const headerHeight = () => document.documentElement.style.setProperty("--header", header.offsetHeight + "px");
-  if (window.ResizeObserver) new ResizeObserver(headerHeight).observe(header);
+  // Set in the next frame, not inside the observer's callback, so a size change it causes isn't a ResizeObserver loop.
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(headerHeight)).observe(header);
   headerHeight();
   // Spec 133: the jump button sits just above the message box (none on a watch link).
   const footer = document.getElementById("control");
@@ -441,6 +580,12 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
 
   function show(ev) {
+    if (String(ev.agent || "").startsWith("plugin-") || String(ev.type).startsWith("plugins.")) {
+      // Spec 128: a plugin's events feed its section in the pane; its steps stay out of the conversation.
+      if (jharnessPluginApply(pluginData, ev)) drawPlugins();
+      if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") add(ev, el("div", "raw", (ev.ts || "").slice(11, 19) + "  t" + ev.turn + "  " + (ev.agent || "") + "  " + ev.type));
+      return;
+    }
     noteAgent(ev.agent);
     if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") {
       const raw = el("div", "raw", (ev.ts || "").slice(11, 19) + "  t" + ev.turn + "  " + (ev.agent || "") + "  " + ev.type);
@@ -642,6 +787,14 @@ function jharnessFollowing(following, y, lastY, gap) {
     const last = {};
     const changed = (k, v) => { const j = JSON.stringify(v); if (last[k] === j) return false; last[k] = j; return true; };
     const act = (action, fields) => post("act", Object.assign({ action }, fields));
+    // Spec 128: a "send" action's text goes into the message box, for the user to edit and send, or not.
+    pluginActs = {
+      action: (plugin, a) => post("act", { action: "plugin.action", plugin, id: a.id }, a.kind === "send").then(r => {
+        if (r.ok && a.kind === "send") { message.value = r.message; message.focus(); say("The action's text is in the message box; nothing was sent.", false); }
+      }),
+      toggle: (plugin, on) => act("plugin.toggle", { plugin, on }),
+    };
+    drawPlugins();
     const button = (text, onclick, cls) => { const b = el("button", cls || "", text); b.type = "button"; b.onclick = onclick; return b; };
     function options(sel, values, current) {
       const keep = current === undefined ? sel.value : current;
@@ -717,7 +870,11 @@ function jharnessFollowing(following, y, lastY, gap) {
       });
     }
     document.getElementById("pAgents").addEventListener("toggle", fitTasks);
-    if (window.ResizeObserver) new ResizeObserver(fitTasks).observe(document.getElementById("agents"));
+    // Showing or hiding "more" changes the panel's height, which the observer watches: do it in the next frame, never inside
+    // the callback (WebKit reports that as a ResizeObserver loop).
+    let fitting = 0;
+    if (window.ResizeObserver) new ResizeObserver(() => { if (!fitting) fitting = requestAnimationFrame(() => { fitting = 0; fitTasks(); }); })
+      .observe(document.getElementById("agents"));
 
     function panels(st) {
       last.mode = st.mode;
@@ -841,10 +998,16 @@ function jharnessFollowing(following, y, lastY, gap) {
       act("todo", { agent: document.getElementById("todoAgent").value, change: "add", value: text.value }).then(r => { if (r.ok) text.value = ""; });
     };
 
-    function refresh() {
-      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token } })
+    // Leaving or reloading the page ends the polls first (jharnessPolls): WebKit reports a poll a navigation cuts off as an
+    // access-control error, though nothing was refused.
+    const polls = jharnessPolls(signal => {
+      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token }, signal })
         .then(r => (r.ok ? r.json() : null)).then(render).catch(() => {});
-    }
+    }, () => new AbortController(), (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); });
+    window.addEventListener("beforeunload", polls.leaving);
+    window.addEventListener("pagehide", polls.gone);
+    window.addEventListener("pageshow", e => { if (e.persisted) polls.restored(); });
+    const refresh = polls.refresh;
     refreshSoon = () => { if (!refreshSoon.t) refreshSoon.t = setTimeout(() => { refreshSoon.t = null; refresh(); }, 150); };
 
     function send() {

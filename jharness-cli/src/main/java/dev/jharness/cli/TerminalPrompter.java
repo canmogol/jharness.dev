@@ -78,9 +78,9 @@ final class TerminalPrompter implements Prompter {
     /** Spec 097: a question waiting for the user, held or asked in the terminal now. */
     record Waiting(long id, Operation op, boolean asking) {
 
-        /** The answers this question takes: a command file and a plan have no "always". */
+        /** The answers this question takes: a command file, a plan and a plugin's call (spec 128) have no "always". */
         java.util.List<String> choices() {
-            return op.kind() == Operation.Kind.CONFIG || op.api().equals("proposePlan") ? java.util.List.of("y", "n") : java.util.List.of("y", "a", "n");
+            return op.yesNoOnly() ? java.util.List.of("y", "n") : java.util.List.of("y", "a", "n");
         }
     }
 
@@ -441,8 +441,8 @@ final class TerminalPrompter implements Prompter {
             raw.println(styler.dim("Reviewer: " + TerminalSafe.escape(review)));
             raw.flush();
         }
-        boolean config = op.kind() == Operation.Kind.CONFIG;
-        if (config) {
+        boolean config = op.yesNoOnly();
+        if (op.kind() == Operation.Kind.CONFIG) {
             // Spec 069: the whole command file, as it will be written; there is no "always".
             String text = op.detail().path("text").asText("");
             if (!text.isEmpty()) {

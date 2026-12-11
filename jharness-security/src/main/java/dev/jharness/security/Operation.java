@@ -44,4 +44,12 @@ public record Operation(String api, Kind kind, String summary, ObjectNode detail
             return name().toLowerCase(Locale.ROOT).replace('_', '-');
         }
     }
+
+    /**
+     * Whether the question takes only yes or no, never "always": a change to the user's setup (spec 069), a plan
+     * (spec 036), or a plugin's call (spec 128, D-167), whose saved rule would also allow the agent.
+     */
+    public boolean yesNoOnly() {
+        return kind == Kind.CONFIG || api.equals("proposePlan") || detail != null && detail.path("yesNoOnly").asBoolean(false);
+    }
 }

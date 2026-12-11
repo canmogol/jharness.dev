@@ -57,6 +57,9 @@ public final class Main implements Callable<Integer> {
     @Option(names = "--offline", description = "Offline mode: deny every connection no allow rule matches, run build tools offline, no git fetch, pull, push or clone.")
     boolean offline;
 
+    @Option(names = "--no-plugins", description = "Don't load plugins this session (~/.jharness/plugins and .jharness/plugins).")
+    boolean noPlugins;
+
     @Option(names = {"-p", "--print"}, paramLabel = "PROMPT",
             description = "Run one prompt without the terminal UI and print the reply. Changes are denied, since no one can approve them.")
     String prompt;
@@ -541,7 +544,7 @@ public final class Main implements Callable<Integer> {
             var saved = trust.trusted(ws);
             Map<String, String> hashes = ToolDefinitions.projectHashes(ws);
             boolean trusted = saved.orElseGet(() -> tui.askTrust(ws, ToolDefinitions.describeProject(h, ws), dev.jharness.agent.Session.projectHooks(ws),
-                    dev.jharness.agent.Session.projectSkills(ws)));
+                    dev.jharness.agent.Session.projectSkills(ws), dev.jharness.agent.Session.projectPlugins(ws)));
             boolean projectTools = true;
             if (saved.isEmpty()) {
                 trust.record(ws, trusted, hashes);
@@ -558,7 +561,8 @@ public final class Main implements Callable<Integer> {
                 }
             }
             Settings.Layered settings = layered(h, ws, trusted);
-            try (Session s = open(h, ws, settings, Session.Access.prompter(tui.prompter()).trusted(trusted).agent(agentDef).projectTools(projectTools).interactive(true).resume(from))) {
+            try (Session s = open(h, ws, settings, Session.Access.prompter(tui.prompter()).trusted(trusted).agent(agentDef).projectTools(projectTools).interactive(true).resume(from)
+                    .plugins(!noPlugins))) {
                 if (!projectTools) {
                     projectIgnored(s, ToolDefinitions.changed(hashes, trust.confirmedTools(ws)), "the user didn't confirm the changed project tools");
                 }
