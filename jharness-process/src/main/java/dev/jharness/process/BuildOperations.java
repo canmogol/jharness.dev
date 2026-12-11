@@ -28,6 +28,7 @@ import dev.jharness.events.Json;
 import dev.jharness.process.ToolDefinition.Field;
 import dev.jharness.process.ToolDefinition.Proxy;
 import dev.jharness.process.ToolDefinition.Type;
+import dev.jharness.security.DenyList;
 import dev.jharness.security.Workspace;
 
 /**
@@ -51,6 +52,7 @@ public final class BuildOperations {
     private final Path home;
     private final String javaHome;
     private final boolean offline;
+    private volatile DenyList deny = new DenyList(List.of());
 
     /**
      * @param trusted whether the project is trusted (D-011); tools run project code, so they need it
@@ -84,6 +86,11 @@ public final class BuildOperations {
 
     public ToolDefinitions tools() {
         return tools;
+    }
+
+    /** Spec 150: the session's deny list; a folder a tool runs in or names may not be on it. */
+    public void useDenyList(DenyList d) {
+        this.deny = d;
     }
 
     /** The definition, after checking the tool exists. */
@@ -120,20 +127,29 @@ public final class BuildOperations {
                     + " (JHarness asks when it opens a folder; see ~/.jharness/trusted.json)");
         }
         args(d, req, null);
-        executable(d);
+        executable(d, dir(d, req));
         CallTimeout.of(req, timeout, max);
     }
 
     /** The checked field values of a request, by field name (flags only when true). */
     private Map<String, JsonNode> values(ToolDefinition d, String op, ObjectNode req) {
+        Path dir = dir(d, req);
         if (d.checks().contains("yarn-plugins")) {
-            ProjectChecks.yarnPlugins(workspace);
+            // Yarn reads .yarnrc.yml from the folder it runs in and every folder above it.
+            for (Path at = dir; at != null && at.startsWith(workspace.root()); at = at.getParent()) {
+                ProjectChecks.yarnPlugins(workspace, at);
+            }
         }
         List<String> takes = d.fieldsOf(op);
+        boolean folder = d.folder() != null;
         for (Iterator<String> it = req.fieldNames(); it.hasNext(); ) {
             String f = it.next();
-            if (!f.equals("op") && !f.equals(CallTimeout.FIELD) && !takes.contains(f)) {
-                List<String> list = new ArrayList<>(new TreeSet<>(takes));
+            if (!f.equals("op") && !f.equals(CallTimeout.FIELD) && !takes.contains(f) && !(folder && f.equals(ToolDefinition.FOLDER))) {
+                Set<String> sorted = new TreeSet<>(takes);
+                if (folder) {
+                    sorted.add(ToolDefinition.FOLDER);
+                }
+                List<String> list = new ArrayList<>(sorted);
                 list.add(CallTimeout.FIELD);
                 throw new OperationException(d.name() + " " + op + " does not take \"" + f + "\" (takes: " + String.join(", ", list) + ")");
             }
@@ -159,13 +175,14 @@ public final class BuildOperations {
                 continue;
             }
             if (f.type() == Type.FOLDER) {
-                v = Json.MAPPER.getNodeFactory().textNode(folder(name, v.asText()));
+                v = Json.MAPPER.getNodeFactory().textNode(folder(name, v.asText(), dir));
             }
-            if ("npm-script".equals(f.check()) && !scripts().contains(v.asText())) {
-                throw new OperationException("package.json has no script \"" + v.asText() + "\" (scripts: " + String.join(", ", new TreeSet<>(scripts())) + ")");
+            if ("npm-script".equals(f.check()) && !scripts(dir).contains(v.asText())) {
+                throw new OperationException(shown(dir, "package.json") + " has no script \"" + v.asText() + "\" (scripts: "
+                        + String.join(", ", new TreeSet<>(scripts(dir))) + ")");
             }
             if ("pip-requirements".equals(f.check())) {
-                ProjectChecks.pipRequirements(workspace, v.asText());
+                ProjectChecks.pipRequirements(workspace, shown(dir, v.asText()));
             }
             out.put(name, v);
         }
@@ -239,14 +256,23 @@ public final class BuildOperations {
      * constitution Article IV), otherwise the tool from {@code PATH}.
      */
     Executable executable(ToolDefinition d) {
+        return executable(d, workspace.root());
+    }
+
+    /**
+     * Spec 150: with a working folder, the wrapper is looked up in that folder first, then in each folder above it up to the
+     * workspace root; its checksum file is relative to the folder the wrapper is in.
+     */
+    Executable executable(ToolDefinition d, Path dir) {
         if (d.wrapper() != null) {
-            Optional<Executable> w = wrapper(d.wrapper().file());
-            if (w.isPresent()) {
-                if (d.wrapper().checksum() != null && !pinsChecksum(workspace.root().resolve(d.wrapper().checksum()))) {
-                    throw new OperationException("./" + d.wrapper().file() + " is present but " + d.wrapper().checksum() + " doesn't pin"
+            Optional<Path> at = wrapperFolder(d.wrapper().file(), dir);
+            if (at.isPresent()) {
+                Executable w = wrapper(at.get(), d.wrapper().file());
+                if (d.wrapper().checksum() != null && !pinsChecksum(at.get().resolve(d.wrapper().checksum()))) {
+                    throw new OperationException("./" + w.name() + " is present but " + shown(at.get(), d.wrapper().checksum()) + " doesn't pin"
                             + " distributionSha256Sum; add the checksum of the distribution so the wrapper can't fetch another");
                 }
-                return w.get();
+                return w;
             }
         }
         Executable e = onPath.get(d.name());
@@ -260,16 +286,29 @@ public final class BuildOperations {
         return executable(definition(tool));
     }
 
-    private Optional<Executable> wrapper(String name) {
-        Path p = workspace.root().resolve(name);
-        if (!Files.exists(p)) {
-            return Optional.empty();
+    /** The nearest folder from {@code dir} up to the workspace root that holds the wrapper file, if any. */
+    private Optional<Path> wrapperFolder(String file, Path dir) {
+        for (Path at = dir; at != null && at.startsWith(workspace.root()); at = at.getParent()) {
+            if (Files.exists(at.resolve(file))) {
+                return Optional.of(at);
+            }
         }
+        return Optional.empty();
+    }
+
+    private Executable wrapper(Path at, String file) {
+        String name = shown(at, file);
         Path real = workspace.resolve(name);
         if (!Files.isRegularFile(real) || !Files.isExecutable(real)) {
             throw new OperationException("./" + name + " is not an executable file");
         }
-        return Optional.of(new Executable(name, real, workspace.root()));
+        return new Executable(name, real, workspace.root());
+    }
+
+    /** A file in folder {@code dir} as a path relative to the workspace, such as api/package.json. */
+    private String shown(Path dir, String file) {
+        String rel = workspace.relative(dir);
+        return rel.equals(".") ? file : rel + "/" + file;
     }
 
     static boolean pinsChecksum(Path props) {
@@ -422,10 +461,11 @@ public final class BuildOperations {
         // don't retry that themselves, so the whole approved run is repeated.
         return runner.retryingProxyRefusals(r.exe().name(), CallTimeout.of(req, timeout, max),
                 x -> ProcessRunner.proxyRefused(x.full(), r.route().port()),
-                t -> runner.run(r.exe(), r.argv(), workspace.root(), t, r.env(), r.grants()));
+                t -> runner.run(r.exe(), r.argv(), r.dir(), t, r.env(), r.grants()));
     }
 
-    private record Prepared(Executable exe, List<String> argv, Map<String, String> env, ChildSandbox.Grants grants, ChildSandbox.ProxyRoute route) {}
+    private record Prepared(Executable exe, List<String> argv, Map<String, String> env, ChildSandbox.Grants grants, ChildSandbox.ProxyRoute route,
+            Path dir) {}
 
     private Prepared prepare(String tool, ObjectNode req) {
         check(tool, req);
@@ -435,7 +475,8 @@ public final class BuildOperations {
         if (route == null) {
             throw new OperationException(tool + " needs the egress proxy, and this session has none");
         }
-        Executable exe = executable(d);
+        Path dir = dir(d, req);
+        Executable exe = executable(d, dir);
         Path settings = d.proxy() == Proxy.MAVEN_SETTINGS ? writeMavenSettings(route) : null;
         List<String> argv = args(d, req, settings);
         List<Path> caches = caches(d);
@@ -447,7 +488,7 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        return new Prepared(exe, argv, env, grants(d, op(d, req), caches), route);
+        return new Prepared(exe, argv, env, grants(d, op(d, req), caches), route, dir);
     }
 
     // --- Background processes (spec 092) -------------------------------------------------------
@@ -512,7 +553,7 @@ public final class BuildOperations {
         Integer port = port(tool, req);
         ChildSandbox.Grants grants = port == null ? r.grants() : r.grants().serving(port, null);
         Started[] self = new Started[1];
-        ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), workspace.root(), r.env(), grants, keepChars, x -> {
+        ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), r.dir(), r.env(), grants, keepChars, x -> {
             java.util.function.Consumer<Started> c = onProcessExit;
             if (c != null && self[0] != null && !x.stopped()) {
                 c.accept(self[0]);
@@ -722,9 +763,14 @@ public final class BuildOperations {
     public ObjectNode detail(String tool, ObjectNode req) {
         ToolDefinition d = definition(tool);
         String op = op(d, req);
-        Executable exe = executable(d);
-        return Json.object().put("tool", tool).put("source", d.source().wire()).put("executable", exe.path().toString())
+        Path dir = dir(d, req);
+        Executable exe = executable(d, dir);
+        ObjectNode o = Json.object().put("tool", tool).put("source", d.source().wire()).put("executable", exe.path().toString())
                 .put("op", tool + " " + op + " (" + exe.path() + ")");
+        if (!dir.equals(workspace.root())) {
+            o.put("folder", workspace.relative(dir));
+        }
+        return o;
     }
 
     /**
@@ -745,6 +791,10 @@ public final class BuildOperations {
         }
         if (!parts.isEmpty()) {
             b.append(" · ").append(String.join(", ", parts));
+        }
+        Path dir = dir(d, req);
+        if (!dir.equals(workspace.root())) {
+            b.append(" · in ").append(workspace.relative(dir)).append('/');
         }
         if (d.source() == ToolDefinition.Source.PROJECT) {
             b.append(" (the project's tool)");
@@ -773,30 +823,75 @@ public final class BuildOperations {
         return Json.write(out);
     }
 
-    private Set<String> scripts() {
-        Path pkg = workspace.root().resolve("package.json");
+    private Set<String> scripts(Path dir) {
+        Path pkg = dir.resolve("package.json");
         try {
             JsonNode root = Json.parse(Files.readString(pkg, StandardCharsets.UTF_8));
             Set<String> s = new TreeSet<>();
             root.path("scripts").fieldNames().forEachRemaining(s::add);
             return s;
         } catch (IOException e) {
-            throw new OperationException("no package.json in the workspace");
+            throw new OperationException(dir.equals(workspace.root()) ? "no package.json in the workspace"
+                    : "no package.json in " + workspace.relative(dir) + "/");
         } catch (IllegalArgumentException e) {
-            throw new OperationException("package.json is not valid JSON: " + e.getMessage());
+            throw new OperationException(shown(dir, "package.json") + " is not valid JSON: " + e.getMessage());
         }
     }
 
-    private String folder(String field, String value) {
-        Path real = workspace.resolve(value);
+    /**
+     * A folder field's value as the tool sees it: relative to the folder it runs in ({@code dir}), which the value must be inside.
+     */
+    private String folder(String field, String value, Path dir) {
+        Path real = folderPath(field, dir.resolve(value).toString());
+        if (!real.startsWith(dir)) {
+            throw new OperationException("\"" + field + "\" must be a folder inside " + workspace.relative(dir) + "/, where the tool runs: " + value);
+        }
+        String rel = dir.relativize(real).toString().replace('\\', '/');
+        if (rel.isEmpty()) {
+            throw new OperationException("\"" + field + "\" must be a sub-folder; leave it out to build everything");
+        }
+        return rel.startsWith("-") ? "./" + rel : rel;
+    }
+
+    /**
+     * Spec 150, D-185: the folder an operation runs in. The workspace root unless the tool declares {@code folder} and the request
+     * names one: an existing folder inside the workspace (symlinks followed and checked), not in .git or .jharness, not on the deny list.
+     */
+    Path dir(ToolDefinition d, ObjectNode req) {
+        JsonNode v = req.get(ToolDefinition.FOLDER);
+        if (d.folder() == null || v == null || v.isNull()) {
+            return workspace.root();
+        }
+        String err = ToolDefinition.valueError(d.folder(), v);
+        if (err != null) {
+            throw new OperationException(err);
+        }
+        return folderPath(ToolDefinition.FOLDER, v.asText());
+    }
+
+    /** An existing folder of the workspace that is not in .git, not in .jharness and not on the deny list, as a real path. */
+    private Path folderPath(String field, String value) {
+        Path real;
+        try {
+            real = workspace.resolve(value);
+        } catch (Workspace.PathException e) {
+            throw new OperationException("\"" + field + "\": " + e.getMessage());
+        }
         if (!Files.isDirectory(real)) {
             throw new OperationException("\"" + field + "\" must be a folder in the workspace: " + value);
         }
         String rel = workspace.relative(real);
-        if (rel.isEmpty() || rel.equals(".")) {
-            throw new OperationException("\"" + field + "\" must be a sub-folder; leave it out to build everything");
+        if (!rel.equals(".")) {
+            for (String part : rel.split("/")) {
+                if (part.equals(".git") || part.equals(".jharness")) {
+                    throw new OperationException("\"" + field + "\" can't be in " + part + "/: " + value);
+                }
+            }
+            if (deny.denied(rel)) {
+                throw new OperationException("\"" + field + "\" is on the deny list (files.deny): " + value);
+            }
         }
-        return rel.startsWith("-") ? "./" + rel : rel;
+        return real;
     }
 
     static String xml(String s) {

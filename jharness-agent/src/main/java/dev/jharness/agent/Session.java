@@ -261,6 +261,7 @@ public final class Session implements AutoCloseable {
                 home, Environment.get("JAVA_HOME"), settings.offline());
         builds.useProcessLimits(settings.processes().max(), settings.processes().outputChars());
         FilePolicy files = new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
+        builds.useDenyList(files.denyList());
         Search search = Search.create(ws, runner, settings.timeouts(), files.denyList());
         // Spec 069: a custom agent's mode only makes the session stricter.
         PermissionMode mode = PermissionMode.of(settings.permissions().mode());
