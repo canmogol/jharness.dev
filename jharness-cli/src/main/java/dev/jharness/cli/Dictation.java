@@ -161,13 +161,9 @@ final class Dictation {
 
     private void start() {
         // Checked first, so nothing records that can't be turned into text.
-        if (host.whisper().isEmpty()) {
-            fail("no-whisper", "dictation needs whisper.cpp's whisper-cli on PATH: brew install whisper-cpp on macOS; on Linux, build it"
-                    + " (github.com/ggml-org/whisper.cpp) and put build/bin/whisper-cli on PATH");
-            return;
-        }
-        if (host.model().isEmpty()) {
-            fail("no-model", "dictation needs the Whisper model: jharness models pull " + MODEL.name() + " (" + MODEL.bytes() / 1_000_000 + " MB)");
+        DictationException missing = missing(host.whisper(), host.model());
+        if (missing != null) {
+            fail(missing.reason, missing.getMessage());
             return;
         }
         long gen = ++generation;
@@ -296,14 +292,23 @@ final class Dictation {
     }
 
     private String whisper(byte[] pcm) throws DictationException {
+        return transcribe(host.whisper(), host.model(), host.tmp(), host.runner(), pcm);
+    }
+
+    /**
+     * Runs {@code whisper-cli} once on 16 kHz mono 16-bit PCM and returns its transcript (spec 111; spec 145's live passes
+     * use it too). The audio goes into a WAV file (0600) in a private folder (0700) under {@code tmp}, deleted afterwards.
+     */
+    static String transcribe(Optional<Executable> whisper, Optional<Path> model, Path tmp, ProcessRunner runner, byte[] pcm)
+            throws DictationException {
         Path dir = null;
         try {
-            dir = Files.createTempDirectory(host.tmp(), "dictation-", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            Path wav = dir.resolve("speech.wav");
+            dir = Files.createTempDirectory(tmp, "dictation-", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            Path wav = Files.createFile(dir.resolve("speech.wav"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             Files.write(wav, Wav.of(pcm, Recorder.RATE, Recorder.CHANNELS));
-            Executable exe = host.whisper().orElseThrow(() -> new DictationException("no-whisper", WHISPER + " went away"));
-            Path model = host.model().orElseThrow(() -> new DictationException("no-model", MODEL.name() + " went away"));
-            ProcessResult res = host.runner().run(exe, args(model, wav), dir, TRANSCRIBE_TIMEOUT, Map.of(), ChildSandbox.Grants.NONE);
+            Executable exe = whisper.orElseThrow(() -> new DictationException("no-whisper", WHISPER + " went away"));
+            Path m = model.orElseThrow(() -> new DictationException("no-model", MODEL.name() + " went away"));
+            ProcessResult res = runner.run(exe, args(m, wav), dir, TRANSCRIBE_TIMEOUT, Map.of(), ChildSandbox.Grants.NONE);
             if (res.exitCode() != 0) {
                 throw new DictationException("whisper-failed", WHISPER + " failed (exit " + res.exitCode() + "): " + lastLine(res.output()));
             }
@@ -321,6 +326,18 @@ final class Dictation {
                 deleteQuietly(dir);
             }
         }
+    }
+
+    /** The reason and message when whisper-cli or the model is missing, or null when both are there (spec 111, AC-05). */
+    static DictationException missing(Optional<Executable> whisper, Optional<Path> model) {
+        if (whisper.isEmpty()) {
+            return new DictationException("no-whisper", "dictation needs whisper.cpp's whisper-cli on PATH: brew install whisper-cpp on macOS; on Linux, build it"
+                    + " (github.com/ggml-org/whisper.cpp) and put build/bin/whisper-cli on PATH");
+        }
+        if (model.isEmpty()) {
+            return new DictationException("no-model", "dictation needs the Whisper model: jharness models pull " + MODEL.name() + " (" + MODEL.bytes() / 1_000_000 + " MB)");
+        }
+        return null;
     }
 
     /**
