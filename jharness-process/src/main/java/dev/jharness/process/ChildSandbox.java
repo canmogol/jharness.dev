@@ -46,11 +46,34 @@ public final class ChildSandbox {
      * How a sandboxed child reaches the egress proxy: {@code 127.0.0.1:port} inside the sandbox. On
      * Linux the {@link ProxyBridge} forwards that port to {@code socket}, which the proxy serves.
      */
-    public record ProxyRoute(int port, Path socket, String user, String password) {
+    public record ProxyRoute(int port, Path socket, String user, String password, String caller) {
+
+        /** The main agent's route. */
+        public ProxyRoute(int port, Path socket, String user, String password) {
+            this(port, socket, user, password, "main");
+        }
+
+        /**
+         * Maven's proxy settings for this route's caller, next to the socket: each caller's own file, holding only its own
+         * credentials (security review of spec 128).
+         */
+        public Path settingsFile() {
+            return callerDir().resolve("maven-settings.xml");
+        }
+
+        /** The folder of this caller's own files, under {@link #callersDir}; only its own runs see it. */
+        public Path callerDir() {
+            return callersDir().resolve(caller.replaceAll("[^a-z0-9-]", "_"));
+        }
+
+        /** The folder of every caller's own files, next to the socket; hidden from runs except their caller's folder. */
+        public Path callersDir() {
+            return socket.getParent().resolve("callers");
+        }
 
         @Override
         public String toString() {
-            return "ProxyRoute[port=" + port + ", socket=" + socket + "]";
+            return "ProxyRoute[port=" + port + ", socket=" + socket + ", caller=" + caller + "]";
         }
     }
 
@@ -125,17 +148,25 @@ public final class ChildSandbox {
     private final String reason;
     private final ProxyRoute route;
     private final List<String> bridge;
+    /** Security review of spec 128: the proxy password for a caller other than main, so its processes' questions name it. */
+    private final java.util.function.Function<String, String> callers;
 
     private ChildSandbox(Policy policy, Mechanism mechanism, String reason) {
         this(policy, mechanism, reason, null, List.of());
     }
 
     private ChildSandbox(Policy policy, Mechanism mechanism, String reason, ProxyRoute route, List<String> bridge) {
+        this(policy, mechanism, reason, route, bridge, null);
+    }
+
+    private ChildSandbox(Policy policy, Mechanism mechanism, String reason, ProxyRoute route, List<String> bridge,
+            java.util.function.Function<String, String> callers) {
         this.policy = policy;
         this.mechanism = mechanism;
         this.reason = reason;
         this.route = route;
         this.bridge = List.copyOf(bridge);
+        this.callers = callers;
     }
 
     /**
@@ -144,12 +175,24 @@ public final class ChildSandbox {
      * @param bridgeCommand how to start {@link ProxyBridge} inside the sandbox (Linux); see {@link #selfBridgeCommand}
      */
     public ChildSandbox withProxy(ProxyRoute route, List<String> bridgeCommand) {
-        return new ChildSandbox(policy, mechanism, reason, route, bridgeCommand);
+        return new ChildSandbox(policy, mechanism, reason, route, bridgeCommand, callers);
     }
 
-    /** The proxy route, or null when runs can't have network. */
+    /**
+     * The same sandbox, giving a process started for a caller other than main ({@link dev.jharness.security.Caller}) that
+     * caller's own proxy password: the proxy then knows whose connection it is, and the process never sees main's.
+     */
+    public ChildSandbox withCallers(java.util.function.Function<String, String> passwords) {
+        return new ChildSandbox(policy, mechanism, reason, route, bridge, passwords);
+    }
+
+    /** The proxy route for the caller on this thread, or null when runs can't have network. */
     public ProxyRoute route() {
-        return route;
+        String c = dev.jharness.security.Caller.current();
+        if (route == null || callers == null || c.equals("main")) {
+            return route;
+        }
+        return new ProxyRoute(route.port(), route.socket(), route.user(), callers.apply(c), c);
     }
 
     /**
@@ -375,6 +418,13 @@ public final class ChildSandbox {
             // The only network rule: the proxy's port on loopback (D-049). Everything else stays denied.
             sb.append("(allow network-outbound (remote ip \"localhost:").append(route.port()).append("\"))\n");
         }
+        if (route != null) {
+            // Each caller's proxy settings hold its own credentials: a run reads only its caller's folder.
+            sb.append("(deny file-read* (subpath ").append(quote(route.callersDir())).append("))\n");
+            if (g.network()) {
+                sb.append("(allow file-read* (subpath ").append(quote(route.callerDir())).append("))\n");
+            }
+        }
         if (g.serves() != 0) {
             // Spec 093, D-126: the server may listen on its one port and accept connections there. Seatbelt can't tell a
             // loopback address from all addresses, so a server listening on all of them is reachable from the network too.
@@ -474,9 +524,19 @@ public final class ChildSandbox {
             a.addAll(List.of("--bind", w.toString(), w.toString()));
         }
         if (g.network()) {
-            // The socket's folder also holds Maven's proxy settings (D-049): readable, and the socket itself connectable.
+            // The socket's folder, read-only, and the socket itself connectable. Each caller's Maven proxy settings (D-049)
+            // hold its own credentials: the callers' folder is replaced by an empty one, and only this caller's put back.
             String net = route.socket().getParent().toString();
             a.addAll(List.of("--ro-bind", net, net, "--bind", route.socket().toString(), route.socket().toString()));
+            try {
+                Files.createDirectories(route.callersDir());
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException("cannot create " + route.callersDir(), e);
+            }
+            a.addAll(List.of("--tmpfs", route.callersDir().toString()));
+            if (Files.isDirectory(route.callerDir())) {
+                a.addAll(List.of("--ro-bind", route.callerDir().toString(), route.callerDir().toString()));
+            }
         }
         if (g.serves() != 0) {
             // Spec 093: the folder where the bridge listens for the host's connections, private to this run.

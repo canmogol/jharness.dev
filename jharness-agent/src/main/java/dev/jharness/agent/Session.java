@@ -227,7 +227,8 @@ public final class Session implements AutoCloseable {
                 proxy.serveUnix(sock);
             }
             sandbox = sandbox.withProxy(new ChildSandbox.ProxyRoute(proxy.address().getPort(), sock, cred.getUserName(),
-                    new String(cred.getPassword())), ChildSandbox.selfBridgeCommand());
+                    new String(cred.getPassword())), ChildSandbox.selfBridgeCommand())
+                    .withCallers(c -> new String(proxy.credentialsFor(c).getPassword()));
         }
         var os = Json.object().put("mechanism", sandbox.mechanism().wire()).put("available", sandbox.available())
                 .put("tmp", sandbox.policy().tmp().toString());

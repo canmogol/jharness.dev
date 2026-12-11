@@ -389,4 +389,32 @@ class ChildSandboxTest {
                 new ChildSandbox.Grants(List.of(), false).withUserTemp());
         assertTrue(events.getFirst().body().get("userTemp").asBoolean(), events.getFirst().body().toString());
     }
+
+    /**
+     * Security review of spec 128: a run started for another caller (a plugin, a subagent) gets that caller's proxy password,
+     * never main's, and sees only its own caller's Maven settings, never another's.
+     */
+    @Test
+    void eachCallerGetsOnlyItsOwnProxyCredentials() throws Exception {
+        Path net = Files.createDirectories(tmp.resolve("net"));
+        var main = new ChildSandbox.ProxyRoute(4321, net.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
+        ChildSandbox sb = ChildSandbox.detect(policy(), "Linux").withProxy(main, List.of("bridge"))
+                .withCallers(c -> "TOKEN-OF-" + c);
+        assertEquals("MAIN-TOKEN", sb.route().password(), "main's own runs");
+        ChildSandbox.ProxyRoute plugin = dev.jharness.security.Caller.as("plugin-x", sb::route);
+        assertEquals("TOKEN-OF-plugin-x", plugin.password());
+        assertEquals("plugin-x", plugin.caller());
+        assertNotEquals(main.settingsFile(), plugin.settingsFile(), "each caller has its own settings file");
+        Files.createDirectories(main.callerDir());
+        Files.writeString(main.settingsFile(), "MAIN-TOKEN");
+        Files.createDirectories(plugin.callerDir());
+        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(), true), plugin));
+        assertTrue(b.contains("--tmpfs " + plugin.callersDir() + " --ro-bind " + plugin.callerDir() + " " + plugin.callerDir()),
+                "the callers' folder is emptied and only the plugin's put back: " + b);
+        assertFalse(b.contains("--ro-bind " + main.callerDir()), b);
+        String sbpl = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(), true), plugin);
+        assertTrue(sbpl.indexOf("(deny file-read* (subpath \"" + plugin.callersDir() + "\"))")
+                < sbpl.indexOf("(allow file-read* (subpath \"" + plugin.callerDir() + "\"))"), sbpl);
+        assertFalse(sbpl.contains("(allow file-read* (subpath \"" + main.callerDir() + "\"))"), sbpl);
+    }
 }

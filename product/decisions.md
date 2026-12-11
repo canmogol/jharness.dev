@@ -2978,7 +2978,7 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 | Limits | `plugins.apiCallsPerRun` (20), `apiCallsPerMinute` (60), `eventsPerMinute` (120), `failuresToDisable` (3); bounded, 0 means none |
 | Where not | `-p`, `--no-plugins`, `plugins.enabled: false`, `plugins.disabled`; only the user's settings set `plugins`; a project plugin can't take a user plugin's name |
 | First load | `plugin.js` runs once to find its functions; every `api` call in that run is refused (it has no call budget or question queue yet) |
-| Network | The egress proxy knows the caller (per-caller proxy credentials); a plugin's connection question names `plugin-NAME`, is held, takes yes or no and counts toward the 3; a background subagent's waits like its other questions |
+| Network | The egress proxy knows the caller (per-caller proxy credentials, for its HTTP requests and the processes it starts); a plugin's connection question names `plugin-NAME`, is held, takes yes or no and counts toward the 3; a background subagent's waits like its other questions. A process gets only its caller's credentials: Maven settings sit in a per-caller folder, the others hidden from it |
 | Code checked before a save | The caller's gate refusals (tools, a narrowed agent's tools, plan mode for a plugin) come first; the check's own `api` calls go through the caller's gate, not the session's |
 
 - **`todos` and `proposePlan`.** A plugin's `todos` is its own list (`plugin-NAME`), not an agent's. `proposePlan` works only for the main agent and only in plan mode, where plugin calls are refused.

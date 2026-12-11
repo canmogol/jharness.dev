@@ -92,7 +92,7 @@ public final class HostApi {
             return error("permission denied: " + d.reason());
         }
         try {
-            String v = body.run();
+            String v = asCaller(body);
             s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "ok").put("summary", summary));
             post(hooks, agent, api, kind, summary, "ok", v, null);
             return Json.write(Json.object().put("value", v));
@@ -134,11 +134,28 @@ public final class HostApi {
     }
 
     /**
-     * Security review of spec 128: runs a network body as this caller, so the egress proxy's question names it and goes where
-     * its other questions go (a plugin's is held and takes yes or no).
+     * Security review of spec 128: runs an allowed call's body as this caller, so what it starts carries the caller: the
+     * egress proxy's questions for its HTTP requests and its processes' connections name it and go where its other
+     * questions go (a plugin's are held and take yes or no).
      */
-    private <T> T asCaller(java.util.function.Supplier<T> body) {
-        return dev.jharness.security.Caller.as(s.origin().get().agent(), body);
+    private String asCaller(Body body) throws Exception {
+        String agent = s.origin().get().agent();
+        if (agent.equals(dev.jharness.security.Caller.current())) {
+            return body.run();
+        }
+        Exception[] failed = new Exception[1];
+        String v = dev.jharness.security.Caller.as(agent, () -> {
+            try {
+                return body.run();
+            } catch (Exception e) {
+                failed[0] = e;
+                return null;
+            }
+        });
+        if (failed[0] != null) {
+            throw failed[0];
+        }
+        return v;
     }
 
     /** For failures before the gate (bad arguments, paths outside the workspace). */
@@ -893,7 +910,7 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("http", e);
         }
-        return call("http", r.kind(), r.summary(), r.detail(), () -> Json.write(outsideRunClock(() -> asCaller(() -> s.http().http(r)))));
+        return call("http", r.kind(), r.summary(), r.detail(), () -> Json.write(outsideRunClock(() -> s.http().http(r))));
     }
 
     /** {@code api.fetch} (spec 016): a GET whose page comes back as Markdown-like text. */
@@ -908,7 +925,7 @@ public final class HostApi {
         } catch (RuntimeException e) {
             return reject("fetch", e);
         }
-        return call("fetch", r.kind(), "fetch " + r.uri(), r.detail(), () -> Json.write(outsideRunClock(() -> asCaller(() -> s.http().fetch(r)))));
+        return call("fetch", r.kind(), "fetch " + r.uri(), r.detail(), () -> Json.write(outsideRunClock(() -> s.http().fetch(r))));
     }
 
     /** {@code api.spawnAgent} (spec 026): runs a subagent on a task; its own api calls ask as usual. */

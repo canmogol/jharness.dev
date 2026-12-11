@@ -1,6 +1,7 @@
 package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -278,6 +279,39 @@ class PluginSecurityTest {
         assertEquals(1, refused.size(), "the first load's read was refused: " + of("permission.decided"));
         assertTrue(refused.getFirst().get("reason").asText().contains("no api calls while plugin.js loads"), refused.toString());
         assertEquals(0, asked.get(), "nothing was asked");
+    }
+
+    /**
+     * Security review of spec 128: a process a plugin starts (here git fetch) reaches the proxy with the plugin's own
+     * credentials, so its network question is held for the plugin, never asked in the terminal as the main agent's.
+     */
+    @Test
+    void aPluginsProcessNetworkQuestionIsThePlugins() throws Exception {
+        caller("fetcher", "[\"git\"]", "api.git({op: 'fetch'})");
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws"));
+        Files.writeString(ws.resolve("a.txt"), "old");
+        for (List<String> c : List.of(List.of("git", "init", "-q"), List.of("git", "remote", "add", "origin", "https://203.0.113.5/x.git"))) {
+            assertEquals(0, new ProcessBuilder(c).directory(ws.toFile()).inheritIO().start().waitFor());
+        }
+        Path log;
+        try (Session s = Session.open(home, ws, Settings.parse("{\"permissions\": {\"mode\": \"auto\"}}", "t"),
+                Session.Access.prompter(op -> {
+                    asked.incrementAndGet();
+                    return Prompter.Answer.ONCE;
+                }).interactive(true).plugins(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of("done"), bus, turns))) {
+            s.pluginRunner().questionWait = Duration.ofMillis(300);
+            s.loop().turn("go", d -> {});
+            assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(60)), "the plugin ran");
+            log = s.logPath();
+        }
+        events = SessionLog.read(log);
+        assumeTrue(of("sandbox.os").stream().anyMatch(e -> e.get("available").asBoolean()), "needs the OS sandbox");
+        assertEquals(0, asked.get(), "the process's network question was asked as main's: " + of("network.asked"));
+        assertFalse(of("network.asked").isEmpty(), "git reached the proxy: " + rows("fetcher"));
+        assertTrue(of("network.asked").stream().allMatch(e -> e.get("agent").asText().equals("plugin-fetcher")), of("network.asked").toString());
+        assertTrue(of("subagent.waiting").stream().anyMatch(e -> e.get("agent").asText().equals("plugin-fetcher")), "held for the plugin");
     }
 
     @Test

@@ -402,8 +402,8 @@ public final class BuildOperations {
     }
 
     private Path writeMavenSettings(ChildSandbox.ProxyRoute route) {
-        Path dir = route.socket().getParent();
-        Path f = dir.resolve("maven-settings.xml");
+        Path dir = route.callerDir();
+        Path f = route.settingsFile();
         try {
             Files.createDirectories(dir);
             Path t = Files.createTempFile(dir, "maven-settings", ".tmp",
