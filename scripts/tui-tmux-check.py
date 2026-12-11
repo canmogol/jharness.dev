@@ -27,7 +27,8 @@ above the status line until `/answer` answers it; and the waiting line (spec 110
 the line is gone once the reply streams; then a thin line stays under the sent message (spec 112). A foreground subagent
 shows only its start line on the main view; `/follow sub-1` shows its steps and diff, and `/agents sub-2` its events (spec 141). In a git repository
 the status line ends with the workspace and its branch, `ws-branch (master)`, and follows the agent's `git switch` and
-one made outside JHarness (spec 137).
+one made outside JHarness (spec 137). In a workspace with AGENTS.md and JHARNESS.md, `/context` names both, in that order
+(spec 144).
 
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two plugins' rows sit between the prompt and
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
@@ -716,6 +717,36 @@ def check_branch(args, w, h, tmp):
     return fails
 
 
+def check_instructions(args, w, h, tmp):
+    """Spec 144: /context names the instruction files read, AGENTS.md before JHARNESS.md, in an untrusted project too."""
+    home = os.path.join(tmp, "home-instructions")
+    ws = os.path.join(tmp, "ws-instructions")
+    os.makedirs(home)
+    os.makedirs(ws)
+    for name in ("AGENTS.md", "JHARNESS.md"):
+        with open(os.path.join(ws, name), "w", encoding="utf-8") as f:
+            f.write("Notes from " + name + ".\n")
+    replay = os.path.join(tmp, "replay.jsonl")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "=t:", "/context", "Enter")
+        if not wait_for("Instructions: AGENTS.md, JHARNESS.md"):
+            save(args.out, "instructions", w, h)
+            return ["/context doesn't name AGENTS.md, JHARNESS.md"]
+        save(args.out, "instructions", w, h)
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return []
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
@@ -785,6 +816,12 @@ def main():
             fails = [str(e)]
         failed = failed or bool(fails)
         print("branch %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        try:
+            fails = check_instructions(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("instructions %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

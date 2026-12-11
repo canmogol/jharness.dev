@@ -702,6 +702,11 @@ function jharnessFollowing(following, y, lastY, gap) {
         watchStatus();
         step(ev, "model: " + watched.model);
         break;
+      case "instructions.changed": {
+        const names = l => (Array.isArray(l) && l.length ? l.join(", ") : "none");
+        step(ev, "instructions: " + names(ev.before) + " \u2192 " + names(ev.listed));
+        break;
+      }
       case "session.resumed":
         step(ev, (ev.fork ? "forked from " : "resumed ") + ev.from + ": " + ev.turns + " turns, " + ev.messages + " messages");
         break;
