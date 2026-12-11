@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-11
 
 ## Checks
 
-- [ ] actionlint (`SHELLCHECK_OPTS=-S warning`) and `shellcheck -S warning scripts/*.sh` pass
-- [ ] `scripts/macos-watchdog-check.sh` passes
-- [ ] This pull request: every build job green on the three targets; the same smoke checks pass as on #241
-- [ ] Before and after wall times recorded
+- [x] actionlint (`SHELLCHECK_OPTS=-S warning`) and `shellcheck -S warning scripts/*.sh` pass
+- [x] `scripts/macos-watchdog-check.sh` passes
+- [x] This pull request: every build job green on the three targets; the same smoke checks pass as on #241
+- [x] Before and after wall times recorded

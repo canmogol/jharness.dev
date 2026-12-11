@@ -21,7 +21,7 @@ A pull request's checks took 40 minutes on macOS and 25 on linux-amd64, because 
 
 | ID | Criterion |
 | --- | --- |
-| AC-01 | `build.yml` runs each target as parallel jobs: `JVM tests` (JVM tests, coverage on linux-amd64, the pnpm 12 cases, the skipped-case report), `native smoke`, `native jharness` (its native checks, the P3 gate and the TUI pseudo-terminal check), `native model helper`, and `local reviewer and package` (the local reviewer, the release scripts, the candidate archive), which needs the two binaries. Each native job builds with `mvn -Pnative -pl MODULE -am package -DskipTests`. Every step the single job ran before runs in one of them, unchanged. |
+| AC-01 | `build.yml` runs each target as parallel jobs: `JVM tests` (JVM tests, coverage on linux-amd64, the pnpm 12 cases, the skipped-case report), `native smoke`, `native jharness` (its native checks, the P3 gate and the TUI pseudo-terminal check), `native model helper` (with Laya's weights cached, the reviewer case sets too), and `local reviewer and package` (the weights pull, the local reviewer session, the release scripts, the candidate archive), which needs the two binaries. Each native job builds with `mvn -Pnative -pl MODULE -am package -DskipTests`. Every step the single job ran before runs in one of them, unchanged. |
 | AC-02 | A job named after the target (`build (TARGET) / TARGET`, the old check name) needs every part and fails when any part didn't succeed. It merges the parts' files into `smoke-TARGET`; `candidate-TARGET` and `coverage` keep their names, so `release-candidate.sh` works unchanged. |
 | AC-03 | `-Ob` for the model helper on pull requests is measured on every target and kept where it shortens the run (macOS); `master`, `nightly.yml` and `release.yml` keep full optimization. |
 | AC-04 | SonarQube Cloud runs in its own job after the JVM tests (linux-amd64), on their coverage report; it stays report-only and nothing waits for it. |
@@ -40,9 +40,24 @@ A pull request's checks took 40 minutes on macOS and 25 on linux-amd64, because 
 | linux-amd64 | 25 min | JVM tests with coverage 398, Sonar 70, native smoke 137, jharness 156, helper 119, local reviewer 341 |
 | linux-aarch64 | 17 min | JVM tests 324, native smoke 89, jharness 104, helper 79, local reviewer 224 |
 
+### After (this pull request)
+
+| Target | Before (#241) | First split run | With the case sets in the helper job |
+| --- | --- | --- | --- |
+| macos-aarch64 | 40 min | 22.3 min (JVM tests got a runner after 5 minutes) | 19.1 min (the smoke job waited 11 minutes for one of the account's five macOS slots, which other runs held) |
+| linux-amd64 | 25 min | 14.1 min | 11.3 min |
+| linux-aarch64 | 17 min | 11.5 min | 8.6 min |
+
+Every run passed with the same counts as #241: 67 smoke checks on Linux, 66 and one known exception on macOS; 1,100 JVM tests on Linux and 1,122 on macOS, none failed; the three reviewer case sets with `--check`. Without waiting for a slot, macOS's longest job is about 11 minutes.
+
 ### The macOS native smoke build (AC-05)
 
-The smoke image isn't bigger than `jharness` (86,000 against 95,000 reachable methods). Across eleven recent runs its build took 137 to 578 s, and `jharness`'s 154 to 627 s, with the same flags. The slow builds share one signature in Native Image's own report: a few hundred long GCs instead of 1,200 to 1,600 short ones (126 s in 430 GCs against 16 s in 1,266), a peak RSS stuck near 2.8 GB, a CPU load of 1.7 of 3, and on #241 a warning that 56 % of a stage went to GC. Native Image sizes its heap from the runner's total memory when `CI` is set (5.68 GB of the macOS runner's 7.5 GB); when other processes hold memory, that heap goes to swap and every GC pages it back. The smoke build was the first native build after ten minutes of JVM tests in the same job, so it was the most exposed. In its own job it starts on a fresh runner. `scripts/runner-memory.sh` prints the runner's memory and largest processes before each macOS native build, so a slow build shows its cause.
+The smoke image isn't bigger than `jharness` (86,000 against 95,000 reachable methods), and nothing is downloaded during the build. Across eleven recent runs its build took 137 to 578 s, and `jharness`'s 154 to 627 s, with the same flags and inputs, so the cause isn't the image. The slow builds share one signature in Native Image's own report: a few hundred long GCs instead of 1,200 to 1,600 short ones (126 s in 430 GCs against 16 s in 1,266), a CPU load of 1.6 to 1.8 of 3 instead of 2.4, and a peak RSS stuck near 2.7 GB, with "GC warning: 55 % of the time" on #241.
+
+Two parts, measured on this pull request:
+
+1. **Memory.** Native Image sizes its heap from the runner's total memory when `CI` is set (5.68 GB of 7). `runner-memory.sh` shows a fresh macOS runner with only 120 MB free and 4 GB in file-backed pages; the heap then lands in the memory compressor. It wasn't the JVM tests: the first split run built on fresh runners and was as slow (smoke 799 s, `jharness` 651 s, again with the GC warning and a 2.6 GB peak). `sudo purge` before the build frees about 4 GB; with it the peak RSS rose to 3.2 GB, the GC warning went away and the GC share fell from 31 % to 24 %. The jobs keep it, with Spotlight indexing off.
+2. **The runner.** With memory free, the same build still took 418 s on one runner and 141 s on another (#241's fastest run): the CPU load stays at 1.7 of 3 and "Compiling methods" alone takes 143 s against 32. That variance is the hosted macOS runner's and can't be fixed in the workflow; the split takes the native builds off each other's path, so a slow one no longer delays the others.
 
 ### Why the macOS watchdog cancelled runs (AC-06)
 

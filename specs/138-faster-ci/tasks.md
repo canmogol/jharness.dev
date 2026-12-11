@@ -18,7 +18,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Check
 - [x] T009 actionlint, shellcheck and `macos-watchdog-check.sh` (AC-01, AC-06)
-- [ ] T010 This pull request: every build job green on the three targets; smoke checks and test counts match #241; wall times recorded (AC-01, AC-02, AC-03, AC-04, AC-05)
+- [x] T010 This pull request: every build job green on the three targets; smoke checks and test counts match #241; wall times recorded (AC-01, AC-02, AC-03, AC-04, AC-05)
 
 ## Group 4 — Docs
 - [x] T011 `CONTRIBUTING.md`, D-173, Q184, roadmap (AC-08)
