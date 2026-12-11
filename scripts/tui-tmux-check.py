@@ -24,7 +24,8 @@ recorded reply that has Markdown, then:
 At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
 above the status line until `/answer` answers it; and the waiting line (spec 110): against a model server that waits
 6 seconds, an animated `sonnet is thinking` line shows above the status line, the prompt takes typing meanwhile, and
-the line is gone once the reply streams; then a thin line stays under the sent message (spec 112). In a git repository
+the line is gone once the reply streams; then a thin line stays under the sent message (spec 112). A foreground subagent
+shows only its start line on the main view; `/follow sub-1` shows its steps and diff, and `/agents sub-2` its events (spec 141). In a git repository
 the status line ends with the workspace and its branch, `ws-branch (master)`, and follows the agent's `git switch` and
 one made outside JHarness (spec 137).
 
@@ -335,6 +336,92 @@ def check_waiting(args, w, h, tmp):
         save(args.out, "waiting-answered", w, h)
         if "waiting:" in capture(False):
             fails.append("the row stayed after the answer")
+        tmux("send-keys", "-t", "t", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
+SUBAGENT_MAIN = [
+    # Turn 1: a foreground sub-1 sleeps a step (time to type /follow sub-1), then writes a.txt.
+    "```js\napi.spawnAgent({task: 'write a.txt'})\n```",
+    "```js\nconst t = Date.now(); while (Date.now() - t < 4000) {}\n'slept'\n```",
+    "```js\napi.writeFile('a.txt', 'from sub-1\\n')\n```",
+    "Wrote a.txt.",
+    "Sub-1 wrote a.txt.",
+    # Turn 2: a foreground sub-2 writes b.txt while no one follows it.
+    "```js\napi.spawnAgent({task: 'write b.txt'})\n```",
+    "```js\napi.writeFile('b.txt', 'from sub-2\\n')\n```",
+    "Wrote b.txt.",
+    "Sub-2 wrote b.txt.",
+]
+
+
+def check_subagent_main(args, w, h, tmp):
+    """Spec 141: the main view shows a foreground subagent's start line, not its steps or diff; /follow and /agents do."""
+    fails = []
+    home = os.path.join(tmp, "home-sub-main")
+    ws = os.path.join(tmp, "ws-sub-main")
+    os.makedirs(home)
+    os.makedirs(ws)
+    replay = os.path.join(tmp, "sub-main.jsonl")
+    with open(replay, "w", encoding="utf-8") as f:
+        for r in SUBAGENT_MAIN:
+            f.write(json.dumps({"reply": r}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay, "--mode", "accept-edits"])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "t", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "t", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "t", "go", "Enter")
+        if not wait_for("[sub-1] started: write a.txt (/follow sub-1 to watch)"):
+            save(args.out, "sub-main-nostart", w, h)
+            return ["no start line for sub-1 on the main view"]
+        tmux("send-keys", "-t", "t", "/follow sub-1", "Enter")
+        if not wait_for("Sub-1 wrote a.txt.", 20):
+            save(args.out, "sub-main-nofollow", w, h)
+            return ["the first turn didn't end"]
+        time.sleep(0.5)
+        save(args.out, "sub-main-follow", w, h)
+        text = "\n".join(conversation())
+        at = text.find("Following sub-1 (write a.txt")
+        if at < 0:
+            fails.append("/follow sub-1 didn't follow the foreground subagent")
+        else:
+            if "[sub-1] step" in text[:at]:
+                fails.append("sub-1's steps showed on the main view before /follow")
+            watched = text[at:]
+            if "[sub-1] step 2: ok" not in watched:
+                fails.append("no sub-1 step lines while following it")
+            if "+from sub-1" not in watched:
+                fails.append("no sub-1 diff while following it")
+            if "sub-1 has ended" not in watched:
+                fails.append("following didn't end with sub-1")
+        tmux("send-keys", "-t", "t", "again", "Enter")
+        if not wait_for("Sub-2 wrote b.txt.", 20):
+            save(args.out, "sub-main-noturn2", w, h)
+            return fails + ["the second turn didn't end"]
+        time.sleep(0.5)
+        save(args.out, "sub-main", w, h)
+        text = "\n".join(conversation())
+        second = text[text.find("Sub-1 wrote a.txt."):]
+        if "[sub-2] started: write b.txt (/follow sub-2 to watch)" not in second:
+            fails.append("no start line for sub-2 on the main view")
+        if "[sub-2] step" in second or "from sub-2" in second or "[sub-2] done" in second:
+            fails.append("sub-2's steps, diff or end showed on the main view")
+        tmux("send-keys", "-t", "t", "/agents sub-2", "Enter")
+        if not wait_for("events of sub-2"):
+            return fails + ["/agents sub-2 didn't list its events"]
+        time.sleep(0.5)
+        save(args.out, "sub-main-agents", w, h)
+        listed = "\n".join(conversation())
+        listed = listed[listed.find("events of sub-2"):]
+        if "file.changed" not in listed or "b.txt" not in listed or "loop.result" not in listed:
+            fails.append("/agents sub-2 doesn't show its step and change")
         tmux("send-keys", "-t", "t", "C-d")
     finally:
         tmux("kill-server", check=False)
@@ -665,6 +752,12 @@ def main():
             fails = [str(e)]
         failed = failed or bool(fails)
         print("waiting row %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        try:
+            fails = check_subagent_main(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("subagent on main %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
         try:
             fails = check_waiting_line(args, w, h, tmp)
         except RuntimeError as e:

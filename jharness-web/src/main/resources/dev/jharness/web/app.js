@@ -268,9 +268,19 @@ function jharnessFollowing(following, y, lastY, gap) {
     }
   }
 
+  // Spec 141: "main" shows the main agent's own lines, plus a subagent's start line and what the user must act on (its
+  // questions), as the terminal's main view does.
+  function onMain(node) {
+    node.dataset.onMain = "1";
+    const was = node.classList.contains("hidden");
+    filterOne(node);
+    if (was && !node.classList.contains("hidden")) arrived();
+    return node;
+  }
+
   function filterOne(node) {
     const a = agentSel.value;
-    const hide = (a && node.dataset.agent !== a) || (node.classList.contains("raw") && !showRaw.checked)
+    const hide = (a && node.dataset.agent !== a && !(a === "main" && node.dataset.onMain)) || (node.classList.contains("raw") && !showRaw.checked)
       || (node.classList.contains("think") && !showThinking.checked)
       || (node.classList.contains("detail") && !showDetails.checked);
     node.classList.toggle("hidden", hide);
@@ -660,7 +670,13 @@ function jharnessFollowing(following, y, lastY, gap) {
         step(ev, ev.api + (ev.summary ? ": " + cut(ev.summary, 200) : "") + (ev.status && ev.status !== "ok" ? " (" + ev.status + ")" : ""), ev.status && ev.status !== "ok" ? "bad" : "");
         break;
       case "permission.asked":
-        step(ev, "asked: " + cut(ev.summary, 300), "ask");
+        onMain(step(ev, "asked: " + cut(ev.summary, 300), "ask"));
+        break;
+      case "subagent.waiting":
+        onMain(step(ev, "is waiting for you: " + cut(ev.summary, 300), "ask"));
+        break;
+      case "subagent.wait_ended":
+        if (ev.outcome === "timeout") onMain(step(ev, "no one answered in time; that question was denied", "bad"));
         break;
       case "permission.decided":
         step(ev, (ev.allowed ? "allowed: " : "denied: ") + cut(ev.summary, 300) + (ev.reason ? " (" + ev.reason + ")" : ""), ev.allowed ? "" : "bad");
@@ -673,7 +689,10 @@ function jharnessFollowing(following, y, lastY, gap) {
         step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""), ev.exitCode === 0 ? "" : "bad");
         break;
       case "subagent.started":
-        step(ev, "started" + (ev.background ? " in the background" : "") + ": " + cut(ev.task, 200));
+        onMain(step(ev, "started" + (ev.background ? " in the background" : "") + ": " + cut(ev.task, 200) + " (Agent: " + ev.agent + " shows its steps)"));
+        break;
+      case "subagent.continued":
+        onMain(step(ev, "continued" + (ev.background ? " in the background" : "") + ": " + cut(ev.message, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
       case "subagent.completed":
         step(ev, ev.stopReason + " after " + count(ev.steps, "step"), ev.stopReason === "done" ? "" : "bad");

@@ -15,14 +15,15 @@ final class Talking {
     }
 
     /**
-     * {@code /follow [NAME]} (spec 030): shows a running background subagent's reply, steps and diffs as
-     * they happen, until Esc or until it ends. The subagent keeps running either way.
+     * {@code /follow [NAME]} (spec 030): shows a running subagent's reply, steps and diffs as they happen, until Esc or
+     * until it ends. The subagent keeps running either way. Spec 141: a foreground one too, while the main agent's turn
+     * waits for it; a question that waits for the user ends the watch, so the prompt can ask it.
      */
     void follow(Session session, String arg) {
-        List<String> running = session.runningSubagents();
+        List<String> running = running(session);
         String name = arg.isEmpty() && running.size() == 1 ? running.getFirst() : arg;
         if (name.isEmpty()) {
-            tui.out.println(running.isEmpty() ? "No background subagent is running." : "Running: " + String.join(", ", running) + ". Use /follow NAME.");
+            tui.out.println(running.isEmpty() ? "No subagent is running." : "Running: " + String.join(", ", running) + ". Use /follow NAME.");
             return;
         }
         if (!running.contains(name)) {
@@ -53,10 +54,15 @@ final class Talking {
         tui.newTurn();
         tui.following = name;
         boolean stopped = false;
+        boolean asked = false;
         try {
-            while (session.runningSubagents().contains(name)) {
+            while (running(session).contains(name)) {
                 if (esc.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                     stopped = true;
+                    break;
+                }
+                if (tui.questionWaiting()) {
+                    asked = true;
                     break;
                 }
             }
@@ -74,8 +80,21 @@ final class Talking {
             }
         }
         tui.out.println();
-        tui.out.println(stopped ? "Stopped following " + name + "; it keeps running (/follow " + name + " to watch again)."
+        tui.out.println(asked ? "A question waits for you; stopped following " + name + " (/follow " + name + " to watch again)."
+                : stopped ? "Stopped following " + name + "; it keeps running (/follow " + name + " to watch again)."
                 : name + " has ended; /agents " + name + " shows its events.");
+    }
+
+    /** Spec 141: the subagents running now, in the background or in the main agent's step. */
+    static List<String> running(Session session) {
+        return session.subagents().stream().filter(a -> a.status().equals("running") || a.status().equals("waiting"))
+                .map(Session.Subagent::name).toList();
+    }
+
+    /** Spec 141: whether {@code name} is a foreground subagent running now, which /follow may watch during the main turn. */
+    static boolean foregroundRunning(Session session, String name) {
+        return session.subagents().stream().anyMatch(a -> !a.background() && a.name().equals(name)
+                && (a.status().equals("running") || a.status().equals("waiting")));
     }
 
     /**
