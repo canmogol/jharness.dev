@@ -11,6 +11,7 @@
   },
   "writable": ["~/.cache/cargo"],
   "offline": { "env": { "CARGO_NET_OFFLINE": "true" } },
+  "folder": { "description": "The folder of the crate or Cargo workspace (its Cargo.toml) to run in, such as engine; default the workspace root" },
   "operations": {
     "build":   { "args": ["build", "{package}", "{release}", "{locked}"] },
     "check":   { "args": ["check", "{package}", "{locked}"] },

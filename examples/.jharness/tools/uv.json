@@ -10,6 +10,7 @@
   },
   "writable": ["~/.cache/uv"],
   "offline": { "env": { "UV_OFFLINE": "1" } },
+  "folder": { "description": "The folder of the Python project (its pyproject.toml) to run in, such as py; default the workspace root" },
   "operations": {
     "sync":    { "args": ["sync", "{locked}", "{noDev}"] },
     "lock":    { "args": ["lock", "{locked}"] },

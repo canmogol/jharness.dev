@@ -7,6 +7,7 @@
   "writable": ["~/.m2/repository", "~/.m2/wrapper"],
   "args": ["-B", "-ntp", "-Dstyle.color=never", "{proxySettings}"],
   "offline": { "args": ["-o"] },
+  "folder": { "description": "The folder of the Maven build (its pom.xml) to run in, such as backend; mvnw is found there or above; default the workspace root" },
   "operations": {
     "compile": { "args": ["{module}", "{profiles}", "{threads}", "compile"] },
     "test":    { "args": ["{module}", "{tests}", "{profiles}", "{threads}", "test"] },

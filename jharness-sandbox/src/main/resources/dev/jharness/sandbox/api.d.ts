@@ -162,14 +162,16 @@ interface PullRequest {
  * op: one of the tool's operations; the other keys are the fields that operation takes, as
  * api.tools() lists them (flags are true/false, strings must match the field's pattern, integers stay
  * in range, folders are workspace folders). A string is the op. No other options are accepted.
+ * folder, when the tool's api.tools() entry has it: the workspace folder the operation runs in, for an app
+ * in a subfolder, such as {op: "vet", folder: "api"}; default the workspace root.
  */
 type ToolRequest = Timed & { op: string; [field: string]: string | number | boolean | undefined };
 
 /** @help [{"name": string, "description": string, "source": "user" | "project", "available": boolean, "reason"?: string,
  *    "operations": {[op: string]: string[]}, "fields": {[name: string]: {"type": "flag" | "string" | "enum" | "integer" | "folder",
  *    "pattern"?: string, "values"?: string[], "min"?: number, "max"?: number, "required"?: boolean, "default"?: unknown,
- *    "description"?: string}}, "conflicts"?: string[][]}]
- *   — operations maps each op to the fields it takes */
+ *    "description"?: string}}, "folder"?: {"type": "folder", "description": string}, "conflicts"?: string[][]}]
+ *   — operations maps each op to the fields it takes; folder: every op may run in that workspace folder */
 type ToolsJson = string;
 
 /**
