@@ -188,6 +188,7 @@ Last updated: 2026-12-11
 | D-175 | Each browser agent card names the model its subagent runs, resolved at its start: the profile first in the second row (`opus · 8 steps · 23s`), `profile (model-id)` in the tooltip as the header names main's; `subagent.started` and the agents state carry `modelId`; main's later `/model` relabels no subagent; the watch link's started line names it | Accepted |
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
+| D-179 | Instruction files: the `instructions` list (default `["AGENTS.md"]`, per profile replaceable) is read before the workspace's `JHARNESS.md`, which stays last, then the user's own file; paths stay in the workspace; a profile switch to another list rebuilds the system prompt. Extends D-019 | Accepted |
 
 ---
 
@@ -354,6 +355,8 @@ Last updated: 2026-12-11
 ## D-019 — Naming
 
 **Decision.** Project name JHarness. Instructions file `JHARNESS.md`. Config folders `.jharness/` (project) and `~/.jharness/` (user). CLI `jharness`.
+
+**Extended by D-179** (spec 144): the files in `instructions` (default `AGENTS.md`, per profile) are read before `JHARNESS.md`, which stays last.
 
 ## D-020 — Oracle GraalVM (GFTC); free open-source product
 
@@ -3219,6 +3222,23 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "The font and font size should be configurable. Doesn't need to be very detailed. Maybe 3-5 different well-known fonts, and 3-5 levels of font size. Also, the line spacing should be configurable, again not much, but something useful." Specifying 142-web-font-settings. Extends spec 121's theme picker and spec 115's menu.
 
+## D-179 — AGENTS.md and instruction files per profile
+
+**Decision.** Spec 144. Extends D-019 ("instructions file `JHARNESS.md`"), which stays accepted: `JHARNESS.md` is still JHarness's own file, now read after others.
+
+1. The system prompt holds the files in the `instructions` setting, in order, then the workspace's `JHARNESS.md` (always, last), then `~/.jharness/JHARNESS.md`. Each under `# Project instructions (NAME)`; each optional.
+2. `instructions` is a top-level list, default `["AGENTS.md"]`; a profile in `models` may set its own, which replaces it for that profile (keyed by profile name, not model id). At most 16 entries; the shape is checked with the other settings.
+3. Each path is relative and inside the workspace after symlinks, a regular file of at most 1 MiB, not on the deny list and not under `.jharness/`. A refused entry is a start-up warning, never a stop; a missing file is skipped; `/context` lists both. 32 KB per file; the listed files 64 KB together (`JHARNESS.md` keeps its own 32 KB).
+4. A project's `.jharness/settings.json` sets the lists only when trusted (a profile's list alone is allowed); the files themselves are read in untrusted projects, as `JHARNESS.md` was.
+5. `/model`, or the browser's model select, to a profile with another list builds the system prompt again, prints `instructions: A → B` and emits `instructions.changed`; the next request misses the prompt cache once. A subagent on another profile gets that profile's files. `instructions.loaded` records the files at start.
+6. The built-in prompt says, in one line, to read `README.md` when the model needs to know what the project is and to follow pointers in the instruction files when they matter; and that those files come from the repository and don't outrank the user, whose own file and messages do. `README.md`, `CLAUDE.md` (unless listed) and linked files aren't loaded; `.jharness/settings.json` is never shown to the model.
+
+**Why.** Many repositories already keep agent notes in `AGENTS.md`; reading it by default makes JHarness useful there without a copy. Different models need different notes (a small local model needs more spelled out), so the list is per profile. `JHARNESS.md` last lets JHarness-specific notes win; the user's file last of all, since repository text must not outrank the user.
+
+**Rejected.** Loading `CLAUDE.md` by default (another tool's file, often with tool-specific advice). Following links or loading the README (prompt size; the model reads them when needed). Keying lists by model id (profiles are what the user names and switches). Absolute paths or files outside the workspace (a project setting could pull in the user's files). Keeping the old prompt after a switch (the new model would get the other model's notes).
+
+**Source.** User, 2026-12-11: "Do the Spec 144: the AGENTS.md proposal", after reading the proposal (AGENTS.md then JHARNESS.md; per-profile `instructions`; rebuild on switch; README pointer; repository files don't outrank the user). Specifying 144-agents-md.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3413,6 +3433,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q186 | Can the browser view's agent cards show which model each subagent runs? | Yes: the profile first in the second row, `opus · 8 steps · 23s`, and `profile (model-id)` in the tooltip, resolved at its start so main's later `/model` relabels none; the watch link's started line names it too | The cards didn't say which model a subagent ran | D-175 |
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
+| Q190 | Should JHarness read `AGENTS.md`, and can each model profile have its own instruction files? | Yes: `instructions` (default `["AGENTS.md"]`) is read before `JHARNESS.md`, which stays last; a profile's own list replaces it; paths stay in the workspace; a switch rebuilds the prompt with one line; README is read on demand | Repositories already carry `AGENTS.md`, and local and hosted models need different notes | D-179 |
 
 ---
 
