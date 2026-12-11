@@ -207,4 +207,37 @@ class ProxyNetworkTest {
         assertFalse(r.full().contains(pass), r.full());
         assertTrue(r.output().contains("***"), r.output());
     }
+
+    /**
+     * Security review of spec 128: after main's Maven build writes its proxy settings, a process started for a plugin can't
+     * read them; it reads only its own, which hold only its own credentials.
+     */
+    @Test
+    void aPluginsProcessCantReadMainsProxySettings() throws Exception {
+        ChildSandbox sb = net.sandbox.withCallers(c -> "TOKEN-OF-" + c);
+        // /bin/cat on macOS; /usr/bin/cat (often also /bin/cat) on Linux. The same check runs under Seatbelt and bubblewrap.
+        Path cat = java.util.stream.Stream.of(Path.of("/bin/cat"), Path.of("/usr/bin/cat")).filter(Files::isExecutable).findFirst()
+                .orElseThrow().toRealPath();
+        Path mainSettings = BuildOperations.writeMavenSettings(sb.route());
+        String mainPassword = sb.route().password();
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, sb);
+        ProcessResult asMain = runner.run(new Executable("cat", cat), List.of(mainSettings.toString()), ws, Duration.ofSeconds(30), Map.of(),
+                new ChildSandbox.Grants(List.of(), true));
+        assertEquals(0, asMain.exitCode(), "main reads its own settings: " + asMain.full());
+        ProcessResult[] r = new ProcessResult[2];
+        dev.jharness.security.Caller.as("plugin-x", () -> {
+            Path own = BuildOperations.writeMavenSettings(sb.route());
+            r[0] = runner.run(new Executable("cat", cat), List.of(mainSettings.toString()), ws, Duration.ofSeconds(30), Map.of(),
+                    new ChildSandbox.Grants(List.of(), true));
+            r[1] = runner.run(new Executable("cat", cat), List.of(own.toString()), ws, Duration.ofSeconds(30), Map.of(),
+                    new ChildSandbox.Grants(List.of(), true));
+            return null;
+        });
+        assertNotEquals(0, r[0].exitCode(), "a plugin's process read main's settings: " + r[0].full());
+        assertFalse(r[0].full().contains(mainPassword), r[0].full());
+        assertEquals(0, r[1].exitCode(), "it reads its own: " + r[1].full());
+        // The output hides the run's own password; the file it read is the plugin's, with only the plugin's credentials.
+        assertTrue(r[1].output().contains("<username>"), r[1].output());
+        assertFalse(r[1].full().contains(mainPassword), r[1].full());
+    }
 }

@@ -24,9 +24,12 @@ import dev.jharness.events.Origin;
  */
 final class FunctionStore {
 
-    /** Runs a function's code once, with every change refused, and returns {@code typeof NAME}; throws why it can't. */
+    /**
+     * Runs a function's code once, with every change refused and its other calls through the caller's {@code gate}, and
+     * returns {@code typeof NAME}; throws why it can't.
+     */
     interface Checker {
-        String check(String name, String code);
+        String check(String name, String code, dev.jharness.security.PermissionGate gate);
     }
 
     /** A checked change: the file, its new text (null for a delete), the old text (null when new) and the question's summary. */
@@ -87,7 +90,7 @@ final class FunctionStore {
     }
 
     /** Checks a save or delete request; throws {@link IllegalArgumentException} for a bad one. */
-    Change check(String json, boolean delete) {
+    Change check(String json, boolean delete, dev.jharness.security.PermissionGate gate) {
         String example = delete ? "{name: \"files\"}" : "{name: \"files\", description: \"…\", code: \"function files(glob) {…}\"}";
         JsonNode q;
         try {
@@ -153,7 +156,7 @@ final class FunctionStore {
         }
         String type;
         try {
-            type = checker.check(name, text);
+            type = checker.check(name, text, gate);
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("the function wouldn't load: " + e.getMessage());
         }

@@ -92,7 +92,7 @@ public final class HostApi {
             return error("permission denied: " + d.reason());
         }
         try {
-            String v = body.run();
+            String v = asCaller(body);
             s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "ok").put("summary", summary));
             post(hooks, agent, api, kind, summary, "ok", v, null);
             return Json.write(Json.object().put("value", v));
@@ -115,6 +115,47 @@ public final class HostApi {
         } finally {
             clock.resume();
         }
+    }
+
+    /**
+     * Security review of spec 128: the refusals the caller's gate makes without a question (a narrowed agent's or a plugin's
+     * tools, plan mode for a plugin), checked before a method does any work ahead of the gate, such as loading submitted code
+     * to check it. Null when the method may go on; else the error to return, published as a denial.
+     */
+    private String precheck(String api) {
+        Decision d = s.gate().precheck(new Operation(api, Operation.Kind.CONFIG, api, Json.object()));
+        if (d == null || d.allowed()) {
+            return null;
+        }
+        s.bus().publish(s.origin().get(), "permission.decided", Json.object().put("api", api).put("kind", Operation.Kind.CONFIG.wire())
+                .put("allowed", false).put("reason", d.reason()).put("summary", api));
+        s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "denied").put("summary", api));
+        return error("permission denied: " + d.reason());
+    }
+
+    /**
+     * Security review of spec 128: runs an allowed call's body as this caller, so what it starts carries the caller: the
+     * egress proxy's questions for its HTTP requests and its processes' connections name it and go where its other
+     * questions go (a plugin's are held and take yes or no).
+     */
+    private String asCaller(Body body) throws Exception {
+        String agent = s.origin().get().agent();
+        if (agent.equals(dev.jharness.security.Caller.current())) {
+            return body.run();
+        }
+        Exception[] failed = new Exception[1];
+        String v = dev.jharness.security.Caller.as(agent, () -> {
+            try {
+                return body.run();
+            } catch (Exception e) {
+                failed[0] = e;
+                return null;
+            }
+        });
+        if (failed[0] != null) {
+            throw failed[0];
+        }
+        return v;
     }
 
     /** For failures before the gate (bad arguments, paths outside the workspace). */
@@ -1092,15 +1133,20 @@ public final class HostApi {
         if (s.planning() == null) {
             return reject(api, new IllegalArgumentException(api + " is not available in this session"));
         }
+        String refused = precheck(api);
+        if (refused != null) {
+            return refused;
+        }
         ObjectNode change;
         try {
-            // A JS command is loaded once to check it, which may take a moment; outside this run's clock.
-            change = outsideRunClock(() -> s.planning().commandChange(json, delete));
+            // A JS command is loaded once to check it, which may take a moment; outside this run's clock. Its calls while it
+            // loads go through this caller's gate.
+            change = outsideRunClock(() -> s.planning().commandChange(json, delete, s.gate()));
         } catch (RuntimeException e) {
             return reject(api, e);
         }
         String summary = change.remove("summary").asText();
-        return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete));
+        return call(api, Operation.Kind.CONFIG, summary, change, () -> s.planning().applyCommandChange(json, delete, s.gate()));
     }
 
     /** {@code api.requestMount(request)} (spec 082): asks the user to make a folder readable, always. */
@@ -1143,6 +1189,10 @@ public final class HostApi {
     private String changeAgent(String api, String json, boolean delete) {
         if (s.planning() == null) {
             return reject(api, new IllegalArgumentException(api + " is not available in this session"));
+        }
+        String refused = precheck(api);
+        if (refused != null) {
+            return refused;
         }
         String caller = s.origin().get().agent();
         ObjectNode change;
@@ -1216,17 +1266,21 @@ public final class HostApi {
         if (s.planning() == null) {
             return reject(api, new IllegalArgumentException(api + " is not available in this session"));
         }
+        String refused = precheck(api);
+        if (refused != null) {
+            return refused;
+        }
         ObjectNode change;
         try {
-            // The code is loaded once to check it; outside this run's clock.
-            change = outsideRunClock(() -> s.planning().functionChange(json, delete));
+            // The code is loaded once to check it; outside this run's clock. Its calls while it loads go through this caller's gate.
+            change = outsideRunClock(() -> s.planning().functionChange(json, delete, s.gate()));
         } catch (RuntimeException e) {
             return reject(api, e);
         }
         String summary = change.remove("summary").asText();
         boolean user = change.remove("user").asBoolean();
         return call(api, user ? Operation.Kind.CONFIG : Operation.Kind.WRITE, summary, change,
-                () -> s.planning().applyFunctionChange(json, delete));
+                () -> s.planning().applyFunctionChange(json, delete, s.gate()));
     }
 
     /** {@code api.skills()} (spec 122): every skill, and folders that didn't load. */
@@ -1273,6 +1327,10 @@ public final class HostApi {
         if (s.planning() == null) {
             return reject("saveSkill", new IllegalArgumentException("saveSkill is not available in this session"));
         }
+        String refused = precheck("saveSkill");
+        if (refused != null) {
+            return refused;
+        }
         ObjectNode change;
         try {
             change = s.planning().skillChange(json);
@@ -1299,7 +1357,11 @@ public final class HostApi {
 
     @HostAccess.Export
     public String emit(String json) {
-        return call("emit", Operation.Kind.EMIT, "emit event", Json.object(),
-                () -> s.bus().publishGuest(s.origin().get(), json).id());
+        return call("emit", Operation.Kind.EMIT, "emit event", Json.object(), () -> {
+            dev.jharness.events.Origin o = s.origin().get();
+            // Spec 128 (D-167): a plugin emits only its own plugin.NAME.* events.
+            return o.agent().startsWith("plugin-") ? s.bus().publishPlugin(o, o.agent().substring("plugin-".length()), json).id()
+                    : s.bus().publishGuest(o, json).id();
+        });
     }
 }

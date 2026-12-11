@@ -204,6 +204,24 @@ class AgentsTest {
         }
     }
 
+    /**
+     * Security review of spec 128: a background subagent's network question goes where its other questions go (here no one
+     * can answer, so it is refused), not to the terminal as the main agent's.
+     */
+    @Test
+    void aBackgroundSubagentsNetworkQuestionIsNotAskedAsMains() throws Exception {
+        try (Session s = open("{}", true, null, List.of(
+                js("JSON.parse(api.spawnAgent({task: 'get', background: true})).status"),
+                "Started.", "Got it."),
+                Map.of("sub-1", List.of(js("try { api.http({url: 'http://203.0.113.5/'}); 'sent' } catch (e) { 'err:' + e.message }"), "Done.")))) {
+            s.loop().turn("go", d -> {});
+            assertTrue(s.awaitFinished());
+        }
+        synchronized (asked) {
+            assertTrue(asked.stream().noneMatch(op -> op.api().equals("network")), "asked as main's question: " + asked);
+        }
+    }
+
     /** AC-04: unknown, running-limit, user-started, per-turn limit and missing fields are refused. */
     @Test
     void refusedFollowUps() throws Exception {

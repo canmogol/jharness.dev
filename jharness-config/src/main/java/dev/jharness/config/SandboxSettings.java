@@ -10,7 +10,7 @@ import java.util.Set;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * The {@code sandbox} section: limit values per profile ({@code main}, {@code subagent}), D-003.
+ * The {@code sandbox} section: limit values per profile ({@code main}, {@code subagent}, {@code plugin}: spec 128), D-003.
  * A value can be changed but not removed; the policy, host access, isolate mode and thread count are
  * fixed and rejected if named. Defaults are those in {@code product/tech-stack.md}.
  */
@@ -20,7 +20,7 @@ public final class SandboxSettings {
 
     static final Map<String, Kind> KEYS = new LinkedHashMap<>();
     static final Map<String, String> FIXED = new LinkedHashMap<>();
-    static final Set<String> PROFILES = Set.of("main", "subagent");
+    static final Set<String> PROFILES = Set.of("main", "subagent", "plugin");
 
     static {
         KEYS.put("engine.MaxIsolateMemory", Kind.SIZE);
@@ -44,6 +44,20 @@ public final class SandboxSettings {
     private static Map<String, String> defaults(String profile) {
         boolean main = profile.equals("main");
         Map<String, String> m = new LinkedHashMap<>();
+        if (profile.equals("plugin")) {
+            // Spec 128 (D-167): plugins run often and briefly; smaller limits, which the user can change but not remove.
+            m.put("engine.MaxIsolateMemory", "128MB");
+            m.put("engine.MemoryProtection", "off");
+            m.put("sandbox.MaxHeapMemory", "64MB");
+            m.put("sandbox.MaxCPUTime", "2s");
+            m.put("sandbox.MaxASTDepth", "100");
+            m.put("sandbox.MaxOutputStreamSize", "256KB");
+            m.put("sandbox.MaxErrorStreamSize", "256KB");
+            m.put("wallClock", "60s");
+            m.put("watchdog.engineCloseAfter", "10s");
+            m.put("watchdog.failAfter", "30s");
+            return m;
+        }
         m.put("engine.MaxIsolateMemory", main ? "512MB" : "256MB");
         m.put("engine.MemoryProtection", "off");
         m.put("sandbox.MaxHeapMemory", main ? "256MB" : "128MB");
@@ -130,6 +144,7 @@ public final class SandboxSettings {
         Map<String, Map<String, String>> raw = new LinkedHashMap<>();
         raw.put("main", defaults("main"));
         raw.put("subagent", defaults("subagent"));
+        raw.put("plugin", defaults("plugin"));
         if (section != null) {
             if (!section.isObject()) {
                 throw new ConfigException(source + ": \"sandbox\" must be an object");
@@ -137,7 +152,7 @@ public final class SandboxSettings {
             for (Map.Entry<String, JsonNode> p : section.properties()) {
                 String profile = p.getKey();
                 if (!PROFILES.contains(profile)) {
-                    throw new ConfigException(source + ": unknown sandbox profile \"" + profile + "\" (expected main or subagent)");
+                    throw new ConfigException(source + ": unknown sandbox profile \"" + profile + "\" (expected main, subagent or plugin)");
                 }
                 if (!p.getValue().isObject()) {
                     throw new ConfigException(source + ": sandbox." + profile + " must be an object");

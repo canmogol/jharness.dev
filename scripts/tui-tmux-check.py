@@ -26,6 +26,10 @@ above the status line until `/answer` answers it; and the waiting line (spec 110
 6 seconds, an animated `sonnet is thinking` line shows above the status line, the prompt takes typing meanwhile, and
 the line is gone once the reply streams; then a thin line stays under the sent message (spec 112).
 
+Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two plugins' rows sit between the prompt and
+the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
+redraw, and `/plugins alpha ask` puts the action's text in the input without sending it.
+
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
 Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
 """
@@ -471,6 +475,92 @@ def check_dictation(args, w, h, tmp):
     return fails
 
 
+PLUGIN_JS = """
+function init(ctx) { return {state: 0, display: {line: ctx.name + ' ready'}, actions: [{id: 'ask', label: 'Ask', send: 'Summarize the notes'}]}; }
+function onEvents(events, n) { n = (n || 0) + 1; return {state: n, display: {line: 'runs ' + n}}; }
+"""
+
+
+def check_plugins(args, w, h, tmp):
+    """Spec 128: the plugin rows between the prompt and the status line; a send action only fills the input."""
+    fails = []
+    home = os.path.join(tmp, "home-plugins-%dx%d" % (w, h))
+    ws = os.path.join(tmp, "ws-plugins-%dx%d" % (w, h))
+    os.makedirs(ws)
+    for name in ("alpha", "bravo"):
+        d = os.path.join(home, ".jharness", "plugins", name)
+        os.makedirs(d)
+        with open(os.path.join(d, "plugin.json"), "w", encoding="utf-8") as f:
+            json.dump({"description": "check " + name, "events": ["turn.completed"]}, f)
+        with open(os.path.join(d, "plugin.js"), "w", encoding="utf-8") as f:
+            f.write(PLUGIN_JS)
+    replay = os.path.join(tmp, "replay-plugins-%dx%d.jsonl" % (w, h))
+    with open(replay, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": "Noted."}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    try:
+        tmux("new-session", "-d", "-s", "p", "-x", str(w), "-y", str(h), "env TERM=xterm-256color " + cmd)
+        tmux("set-option", "-t", "=p:", "remain-on-exit", "on")
+        target = "=p:"
+
+        def screen():
+            return tmux("capture-pane", "-p", "-t", target)
+
+        def wait(text, seconds=15):
+            end = time.time() + seconds
+            while time.time() < end:
+                if text in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", target):
+                    return True
+                time.sleep(0.1)
+            return False
+
+        def bottom():
+            return rows(screen(), h)
+
+        if not wait("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", target, "n", "Enter")
+        if not wait("/help for commands"):
+            return ["no banner: %r" % screen()[-300:]]
+        if h < 10:
+            time.sleep(1.5)
+            plain = bottom()
+            if any(r.startswith(("alpha \u00b7", "bravo \u00b7", "+")) for r in plain[h - 4:]):
+                fails.append("plugin rows in a window under 10 rows: %r" % plain[h - 4:])
+        else:
+            want = ["alpha \u00b7 alpha ready", "bravo \u00b7 bravo ready"] if h >= 16 else ["+2 more \u00b7 /plugins"]
+            # Each plugin's init runs on its own thread, so their rows can arrive in either order: wait for all of them.
+            if not all(wait(t, 10) for t in want):
+                tmux("capture-pane", "-p", "-t", target)
+                return ["no plugin rows: %r" % bottom()[h - 5:]]
+            plain = [r.rstrip() for r in bottom()]
+            got = plain[h - 1 - len(want):h - 1]
+            if got != want:
+                fails.append("the plugin rows aren't right above the status line: %r" % plain[h - 5:])
+            if plain[h - 2 - len(want)] != ">":
+                fails.append("the prompt isn't right above the plugin rows: %r" % plain[h - 5:])
+        tmux("send-keys", "-t", target, "Say something.", "Enter")
+        if not wait("Noted."):
+            return fails + ["no reply"]
+        if h >= 16 and not wait("alpha \u00b7 runs 1", 5):
+            fails.append("the rows didn't change after the turn: %r" % bottom()[h - 5:])
+        tmux("send-keys", "-t", target, "/plugins alpha ask", "Enter")
+        if not wait("> Summarize the notes", 5):
+            fails.append("the send action didn't fill the input: %r" % bottom()[h - 5:])
+        time.sleep(0.5)
+        if "no more replies" in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", target):
+            fails.append("the send action sent a message")
+        with open(os.path.join(args.out, "tui-plugins-%dx%d.txt" % (w, h)), "w", encoding="utf-8") as f:
+            f.write(screen())
+        with open(os.path.join(args.out, "tui-plugins-%dx%d.ansi" % (w, h)), "w", encoding="utf-8") as f:
+            f.write(tmux("capture-pane", "-p", "-e", "-t", target))
+        tmux("send-keys", "-t", target, "C-u")
+        tmux("send-keys", "-t", target, "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
@@ -521,6 +611,13 @@ def main():
             fails = [str(e)]
         failed = failed or bool(fails)
         print("dictation %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        for pw, ph in ((80, 24), (120, 40), (50, 16), (50, 9)):
+            try:
+                fails = check_plugins(args, pw, ph, tmp)
+            except RuntimeError as e:
+                fails = [str(e)]
+            failed = failed or bool(fails)
+            print("plugins %dx%d %s%s" % (pw, ph, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

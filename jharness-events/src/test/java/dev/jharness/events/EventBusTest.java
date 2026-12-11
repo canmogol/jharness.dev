@@ -112,4 +112,29 @@ class EventBusTest {
         sorted.sort(null);
         assertEquals(sorted, a, "ids are time-ordered in publish order");
     }
+
+    @Test
+    void aPluginEmitsOnlyItsOwnTypesWithTheHostsEnvelope() {
+        EventBus bus = new EventBus("s-1");
+        List<Event> seen = new ArrayList<>();
+        bus.subscribe(seen::add);
+        Event e = bus.publishPlugin(new Origin("plugin-changes", 3), "changes",
+                "{\"type\": \"plugin.changes.count\", \"agent\": \"main\", \"session\": \"other\", \"id\": \"x\", \"source\": \"host\", \"n\": 2}");
+        assertEquals("plugin-changes", e.agent());
+        assertEquals("s-1", e.session());
+        assertEquals("guest", e.source());
+        assertEquals(3, e.turn());
+        assertNotEquals("x", e.id());
+        assertEquals(2, e.body().get("n").asInt());
+        assertFalse(e.body().has("type") || e.body().has("agent"));
+        for (String bad : List.of("{\"type\": \"agent.x\"}", "{\"type\": \"permission.decided\"}", "{\"type\": \"process.started\"}",
+                "{\"type\": \"plugin.other.x\"}", "{\"type\": \"plugin.changes.\"}", "{\"type\": \"plugin.changes\"}", "{}", "[]")) {
+            assertThrows(EventException.class, () -> bus.publishPlugin(new Origin("plugin-changes", 3), "changes", bad), bad);
+        }
+        String big = "{\"type\": \"plugin.changes.big\", \"x\": \"" + "a".repeat(EventTypes.MAX_GUEST_EVENT_BYTES) + "\"}";
+        assertThrows(EventException.class, () -> bus.publishPlugin(new Origin("plugin-changes", 3), "changes", big));
+        assertEquals(1, seen.size());
+        assertTrue(EventTypes.isPluginType("changes", "plugin.changes.a.b"));
+        assertFalse(EventTypes.isPluginType("Bad", "plugin.Bad.a"));
+    }
 }

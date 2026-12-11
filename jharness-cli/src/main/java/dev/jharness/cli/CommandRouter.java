@@ -147,6 +147,7 @@ final class CommandRouter {
                 }
             }
             case "/network" -> tui.commands.network(session, parts.length > 1 ? parts[1].strip() : "");
+            case "/plugins" -> tui.commands.plugins(session, parts.length > 1 ? parts[1].strip() : "");
             case "/todos" -> tui.commands.todos(session, parts.length > 1 ? parts[1].strip() : "");
             case "/processes" -> tui.commands.processes(session, parts.length > 1 ? parts[1].strip() : "");
             case "/copy" -> tui.commands.copy(parts.length > 1 ? parts[1].strip() : "");
