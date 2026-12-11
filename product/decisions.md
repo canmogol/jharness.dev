@@ -188,6 +188,7 @@ Last updated: 2026-12-11
 | D-175 | Each browser agent card names the model its subagent runs, resolved at its start: the profile first in the second row (`opus · 8 steps · 23s`), `profile (model-id)` in the tooltip as the header names main's; `subagent.started` and the agents state carry `modelId`; main's later `/model` relabels no subagent; the watch link's started line names it | Accepted |
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
+| D-181 | The browser view's menu keeps what's used while working (filters, session controls, panels); Theme, Font, Size and Line spacing move to a Settings panel, a modal dialog from a gear in the header, with "Reset to defaults" (those four keys only) and "Reset widths" (the menu's and plugins pane's). The panel is a list of sections where later settings go; behaviour, keys and defaults are unchanged | Accepted |
 
 ---
 
@@ -3219,6 +3220,16 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "The font and font size should be configurable. Doesn't need to be very detailed. Maybe 3-5 different well-known fonts, and 3-5 levels of font size. Also, the line spacing should be configurable, again not much, but something useful." Specifying 142-web-font-settings. Extends spec 121's theme picker and spec 115's menu.
 
+## D-181 — A Settings panel in the browser view
+
+**Decision.** Spec 146. The browser view's menu keeps what's used while working: the Agent filter, thinking, details and every event; the Session section (mode, model, Last diff, Undo turn, Compact, Clear); Agents, Todos, Commands and Processes; the plugins pane's toggle stays in the header. Theme, Font, Size and Line spacing (D-155's theme picker, D-177) move to a Settings panel: a modal `<dialog>` opened from a gear button named "Settings" in the header. Focus moves into it and returns to the gear; Tab stays inside; Esc, Close and a backdrop click close it. Each setting has a one-line note. "Reset to defaults" removes only those four preferences; "Reset widths" puts the menu's and plugins pane's widths back. The keys, defaults and live effect are unchanged, on the watch and control links. The panel is a list of sections, where later settings go (spec 145's dictation key first).
+
+**Why.** Every new preference made the menu longer, and things set once pushed down the controls used during a session. A dialog keeps the menu short, and one place with sections takes new settings without another redesign.
+
+**Rejected.** A collapsible "Settings" section at the bottom of the menu (still in the way, and hidden on a phone when the menu closes). A separate settings page (leaves the session; a reload loses the stream's place). A reset that also clears the filters or pane widths without asking (they're working state; widths have their own button).
+
+**Source.** User, 2026-12-11, asked: "Do you think we need a settings section in the Web UI, instead of adding everything to the left menu pane?"; the answer "yes", with the split above, was accepted. Specifying 146-web-settings-panel. Amends spec 115's menu and D-177's placement.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3413,6 +3424,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q186 | Can the browser view's agent cards show which model each subagent runs? | Yes: the profile first in the second row, `opus · 8 steps · 23s`, and `profile (model-id)` in the tooltip, resolved at its start so main's later `/model` relabels none; the watch link's started line names it too | The cards didn't say which model a subagent ran | D-175 |
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
+| Q192 | Do we need a settings section in the browser view, instead of adding everything to the left menu pane? | Yes: a Settings panel from a gear in the header holds what's set once (theme, font, size, line spacing, their reset, the pane widths' reset, later the dictation key); the menu keeps what's used while working | Each new preference made the menu longer and pushed the working controls down | D-181 |
 
 ---
 

@@ -215,3 +215,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Browser view: each agent card names the model its subagent runs, resolved at its start (D-175, spec 140)
 - [x] The terminal's main view shows only the main agent, as the browser's "main" filter: a subagent's start line and questions, its steps and diffs in `/follow sub-N` (foreground ones too) and `/agents sub-N` (D-176, spec 141)
 - [x] Browser view: the menu picks the font, size and line spacing, remembered per browser (D-177, spec 142)
+- [x] Browser view: a Settings panel from the header's gear holds the theme, font, size and line spacing and their reset; the menu keeps what's used while working (D-181, spec 146)
