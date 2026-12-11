@@ -1,0 +1,69 @@
+# Spec 138 — Faster CI
+
+Status: Draft · Phase: After v0.1 · Created: 2026-12-11
+
+## Summary
+
+A pull request's checks took 40 minutes on macOS and 25 on linux-amd64, because one job per target ran the JVM tests, four native builds and their checks one after another. Each target's build now runs as parallel jobs: the JVM tests, one job per native image, and a package job that needs the `jharness` and model helper binaries. Every check that ran before still runs and still gates. SonarQube Cloud gets its own job off the build's path, the model helper builds with `-Ob` on pull requests, the macOS watchdog stops cancelling runs it shouldn't, and a run that got no macOS runner is started again automatically.
+
+## Roadmap items
+
+- Faster CI: each target's build as parallel jobs, `-Ob` for the model helper on pull requests, SonarQube Cloud off the build's path, a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came (D-173, spec 138)
+
+## User stories
+
+| ID | Story | From |
+| --- | --- | --- |
+| — | Pull request checks finish sooner, without dropping any integrity, security or functionality check | User, 2026-12-11 ("without reducing the fundamental checks; such as integrity, security, functionality") |
+| — | A macOS run that got no runner doesn't need a manual `gh run rerun` | User, 2026-12-11 (several pull requests needed one) |
+
+## Acceptance criteria
+
+| ID | Criterion |
+| --- | --- |
+| AC-01 | `build.yml` runs each target as parallel jobs: `JVM tests` (JVM tests, coverage on linux-amd64, the pnpm 12 cases, the skipped-case report), `native smoke`, `native jharness` (its native checks, the P3 gate and the TUI pseudo-terminal check), `native model helper`, and `local reviewer and package` (the local reviewer, the release scripts, the candidate archive), which needs the two binaries. Each native job builds with `mvn -Pnative -pl MODULE -am package -DskipTests`. Every step the single job ran before runs in one of them, unchanged. |
+| AC-02 | A job named after the target (`build (TARGET) / TARGET`, the old check name) needs every part and fails when any part didn't succeed. It merges the parts' files into `smoke-TARGET`; `candidate-TARGET` and `coverage` keep their names, so `release-candidate.sh` works unchanged. |
+| AC-03 | On pull requests the model helper builds with `-Ob`, like the smoke and `jharness` images; `master`, `nightly.yml` and `release.yml` keep full optimization. |
+| AC-04 | SonarQube Cloud runs in its own job after the JVM tests (linux-amd64), on their coverage report; it stays report-only and nothing waits for it. |
+| AC-05 | The macOS native smoke build's ten minutes are explained and recorded here (Findings). |
+| AC-06 | The macOS watchdog exits once any macOS job of the run has a runner, doesn't count time while this repository's other runs hold five or more running macOS jobs (the Free plan's limit), and checks the jobs once more before it cancels. `ci-macos-rerun.yml` starts a pull request's `ci-macos` run again, twice at most, when a macOS job got no runner; never a superseded run, a release branch, or a macOS job that ran and failed. `scripts/macos-watchdog-check.sh` checks both scripts against a stand-in `gh` in the lint job. |
+| AC-07 | Parallel JVM test execution is measured locally (three full runs each); the measurements and the decision are recorded here. |
+| AC-08 | `CONTRIBUTING.md`, D-173, Q184 and the roadmap say so. |
+
+## Findings
+
+### Baseline (PR #241, run on `master`'s code)
+
+| Target | Wall time | Longest steps (s) |
+| --- | --- | --- |
+| macos-aarch64 | 40 min | JVM tests 581, native smoke 578, jharness 313, model helper 208, local reviewer 426, TUI check 45 |
+| linux-amd64 | 25 min | JVM tests with coverage 398, Sonar 70, native smoke 137, jharness 156, helper 119, local reviewer 341 |
+| linux-aarch64 | 17 min | JVM tests 324, native smoke 89, jharness 104, helper 79, local reviewer 224 |
+
+### The macOS native smoke build (AC-05)
+
+The smoke image isn't bigger than `jharness` (86,000 against 95,000 reachable methods). Across eleven recent runs its build took 137 to 578 s, and `jharness`'s 154 to 627 s, with the same flags. The slow builds share one signature in Native Image's own report: a few hundred long GCs instead of 1,200 to 1,600 short ones (126 s in 430 GCs against 16 s in 1,266), a peak RSS stuck near 2.8 GB, a CPU load of 1.7 of 3, and on #241 a warning that 56 % of a stage went to GC. Native Image sizes its heap from the runner's total memory when `CI` is set (5.68 GB of the macOS runner's 7.5 GB); when other processes hold memory, that heap goes to swap and every GC pages it back. The smoke build was the first native build after ten minutes of JVM tests in the same job, so it was the most exposed. In its own job it starts on a fresh runner. `scripts/runner-memory.sh` prints the runner's memory and largest processes before each macOS native build, so a slow build shows its cause.
+
+### Why the macOS watchdog cancelled runs (AC-06)
+
+From the 120 `ci-macos` runs of 2026-12-08 to 12-11: 25 runs had a job that never got a runner. In 23 of them, zero to two of this repository's macOS jobs were running, so GitHub had no runner, not the account limit; in two (the 07:51 and 23:10 bursts), five were running. Jobs that miss GitHub's first placement start at about 303 s (11 runs) or 604 s (3 runs), or GitHub cancels them at 901 s (3 `master` runs). The 5-minute watchdog therefore cancels exactly the jobs that missed two placements; that is D-149 working as decided, and the manual `gh run rerun` after it was the cost. With the split, a run has four macOS jobs at once, so the old watchdog would also have cancelled runs that only waited for this account's own five slots, and would have watched one job by name. The fix: exit once any macOS job of the run has a runner, don't count time while other runs hold the slots, check once more before cancelling, and rerun automatically (D-117 had kept automatic reruns for later "if cancellations continue").
+
+### Parallel JVM tests (AC-07)
+
+To be measured.
+
+## Out of scope
+
+- Fewer or weaker checks of any kind.
+- Changing `release.yml` or `nightly.yml` (their builds keep their own jobs and flags).
+- A larger macOS runner (paid) or self-hosted runners.
+
+## Dependencies and assumptions
+
+- D-143 (`-Ob` on pull requests), D-149 (the macOS watchdog), D-139 (SonarQube Cloud as a report), D-137 (release candidates from CI).
+- No branch protection: the aggregate job keeps the old check names anyway.
+- GitHub's Free plan runs at most five macOS jobs at once per account; a run now uses four, so two runs at once queue part of their jobs.
+
+## Open questions
+
+None.
