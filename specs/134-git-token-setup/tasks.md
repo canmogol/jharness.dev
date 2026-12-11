@@ -29,7 +29,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 5 — Check
 - [x] T016 `mvn -o verify -DskipNative`; the user's case with a placeholder token (AC-01 to AC-09)
-- [ ] T017 CI green
+- [x] T017 CI green
 
 ## Traceability
 
