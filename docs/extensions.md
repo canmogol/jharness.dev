@@ -311,7 +311,7 @@ function onAction(id, s) {
 
 ## Tool definitions
 
-A tool definition, `NAME.json`, lets the agent run one program with typed options: `api.tool("NAME", {op, ...fields})`. Nothing from the request reaches the command line except checked field values, each in a fixed place, and the approval question shows them. The shipped Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo definitions are in [`examples/.jharness/tools/`](../examples/.jharness/tools). `jharness tools check` validates your files.
+A tool definition, `NAME.json`, lets the agent run one program with typed options: `api.tool("NAME", {op, ...fields})`. Nothing from the request reaches the command line except checked field values, each in a fixed place, and the approval question shows them. The shipped Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo definitions are in [`examples/.jharness/tools/`](../examples/.jharness/tools). `jharness tools check` validates your files. Every shipped definition but gofmt declares `folder`, so each app of a monorepo builds in its own folder; gofmt keeps its `folder` field, the folder to check, since it always runs in the root.
 
 The smallest one:
 
@@ -350,6 +350,7 @@ Top-level keys:
 | `loopback` | `"macos"`: allow loopback on macOS (Gradle's daemon). Your files only |
 | `args` | Fixed arguments before every operation's |
 | `offline` | `{"args": [...], "env": {...}}` used in offline mode |
+| `folder` | `{"description": "..."}`: every operation also takes a `folder` field, the workspace folder it runs in (default the root), such as `api.tool("go", {op: "vet", folder: "api"})`. The folder must exist inside the workspace (symlinks are followed and checked), and can't be in `.git/` or `.jharness/` or on the deny list. The wrapper is looked up in that folder, then each folder above it up to the root, and its `checksum` path is relative to where it was found; `check: "npm-script"` reads that folder's `package.json`, `check: "pip-requirements"` resolves the file there, `yarn-plugins` checks each `.yarnrc.yml` from there up to the root, and `folder` fields are relative to it. With it, no field may be named `folder`. The sandbox still lets the tool write the whole workspace and its `writable` folders (D-185) |
 | `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments. `"serves": PORT` (1024–65535; your files only) makes a background run reachable at `http://localhost:PORT` (D-126). `"serves": "FIELD"` names an integer field instead: its `min`–`max` (within 1024–65535) are the ports allowed, it needs a `default` or `required`, and the operation's args must use `{FIELD}` (D-129). `"userTemp": true` (your files only) lets it also write your temp folder on macOS, as `native-image` needs; Linux gives every build a private `/tmp` anyway (D-134) |
 | `fields` | Field name to its type and arguments (below) |
 | `conflicts` | Lists of fields that can't be used together, such as `[["tests", "skipTests"]]` |
@@ -364,7 +365,7 @@ Field types; each field's `args` gives its arguments, with `{}` for the value:
 | `string` | Must match `pattern` whole; never starts with `-` | `pattern` (required), `check: "npm-script"` (a script in `package.json`) or `check: "pip-requirements"` (a requirements file that only names packages) |
 | `enum` | One of `values`, each with its own arguments: `{"short": ["-short"], "full": []}` | `values` |
 | `integer` | A whole number | `min`, `max` |
-| `folder` | A folder inside the workspace | |
+| `folder` | A folder inside the workspace, passed relative to the folder the tool runs in; not in `.git/`, `.jharness/` or on the deny list | |
 
 Every field may also have `required`, `default` and `description`.
 
