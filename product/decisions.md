@@ -185,6 +185,7 @@ Last updated: 2026-12-11
 | D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
 | D-173 | CI runs each target's build as parallel jobs (JVM tests, one per native image, the local reviewer and package), with a job named after the target that needs them all; SonarQube Cloud in its own job; the model helper with `-Ob` on macOS pull requests; the macOS watchdog exits once any macOS job has a runner and doesn't count time the account's macOS slots are full; `ci-macos-rerun.yml` reruns a run that got no macOS runner, twice at most. Amends D-143 and D-149 | Accepted |
 | D-174 | The browser view shows a todo list as the terminal does: a `▸ todos (N/M done)` step header (with the subagent's name), then one row per item with the terminal's mark (`✓` done, `▸` in progress, `☐` pending); long items wrap under their text; done dims, in progress takes the accent. The menu's Todos panel uses the same marks and colors | Accepted |
+| D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
 
 ---
 
@@ -3159,6 +3160,16 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "The todos in the TUI are nicely shown, but in the Web UI they are not." Specifying 139-web-todo-list. Extends spec 036's todo lines and spec 048's viewer.
 
+## D-177 — Font, size and line spacing in the browser view
+
+**Decision.** Spec 142. The menu's View section has Font, Size and Line spacing next to Theme. Fonts are system stacks: System (the page's earlier `system-ui` stack), Helvetica / Arial, Georgia, Verdana and Monospace. Sizes are 13, 15, 17, 19 and 21 px for the root, and every font size in the stylesheet is in rem. Line spacing is 1.3, 1.5 or 1.75 for prose, with code at 1.3, 1.45 or 1.6. Code keeps its monospace stack in every font. Defaults: System, Medium (15 px), Normal, which compute to the earlier look. Each choice is stored per browser (`jharness.font`, `jharness.size`, `jharness.spacing`); a stored name that isn't an option gets the default. `jharnessTextStyle` maps names to fixed values set as custom properties on the root.
+
+**Why.** The user asked for a few well-known fonts, a few sizes and a useful line spacing choice. System stacks need no download, so the strict CSP stays and the page works offline. One root size with rem keeps the header, panes and cards in proportion.
+
+**Rejected.** Web fonts (a CSP change and a network fetch). A free font or size field (style text from input). Browser zoom only (it also scales paddings and panes, and the page can't remember it). A server-side setting (the theme's "terminal's" link is enough; reading comfort is per device).
+
+**Source.** User, 2026-12-11: "The font and font size should be configurable. Doesn't need to be very detailed. Maybe 3-5 different well-known fonts, and 3-5 levels of font size. Also, the line spacing should be configurable, again not much, but something useful." Specifying 142-web-font-settings. Extends spec 121's theme picker and spec 115's menu.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3350,6 +3361,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
 | Q184 | How can CI finish sooner without dropping any check? | Run each target's checks as parallel jobs gated by one job with the old name; SonarQube Cloud off the build's path; `-Ob` for the model helper on macOS pull requests; a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came | A pull request took 40 minutes on macOS and often needed a manual rerun | D-173 |
 | Q185 | How should the browser view show a todo list? | As the terminal does: a `todos (N/M done)` header and one row per item with the terminal's mark, wrapping under the text; done dims, in progress takes the accent; the Todos panel uses the same marks | The page showed the list on one wrapped line where the in-progress `▸` read as a new step | D-174 |
+| Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
 
 ---
 
