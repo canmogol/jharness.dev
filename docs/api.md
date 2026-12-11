@@ -34,12 +34,12 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`spawnAgent(request)`](#spawnagent) | Runs a subagent on a task in its own sandbox and returns its final reply. |
 | [`models()`](#models) | The model profiles spawnAgent can use, by name. |
 | [`agents()`](#agents) | This session's subagents; "waiting" means one waits for the user to answer a question. |
-| [`messageAgent(request)`](#messageagent) | A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for related work. |
+| [`messageAgent(request)`](#messageagent) | A follow-up for an idle subagent, in its own conversation (it keeps what it read). |
 | [`requestMount(request)`](#requestmount) | Asks the user to make a folder outside the workspace readable (read-only), for this session or saved in the project. |
 | [`customAgents()`](#customagents) | The custom agents spawnAgent({agent}) can start, and folders that didn't load. |
 | [`saveAgent(request)`](#saveagent) | Creates or replaces a custom agent; always asks the user. |
 | [`deleteAgent(request)`](#deleteagent) | Deletes a custom agent, by name or {name, scope}. |
-| [`stopAgent(name)`](#stopagent) | Stops a running background subagent. |
+| [`stopAgent(name)`](#stopagent) | Stops a running background subagent, or closes an idle one. |
 | [`todos(list?)`](#todos) | Your todo list for this task: pass the whole list to set it, or nothing to read it. |
 | [`proposePlan(plan)`](#proposeplan) | In plan mode (changes are refused): show the user your plan, as Markdown, and ask whether to leave plan mode and carry it out. |
 | [`mode()`](#mode) | The permission mode your calls are decided in; the user can change it at any time. |
@@ -298,7 +298,7 @@ Types: [`AgentsJson`](#agentsjson)
 api.messageAgent(request: MessageRequest): SpawnResultJson
 ```
 
-A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for related work. Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
+A follow-up for an idle subagent, in its own conversation (it keeps what it read). Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
 
 Types: [`MessageRequest`](#messagerequest), [`SpawnResultJson`](#spawnresultjson)
 
@@ -346,7 +346,7 @@ Types: [`AgentRef`](#agentref), [`AgentResultJson`](#agentresultjson)
 api.stopAgent(name: string | { name: string }): string
 ```
 
-Stops a running background subagent.
+Stops a running background subagent, or closes an idle one.
 
 ### todos
 
@@ -793,7 +793,7 @@ type SpawnResultJson = string;
 ```ts
 /** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": string,
  *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number, "open": boolean, "idle": boolean,
- *    "by": "agent" | "user", "contextTokens"?: number}] — idle ones take messageAgent */
+ *    "by": "agent" | "user", "contextTokens"?: number, "idleMs"?: number}] — idle ones take messageAgent */
 type AgentsJson = string;
 ```
 

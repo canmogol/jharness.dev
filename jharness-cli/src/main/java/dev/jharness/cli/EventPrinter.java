@@ -396,6 +396,8 @@ final class EventPrinter {
                 yield (stop.equals("done") ? tui.styler.step(t) : tui.styler.error(t)) + "\n" + tui.router.userReply(e.agent());
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
+            // Spec 148: a close is quiet on main; the user's own /close prints its feedback, the rest is in /agents and the log.
+            case "subagent.closed" -> null;
             case "git.credentials_needed" -> tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + e.body().path("notice").asText())));
             case "file.changed" -> {
                 // Its question showed this diff already; the main view's next change of that path prints again.

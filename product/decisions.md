@@ -188,6 +188,7 @@ Last updated: 2026-12-11
 | D-175 | Each browser agent card names the model its subagent runs, resolved at its start: the profile first in the second row (`opus · 8 steps · 23s`), `profile (model-id)` in the tooltip as the header names main's; `subagent.started` and the agents state carry `modelId`; main's later `/model` relabels no subagent; the watch link's started line names it | Accepted |
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
+| D-183 | Closing idle subagents: `api.stopAgent(name)` stops a running subagent as before and closes an idle one (its isolate freed; still listed, `open: false`; `messageAgent` refuses it; `subagent.closed {by, reason}`), never the one the user talks to nor one the user started; closing a closed one is a no-op. `api.agents()` gives idle ones `idleMs`; the prompt says reuse an idle one for related work within about 5 minutes (warm cache), else spawn fresh, and close ones not needed. The user closes with `/close sub-N`, `/close idle` and a Close button on finished browser cards; a closed agent stays in `/agents` (OPEN `closed`) and on its card (marked closed). Closes are quiet on main. Plugins still can't call `stopAgent` (D-167) | Accepted |
 
 ---
 
@@ -3219,6 +3220,28 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "The font and font size should be configurable. Doesn't need to be very detailed. Maybe 3-5 different well-known fonts, and 3-5 levels of font size. Also, the line spacing should be configurable, again not much, but something useful." Specifying 142-web-font-settings. Extends spec 121's theme picker and spec 115's menu.
 
+## D-183 — Closing idle subagents
+
+**Decision.** Spec 148.
+
+| Who | How | Running | Idle | Talked to / started by the user | Closed |
+| --- | --- | --- | --- | --- | --- |
+| Agent | `api.stopAgent(name)` | Stopped (background), as before | Closed | Refused with a plain error | No-op, `message: "sub-N was already closed"` |
+| User | `/close sub-N`, the card's **Close** | Refused: `/stop sub-N` stops it | Closed | The one they talk to: refused (`/switch main` first) | No-op |
+| User | `/close idle` | Skipped | Closed | The one they talk to stays | Skipped |
+
+- **Closing** frees the subagent's isolate and sets `open: false`; its status stays. `messageAgent` and `/switch` refuse it with the existing "is closed" errors. It stays in `api.agents()`, `/agents` (a new OPEN column: `idle`, `closed`, empty while running) and the browser's cards (meta `closed`, no Close).
+- **Event.** `subagent.closed {by: agent | user | host, reason}` under the subagent's name; `host` is the 16-open limit. The main view prints nothing for it (D-176); the user's own close prints its feedback line; `/agents sub-N`, the log and the watch link show it.
+- **`idleMs`.** `api.agents()` gives each idle subagent the time since its last turn ended, next to `contextTokens`.
+- **Prompt.** Reuse an idle subagent with `messageAgent` when its work is related and `idleMs` is under about 5 minutes (it keeps what it read and the cache is warm); else spawn a fresh one; close ones not needed with `stopAgent`.
+- **Unchanged.** A foreground subagent can't be reached by `stopAgent` while it runs (the main agent waits for it). Plugins can't call `stopAgent` (D-167).
+
+**Why.** "Is there a way for the model, an api method to close idle agents? … The model I'm working now always starts new agents, doesn't use the existing idle ones. Do the idle agents cost anything?" (user, 2026-12-11). Idle subagents cost no model money and no CPU, about 12–25 MB each. A follow-up resends the whole conversation, so after the provider's prompt cache expires (about 5 minutes) reuse can cost more than a fresh agent; `idleMs` lets the model judge.
+
+**Rejected.** A new `api.closeAgent` (one more method; `stopAgent` already means "end this agent"). Removing closed agents from the lists (their status and reply stay useful; the TUI and the browser list them the same way). Letting the agent close the user's subagents (their replies are the user's, as for `messageAgent`).
+
+**Source.** User, 2026-12-11 ("Do the spec 148"). Specifying 148-close-idle-agents. Extends D-065 and D-087 (spec 080's follow-ups).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3413,6 +3436,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q186 | Can the browser view's agent cards show which model each subagent runs? | Yes: the profile first in the second row, `opus · 8 steps · 23s`, and `profile (model-id)` in the tooltip, resolved at its start so main's later `/model` relabels none; the watch link's started line names it too | The cards didn't say which model a subagent ran | D-175 |
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
+| Q194 | Can the model close idle subagents, and do they cost anything? | Yes: `api.stopAgent` closes an idle one (and stops a running one); `/close` and a Close button for the user. Idle ones cost no money or CPU, some memory; `idleMs` and the prompt steer reuse within about 5 minutes, else a fresh agent | The model kept starting new agents beside idle ones, and nothing could close them before 16 were open | D-183 |
 
 ---
 

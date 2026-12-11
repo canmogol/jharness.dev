@@ -376,10 +376,13 @@ The agent can hand part of a task to a subagent with `api.spawnAgent({task, agen
   - `/follow sub-2` watches one live: its reply, steps and diffs. A foreground one too, while the main turn waits for it. Esc stops watching, not the subagent; a question that waits for you ends the watch so the prompt can ask it.
   - `/switch sub-2` talks to it, and `/switch main` goes back.
   - `/stop sub-2` or `/stop all` stops them.
+  - `/close sub-2` closes an idle one, and `/close idle` every idle one but the one you talk to. In the browser's control link, a finished agent's card has **Close**.
   - `/a-NAME TASK` starts your custom agent NAME on TASK in the background, such as `/a-jack check the build`. Its reply shows to you when it finishes; the main agent doesn't get it. Its own prompt, tools, model and mode apply, and the limit of 4 running at once (`agent.subagentsRunning`).
   - These commands take a custom agent's name too: `/follow jack`, `/switch jack`, `/stop jack`, `/answer jack`, `/todos jack`. With two `jack`s running, name one by `sub-N`. Tab offers each subagent once: `jack` when it is the only `jack`, else `sub-N`.
 - **Follow-ups.** Instead of a new subagent, the agent can give an idle one a follow-up with `api.messageAgent({agent: "sub-2", message})`. It goes on in its own conversation, so it keeps what it already read, and continues the way it started: in the foreground or in the background. A follow-up counts toward the limits like a new subagent. It's refused for one you started with `/a-NAME` or are talking to with `/switch`. The terminal shows `▸ [sub-2] continued: … (/follow sub-2 to watch)`.
-- **Lifetime.** Subagents stay open after their task, up to 16 idle ones. Quitting stops them all.
+- **Idle subagents.** A subagent stays open after its task, so it can take a follow-up. While idle it costs no model money and no CPU, only some memory (about 12 to 25 MB each). A follow-up resends its whole conversation: within about 5 minutes the provider's prompt cache makes that cheap, later it can cost more than a fresh subagent. So the agent reuses an idle one for related work that finished recently (`api.agents()` gives each idle one's `idleMs`), and starts a fresh one otherwise.
+- **Closing.** The agent closes ones it won't need with `api.stopAgent("sub-2")`, which stops a running one and closes an idle one; it can't close the one you talk to or one you started. You close them with `/close` or **Close**. A closed subagent frees its sandbox, stays in `/agents` (OPEN says `closed`) and on its card (marked closed), and takes no more follow-ups. A close the agent makes prints nothing on the main view; `/agents sub-2` and the session log show it.
+- **Lifetime.** At most 16 idle subagents stay open; beyond that the oldest idle one is closed. Quitting stops them all.
 
 ## Sessions, logs and usage
 

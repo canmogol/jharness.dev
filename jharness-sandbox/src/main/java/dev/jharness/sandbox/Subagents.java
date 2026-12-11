@@ -14,7 +14,7 @@ public interface Subagents {
     /** {@code api.agents}: this session's subagents as a JSON array. */
     String agents();
 
-    /** {@code api.stopAgent}: stops a running background subagent. */
+    /** {@code api.stopAgent}: stops a running background subagent, or closes an idle one (spec 148). */
     String stopAgent(String name) throws Exception;
 
     /** Spec 080, {@code api.messageAgent}: a new turn in an idle subagent's conversation; throws for a bad request. */

@@ -57,6 +57,8 @@ function jharnessAgentCard(a) {
   const meta = [];
   if (a.customAgent && a.customAgent !== "default") meta.push(a.customAgent);
   meta.push(steps + " step" + (steps === 1 ? "" : "s"));
+  // Spec 148: a finished agent stays open for follow-ups until closed; a closed one stays listed, marked closed.
+  if (!live && a.open === false) meta.push("closed");
   return {
     name: String(a.name || ""),
     pill: { cls: p[0], icon: p[1], label: p[2] },
@@ -67,6 +69,7 @@ function jharnessAgentCard(a) {
     task: String(a.task || ""),
     now: live && a.current ? (a.status === "waiting" ? "Asks: " : "Now: ") + a.current : "",
     reply: !live && a.reply ? a.reply : "",
+    closable: !live && a.open === true && !a.talkedTo,
   };
 }
 
@@ -773,6 +776,9 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "subagent.continued":
         onMain(step(ev, "continued" + (ev.background ? " in the background" : "") + ": " + cut(ev.message, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
+      case "subagent.closed":
+        step(ev, "closed by " + (ev.by === "user" ? "the user" : ev.by === "agent" ? "the agent" : "JHarness") + (ev.reason ? " (" + cut(ev.reason, 100) + ")" : ""));
+        break;
       case "subagent.completed":
         step(ev, ev.stopReason + " after " + count(ev.steps, "step"), ev.stopReason === "done" ? "" : "bad");
         break;
@@ -949,6 +955,11 @@ function jharnessFollowing(following, y, lastY, gap) {
       const row = el("div", "card-buttons");
       row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
       if (c.live) row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
+      if (c.closable) {
+        const close = button("Close", () => act("agent.close", { name: a.name }));
+        close.title = "Free its memory; it can't take follow-ups after this";
+        row.appendChild(close);
+      }
       card.appendChild(row);
       clocks.set(c.name, { span: time, ms: Number(a.durationMs) || 0, at: Date.now(), live: c.live });
       return card;

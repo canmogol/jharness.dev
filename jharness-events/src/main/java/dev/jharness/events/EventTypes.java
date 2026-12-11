@@ -89,6 +89,7 @@ public final class EventTypes {
         HOST.put("command.changed", List.of("name", "scope", "kind", "change"));
         HOST.put("agent.changed", List.of("name", "scope", "change"));
         HOST.put("subagent.continued", List.of("message", "background"));
+        HOST.put("subagent.closed", List.of("by", "reason"));
         HOST.put("files.mount_changed", List.of("path", "scope", "change", "by"));
         HOST.put("function.changed", List.of("name", "scope", "change"));
         HOST.put("skill.loaded", List.of("name", "scope"));

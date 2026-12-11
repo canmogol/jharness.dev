@@ -454,7 +454,7 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] started in the background: spin forever"), sc);
-        assertTrue(sc.matches("(?s).*NAME +STATUS +STEPS +MODE +AGENT +MODEL +TIME +TASK.*"), sc);
+        assertTrue(sc.matches("(?s).*NAME +STATUS +OPEN +STEPS +MODE +AGENT +MODEL +TIME +TASK.*"), sc);
         assertTrue(sc.matches("(?s).*sub-1 +running +[01] +ask +default +replay .*spin forever.*"), sc);
         assertTrue(sc.contains("events of sub-1 (jharness log --agent sub-1 shows all):") && sc.contains("[sub-1]  subagent.started"), sc);
         assertTrue(sc.contains("No subagent sub-9 in this session. Subagents: sub-1."), sc);
@@ -463,6 +463,29 @@ class TuiTest {
         assertTrue(sc.contains("Stopped sub-1."), sc);
         assertTrue(sc.contains("No subagents are running."), sc);
         assertTrue(sc.matches("(?s).*sub-1 +stopped .*"), sc);
+    }
+
+    /** Spec 148 AC-06, AC-07, AC-08: /close NAME and /close idle close idle subagents; /agents marks them closed; Tab offers idle ones. */
+    @Test
+    void closeCommands() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws148"));
+        Tui tui = new Tui(terminal("go\n/close\n/close sub-1\n/close sub-1\n/close idle\n/close idle\n/agents\n/help\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home148"), ws, "{}", tui,
+                "```js\nJSON.parse(api.spawnAgent('one')).reply + ' ' + JSON.parse(api.spawnAgent('two')).reply\n```",
+                "One done.", "Two done.", "Both done.")) {
+            tui.run(session);
+            assertEquals(List.of("idle"), Completion.argChoices("/close", List.of(), session), "nothing idle is left to offer");
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Usage: /close NAME|idle. Idle: sub-1, sub-2"), sc);
+        assertTrue(sc.contains("Closed sub-1."), sc);
+        assertTrue(sc.contains("sub-1 was already closed"), sc);
+        assertTrue(sc.contains("Closed sub-2."), sc);
+        assertTrue(sc.contains("No idle subagents to close."), sc);
+        assertTrue(sc.matches("(?s).*sub-1 +done\\* +closed .*"), sc);
+        assertTrue(sc.contains("/close NAME closes an idle one"), sc);
+        assertTrue(sc.contains("/close NAME|idle"), "in /help: " + sc);
+        assertFalse(sc.contains("[sub-1] closed"), "no close line on main: " + sc);
     }
 
     /** Spec 030: /follow shows a running background subagent's reply and steps until it ends. */

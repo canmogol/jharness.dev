@@ -40,6 +40,7 @@ final class LogFormat {
             Map.entry("command.changed", List.of("name", "scope", "kind", "change")),
             Map.entry("agent.changed", List.of("name", "scope", "change")),
             Map.entry("subagent.continued", List.of("background", "message")),
+            Map.entry("subagent.closed", List.of("by", "reason")),
             Map.entry("files.mount_changed", List.of("change", "path", "scope", "by")),
             Map.entry("function.changed", List.of("name", "scope", "change")),
             Map.entry("skill.loaded", List.of("name", "scope", "file")),
