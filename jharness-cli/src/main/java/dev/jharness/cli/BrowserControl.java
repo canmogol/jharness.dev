@@ -187,6 +187,24 @@ final class BrowserControl implements dev.jharness.web.Control {
                 tui.screen.browserNote("/todos " + agent + " " + what + " " + Tui.cut(args.path("value").asText(), 80));
                 yield "Changed " + agent + "'s todo list: " + changed + ".";
             }
+            case "plugin.action" -> {
+                // Spec 128 AC-08: a "send" action's text comes back for the message box; nothing is sent.
+                String name = field(args, "plugin");
+                String id = field(args, "id");
+                String text = session.pluginAction(name, id, "browser");
+                tui.screen.browserNote("/plugins " + name + " " + id);
+                yield text != null ? text : "Plugin " + name + " runs " + id + ".";
+            }
+            case "plugin.toggle" -> {
+                String name = field(args, "plugin");
+                if (!args.path("on").isBoolean()) {
+                    throw new IllegalArgumentException("\"on\" must be true or false");
+                }
+                boolean on = args.path("on").asBoolean();
+                session.pluginToggle(name, on, "browser");
+                tui.screen.browserNote("/plugins " + (on ? "on " : "off ") + name);
+                yield "Plugin " + name + " is " + (on ? "on" : "off") + ".";
+            }
             case "process.stop" -> {
                 String id = field(args, "id");
                 if (id.equals("all")) {

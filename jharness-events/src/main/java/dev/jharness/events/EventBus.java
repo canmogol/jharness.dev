@@ -91,6 +91,45 @@ public final class EventBus {
         return emit(origin, "guest", type, body);
     }
 
+    /**
+     * Spec 128 (D-167): publishes an event plugin {@code plugin} sent as a JSON string, from its result's {@code emit} or
+     * {@code api.emit}. As for {@link #publishGuest}, the size is checked first and envelope fields are replaced by the
+     * host's; the type must be {@code plugin.PLUGIN.*} for this plugin's own name.
+     */
+    public Event publishPlugin(Origin origin, String plugin, String raw) {
+        ObjectNode body = pluginEvent(plugin, raw);
+        String type = body.remove("type").asText();
+        return emit(origin, "guest", type, body);
+    }
+
+    /** Spec 128: checks a plugin's event without publishing it; its {@code type} and body without the other envelope fields, or an {@link EventException}. */
+    public static ObjectNode pluginEvent(String plugin, String raw) {
+        if (raw == null) {
+            throw new EventException("event is null");
+        }
+        int size = raw.getBytes(StandardCharsets.UTF_8).length;
+        if (size > EventTypes.MAX_GUEST_EVENT_BYTES) {
+            throw new EventException("event is " + size + " bytes; the limit is " + EventTypes.MAX_GUEST_EVENT_BYTES);
+        }
+        ObjectNode body;
+        try {
+            body = Json.parseObject(raw);
+        } catch (IllegalArgumentException e) {
+            throw new EventException("event is not a JSON object: " + e.getMessage());
+        }
+        JsonNode t = body.get("type");
+        String type = t != null && t.isTextual() ? t.asText() : null;
+        if (!EventTypes.isPluginType(plugin, type)) {
+            throw new EventException("a plugin's events must have type plugin." + plugin + ".*, got " + (type == null ? "none" : type));
+        }
+        Event.ENVELOPE.forEach(f -> {
+            if (!f.equals("type")) {
+                body.remove(f);
+            }
+        });
+        return body;
+    }
+
     private synchronized Event emit(Origin origin, String source, String type, ObjectNode body) {
         Instant now = clock.instant();
         Event e = new Event(nextId(now.toEpochMilli()), now, session, origin.agent(), origin.turn(), source, type, body);

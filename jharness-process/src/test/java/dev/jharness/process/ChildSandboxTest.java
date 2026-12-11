@@ -389,4 +389,99 @@ class ChildSandboxTest {
                 new ChildSandbox.Grants(List.of(), false).withUserTemp());
         assertTrue(events.getFirst().body().get("userTemp").asBoolean(), events.getFirst().body().toString());
     }
+
+    /**
+     * Security review of spec 128: a run started for another caller (a plugin, a subagent) gets that caller's proxy password,
+     * never main's, and sees only its own caller's Maven settings, never another's.
+     */
+    @Test
+    void eachCallerGetsOnlyItsOwnProxyCredentials() throws Exception {
+        Path net = Files.createDirectories(tmp.resolve("net"));
+        var main = new ChildSandbox.ProxyRoute(4321, net.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
+        ChildSandbox sb = ChildSandbox.detect(policy(), "Linux").withProxy(main, List.of("bridge"))
+                .withCallers(c -> "TOKEN-OF-" + c);
+        assertEquals("MAIN-TOKEN", sb.route().password(), "main's own runs");
+        ChildSandbox.ProxyRoute plugin = dev.jharness.security.Caller.as("plugin-x", sb::route);
+        assertEquals("TOKEN-OF-plugin-x", plugin.password());
+        assertEquals("plugin-x", plugin.caller());
+        assertNotEquals(main.settingsFile(), plugin.settingsFile(), "each caller has its own settings file");
+        Files.createDirectories(main.callerDir());
+        Files.writeString(main.settingsFile(), "MAIN-TOKEN");
+        Files.createDirectories(plugin.callerDir());
+        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, new ChildSandbox.Grants(List.of(), true), plugin));
+        assertTrue(b.contains("--tmpfs " + plugin.callersDir() + " --ro-bind " + plugin.callerDir() + " " + plugin.callerDir()),
+                "the callers' folder is emptied and only the plugin's put back: " + b);
+        assertFalse(b.contains("--ro-bind " + main.callerDir()), b);
+        String sbpl = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(), true), plugin);
+        int deny = rule(sbpl, "(deny file-read* file-write* ", plugin.callersDir());
+        assertTrue(deny > 0 && deny < rule(sbpl, "(allow file-read* ", plugin.callerDir()), sbpl);
+        assertFalse(sbpl.contains("(allow file-read* (subpath \"" + main.callerDir() + "\"))"), sbpl);
+    }
+
+    /**
+     * Where the profile's rule starting with {@code start} names {@code path} as one of its subpaths, or -1. On macOS a
+     * rule names the resolved path too (the temp folder is under /var, a link to /private/var), so it can hold two.
+     */
+    private static int rule(String profile, String start, Path path) {
+        int from = 0;
+        while ((from = profile.indexOf(start, from)) >= 0) {
+            int end = profile.indexOf('\n', from);
+            String line = profile.substring(from, end < 0 ? profile.length() : end);
+            if (line.contains("(subpath \"" + path + "\")")) {
+                return from;
+            }
+            from += start.length();
+        }
+        return -1;
+    }
+
+    /**
+     * Security review of spec 128: wrap(), which every run goes through, builds the sandbox from the caller's route, so a
+     * plugin's run sees its own settings folder and never main's (bubblewrap binds, the Seatbelt profile).
+     */
+    @Test
+    void wrapUsesTheCallersRoute() throws Exception {
+        Path net = Files.createDirectories(tmp.resolve("net"));
+        var main = new ChildSandbox.ProxyRoute(4321, net.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
+        Path mine = main.callerDir().resolveSibling("plugin-x");
+        Files.createDirectories(main.callerDir());
+        Files.createDirectories(mine);
+        for (String os : List.of("Linux", "Mac OS X")) {
+            ChildSandbox sb = ChildSandbox.detect(policy(), os).withProxy(main, List.of("bridge")).withCallers(c -> "TOKEN-OF-" + c);
+            String w = dev.jharness.security.Caller.as("plugin-x",
+                    () -> String.join(" ", sb.wrap(List.of("mvn"), ws, new ChildSandbox.Grants(List.of(), true))));
+            assertFalse(w.contains(main.callerDir().toString()), os + ": main's settings folder reaches a plugin's run: " + w);
+            assertFalse(w.contains("MAIN-TOKEN"), os + ": " + w);
+            if (os.equals("Linux")) {
+                assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
+            } else {
+                int allow = rule(w, "(allow file-read* ", mine);
+                assertTrue(allow >= 0, w);
+                int broad = w.indexOf("(allow file-read*)\n");
+                int deny = rule(w, "(deny file-read* file-write* ", main.callersDir());
+                assertTrue(broad >= 0 && broad < deny && deny < allow,
+                        "the broad read allow, then the callers' deny, then this caller's allow (the last match wins): " + w);
+            }
+        }
+    }
+
+    /**
+     * Security review of spec 128: Seatbelt matches resolved paths, so with the socket's folder reached through a link (macOS's
+     * /var is /private/var) the deny and the allow name the resolved folder too.
+     */
+    @Test
+    void theSeatbeltRulesNameTheResolvedCallersFolder() throws Exception {
+        Path real = Files.createDirectories(tmp.resolve("real-net"));
+        Path link = Files.createSymbolicLink(tmp.resolve("net-link"), real);
+        var main = new ChildSandbox.ProxyRoute(4321, link.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
+        ChildSandbox sb = ChildSandbox.detect(policy(), "Mac OS X").withProxy(main, List.of()).withCallers(c -> "TOKEN-OF-" + c);
+        String w = dev.jharness.security.Caller.as("plugin-x",
+                () -> String.join(" ", sb.wrap(List.of("mvn"), ws, new ChildSandbox.Grants(List.of(), true))));
+        Path realCallers = real.toRealPath().resolve("callers");
+        int deny = w.indexOf("(deny file-read* file-write* (subpath \"" + realCallers + "\") (subpath \"" + link.resolve("callers") + "\"))");
+        int allow = w.indexOf("(allow file-read* (subpath \"" + realCallers.resolve("plugin-x") + "\") (subpath \""
+                + link.resolve("callers/plugin-x") + "\"))");
+        assertTrue(deny > 0 && deny < allow, w);
+        assertFalse(w.contains(realCallers.resolve("main").toString()), w);
+    }
 }

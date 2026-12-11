@@ -113,6 +113,14 @@ public final class EventTypes {
         HOST.put("network.blocked", List.of("host", "port", "reason"));
         HOST.put("network.asked", List.of("host", "port", "reason"));
         HOST.put("sandbox.os", List.of("mechanism", "available"));
+        // Spec 128 (D-167): plugins.
+        HOST.put("plugins.loaded", List.of("plugins", "errors"));
+        HOST.put("plugins.ran", List.of("plugin", "entry", "events", "calls", "durationMs", "outcome"));
+        HOST.put("plugins.failed", List.of("plugin", "entry", "reason", "error"));
+        HOST.put("plugins.display", List.of("plugin", "line", "badge", "rows", "actions"));
+        HOST.put("plugins.action", List.of("plugin", "action", "kind", "by", "outcome"));
+        HOST.put("plugins.toggled", List.of("plugin", "on", "by", "reason"));
+        HOST.put("plugins.limited", List.of("plugin", "limit"));
     }
 
     private EventTypes() {}
@@ -124,6 +132,18 @@ public final class EventTypes {
     /** {@code agent.*} or {@code custom.*} with a non-empty name of letters, digits, '.', '_' or '-'. */
     public static boolean isGuestType(String type) {
         return type != null && type.matches("(agent|custom)\\.[A-Za-z0-9_.-]+");
+    }
+
+    /**
+     * Spec 128: a type plugin {@code plugin} may emit: {@code plugin.PLUGIN.} and a non-empty name of letters, digits, '.',
+     * '_' or '-'. Nothing else, so a plugin can't emit agent, permission, process or another plugin's events.
+     */
+    public static boolean isPluginType(String plugin, String type) {
+        if (plugin == null || type == null || !plugin.matches("[a-z0-9][a-z0-9-]{0,39}")) {
+            return false;
+        }
+        String prefix = "plugin." + plugin + ".";
+        return type.startsWith(prefix) && type.substring(prefix.length()).matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*");
     }
 
     /** Throws if a host event of this type lacks a required field. */

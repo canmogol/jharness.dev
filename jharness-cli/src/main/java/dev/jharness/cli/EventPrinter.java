@@ -28,6 +28,16 @@ final class EventPrinter {
             // Spec 110: the frame thread draws the change within one frame.
             var _ = wl.onEvent(e);
         }
+        PluginRows pr = tui.screen.plugins;
+        if (pr != null && pr.onEvent(e) && sl != null) {
+            sl.request();
+        }
+        if (e.agent().startsWith("plugin-")) {
+            // Spec 128: a plugin's own steps stay out of the conversation (/plugins and the browser's pane show them);
+            // only its questions, failures, turn-offs and limits are printed.
+            pluginEvent(e);
+            return;
+        }
         if (e.agent().equals("dictation")) {
             // Spec 111: dictation says what it does in the status area and its own notices; its whisper-cli run isn't a step.
             return;
@@ -383,5 +393,34 @@ final class EventPrinter {
             tui.raw.println(text);
             tui.out.flush();
         }
+    }
+
+    /** Spec 128: the lines a plugin's events print. */
+    private void pluginEvent(Event e) {
+        String name = e.body().path("plugin").asText(e.agent().substring("plugin-".length()));
+        String text = switch (e.type()) {
+            case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, "[" + e.agent() + "] ");
+            case "plugins.failed" -> tui.styler.error(TerminalSafe.escape("▸ plugin " + name + " failed (" + e.body().path("entry").asText() + "): "
+                    + cutLine(e.body().path("error").asText(""), 200)));
+            case "plugins.toggled" -> e.body().path("on").asBoolean() || !e.body().path("by").asText().equals("host") ? null
+                    : tui.styler.error(TerminalSafe.escape("▸ plugin " + name + " is off: " + cutLine(e.body().path("reason").asText(""), 200)));
+            case "plugins.limited" -> tui.styler.dim(TerminalSafe.escape("▸ plugin " + name + " reached plugins." + e.body().path("limit").asText()));
+            default -> null;
+        };
+        if (text == null) {
+            return;
+        }
+        // Plugins run beside the prompt: their lines go above it, as a background subagent's do.
+        if (tui.reader.isReading()) {
+            tui.reader.printAbove(text);
+        } else {
+            tui.raw.println(text);
+            tui.out.flush();
+        }
+    }
+
+    private static String cutLine(String s, int n) {
+        String one = s.strip().replaceAll("\\s+", " ");
+        return one.length() > n ? one.substring(0, n) + "…" : one;
     }
 }

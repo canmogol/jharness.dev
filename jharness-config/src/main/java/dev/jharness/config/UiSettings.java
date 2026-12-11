@@ -13,9 +13,10 @@ import com.fasterxml.jackson.databind.JsonNode;
  * (an empty list) for no status line, or a list of item names; {@code waitingLine}, whether the animated line that
  * says what the agent waits for shows above the status line (spec 110); {@code theme}, the colors of the TUI and the browser
  * view (spec 121): {@code default}, the terminal's own colors, one of the built-in {@link #THEMES}, or the name of a file in
- * {@code ~/.jharness/themes/} ({@link Themes}; a missing or broken one falls back to {@code default} when the session starts).
+ * {@code ~/.jharness/themes/} ({@link Themes}; a missing or broken one falls back to {@code default} when the session starts);
+ * {@code pluginRows}, the most rows plugins show under the input, 0 to 3 (spec 128).
  */
-public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme) {
+public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme, int pluginRows) {
 
     public static final List<String> EVENT_LEVELS = List.of("none", "steps", "all");
     public static final List<String> THINKING = List.of("hide", "show");
@@ -27,6 +28,13 @@ public record UiSettings(String events, String thinking, List<String> statusLine
 
     public UiSettings {
         statusLine = List.copyOf(statusLine);
+    }
+
+    /** Spec 128: the most rows plugins take under the input. */
+    public static final int MAX_PLUGIN_ROWS = 3;
+
+    public UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme) {
+        this(events, thinking, statusLine, waitingLine, theme, MAX_PLUGIN_ROWS);
     }
 
     public UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine) {
@@ -42,7 +50,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
     }
 
     public static UiSettings defaults() {
-        return new UiSettings("steps", "hide", STATUS_ITEMS, true, "default");
+        return new UiSettings("steps", "hide", STATUS_ITEMS, true, "default", MAX_PLUGIN_ROWS);
     }
 
     static UiSettings parse(JsonNode section, String source) throws ConfigException {
@@ -57,6 +65,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
         List<String> status = STATUS_ITEMS;
         boolean waitingLine = true;
         String theme = "default";
+        int pluginRows = MAX_PLUGIN_ROWS;
         for (Map.Entry<String, JsonNode> e : section.properties()) {
             JsonNode v = e.getValue();
             if (e.getKey().equals("statusLine")) {
@@ -68,6 +77,13 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                     throw new ConfigException(source + ": ui.waitingLine=" + v + ": expected true or false");
                 }
                 waitingLine = v.asBoolean();
+                continue;
+            }
+            if (e.getKey().equals("pluginRows")) {
+                if (!v.isIntegralNumber() || v.asLong() < 0 || v.asLong() > MAX_PLUGIN_ROWS) {
+                    throw new ConfigException(source + ": ui.pluginRows=" + v + ": expected a whole number from 0 to " + MAX_PLUGIN_ROWS);
+                }
+                pluginRows = v.asInt();
                 continue;
             }
             if (e.getKey().equals("theme")) {
@@ -82,7 +98,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                 case "events" -> EVENT_LEVELS;
                 case "thinking" -> THINKING;
                 default -> throw new ConfigException(source + ": ui." + e.getKey()
-                        + " is not a known setting (known: events, thinking, statusLine, waitingLine, theme)");
+                        + " is not a known setting (known: events, thinking, statusLine, waitingLine, theme, pluginRows)");
             };
             if (!v.isTextual() || !allowed.contains(v.asText())) {
                 throw new ConfigException(source + ": ui." + e.getKey() + "=" + v + ": expected one of " + String.join(", ", allowed));
@@ -93,7 +109,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                 thinking = v.asText();
             }
         }
-        return new UiSettings(events, thinking, status, waitingLine, theme);
+        return new UiSettings(events, thinking, status, waitingLine, theme, pluginRows);
     }
 
     private static List<String> statusLine(JsonNode v, String source) throws ConfigException {

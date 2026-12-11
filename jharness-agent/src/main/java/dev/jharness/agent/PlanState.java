@@ -12,6 +12,7 @@ import dev.jharness.events.Origin;
 import dev.jharness.sandbox.Planning;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionEngine;
+import dev.jharness.security.PermissionGate;
 import dev.jharness.security.PermissionMode;
 import dev.jharness.security.Prompter;
 
@@ -286,15 +287,15 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public com.fasterxml.jackson.databind.node.ObjectNode commandChange(String json, boolean delete) {
-        CommandStore.Change c = store().check(json, delete);
+    public com.fasterxml.jackson.databind.node.ObjectNode commandChange(String json, boolean delete, PermissionGate gate) {
+        CommandStore.Change c = store().check(json, delete, gate);
         return c.detail().put("summary", c.summary());
     }
 
     @Override
-    public String applyCommandChange(String json, boolean delete) throws Exception {
+    public String applyCommandChange(String json, boolean delete, PermissionGate gate) throws Exception {
         // Checked again: the files may have changed while the user read the question.
-        return store().apply(store().check(json, delete));
+        return store().apply(store().check(json, delete, gate));
     }
 
     /** Spec 080: the session's custom agents; null until the session sets it. */
@@ -350,15 +351,15 @@ final class PlanState implements Planning {
     }
 
     @Override
-    public com.fasterxml.jackson.databind.node.ObjectNode functionChange(String json, boolean delete) {
-        FunctionStore.Change c = functionStore().check(json, delete);
+    public com.fasterxml.jackson.databind.node.ObjectNode functionChange(String json, boolean delete, PermissionGate gate) {
+        FunctionStore.Change c = functionStore().check(json, delete, gate);
         return c.detail().put("summary", c.summary()).put("user", c.user());
     }
 
     @Override
-    public String applyFunctionChange(String json, boolean delete) throws Exception {
+    public String applyFunctionChange(String json, boolean delete, PermissionGate gate) throws Exception {
         // Checked again: the files may have changed while the user read the question.
-        return functionStore().apply(functionStore().check(json, delete));
+        return functionStore().apply(functionStore().check(json, delete, gate));
     }
 
     /** Spec 122: the session's skills; null until the session sets them. */

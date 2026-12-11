@@ -43,6 +43,12 @@ final class TrustQuestions {
 
     /** The trust question, listing the project's tools, hooks and skills (specs 028, 034, 122). */
     boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills) {
+        return askTrust(workspace, tools, hooks, skills, List.of());
+    }
+
+    /** The trust question, listing the project's tools, hooks, skills and plugins with the api each asks for (spec 128). */
+    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills,
+            List<String> plugins) {
         tui.out.println(tui.wrap("Do you trust " + workspace + "?"));
         tui.out.println(tui.wrap("Trusting it lets its .jharness/settings.json loosen JHarness rules (permission mode, sandbox limits, mounts, models)."));
         if (!tools.isEmpty()) {
@@ -54,6 +60,10 @@ final class TrustQuestions {
         }
         if (!skills.isEmpty()) {
             tui.out.println(tui.wrap("It also gives the agent the project's skills, instructions it may follow (.jharness/skills/): " + String.join(", ", skills)));
+        }
+        if (!plugins.isEmpty()) {
+            tui.out.println(tui.wrap("It also runs the project's plugins on the session's events (.jharness/plugins/); their api calls follow your mode: "
+                    + String.join("; ", plugins)));
         }
         tui.out.println(tui.wrap("Untrusted projects can only make JHarness stricter."));
         tui.out.flush();

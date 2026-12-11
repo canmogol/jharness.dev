@@ -24,13 +24,21 @@ final class ToolsGate implements PermissionGate {
     }
 
     @Override
-    public Decision decide(Operation op) {
+    public Decision precheck(Operation op) {
+        Decision d = refusal(op);
+        return d != null ? d : next.precheck(op);
+    }
+
+    private Decision refusal(Operation op) {
         boolean allowed = tools.contains(op.api())
                 || op.api().equals("tool") && tools.contains("tool:" + op.detail().path("tool").asText());
-        if (!allowed) {
-            return Decision.deny("agent " + agent + " can't use api." + op.api() + " (its tools: "
-                    + String.join(", ", new TreeSet<>(tools)) + ")");
-        }
-        return next.decide(op);
+        return allowed ? null : Decision.deny("agent " + agent + " can't use api." + op.api() + " (its tools: "
+                + String.join(", ", new TreeSet<>(tools)) + ")");
+    }
+
+    @Override
+    public Decision decide(Operation op) {
+        Decision d = refusal(op);
+        return d != null ? d : next.decide(op);
     }
 }
