@@ -879,9 +879,9 @@ function jharnessPluginTone(tone) {
     };
 
     // Leaving or reloading the page ends the polls first: WebKit reports a poll the navigation cuts off as an access-control
-    // error, though nothing was refused. A page restored from the back-forward cache polls again.
+    // error, though nothing was refused. Only on pagehide, which comes once the page really goes (not on a navigation that
+    // is cancelled or turns into a download); a page restored from the back-forward cache polls again.
     let leaving = new AbortController();
-    window.addEventListener("beforeunload", () => leaving.abort());
     window.addEventListener("pagehide", () => leaving.abort());
     window.addEventListener("pageshow", e => { if (e.persisted) { leaving = new AbortController(); refresh(); } });
     function refresh() {

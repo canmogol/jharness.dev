@@ -124,4 +124,16 @@ class ViewerPluginsTest {
         assertTrue(css.contains("body.menu-closed #menu { display: none; }"), "closing the menu leaves the plugins pane");
         assertTrue(css.contains("#plugins.hidden, #pluginsBtn.hidden, .resizer.hidden { display: none; }"));
     }
+
+    /**
+     * Security review of spec 128: the state polls end only on pagehide, when the page really goes, not on beforeunload,
+     * which a cancelled navigation or a download also fires; a page restored from the back-forward cache polls again.
+     */
+    @Test
+    void pollsEndOnlyWhenThePageGoes() {
+        assertFalse(app.contains("beforeunload"), "a cancelled navigation would end the polls for good");
+        assertTrue(app.contains("addEventListener(\"pagehide\", () => leaving.abort())"), "the polls end when the page goes");
+        assertTrue(app.contains("if (e.persisted) { leaving = new AbortController(); refresh(); }"), "a restored page polls again");
+        assertTrue(app.contains("signal: leaving.signal"), "the poll can be ended");
+    }
 }
