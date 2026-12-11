@@ -224,9 +224,11 @@ class LocalReviewerTest {
     /** Spec 143, AC-01: the verdict says how long the model took and how much it was sent. */
     @Test
     void aVerdictCarriesItsTimeAndSize() {
+        long t0 = System.nanoTime();
         timed(0, 200, noul(0.7)).review(EDIT, "main");
+        long elapsed = (System.nanoTime() - t0) / 1_000_000;
         JsonNode v = last("review.verdict");
-        assertTrue(v.get("durationMs").asLong() >= 180 && v.get("durationMs").asLong() < 2000, v.toString());
+        assertTrue(v.get("durationMs").asLong() >= 200 && v.get("durationMs").asLong() <= elapsed, v + " in " + elapsed);
         assertEquals(Json.write(sent.getFirst()).length(), v.get("inputChars").asInt(), "the request's size as sent");
         assertFalse(v.has("waitedMs"), "no wait, no field");
     }
@@ -234,10 +236,12 @@ class LocalReviewerTest {
     /** Spec 143, AC-02: a wait for the load or an earlier request is counted apart from the model's time. */
     @Test
     void aQueuedReviewCountsItsWaitApart() {
+        long t0 = System.nanoTime();
         timed(400, 100, noul(0.7)).review(EDIT, "main");
+        long elapsed = (System.nanoTime() - t0) / 1_000_000;
         JsonNode v = last("review.verdict");
         assertEquals(400, v.get("waitedMs").asLong());
-        assertTrue(v.get("durationMs").asLong() >= 80 && v.get("durationMs").asLong() < 400, "the model's time alone: " + v);
+        assertTrue(v.get("durationMs").asLong() >= 100 && v.get("durationMs").asLong() <= elapsed - 400, "the model's time alone: " + v);
     }
 
     /** Spec 143, AC-01: a timeout carries its time and size too. */
@@ -247,7 +251,7 @@ class LocalReviewerTest {
         assertEquals(Outcome.ASK, r.outcome());
         JsonNode f = last("review.failed");
         assertEquals("no answer within 3000 ms", f.get("error").asText());
-        assertTrue(f.get("durationMs").asLong() >= 130, f.toString());
+        assertTrue(f.get("durationMs").asLong() >= 150, f.toString());
         assertTrue(f.get("inputChars").asInt() > 100, f.toString());
     }
 }

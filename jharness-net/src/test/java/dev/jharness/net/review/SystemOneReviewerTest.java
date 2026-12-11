@@ -168,13 +168,15 @@ class SystemOneReviewerTest {
         SystemOneReviewer r = reviewer(url, null, "ask", 600);
         r.review(PUSH, "main");
         JsonNode v = events.stream().filter(e -> e.type().equals("review.verdict")).findFirst().orElseThrow().body();
-        assertTrue(v.get("durationMs").asLong() >= 180, v.toString());
+        assertTrue(v.get("durationMs").asLong() >= 195, v.toString());
         assertEquals(Json.write(bodies.getFirst()).length(), v.get("inputChars").asInt());
         assertFalse(v.has("waitedMs"));
-        next[0] = noul(0.95).withDelay(1500);
+        next[0] = noul(0.95).withDelay(3000);
+        long t0 = System.nanoTime();
         r.review(PUSH, "main");
+        long elapsed = (System.nanoTime() - t0) / 1_000_000;
         JsonNode f = events.stream().filter(e -> e.type().equals("review.failed")).findFirst().orElseThrow().body();
-        assertTrue(f.get("durationMs").asLong() >= 590 && f.get("durationMs").asLong() < 1500, f.toString());
+        assertTrue(f.get("durationMs").asLong() >= 590 && f.get("durationMs").asLong() <= elapsed, f + " in " + elapsed);
         assertTrue(f.get("inputChars").asInt() > 100);
     }
 }

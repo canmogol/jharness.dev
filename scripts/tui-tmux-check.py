@@ -722,6 +722,16 @@ def check_branch(args, w, h, tmp):
     return fails
 
 
+def scroll_wait(text, seconds):
+    """Waits for text on the screen or in the scrollback, with wrapped lines joined."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if text in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:"):
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def check_reviewer(args, w, h, tmp):
     """Spec 143: /reviewer shows a server reviewer's settings, its reviews, their times and a timeout's hint."""
     import http.server
@@ -733,8 +743,8 @@ def check_reviewer(args, w, h, tmp):
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             calls.append(len(body))
-            # The first answers in 0.3 s; the second takes longer than timeoutMs.
-            time.sleep(0.3 if len(calls) == 1 else 2.0)
+            # The first answers in 0.1 s; the second takes longer than timeoutMs.
+            time.sleep(0.1 if len(calls) == 1 else 3.0)
             out = json.dumps({"answers": {"fits": {"type": "noul", "noul": 0.95}}}).encode()
             try:
                 self.send_response(200)
@@ -755,7 +765,7 @@ def check_reviewer(args, w, h, tmp):
     os.makedirs(os.path.join(home, ".jharness"))
     os.makedirs(ws)
     with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
-        json.dump({"reviewer": {"enabled": True, "url": "http://127.0.0.1:%d/v1/systemone" % server.server_address[1], "timeoutMs": 1000}}, f)
+        json.dump({"reviewer": {"enabled": True, "url": "http://127.0.0.1:%d/v1/systemone" % server.server_address[1], "timeoutMs": 1500}}, f)
     replay = os.path.join(tmp, "reviewer.jsonl")
     with open(replay, "w", encoding="utf-8") as f:
         for name in ("a", "b"):
@@ -770,21 +780,25 @@ def check_reviewer(args, w, h, tmp):
         tmux("send-keys", "-t", "=t:", "n", "Enter")
         if not wait_for("/help for commands"):
             return ["no banner"]
-        for name in ("a", "b"):
+        for name, review in (("a", None), ("b", "reviewer failed on writeFile: no answer within 1500 ms")):
             tmux("send-keys", "-t", "=t:", "write " + name, "Enter")
-            if not wait_for("Allow writeFile: write %s.txt" % name):
+            if review and not scroll_wait(review, 15):
+                save(args.out, "reviewer-nofail-" + name, w, h)
+                return ["the second review didn't time out"]
+            if not scroll_wait("Allow writeFile: write %s.txt" % name, 15):
                 save(args.out, "reviewer-noask-" + name, w, h)
                 return ["writing %s.txt didn't ask" % name]
             tmux("send-keys", "-t", "=t:", "y", "Enter")
-            if not wait_for("Wrote %s." % name):
+            if not scroll_wait("Wrote %s." % name, 15):
                 save(args.out, "reviewer-noreply-" + name, w, h)
                 return ["no reply after writing %s.txt" % name]
         tmux("send-keys", "-t", "=t:", "/reviewer", "Enter")
-        for text in ("at http://127.0.0.1:%d/v1/systemone" % server.server_address[1], "timeoutMs 1000 · onError ask",
+        # The scrollback too (-S -), with wrapped lines joined: the output may scroll at 80x24.
+        for text in ("at http://127.0.0.1:%d/v1/systemone" % server.server_address[1], "timeoutMs 1500 · onError ask",
                      "Reviews: 2 (1 allowed, 0 asked, 0 refused) · 1 failed", "Time: median",
-                     "Last failure: writeFile: no answer within 1000 ms",
-                     "1 of 2 reviews timed out (1 s)", "Details: jharness log last --type review. --type reviewer."):
-            if not wait_for(text, 5):
+                     "Last failure: writeFile: no answer within 1500 ms",
+                     "1 of 2 reviews timed out (1.5 s)", "Details: jharness log last --type review. --type reviewer."):
+            if not scroll_wait(text, 15):
                 fails.append("/reviewer doesn't show %r" % text)
         save(args.out, "reviewer", w, h)
         tmux("send-keys", "-t", "=t:", "C-d")
