@@ -19,14 +19,19 @@ import dev.jharness.events.Origin;
 /**
  * Plays back recorded replies for deterministic tests (US-6.2). A recording is JSONL, one line per
  * model call: {@code {"reply":"…"}}, optionally with {@code "thinking":"…"}, or {@code {"error":"…"}}. Emits the same events as a real
- * provider and makes no network connection.
+ * provider and makes no network connection. Spec 133: {@code "deltaMs":N} (at most {@value #MAX_DELTA_MS}) waits N milliseconds
+ * before each streamed line after the first, so a check can watch a reply arrive over time; {@link #cancel} stops the wait.
  */
 public final class ReplayProvider implements ModelProvider {
 
     private final List<JsonNode> lines;
     private final EventBus bus;
     private final Supplier<Origin> origin;
+    /** Spec 133: the longest wait between a reply's streamed lines. */
+    static final int MAX_DELTA_MS = 1000;
+
     private int next;
+    private volatile boolean cancelled;
     private final List<ChatRequest> requests = new ArrayList<>();
     private volatile int contextWindow;
     private volatile int summaryTokens = dev.jharness.config.ModelProfile.DEFAULT_SUMMARY_TOKENS;
@@ -150,7 +155,14 @@ public final class ReplayProvider implements ModelProvider {
         };
     }
 
+    /** Spec 133: ends a paced reply's wait; the stream then throws {@link ModelException}. */
+    @Override
+    public void cancel() {
+        cancelled = true;
+    }
+
     private synchronized ChatReply stream(ChatRequest request, Consumer<String> onDelta, Supplier<Origin> origin) throws ModelException {
+        cancelled = false;
         requests.add(request);
         bus.publish(origin.get(), "model.request", Json.object().put("provider", "replay").put("model", "replay")
                 .put("messages", request.messages().size()));
@@ -171,8 +183,12 @@ public final class ReplayProvider implements ModelProvider {
             bus.publish(origin.get(), "model.thinking_delta", Json.object().put("text", t));
         }
         // Stream line by line, so consumers see more than one delta, as with a real model.
+        int pause = Math.clamp(line.path("deltaMs").asInt(0), 0, MAX_DELTA_MS);
         int from = 0;
         while (from < text.length()) {
+            if (from > 0) {
+                pace(pause, origin);
+            }
             int nl = text.indexOf('\n', from);
             int to = nl < 0 ? text.length() : nl + 1;
             String d = text.substring(from, to);
@@ -185,6 +201,24 @@ public final class ReplayProvider implements ModelProvider {
                 line.path("cacheReadTokens").asInt(0), line.path("cacheWriteTokens").asInt(0));
         bus.publish(origin.get(), "model.completed", ModelEvents.completed("replay", "replay", reply, price));
         return reply;
+    }
+
+    /** Waits between two streamed lines; a cancel or an interrupt ends the reply as a real stream's would. */
+    private void pace(int ms, Supplier<Origin> origin) throws ModelException {
+        long end = System.nanoTime() + ms * 1_000_000L;
+        try {
+            for (long left = ms; left > 0 && !cancelled; left = (end - System.nanoTime()) / 1_000_000L) {
+                Thread.sleep(Math.min(left, 20));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            cancelled = true;
+        }
+        if (cancelled) {
+            String m = "replay cancelled";
+            bus.publish(origin.get(), "model.error", Json.object().put("provider", "replay").put("message", m));
+            throw new ModelException(m);
+        }
     }
 
     private static List<String> lines(String text) {
