@@ -220,16 +220,17 @@ public final class CommandRunner {
      * Spec 069: checks a command's text before it is saved, as loading it would; throws with the reason. A JS command runs
      * once in an isolate, as at load.
      */
-    void check(String name, String kind, Path file, String text) throws IOException {
+    void check(String name, String kind, Path file, String text, dev.jharness.security.PermissionGate gate) throws IOException {
         if (kind.equals("md")) {
             template(name, "check", file, text);
             return;
         }
-        // The user hasn't seen this text yet: while it loads, every change is refused and no hook runs.
+        // The user hasn't seen this text yet: while it loads, every change is refused and no hook runs; its other calls go
+        // through the gate of the caller that asked to save it (a plugin's, a narrowed agent's), never the session's.
         ApiServices full = services;
         ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
                 ? dev.jharness.security.Decision.deny("a command only loads to be checked; it changes nothing")
-                : full.gate().decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
+                : gate.decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
         CommandRunner probe = new CommandRunner(settings, bus, turns);
         probe.services = quiet;
         probe.script(name, "check", file, text);

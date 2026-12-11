@@ -116,6 +116,24 @@ final class Completion {
                 }
                 return List.of();
             }
+            case "/plugins" -> {
+                // Spec 128: a plugin or off/on, then a plugin's actions or a plugin.
+                if (s == null) {
+                    return List.of();
+                }
+                List<String> names = s.plugins().stream().map(dev.jharness.agent.Session.Plugin::name).toList();
+                if (n == 0) {
+                    return plus(names, List.of("off", "on"));
+                }
+                if (n == 1 && (before.getFirst().equals("off") || before.getFirst().equals("on"))) {
+                    return names;
+                }
+                if (n == 1) {
+                    return s.plugins().stream().filter(p -> p.name().equals(before.getFirst()))
+                            .flatMap(p -> p.actions().stream().map(a -> a.path("id").asText())).toList();
+                }
+                return List.of();
+            }
             case "/todos" -> {
                 // Spec 091: an agent, then an action.
                 if (n == 0) {
@@ -133,7 +151,7 @@ final class Completion {
             }
             case "/extensions" -> {
                 // Spec 081: then the names of that kind.
-                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "mcp", "git")
+                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git")
                         : n == 1 && s != null ? s.extensionNames(before.getFirst()) : List.of();
             }
             case "/switch" -> {

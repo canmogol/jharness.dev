@@ -24,7 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Help and docs
 - [x] T013 `guide.md` "Git tokens", `api.d.ts`, `docs/api.md` (AC-07)
-- [x] T014 `REPO-12` in `SecuritySuite` and `docs/security-suites.md` (AC-09)
+- [x] T014 `REPO-15` in `SecuritySuite` and `docs/security-suites.md` (AC-09)
 - [x] T015 User guide git section and settings row, D-169, Q180, roadmap (AC-10)
 
 ## Group 5 — Check

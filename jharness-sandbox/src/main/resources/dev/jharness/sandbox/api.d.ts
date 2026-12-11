@@ -123,8 +123,9 @@ interface HttpRequest {
 /**
  * fetch, pull, push and clone use https:// remotes only, through network rules. remote defaults
  * to "origin"; ref is a branch or tag name (no refspecs); pull is fast-forward only; push never
- * forces. clone's dir defaults to the URL's last part. They fail offline. Tokens are the user's to set up
- * (git.credentials); api.help("jharness") says how.
+ * forces. clone's dir defaults to the URL's last part. They fail offline. Token setup: api.help("jharness").
+ * switch with update: true fast-forwards the branch to its upstream as last fetched (fetch first), then
+ * switches; it refuses a branch with local commits or no upstream, and never forces.
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }
@@ -139,7 +140,7 @@ type GitRequest = Timed & (
   | { op: "pull"; remote?: string; ref?: string }
   | { op: "push"; remote?: string; ref?: string; setUpstream?: boolean }
   | { op: "clone"; url: string; dir?: string }
-  | { op: "switch"; branch: string; create?: boolean }
+  | { op: "switch"; branch: string; create?: boolean; update?: boolean }
   | PullRequest);
 
 /** @help Opens a GitHub pull request from head (default: the current branch; push it first) into base. The remote must

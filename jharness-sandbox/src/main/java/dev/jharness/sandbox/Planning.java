@@ -29,16 +29,17 @@ public interface Planning {
     }
 
     /**
-     * Checks a save ({@code delete} false) or delete request, before the user is asked; throws for a bad one.
+     * Checks a save ({@code delete} false) or delete request, before the user is asked; throws for a bad one. A JS command
+     * is loaded once to check it, its calls going through the caller's {@code gate}.
      *
      * @return the question's {@code summary}, and {@code path}, {@code name}, {@code scope} and {@code text} for its detail
      */
-    default ObjectNode commandChange(String json, boolean delete) {
+    default ObjectNode commandChange(String json, boolean delete, dev.jharness.security.PermissionGate gate) {
         throw new IllegalArgumentException("commands can't be changed in this session");
     }
 
     /** Makes a change {@link #commandChange} checked, after the user's yes; returns the result as JSON. */
-    default String applyCommandChange(String json, boolean delete) throws Exception {
+    default String applyCommandChange(String json, boolean delete, dev.jharness.security.PermissionGate gate) throws Exception {
         throw new IllegalArgumentException("commands can't be changed in this session");
     }
 
@@ -82,17 +83,18 @@ public interface Planning {
     }
 
     /**
-     * Spec 079: checks a save ({@code delete} false) or delete request, before the gate; throws for a bad one.
+     * Spec 079: checks a save ({@code delete} false) or delete request, before the gate; throws for a bad one. The code is
+     * loaded once to check it, its calls going through the caller's {@code gate}.
      *
      * @return the question's {@code summary}, {@code user} (true: always asks) and the detail: {@code path}, {@code name},
      *     {@code scope}, {@code text}, and for a project function {@code diff}
      */
-    default ObjectNode functionChange(String json, boolean delete) {
+    default ObjectNode functionChange(String json, boolean delete, dev.jharness.security.PermissionGate gate) {
         throw new IllegalArgumentException("functions can't be changed in this session");
     }
 
     /** Spec 079: makes a change {@link #functionChange} checked, after the gate's yes; returns the result as JSON. */
-    default String applyFunctionChange(String json, boolean delete) throws Exception {
+    default String applyFunctionChange(String json, boolean delete, dev.jharness.security.PermissionGate gate) throws Exception {
         throw new IllegalArgumentException("functions can't be changed in this session");
     }
 

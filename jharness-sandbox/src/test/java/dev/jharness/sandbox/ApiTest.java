@@ -177,6 +177,48 @@ class ApiTest {
         assertTrue(asked.isEmpty(), "rejected before the gate: " + asked);
     }
 
+    private String gitIn(String... args) throws Exception {
+        List<String> cmd = new java.util.ArrayList<>(List.of("git"));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd).directory(fx.root.toFile()).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), out);
+        return out.strip();
+    }
+
+    /** Spec 136: switch with update asks as a git write naming the fast-forward; one it can't do fails before asking. */
+    @Test
+    void switchWithUpdateAsksWithTheFastForward() throws Exception {
+        gitIn("add", "src");
+        gitIn("commit", "-q", "-m", "first");
+        String first = gitIn("rev-parse", "HEAD");
+        Files.writeString(fx.root.resolve("src/B.java"), "class B {}\n");
+        gitIn("add", "src");
+        gitIn("commit", "-q", "-m", "second");
+        gitIn("remote", "add", "origin", "https://example.com/a/b.git");
+        gitIn("update-ref", "refs/remotes/origin/main", "HEAD");
+        gitIn("config", "branch.main.remote", "origin");
+        gitIn("config", "branch.main.merge", "refs/heads/main");
+        gitIn("switch", "-q", "-c", "side");
+        gitIn("update-ref", "refs/heads/main", first);
+        List<dev.jharness.security.Operation> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        PermissionGate deny = op -> {
+            asked.add(op);
+            return dev.jharness.security.Decision.deny("test");
+        };
+        RunResult denied = run(deny, "api.git({op: 'switch', branch: 'main', update: true})");
+        assertTrue(denied.error().contains("denied"), denied.error());
+        assertEquals("git switch main (fast-forward to origin/main: 1 commit)", asked.getFirst().summary());
+        assertEquals(dev.jharness.security.Operation.Kind.GIT_WRITE, asked.getFirst().kind());
+        assertEquals(first, gitIn("rev-parse", "main"), "denied: nothing moved");
+        asked.clear();
+        assertTrue(run(deny, "api.git({op: 'switch', branch: 'side', update: true})").error().contains("no upstream"));
+        assertTrue(asked.isEmpty(), "refused before asking: " + asked);
+        ok(PermissionGate.allowAll(), "api.git({op: 'switch', branch: 'main', update: true})");
+        assertEquals(gitIn("rev-parse", "origin/main"), gitIn("rev-parse", "main"));
+        assertEquals("main", gitIn("rev-parse", "--abbrev-ref", "HEAD"));
+    }
+
     @Test
     void readFileRejectsBinaryAndLargeFiles() throws Exception {
         Files.write(fx.root.resolve("b.bin"), new byte[] {(byte) 0xff, (byte) 0xfe, 0});

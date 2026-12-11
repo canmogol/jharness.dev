@@ -75,7 +75,7 @@ class TuiBrowserControlTest {
 
     private Session open(String name, String... replies) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws-" + name));
-        return Session.open(tmp.resolve("home-" + name), ws, Settings.parse("{}", "t"), Session.Access.prompter(tui[0].prompter()).trusted(true),
+        return Session.open(tmp.resolve("home-" + name), ws, Settings.parse("{}", "t"), Session.Access.prompter(tui[0].prompter()).trusted(true).plugins(true),
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
@@ -302,6 +302,40 @@ class TuiBrowserControlTest {
         assertTrue(sc.contains("▸ from the browser: /compact") && sc.contains("Compacting…"), sc);
         var acts = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("web.control")).map(e -> e.get("action").asText()).toList();
         assertEquals(List.of("agent.start", "todo", "todo", "todo", "todo", "diff", "undo", "clear", "compact"), acts, "only what was done is logged");
+    }
+
+    /** Spec 128 AC-08, AC-13: the browser picks a plugin's actions and turns it off; a send action only returns its text. */
+    @Test
+    void theBrowserPicksAPluginsActionsAndTurnsItOff() throws Exception {
+        Path d = Files.createDirectories(tmp.resolve("home-plugins/.jharness/plugins/note"));
+        Files.writeString(d.resolve("plugin.json"), "{\"description\": \"notes\", \"events\": [\"turn.completed\"]}");
+        Files.writeString(d.resolve("plugin.js"), "function init() { return {actions: [{id: 'ask', label: 'Ask', send: 'Summarize'}, {id: 'redo', label: 'Redo'}]}; }\n"
+                + "function onAction(id) { return {display: {line: 'ran ' + id}}; }");
+        List<JsonNode> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        live("/view\r", shows("Control: "),
+                browser(() -> {
+                    got.add(act("{\"action\":\"plugin.action\",\"plugin\":\"note\",\"id\":\"ask\"}"));
+                    got.add(act("{\"action\":\"plugin.action\",\"plugin\":\"note\",\"id\":\"redo\"}"));
+                    got.add(act("{\"action\":\"plugin.action\",\"plugin\":\"note\",\"id\":\"nope\"}"));
+                    got.add(act("{\"action\":\"plugin.toggle\",\"plugin\":\"note\",\"on\":false}"));
+                    got.add(act("{\"action\":\"plugin.toggle\",\"plugin\":\"note\",\"on\":\"yes\"}"));
+                    got.add(state());
+                }),
+                (BooleanSupplier) () -> got.size() >= 6, "/exit\r");
+        try (Session s = open("plugins")) {
+            tui[0].run(s);
+            assertEquals("off", s.plugins().getFirst().status());
+        }
+        assertEquals("{\"ok\":true,\"message\":\"Summarize\"}", got.get(0).toString());
+        assertEquals("{\"ok\":true,\"message\":\"Plugin note runs redo.\"}", got.get(1).toString());
+        assertFalse(got.get(2).path("ok").asBoolean(), got.get(2).toString());
+        assertEquals("{\"ok\":true,\"message\":\"Plugin note is off.\"}", got.get(3).toString());
+        assertFalse(got.get(4).path("ok").asBoolean(), got.get(4).toString());
+        assertFalse(got.get(5).path("busy").asBoolean(), "nothing was sent to the agent");
+        assertEquals(null, replay[0].requests().isEmpty() ? null : replay[0].requests().getFirst(), "no model request");
+        String sc = screen();
+        assertTrue(sc.contains("▸ from the browser: /plugins note ask"), sc);
+        assertTrue(sc.contains("▸ from the browser: /plugins off note"), sc);
     }
 
     private void until(java.util.function.BooleanSupplier ok, String what) throws Exception {

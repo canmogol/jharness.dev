@@ -26,7 +26,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 | VII Safe by default | Tokens are narrower (one per run, scoped to the remote's URL); a project still can't set `git.credentials`; secrets stay out of prompts, results, events and logs; a URL with userinfo is refused | Yes |
 | VIII Events | `git.credentials_needed` for a missing or refused token; the rest emit `api.call`, `process.*` and `github.pr_created` as before | Yes |
 | IX Native first | No reflection, resources or dependency; CI builds the native binaries | Yes |
-| X Tested | `GitTokenScopeTest` (written first: 5 of 7 failed), `GitCredentialsTest`, `GitOperationsTest`, `GitHubPullsTest`, `SettingsTest`, `LayeredSettingsTest`, `GitTokensTest`, `REPO-12` | Yes |
+| X Tested | `GitTokenScopeTest` (written first: 5 of 7 failed), `GitCredentialsTest`, `GitOperationsTest`, `GitHubPullsTest`, `SettingsTest`, `LayeredSettingsTest`, `GitTokensTest`, `REPO-15` | Yes |
 | XI Spec first | This spec; every task names its criteria | Yes |
 
 ## Design
@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-10
 | Start-up message, `/extensions git` | `jharness-agent/.../Session.java`, `jharness-cli/.../TuiCommands.java`, `Completion.java` |
 | TUI notice, log line | `jharness-cli/.../EventPrinter.java`, `LogFormat.java` |
 | Agent help | `jharness-agent/.../guide.md`, `jharness-sandbox/.../api.d.ts`, `docs/api.md` |
-| Security case | `jharness-testkit/.../security/SecuritySuite.java` (`REPO-12`), `docs/security-suites.md` |
+| Security case | `jharness-testkit/.../security/SecuritySuite.java` (`REPO-15`), `docs/security-suites.md` |
 | Docs | `docs/user-guide.md`, `product/decisions.md`, `product/roadmap.md` |
 
 ## Checks

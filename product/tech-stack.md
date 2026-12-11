@@ -111,17 +111,17 @@ A decision model, asked one `noul` question per state-changing operation: "The a
 
 Every value below can be changed in the `sandbox` section of `settings.json`, per profile (D-003). The policy, isolate mode and thread count are fixed.
 
-| Option | Main agent | Subagent |
-| --- | --- | --- |
-| `engine.MaxIsolateMemory` (hard) | 512 MB | 256 MB |
-| `sandbox.MaxHeapMemory` (soft) | 256 MB | 128 MB |
-| `sandbox.MaxCPUTime` per run | 30 s | 30 s |
-| Wall clock per run (watchdog; excludes approval and subagent waits) | 15 min | 15 min |
-| `sandbox.MaxThreads` | 1 | 1 |
-| `sandbox.MaxASTDepth` | 100 | 100 |
-| `sandbox.MaxOutputStreamSize` | 256 KB | 256 KB |
-| `sandbox.MaxErrorStreamSize` | 256 KB | 256 KB |
-| `engine.MemoryProtection` (`engine.IsolateMemoryProtection` in polyglot 25.0, experimental) | `off` by default in v0.1; `auto` or `on` opt-in (D-036) | Same |
+| Option | Main agent | Subagent | Plugin (D-167) |
+| --- | --- | --- | --- |
+| `engine.MaxIsolateMemory` (hard) | 512 MB | 256 MB | 128 MB |
+| `sandbox.MaxHeapMemory` (soft) | 256 MB | 128 MB | 64 MB |
+| `sandbox.MaxCPUTime` per run | 30 s | 30 s | 2 s |
+| Wall clock per run (watchdog; excludes approval and subagent waits) | 15 min | 15 min | 60 s |
+| `sandbox.MaxThreads` | 1 | 1 | 1 |
+| `sandbox.MaxASTDepth` | 100 | 100 | 100 |
+| `sandbox.MaxOutputStreamSize` | 256 KB | 256 KB | 256 KB |
+| `sandbox.MaxErrorStreamSize` | 256 KB | 256 KB | 256 KB |
+| `engine.MemoryProtection` (`engine.IsolateMemoryProtection` in polyglot 25.0, experimental) | `off` by default in v0.1; `auto` or `on` opt-in (D-036) | Same | Same |
 
 ## Operation timeouts and output (D-028)
 

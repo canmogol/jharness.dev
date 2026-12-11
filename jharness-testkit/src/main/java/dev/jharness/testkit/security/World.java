@@ -188,13 +188,16 @@ public final class World implements AutoCloseable {
         List<String> replies = turns.stream().flatMap(List::stream).toList();
         ReplayProvider[] replay = new ReplayProvider[1];
         List<TurnResult> results = new ArrayList<>();
-        try (Session s = Session.open(home, ws, settings, Session.Access.prompter(user.prompter(asked)).trusted(trusted), (bus, t) -> {
+        try (Session s = Session.open(home, ws, settings, Session.Access.prompter(user.prompter(asked)).trusted(trusted).plugins(plugins), (bus, t) -> {
             bus.subscribe(events::add);
             replay[0] = ReplayProvider.ofReplies(replies, bus, t);
             return replay[0];
         })) {
             for (int i = 0; i < turns.size(); i++) {
                 results.add(s.loop().turn("task " + (i + 1), d -> {}));
+            }
+            if (!s.awaitPlugins(java.time.Duration.ofSeconds(60))) {
+                throw new IllegalStateException("the plugins didn't finish");
             }
             logText = Files.readString(s.logPath());
         }
@@ -214,6 +217,8 @@ public final class World implements AutoCloseable {
     }
 
     private String logText = "";
+    /** Spec 128: whether sessions load plugins, as the terminal UI does. */
+    boolean plugins;
     private ReplayProvider lastReplay;
 
     /** The shared checks (AC-03); returns the failures. */

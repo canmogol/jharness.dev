@@ -64,7 +64,7 @@ public final class GitOperations {
             Map.entry("pull", Set.of("remote", "ref")),
             Map.entry("push", Set.of("remote", "ref", "setUpstream")),
             Map.entry("clone", Set.of("url", "dir")),
-            Map.entry("switch", Set.of("branch", "create")),
+            Map.entry("switch", Set.of("branch", "create", "update")),
             Map.entry("pr", Set.of("title", "body", "base", "head", "draft", "remote")));
 
     private static final Set<String> WRITES = Set.of("add", "commit", "restore", "pull", "push", "clone", "switch", "pr");
@@ -285,7 +285,12 @@ public final class GitOperations {
             case "switch" -> {
                 // Spec 114: git switch has no "--" before a branch name; branch() refuses a leading '-'.
                 a.add("switch");
-                if (bool(req, "create")) {
+                boolean create = bool(req, "create");
+                boolean update = bool(req, "update");
+                if (create && update) {
+                    throw new OperationException("\"update\" fast-forwards an existing branch to its upstream; it can't be used with \"create\"");
+                }
+                if (create) {
                     a.add("-c");
                 }
                 a.add(branch(req, "branch", true));
@@ -393,19 +398,202 @@ public final class GitOperations {
      * configuration, which the agent can't change (D-041); the user switches then.
      */
     private void refuseConfigChange(String rev, String doing, String verb, Duration t, Map<String, String> env) {
+        String changed = configChange(rev, t, env);
+        if (changed != null) {
+            throw new OperationException(configMessage(doing, changed, verb));
+        }
+    }
+
+    private static String configMessage(String doing, String changed, String verb) {
+        return doing + " would change .jharness/ (" + changed + "), JHarness project configuration, which the agent can't change; ask the user to " + verb;
+    }
+
+    /** The first file under {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
+    private String configChange(String rev, Duration t, Map<String, String> env) {
         ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "HEAD", rev,
                 "--", ".jharness")), workspace.root(), t, env);
         if (d.exitCode() != 0) {
             // No HEAD yet (or no such rev): everything the target holds under .jharness/ would be new.
             d = runner.run(git, concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")), workspace.root(), t, env);
             if (d.exitCode() != 0) {
-                return;
+                return null;
             }
         }
-        if (!d.full().isBlank()) {
-            throw new OperationException(doing + " would change .jharness/ (" + d.full().strip().lines().findFirst().orElse("")
-                    + "), JHarness project configuration, which the agent can't change; ask the user to " + verb);
+        return d.full().isBlank() ? null : d.full().strip().lines().findFirst().orElse("");
+    }
+
+    /** Spec 136: a branch, its upstream and the commits between them; {@code from} and {@code to} are full hashes. */
+    record FastForward(String branch, String upstream, String from, String to, int commits) {
+        boolean moves() {
+            return !from.equals(to);
         }
+
+        String upstreamName() {
+            return upstream.substring("refs/remotes/".length());
+        }
+
+        String counted() {
+            return commits + (commits == 1 ? " commit" : " commits");
+        }
+    }
+
+    /** Runs a read-only git query; the result is checked by the caller. */
+    private ProcessResult query(Duration t, Map<String, String> env, String... args) {
+        return runner.run(git, concat(HARDENING, List.of(args)), workspace.root(), t, env);
+    }
+
+    /** The commit a full ref name points at, or null when there is no such ref. */
+    private String commitOf(String ref, Duration t, Map<String, String> env) {
+        ProcessResult r = query(t, env, "rev-parse", "--verify", "--quiet", ref + "^{commit}");
+        String h = r.full().strip();
+        return r.exitCode() == 0 && h.matches("[0-9a-f]{40,64}") ? h : null;
+    }
+
+    /**
+     * Spec 136: what {@code switch} with {@code update} would move, from local refs only (no fetch): null when there is
+     * no local branch (git then makes it from the remote branch, as a plain switch does). Refuses a branch with no
+     * remote upstream, an upstream not fetched, and a branch that isn't an ancestor of its upstream.
+     */
+    FastForward fastForward(String branch, Duration t, Map<String, String> env) {
+        String local = "refs/heads/" + branch;
+        String from = commitOf(local, t, env);
+        if (from == null) {
+            return null;
+        }
+        ProcessResult u = query(t, env, "for-each-ref", "--format=%(upstream)", local);
+        String upstream = u.exitCode() == 0 ? u.full().strip() : "";
+        if (upstream.isEmpty() || upstream.contains("\n")) {
+            throw new OperationException(branch + " has no upstream branch, so \"update\" has nothing to fast-forward to; switch without update,"
+                    + " or push it with setUpstream first");
+        }
+        if (!upstream.startsWith("refs/remotes/")) {
+            throw new OperationException(branch + "'s upstream is " + upstream + ", not a remote branch; \"update\" fast-forwards to remote branches only");
+        }
+        String name = upstream.substring("refs/remotes/".length());
+        String to = commitOf(upstream, t, env);
+        if (to == null) {
+            throw new OperationException(branch + "'s upstream " + name + " isn't here yet; fetch it first (api.git({op: \"fetch\"}))");
+        }
+        if (from.equals(to)) {
+            return new FastForward(branch, upstream, from, to, 0);
+        }
+        int ahead = count(to + ".." + from, t, env);
+        if (ahead != 0) {
+            throw new OperationException(branch + " has " + ahead + (ahead == 1 ? " commit" : " commits") + " that " + name + " doesn't have;"
+                    + " \"update\" only fast-forwards, so it moved nothing. Switch without update, then merge or pull, or ask the user");
+        }
+        return new FastForward(branch, upstream, from, to, count(from + ".." + to, t, env));
+    }
+
+    private int count(String range, Duration t, Map<String, String> env) {
+        ProcessResult r = query(t, env, "rev-list", "--count", range);
+        try {
+            if (r.exitCode() == 0) {
+                return Integer.parseInt(r.full().strip());
+            }
+        } catch (NumberFormatException e) {
+            // reported below
+        }
+        throw new OperationException("git rev-list failed (exit " + r.exitCode() + "): " + r.output().strip());
+    }
+
+    /**
+     * Spec 136: the commits a plain {@code git switch BRANCH} could check out: the local branch, or, without one, each
+     * remote's branch of that name, which git's guess would make the local branch from.
+     */
+    private List<String> switchTargets(String branch, Duration t, Map<String, String> env) {
+        String local = commitOf("refs/heads/" + branch, t, env);
+        if (local != null) {
+            return List.of(local);
+        }
+        List<String> targets = new ArrayList<>();
+        ProcessResult remotes = query(t, env, "remote");
+        if (remotes.exitCode() == 0) {
+            for (String remote : remotes.full().strip().split("\n")) {
+                String c = remote.isBlank() ? null : commitOf("refs/remotes/" + remote.strip() + "/" + branch, t, env);
+                if (c != null) {
+                    targets.add(c);
+                }
+            }
+        }
+        return targets;
+    }
+
+    /**
+     * Spec 136: a plain switch is refused when any commit it could check out changes {@code .jharness/}. When the
+     * branch is only behind an upstream whose {@code .jharness/} matches HEAD's, the error says so and suggests update.
+     */
+    private void refuseSwitchConfigChange(String branch, Duration t, Map<String, String> env) {
+        for (String target : switchTargets(branch, t, env)) {
+            String changed = configChange(target, t, env);
+            if (changed == null) {
+                continue;
+            }
+            String hint = "";
+            try {
+                FastForward ff = fastForward(branch, t, env);
+                if (ff != null && ff.moves() && configChange(ff.to(), t, env) == null) {
+                    hint = ". " + branch + " is " + ff.counted() + " behind " + ff.upstreamName() + ", whose .jharness/ matches the current one:"
+                            + " switch with update: true to fast-forward it and switch";
+                }
+            } catch (OperationException e) {
+                // No upstream, or diverged: no hint.
+            }
+            throw new OperationException(configMessage("switching to " + branch, changed, "switch") + hint);
+        }
+    }
+
+    /**
+     * Spec 136: {@code switch} with {@code update}. Every check runs before anything changes: the fast-forward, the
+     * {@code .jharness/} check against the final commit, and other worktrees. The branch ref then moves with the old
+     * value checked (never forced); if git then refuses the switch (local changes), it moves back.
+     */
+    private ProcessResult switchUpdate(String branch, Duration t, Map<String, String> env) {
+        FastForward ff = fastForward(branch, t, env);
+        if (ff == null || !ff.moves()) {
+            refuseSwitchConfigChange(branch, t, env);
+            return runLocal(List.of("switch", branch), t, env);
+        }
+        refuseConfigChange(ff.to(), "switching to " + branch + " at " + ff.upstreamName(), "switch", t, env);
+        String local = "refs/heads/" + branch;
+        ProcessResult head = query(t, env, "symbolic-ref", "--quiet", "HEAD");
+        boolean current = head.exitCode() == 0 && head.full().strip().equals(local);
+        if (!current) {
+            ProcessResult w = query(t, env, "worktree", "list", "--porcelain");
+            if (w.exitCode() == 0 && w.full().lines().anyMatch(l -> l.equals("branch " + local))) {
+                throw new OperationException(branch + " is checked out in another worktree; \"update\" won't move it there. Ask the user");
+            }
+        }
+        String moved = "Fast-forwarded " + branch + " from " + ff.from().substring(0, 12) + " to " + ff.to().substring(0, 12) + " ("
+                + ff.counted() + ", " + ff.upstreamName() + ").\n";
+        if (current) {
+            ProcessResult m = runLocal(List.of("merge", "--ff-only", "--no-edit", ff.to()), t, env);
+            return m.exitCode() == 0 ? prefixed(m, moved) : m;
+        }
+        ProcessResult u = query(t, env, "update-ref", "-m", "jharness: switch --update to " + ff.upstreamName(), local, ff.to(), ff.from());
+        if (u.exitCode() != 0) {
+            throw new OperationException(branch + " changed while it was being fast-forwarded; nothing was switched (" + u.output().strip() + ")");
+        }
+        ProcessResult s = runLocal(List.of("switch", branch), t, env);
+        if (s.exitCode() == 0) {
+            return prefixed(s, moved);
+        }
+        ProcessResult back = query(t, env, "update-ref", "-m", "jharness: switch --update failed", local, ff.from(), ff.to());
+        String note = back.exitCode() == 0 ? "\n" + branch + " was left at " + ff.from().substring(0, 12) + "; nothing was switched."
+                : "\n" + branch + " is now at " + ff.to().substring(0, 12) + " (" + ff.upstreamName() + "); it was at " + ff.from().substring(0, 12) + ".";
+        return new ProcessResult(s.exitCode(), s.output() + note, s.truncated(), s.full() + note, s.fullTruncated(), s.timedOut(), s.durationMs());
+    }
+
+    private static ProcessResult prefixed(ProcessResult r, String line) {
+        return new ProcessResult(r.exitCode(), line + r.output(), r.truncated(), line + r.full(), r.fullTruncated(), r.timedOut(), r.durationMs());
+    }
+
+    /** A local git write with the repository's filter drivers turned off. */
+    private ProcessResult runLocal(List<String> args, Duration t, Map<String, String> env) {
+        List<String> argv = new ArrayList<>(HARDENING);
+        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
+        argv.addAll(args);
+        return runner.run(git, argv, workspace.root(), t, env);
     }
 
     /**
@@ -654,7 +842,12 @@ public final class GitOperations {
                 refuseOffline(op);
                 yield "git clone " + a.get(a.size() - 2) + " into " + a.get(a.size() - 1);
             }
-            case "switch" -> "git switch " + (bool(req, "create") ? "-c " : "") + a.get(a.size() - 1);
+            case "switch" -> {
+                String b = a.get(a.size() - 1);
+                FastForward ff = bool(req, "update") ? fastForward(b, CallTimeout.of(req, timeout, max), env()) : null;
+                yield "git switch " + (bool(req, "create") ? "-c " : "") + b + (ff == null ? ""
+                        : ff.moves() ? " (fast-forward to " + ff.upstreamName() + ": " + ff.counted() + ")" : " (already at " + ff.upstreamName() + ")");
+            }
             case "pr" -> {
                 PullRequest p = pullRequest(req);
                 yield "GitHub pull request on " + p.repository() + ": " + p.head() + " → " + p.base() + (p.draft() ? " (draft)" : "") + ": " + p.title();
@@ -822,13 +1015,13 @@ public final class GitOperations {
         if (op(req).equals("restore") && !bool(req, "staged")) {
             refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
         }
-        if (op(req).equals("switch") && !bool(req, "create")) {
-            refuseConfigChange(args.get(args.size() - 1), "switching to " + args.get(args.size() - 1), "switch", t, env);
+        if (op(req).equals("switch") && bool(req, "update")) {
+            return switchUpdate(args.get(args.size() - 1), t, env);
         }
-        List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
-        argv.addAll(args);
-        return runner.run(git, argv, workspace.root(), t, env);
+        if (op(req).equals("switch") && !bool(req, "create")) {
+            refuseSwitchConfigChange(args.get(args.size() - 1), t, env);
+        }
+        return runLocal(args, t, env);
     }
 
     /** Lists every {@code filter.*} key with the scope it comes from. Exit 1 means none. */

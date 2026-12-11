@@ -63,6 +63,8 @@ public final class Session implements AutoCloseable {
     private AgentDefinition agent;
     private ToolDefinitions tools;
     private HookRunner hooks;
+    /** Spec 128: the session's plugins; null when none may load. */
+    private PluginRunner plugins;
     private ApiServices services;
     private PlanState plans;
     private dev.jharness.mcp.McpServers mcp;
@@ -111,7 +113,12 @@ public final class Session implements AutoCloseable {
      * normal case), or a fixed gate (tests).
      */
     public record Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools,
-            boolean interactive, SessionState.Resume resume) {
+            boolean interactive, SessionState.Resume resume, boolean plugins) {
+        public Access(PermissionGate gate, Prompter prompter, boolean trusted, AgentDefinition agent, boolean projectTools, boolean interactive,
+                SessionState.Resume resume) {
+            this(gate, prompter, trusted, agent, projectTools, interactive, resume, false);
+        }
+
         public static Access prompter(Prompter p) {
             return new Access(null, p, false, null, true, false, null);
         }
@@ -120,29 +127,34 @@ public final class Session implements AutoCloseable {
             return new Access(g, null, false, null, true, false, null);
         }
 
+        /** Spec 128: whether plugins load (the terminal UI, unless {@code --no-plugins}; never {@code -p}). */
+        public Access plugins(boolean p) {
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, resume, p);
+        }
+
         /** Whether the project is trusted (D-011); recorded in {@code session.started}. */
         public Access trusted(boolean t) {
-            return new Access(gate, prompter, t, agent, projectTools, interactive, resume);
+            return new Access(gate, prompter, t, agent, projectTools, interactive, resume, plugins);
         }
 
         /** The custom agent to run as (spec 025), or null for the built-in one. */
         public Access agent(AgentDefinition a) {
-            return new Access(gate, prompter, trusted, a, projectTools, interactive, resume);
+            return new Access(gate, prompter, trusted, a, projectTools, interactive, resume, plugins);
         }
 
         /** Whether a trusted project's own tools count; false when the user didn't confirm their changes (D-066). */
         public Access projectTools(boolean use) {
-            return new Access(gate, prompter, trusted, agent, use, interactive, resume);
+            return new Access(gate, prompter, trusted, agent, use, interactive, resume, plugins);
         }
 
         /** A person can switch to a subagent to answer a held question (the terminal UI, spec 033). */
         public Access interactive(boolean i) {
-            return new Access(gate, prompter, trusted, agent, projectTools, i, resume);
+            return new Access(gate, prompter, trusted, agent, projectTools, i, resume, plugins);
         }
 
         /** Start from a saved session (spec 043): continue it, or fork a new one from it; null for a new session. */
         public Access resume(SessionState.Resume r) {
-            return new Access(gate, prompter, trusted, agent, projectTools, interactive, r);
+            return new Access(gate, prompter, trusted, agent, projectTools, interactive, r, plugins);
         }
     }
 
@@ -215,7 +227,8 @@ public final class Session implements AutoCloseable {
                 proxy.serveUnix(sock);
             }
             sandbox = sandbox.withProxy(new ChildSandbox.ProxyRoute(proxy.address().getPort(), sock, cred.getUserName(),
-                    new String(cred.getPassword())), ChildSandbox.selfBridgeCommand());
+                    new String(cred.getPassword())), ChildSandbox.selfBridgeCommand())
+                    .withCallers(c -> new String(proxy.credentialsFor(c).getPassword()));
         }
         var os = Json.object().put("mechanism", sandbox.mechanism().wire()).put("available", sandbox.available())
                 .put("tmp", sandbox.policy().tmp().toString());
@@ -409,6 +422,19 @@ public final class Session implements AutoCloseable {
         s.resumed = resume;
         s.startMode = mode.wire();
         subagents.useEngine(engine);
+        if (access.plugins() && settings.plugins().enabled()) {
+            // Spec 128 (D-167): plugins' calls go through the session's own gate (not a custom agent's narrowing), the hooks,
+            // planning and MCP; each plugin narrows it to its own tools.
+            PermissionGate pg = access.gate() != null ? access.gate() : engine;
+            ApiServices ps = new ApiServices(files, pg, bus, turns, search, gitOps, checkpoints, builds, http, null, hooks.any() ? hooks : null, plans, mcp);
+            s.plugins = PluginRunner.start(home, ws.root(), access.trusted(), settings, bus, turns, ps, engine, access.interactive());
+        }
+        // Security review of spec 128: the proxy's questions for a plugin's or a subagent's connection go where that caller's
+        // other questions go.
+        PluginRunner pr = s.plugins;
+        Prompter real = access.prompter() != null ? access.prompter() : Prompter.none();
+        proxy.askAs((caller, op) -> pr != null && pr.owns(caller) ? pr.networkQuestion(caller, op, real)
+                : caller.startsWith("sub-") ? subagents.networkQuestion(caller, op, real) : real.ask(op));
         plans.useCommands(new CommandStore(home, ws.root(), access.trusted(), s::commands, s::reloadCommands, bus, turns));
         // Spec 080: an agent's tools: the session's custom agent for main, a subagent's own for a subagent.
         AgentDefinition mainAgent = agent;
@@ -438,10 +464,11 @@ public final class Session implements AutoCloseable {
      * {@code typeof NAME}.
      */
     private static FunctionStore.Checker checker(Settings settings, EventBus bus, TurnCounter turns, ApiServices full) {
-        return (name, code) -> {
+        return (name, code, gate) -> {
+            // Security review of spec 128: the calls go through the gate of the caller that asked to save it, never the session's.
             ApiServices quiet = new ApiServices(full.files(), op -> op.kind().changesState()
                     ? dev.jharness.security.Decision.deny("a function only loads to be checked; it changes nothing")
-                    : full.gate().decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
+                    : gate.decide(op), full.bus(), full.origin(), full.search(), full.git(), null, null, full.http(), null, null, null, null);
             try (AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, TurnCounter.following("function-" + name, turns))
                     .create("function-" + name, "subagent")) {
                 RunResult r = iso.run("(function () {\n" + code + "\n;return typeof " + name + ";\n})()", quiet);
@@ -503,7 +530,7 @@ public final class Session implements AutoCloseable {
         boolean trusted = access.trusted();
         EgressProxy p = EgressProxy.start(() -> new NetworkRules(RulesFile.load(general), RulesFile.load(project), trusted, endpoints, offline),
                 access.prompter(), bus, turns, project);
-        HttpClients.useProxy(p.address(), p.credentials());
+        HttpClients.useProxy(p.address(), p.credentials(), p::credentialsFor);
         return p;
     }
 
@@ -765,7 +792,7 @@ public final class Session implements AutoCloseable {
     public record Extensions(List<List<String>> rows, List<String> errors) {}
 
     /**
-     * Spec 081: the rows of {@code /extensions KIND}: agents, commands, functions, skills (spec 122), hooks or mcp. Agents have four columns
+     * Spec 081: the rows of {@code /extensions KIND}: agents, commands, functions, skills (spec 122), plugins (spec 128), hooks or mcp. Agents have four columns
      * (name, description, model, where; spec 088), the others three.
      */
     public Extensions extensions(String kind) {
@@ -809,6 +836,10 @@ public final class Session implements AutoCloseable {
                     skills.skills().values().forEach(k -> rows.add(List.of("/s-" + k.name(), k.description(), k.shown())));
                     skills.errors().forEach((f, e) -> errors.add(f + ": " + e));
                 }
+            }
+            case "plugins" -> {
+                plugins().forEach(p -> rows.add(List.of(p.name(), p.description(), p.scope())));
+                pluginErrors().forEach((f, e) -> errors.add(f + ": " + e));
             }
             case "hooks" -> {
                 for (HookRunner.Hook h : hooks.hooks()) {
@@ -865,6 +896,7 @@ public final class Session implements AutoCloseable {
                 }
             }
             case "hooks" -> hooks.hooks().forEach(h -> out.add(h.name()));
+            case "plugins" -> plugins().forEach(p -> out.add(p.name()));
             case "mcp" -> {
                 if (mcp != null) {
                     out.addAll(mcp.servers().keySet());
@@ -941,6 +973,23 @@ public final class Session implements AutoCloseable {
                         return new ExtensionDetail(h.name(), "runs on " + String.join(", ", h.functions()),
                                 (h.source().equals("user") ? "~/.jharness/hooks/" : ".jharness/hooks/") + h.file().getFileName(),
                                 List.of(new ExtensionFile(h.file().getFileName().toString(), "js", h.code())), List.of());
+                    }
+                }
+                return null;
+            }
+            case "plugins" -> {
+                if (plugins == null) {
+                    return null;
+                }
+                for (PluginRunner.Info i : plugins.list()) {
+                    if (i.name().equals(name)) {
+                        java.nio.file.Path dir = (i.scope().equals("user") ? PluginLibrary.userFolder(home) : PluginLibrary.projectFolder(workspace.root())).resolve(name);
+                        List<ExtensionFile> files = new java.util.ArrayList<>();
+                        for (String[] x : new String[][] {{"plugin.json", "json"}, {"plugin.js", "js"}}) {
+                            files.add(new ExtensionFile(x[0], x[1], readQuietly(dir.resolve(x[0]))));
+                        }
+                        return new ExtensionDetail(name, i.description(), (i.scope().equals("user") ? "~/.jharness/plugins/" : ".jharness/plugins/") + name + "/",
+                                files, List.of());
                     }
                 }
                 return null;
@@ -1103,7 +1152,8 @@ public final class Session implements AutoCloseable {
 
     /** The background subagents holding a question for the user, oldest first. */
     public List<String> heldSubagents() {
-        return subagents.held();
+        // Spec 128: plugins' held questions too, as plugin-NAME.
+        return plugins == null ? subagents.held() : java.util.stream.Stream.concat(subagents.held().stream(), plugins.held().stream()).toList();
     }
 
     /**
@@ -1111,7 +1161,7 @@ public final class Session implements AutoCloseable {
      * user stays in the main chat. False if it holds none.
      */
     public boolean answer(String name) {
-        return subagents.answer(name);
+        return plugins != null && plugins.owns(name) ? plugins.answer(name) : subagents.answer(name);
     }
 
     /**
@@ -1119,17 +1169,78 @@ public final class Session implements AutoCloseable {
      * already, and how; asked in the terminal; none).
      */
     public String answerSubagent(String name, dev.jharness.security.Prompter.Answer a) {
-        return subagents.answerWith(name, a);
+        return plugins != null && plugins.owns(name) ? plugins.answerWith(name, a) : subagents.answerWith(name, a);
     }
 
     /** Spec 120: why {@code name}'s held question can't take the browser's answer now (answered already, and how), or null. */
     public String subagentAnswerRefusal(String name) {
-        return subagents.refusal(name);
+        return plugins != null && plugins.owns(name) ? plugins.refusal(name) : subagents.refusal(name);
     }
 
     /** Spec 099: each subagent's held question in full, oldest first. */
     public java.util.SequencedMap<String, dev.jharness.security.Operation> heldQuestions() {
-        return subagents.heldQuestions();
+        var m = subagents.heldQuestions();
+        if (plugins != null) {
+            m.putAll(plugins.heldQuestions());
+        }
+        return m;
+    }
+
+    // --- Plugins (spec 128, D-167) -------------------------------------------------------------
+
+    /** One plugin as {@code /plugins} and the browser show it. */
+    public record Plugin(String name, String scope, String description, String status, List<String> tools, List<String> events, int runs,
+            int allowed, int asked, int refused, List<com.fasterxml.jackson.databind.JsonNode> calls, String waiting, String line,
+            List<com.fasterxml.jackson.databind.JsonNode> rows, List<com.fasterxml.jackson.databind.JsonNode> actions, String error) {
+    }
+
+    /** The session's plugins, in name order of loading; empty when none loaded. */
+    public List<Plugin> plugins() {
+        if (plugins == null) {
+            return List.of();
+        }
+        return plugins.list().stream().map(i -> new Plugin(i.name(), i.scope(), i.description(), i.status(), i.tools(), i.events(), i.runs(),
+                i.allowed(), i.asked(), i.refused(), i.calls(), i.waiting(), i.line(), i.rows(), i.actions(), i.error())).toList();
+    }
+
+    /** Plugin folders that didn't load, with why. */
+    public Map<String, String> pluginErrors() {
+        return plugins == null ? Map.of() : plugins.errors();
+    }
+
+    /**
+     * The user picks action {@code id} of plugin {@code name} (AC-08): for a {@code send} action, the text to put in the input
+     * (nothing is sent); for a {@code run} action, null once {@code onAction} is queued. {@code by} is {@code terminal} or
+     * {@code browser}.
+     */
+    public String pluginAction(String name, String id, String by) {
+        if (plugins == null) {
+            throw new IllegalArgumentException("No plugins are loaded.");
+        }
+        PluginRunner.Picked p = plugins.pick(name, id, by);
+        return p.kind().equals("send") ? p.text() : null;
+    }
+
+    /** {@code /plugins on|off NAME} for this session. */
+    public void pluginToggle(String name, boolean on, String by) {
+        if (plugins == null) {
+            throw new IllegalArgumentException("No plugins are loaded.");
+        }
+        plugins.toggle(name, on, by);
+    }
+
+    /** Spec 128: the project's plugins and the api methods each asks for, for the trust question; nothing runs. */
+    public static List<String> projectPlugins(Path workspace) {
+        return PluginLibrary.projectPlugins(workspace);
+    }
+
+    PluginRunner pluginRunner() {
+        return plugins;
+    }
+
+    /** Waits until every plugin has run what it was given (security suites and checks); true when they have, or there are none. */
+    public boolean awaitPlugins(java.time.Duration max) throws InterruptedException {
+        return plugins == null || plugins.awaitIdle(max);
     }
 
     /** Whether the user can switch to and talk to this subagent. */
@@ -1230,6 +1341,9 @@ public final class Session implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        if (plugins != null) {
+            plugins.close();
+        }
         subagents.closeAll();
         // Spec 092: background processes end with the session, before its proxy and temp folder go.
         BuildOperations b = buildOps;

@@ -238,6 +238,9 @@ final class TuiCommands {
                     "none: add .jharness/skills/NAME/ or ~/.jharness/skills/NAME/ with a SKILL.md, or ask the agent to write one"),
             new ExtensionKind("hooks", "Hooks", "run before and after each api call, and when a turn ends", List.of("Hook", "Runs on", "Where"),
                     "none: put NAME.js files with preTool, postTool or stop functions in ~/.jharness/hooks/"),
+            new ExtensionKind("plugins", "Plugins", "react to events and show rows under the input; /plugins lists them",
+                    List.of("Plugin", "Description", "Where"),
+                    "none: add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js"),
             new ExtensionKind("mcp", "MCP servers", "the agent calls their tools with api.mcp", List.of("Server", "Tools", "Kind"),
                     "none: add them to \"mcp\": {\"servers\": {...}} in ~/.jharness/settings.json"),
             // Spec 134: keys and secret names, never tokens; read at start.
@@ -245,6 +248,97 @@ final class TuiCommands {
                     List.of("Key", "Secret", "Sent to"),
                     "none: add \"git\": {\"credentials\": {\"github.com\": \"GITHUB_TOKEN\"}} (or github.com/OWNER, github.com/OWNER/REPO) to"
                             + " ~/.jharness/settings.json, put GITHUB_TOKEN in ~/.jharness/secrets (0600) or the environment, and restart"));
+
+    /**
+     * {@code /plugins [NAME [ACTION]] | off|on NAME} (spec 128): the plugins as a table; one plugin's line, rows, actions,
+     * recent calls and held question; picks an action (a "send" one fills the input and sends nothing); or turns one off or on.
+     */
+    void plugins(Session session, String arg) {
+        String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+");
+        List<Session.Plugin> all = session.plugins();
+        try {
+            if (a.length == 0) {
+                if (all.isEmpty()) {
+                    tui.out.println("No plugins. Add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js.");
+                }
+                List<List<String>> rows = new java.util.ArrayList<>();
+                for (Session.Plugin p : all) {
+                    rows.add(List.of(p.name(), p.scope(), p.status() + (p.waiting() != null ? ", asking" : ""),
+                            p.tools().isEmpty() ? "none" : String.join(", ", p.tools()), String.valueOf(p.runs()),
+                            p.allowed() + "/" + p.asked() + "/" + p.refused()));
+                }
+                if (!rows.isEmpty()) {
+                    int width = tui.terminal.getColumns() > 1 ? tui.terminal.getColumns() : 100;
+                    Table.render(List.of("Plugin", "Where", "Status", "Tools", "Runs", "Calls ok/asked/refused"), rows, width, tui.styler.tableColor())
+                            .forEach(tui.raw::println);
+                }
+                for (Session.Plugin p : all) {
+                    if (p.waiting() != null) {
+                        tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + p.name() + " is waiting for you: " + p.waiting() + " (/answer plugin-" + p.name() + ")")));
+                    }
+                    if (!p.actions().isEmpty()) {
+                        tui.out.println("  " + p.name() + " actions: " + String.join(", ", p.actions().stream().map(x -> x.path("id").asText()).toList()));
+                    }
+                    var calls = p.calls().subList(Math.max(0, p.calls().size() - 5), p.calls().size());
+                    calls.forEach(c -> tui.out.println("  " + p.name() + " called " + c.path("api").asText() + " " + c.path("summary").asText()
+                            + " → " + c.path("status").asText()));
+                }
+                session.pluginErrors().forEach((f, e) -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + f + ": " + e))));
+            } else if (a[0].equals("off") || a[0].equals("on")) {
+                if (a.length != 2) {
+                    tui.out.println("Usage: /plugins off|on NAME");
+                } else {
+                    session.pluginToggle(a[1], a[0].equals("on"), "terminal");
+                    tui.out.println("Plugin " + a[1] + " is " + a[0] + ".");
+                }
+            } else if (a.length == 2) {
+                String text = session.pluginAction(a[0], a[1], "terminal");
+                if (text != null) {
+                    tui.fillInput(text);
+                    tui.out.println("The action's text is in your input: edit it, send it with Enter, or clear it.");
+                } else {
+                    tui.out.println("Plugin " + a[0] + " runs " + a[1] + ".");
+                }
+            } else if (a.length == 1) {
+                Session.Plugin p = all.stream().filter(x -> x.name().equals(a[0])).findFirst().orElse(null);
+                if (p == null) {
+                    tui.out.println("No plugin " + a[0] + "." + (all.isEmpty() ? "" : " Known: "
+                            + String.join(", ", all.stream().map(Session.Plugin::name).toList()) + "."));
+                } else {
+                    plugin(p);
+                }
+            } else {
+                tui.out.println("Usage: /plugins [NAME [ACTION]] | off|on NAME");
+            }
+        } catch (IllegalArgumentException e) {
+            tui.out.println(e.getMessage());
+        }
+        tui.out.flush();
+    }
+
+    private void plugin(Session.Plugin p) {
+        tui.raw.println(tui.styler.heading(TerminalSafe.escape(p.name())) + tui.styler.dim(TerminalSafe.escape(" · " + p.status() + " · " + p.scope()
+                + " · " + p.description())));
+        if (!p.line().isEmpty()) {
+            tui.out.println("  " + p.line());
+        }
+        p.rows().forEach(r -> tui.out.println("    " + r.path("text").asText()));
+        if (p.error() != null) {
+            tui.raw.println(tui.styler.error(TerminalSafe.escape("  last error: " + p.error())));
+        }
+        if (p.waiting() != null) {
+            tui.raw.println(tui.styler.error(TerminalSafe.escape("  waiting for you: " + p.waiting() + " (/answer plugin-" + p.name() + ")")));
+        }
+        for (var act : p.actions()) {
+            tui.out.println("  /plugins " + p.name() + " " + act.path("id").asText() + "   " + act.path("label").asText()
+                    + (act.path("kind").asText().equals("send") ? " (fills your input)" : ""));
+        }
+        tui.out.println("  api: " + (p.tools().isEmpty() ? "none" : String.join(", ", p.tools())) + "; events: " + String.join(", ", p.events()));
+        if (!p.calls().isEmpty()) {
+            tui.out.println("  recent calls:");
+            p.calls().forEach(c -> tui.out.println("    " + c.path("api").asText() + " " + c.path("summary").asText() + " → " + c.path("status").asText()));
+        }
+    }
 
     /** {@code /processes [stop ID|all]} (spec 092): the background processes as a table, or stops them. */
     void processes(Session session, String arg) {
@@ -339,7 +433,7 @@ final class TuiCommands {
         String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
         String kind = a.length > 0 ? a[0] : "";
         if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k.name().equals(kind))) {
-            tui.out.println("Usage: /extensions [agents|commands|functions|skills|hooks|mcp|git] [NAME]");
+            tui.out.println("Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp|git] [NAME]");
             return;
         }
         if (a.length > 1) {
@@ -379,6 +473,7 @@ final class TuiCommands {
                 case "functions" -> "function";
                 case "skills" -> "skill";
                 case "hooks" -> "hook";
+                case "plugins" -> "plugin";
                 case "git" -> "git token";
                 default -> "MCP server";
             };
