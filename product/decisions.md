@@ -188,6 +188,7 @@ Last updated: 2026-12-11
 | D-175 | Each browser agent card names the model its subagent runs, resolved at its start: the profile first in the second row (`opus · 8 steps · 23s`), `profile (model-id)` in the tooltip as the header names main's; `subagent.started` and the agents state carry `modelId`; main's later `/model` relabels no subagent; the watch link's started line names it | Accepted |
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
+| D-180 | Dictation in the browser view: the control link records in the page (an AudioWorklet from its own origin, 16 kHz mono 16-bit) and posts a chunk a second to its own JHarness, which transcribes with the local whisper.cpp; `LiveTranscriber` gives live text (final at pauses, a dimmed draft tail) from passes about every 2 s, one at a time; stop inserts at the cursor, never sent; a microphone button and a per-browser key (default Ctrl+Shift+Space, Alt+Space on Linux); no Web Speech API or cloud service | Accepted |
 
 ---
 
@@ -3219,6 +3220,25 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "The font and font size should be configurable. Doesn't need to be very detailed. Maybe 3-5 different well-known fonts, and 3-5 levels of font size. Also, the line spacing should be configurable, again not much, but something useful." Specifying 142-web-font-settings. Extends spec 121's theme picker and spec 115's menu.
 
+## D-180 — Dictation in the browser view, with live text
+
+**Decision.** Spec 145. The control link's message box has a microphone button and a dictation key. The page records (`getUserMedia`, an AudioWorklet served from the page's own origin, resampled to 16 kHz mono 16-bit) and posts a chunk a second to `POST /control/dictation/chunk` with a recording id and sequence numbers; `start`, `stop` and `cancel` go to `POST /control/dictation`. JHarness transcribes with the same `whisper-cli` and Whisper base.en as D-145, sandboxed, no network.
+
+| Part | Choice |
+| --- | --- |
+| Live text | `LiveTranscriber` (reusable; spec 147's terminal live text feeds it): a pass about every 2 s over the not-yet-final tail; a pause (0.6 s of quiet 20 ms frames after speech, energy-based) makes the text up to it final, never transcribed again; without pauses a cut at the quietest point near 25 s; one pass at a time, and a pass slower than the interval makes the next wait as long as it took |
+| Page | A strip above the message box: final text normal, the draft tail dimmed; stop runs one last pass and inserts the whole text at the cursor; nothing is sent; Esc cancels |
+| Key | Per browser, pressed into a field in the menu (`jharness.dictationKey`); default Ctrl+Shift+Space, Alt+Space on Linux; browser-reserved, message-box and bare keys refused; hold to talk or tap to start and stop |
+| Button | Next to Send, control link only; a click toggles, a hold talks; red with the elapsed time while recording; an accessible name |
+| Limits | Control token and Origin; one recording per session; chunks in order, at most 96 KiB, 5 minutes in all, no faster than speech; 30 s idle expiry; audio in memory, a 0600 WAV per `whisper-cli` run, deleted after |
+| Security | Secure context needed (https through Tailscale Serve, or loopback); `Permissions-Policy: microphone=(self)`; CSP unchanged; events carry no text; no `api` method |
+
+**Why.** The user wanted to dictate in the browser too and chose that the browser records and JHarness transcribes locally, so the voice goes only to their own JHarness. They asked to see the text while speaking, with a few seconds' delay acceptable: re-transcribing only the tail, finalising at pauses and never piling up passes keeps the delay short on a laptop CPU, with a long tail bounded by the 25 s cut (whisper's window is 30 s). Answers to the chunk posts carry the text, so no new stream is needed and the endpoint is easy to test.
+
+**Rejected.** The Web Speech API (audio goes to Google or Apple). Transcribing only on stop (no live text). Re-transcribing the whole recording each pass (slower every second). A WebSocket (a new protocol in the server for what POST answers do). A fixed key (it clashes with some desktops and browsers).
+
+**Source.** User, 2026-12-11: option A, "the browser records, JHarness transcribes with the same local whisper.cpp"; "How can we show the user the text being generated while they speak? A few seconds' delay is ok."; the agreed design (chunks, passes every ~2 s, finalising at pauses, the ~25 s cut, adaptive interval, the strip, insert on stop, Esc); the configurable key with its default and refusals; the microphone button. Specifying 145-web-dictation. Extends D-145 (spec 111), D-130 and D-133.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3413,6 +3433,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q186 | Can the browser view's agent cards show which model each subagent runs? | Yes: the profile first in the second row, `opus · 8 steps · 23s`, and `profile (model-id)` in the tooltip, resolved at its start so main's later `/model` relabels none; the watch link's started line names it too | The cards didn't say which model a subagent ran | D-175 |
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
+| Q191 | How should dictation work in the browser view, and can it show the text while the user speaks? | The browser records and streams chunks to its own JHarness, which transcribes with the local whisper.cpp: passes about every 2 s over the not-yet-final tail, final at pauses, a cut near 25 s, one pass at a time; a strip shows final text and a dimmed draft; stop inserts at the cursor, unsent; a button and a per-browser key | The voice must stay with the user; seeing the words while speaking catches mistakes early; a few seconds' delay is fine | D-180 |
 
 ---
 
