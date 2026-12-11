@@ -24,7 +24,7 @@ Both take a native binary and write what they saw under `target/`.
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
 
-Then (spec 139) it records a second session whose reply calls `api.todos` with a done, an in-progress and two pending items (one of about 180 characters), opens it with its own `jharness view` in a 760 px window and checks, in Dracula and in Solarized Light:
+Then (spec 139) it records a second session whose reply calls `api.todos` with a done, an in-progress and two pending items (one of about 180 characters), opens it with its own `jharness view` in a 1100 px window and checks, in Dracula and in Solarized Light:
 
 | Check | Fails on |
 | --- | --- |

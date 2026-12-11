@@ -30,7 +30,7 @@
 // the jump button in Dracula and Solarized Light.
 // Spec 137: the header shows the workspace with its git branch, on the watch link from the log and on the control link
 // after a switch made outside JHarness.
-// Spec 139: a replayed session whose reply calls api.todos with done, in-progress and pending items (one long): the stream
+// Spec 139: a replayed session whose reply calls api.todos with done, in-progress and pending items (one long), in an 1100 px window with the menu open: the stream
 // shows a "todos (N/M done)" header and one row per item with its mark, the long item wraps under its text (not under the
 // mark), done rows are dimmed; screenshots of the list in Dracula and Solarized Light.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
@@ -373,7 +373,7 @@ async function checkTodos(pw, name, url, out, timeout) {
   const shots = [];
   const browser = await pw[name].launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 760, height: 700 } });
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
       if (m.type() === "error") fails.push("console error: " + m.text());
@@ -1143,7 +1143,8 @@ async function main() {
     failed = true;
   } finally {
     if (view) view.child.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // A killed `jharness view` or session may still be writing its last file; retry rather than fail a passed run.
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
   process.exit(failed ? 1 : 0);
 }
