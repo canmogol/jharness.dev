@@ -68,6 +68,29 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
 
 // Spec 128: the plugins pane's data, kept from events. plugins maps a name to {line, badge, rows, actions, status, error};
 // returns true when the pane must be drawn again. Only plugins.* events change it.
+// The control link's state polls (spec 128). A navigation may cut off a poll before pagehide (WebKit on macOS cancels its
+// fetches when the navigation starts), so beforeunload ends the poll in flight and resumes a second later: a page that
+// really goes never resumes, and one that stays (a cancelled navigation, a download) polls again. pagehide stops them;
+// a page restored from the back-forward cache polls again.
+function jharnessPolls(fetchState, controller, later) {
+  let ctl = controller();
+  let resume = null;
+  const p = {
+    refresh() { if (!ctl.signal.aborted) fetchState(ctl.signal); },
+    leaving() {
+      ctl.abort();
+      if (resume) resume();
+      resume = later(1000, () => { resume = null; ctl = controller(); p.refresh(); });
+    },
+    gone() {
+      if (resume) { resume(); resume = null; }
+      ctl.abort();
+    },
+    restored() { ctl = controller(); p.refresh(); },
+  };
+  return p;
+}
+
 function jharnessPluginApply(plugins, ev) {
   const agent = String(ev.agent || "");
   const name = ev.plugin || (agent.startsWith("plugin-") ? agent.slice(7) : "");
@@ -461,7 +484,8 @@ function jharnessPluginTone(tone) {
   // The menu and the conversation start under the header, whose height follows the window's width.
   const header = document.querySelector("header");
   const headerHeight = () => document.documentElement.style.setProperty("--header", header.offsetHeight + "px");
-  if (window.ResizeObserver) new ResizeObserver(headerHeight).observe(header);
+  // Set in the next frame, not inside the observer's callback, so a size change it causes isn't a ResizeObserver loop.
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(headerHeight)).observe(header);
   headerHeight();
 
   // Spec 115: the header's status. A watch link builds it from the events: the model (after /model too) and the turn.
@@ -754,7 +778,11 @@ function jharnessPluginTone(tone) {
       });
     }
     document.getElementById("pAgents").addEventListener("toggle", fitTasks);
-    if (window.ResizeObserver) new ResizeObserver(fitTasks).observe(document.getElementById("agents"));
+    // Showing or hiding "more" changes the panel's height, which the observer watches: do it in the next frame, never inside
+    // the callback (WebKit reports that as a ResizeObserver loop).
+    let fitting = 0;
+    if (window.ResizeObserver) new ResizeObserver(() => { if (!fitting) fitting = requestAnimationFrame(() => { fitting = 0; fitTasks(); }); })
+      .observe(document.getElementById("agents"));
 
     function panels(st) {
       last.mode = st.mode;
@@ -878,17 +906,16 @@ function jharnessPluginTone(tone) {
       act("todo", { agent: document.getElementById("todoAgent").value, change: "add", value: text.value }).then(r => { if (r.ok) text.value = ""; });
     };
 
-    // Leaving or reloading the page ends the polls first: WebKit reports a poll the navigation cuts off as an access-control
-    // error, though nothing was refused. Only on pagehide, which comes once the page really goes (not on a navigation that
-    // is cancelled or turns into a download); a page restored from the back-forward cache polls again.
-    let leaving = new AbortController();
-    window.addEventListener("pagehide", () => leaving.abort());
-    window.addEventListener("pageshow", e => { if (e.persisted) { leaving = new AbortController(); refresh(); } });
-    function refresh() {
-      if (leaving.signal.aborted) return;
-      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token }, signal: leaving.signal })
+    // Leaving or reloading the page ends the polls first (jharnessPolls): WebKit reports a poll a navigation cuts off as an
+    // access-control error, though nothing was refused.
+    const polls = jharnessPolls(signal => {
+      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token }, signal })
         .then(r => (r.ok ? r.json() : null)).then(render).catch(() => {});
-    }
+    }, () => new AbortController(), (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); });
+    window.addEventListener("beforeunload", polls.leaving);
+    window.addEventListener("pagehide", polls.gone);
+    window.addEventListener("pageshow", e => { if (e.persisted) polls.restored(); });
+    const refresh = polls.refresh;
     refreshSoon = () => { if (!refreshSoon.t) refreshSoon.t = setTimeout(() => { refreshSoon.t = null; refresh(); }, 150); };
 
     function send() {

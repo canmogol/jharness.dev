@@ -38,7 +38,8 @@ class ViewerPluginsTest {
         engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
                 .err(OutputStream.nullOutputStream()).build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String f : new String[] {"jharnessPluginApply\\(plugins, ev\\)", "jharnessPluginTone\\(tone\\)"}) {
+        for (String f : new String[] {"jharnessPluginApply\\(plugins, ev\\)", "jharnessPluginTone\\(tone\\)",
+            "jharnessPolls\\(fetchState, controller, later\\)"}) {
             Matcher m = Pattern.compile("(?s)\nfunction " + f + " \\{.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + f + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -126,14 +127,29 @@ class ViewerPluginsTest {
     }
 
     /**
-     * Security review of spec 128: the state polls end only on pagehide, when the page really goes, not on beforeunload,
-     * which a cancelled navigation or a download also fires; a page restored from the back-forward cache polls again.
+     * Security review of spec 128: beforeunload ends the poll in flight (a navigation may cut it off before pagehide) and
+     * resumes a second later, so a page that stays (a cancelled navigation, a download) polls again; pagehide stops them
+     * for good; a page restored from the back-forward cache polls again.
      */
     @Test
-    void pollsEndOnlyWhenThePageGoes() {
-        assertFalse(app.contains("beforeunload"), "a cancelled navigation would end the polls for good");
-        assertTrue(app.contains("addEventListener(\"pagehide\", () => leaving.abort())"), "the polls end when the page goes");
-        assertTrue(app.contains("if (e.persisted) { leaving = new AbortController(); refresh(); }"), "a restored page polls again");
-        assertTrue(app.contains("signal: leaving.signal"), "the poll can be ended");
+    void pollsPauseOnLeavingAndResumeWhenThePageStays() {
+        String out = run("""
+                const log = []; const timers = [];
+                const controller = () => { const c = { signal: { aborted: false } }; c.abort = () => { c.signal.aborted = true; log.push('abort'); }; return c; };
+                const later = (ms, fn) => { const t = { ms, fn, on: true }; timers.push(t); return () => { t.on = false; }; };
+                const p = jharnessPolls(sig => log.push('poll'), controller, later);
+                const fire = () => timers.filter(t => t.on).forEach(t => { t.on = false; t.fn(); });
+                p.refresh();
+                p.leaving(); p.refresh(); log.push('|');
+                fire(); p.refresh(); log.push('|');
+                p.leaving(); p.gone(); fire(); p.refresh(); log.push('|');
+                p.restored(); p.refresh();
+                return log.join(',') + ' ' + timers.map(t => t.ms).join(',');
+                """);
+        assertEquals("poll,abort,|,poll,poll,|,abort,abort,|,poll,poll 1000,1000", out,
+                "a poll, paused on leaving; the page stayed, so it polls again; it went, so it stays stopped; restored, it polls");
+        assertTrue(app.contains("addEventListener(\"beforeunload\", polls.leaving)"), "leaving pauses");
+        assertTrue(app.contains("addEventListener(\"pagehide\", polls.gone)"), "going stops");
+        assertTrue(app.contains("if (e.persisted) polls.restored();"), "a restored page polls again");
     }
 }
