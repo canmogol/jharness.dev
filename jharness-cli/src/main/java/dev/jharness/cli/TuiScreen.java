@@ -309,6 +309,24 @@ final class TuiScreen {
             } else {
                 lines.add(new AttributedString(r));
             }
+            // Spec 147: the live text under it, final text in the text color, the draft tail dimmed.
+            LiveTranscriber.Update u = d.preview();
+            if (u != null) {
+                int room = Dictation.previewRoom(tui.terminal.getRows());
+                for (Dictation.PreviewRow row : Dictation.previewRows(TerminalSafe.escape(u.finalText()), TerminalSafe.escape(u.draft()),
+                        tui.terminal.getColumns(), room, unicode())) {
+                    var b = new org.jline.utils.AttributedStringBuilder();
+                    String fin = row.text().substring(0, row.split());
+                    String draft = row.text().substring(row.split());
+                    if (tui.styler.color()) {
+                        b.styled(tui.styler.rowStyle("text", AttributedStyle.DEFAULT), fin);
+                        b.styled(tui.styler.rowStyle("dim", AttributedStyle.DEFAULT.faint()), draft);
+                    } else {
+                        b.append(fin).append(draft);
+                    }
+                    lines.add(b.toAttributedString());
+                }
+            }
         }
         // Spec 110: the waiting line goes above the row of waiting questions, which stays next to the status line.
         WaitingLine w = waiting;

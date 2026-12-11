@@ -22,9 +22,11 @@ import dev.jharness.process.ProcessResult;
 import dev.jharness.process.ProcessRunner;
 
 /**
- * Spec 111, D-145: dictation on the prompt. Ctrl+G starts recording, Ctrl+G again stops it, and local whisper.cpp turns
- * the speech into text, which goes into the prompt at the cursor; Esc cancels. Nothing is sent on its own and the audio
- * never leaves the machine. Recording and transcribing run on their own threads, so the prompt stays live.
+ * Spec 111, D-145: dictation on the prompt. Ctrl+G (or {@code ui.dictationKey}, spec 147) starts recording, the key again
+ * stops it, and local whisper.cpp turns the speech into text, which goes into the prompt at the cursor; Esc cancels.
+ * Nothing is sent on its own and the audio never leaves the machine. Spec 147: while it records, a {@link LiveTranscriber}
+ * fed from the recorder shows the text under dictation's line. Recording and transcribing run on their own threads, so the
+ * prompt stays live.
  */
 final class Dictation {
 
@@ -111,11 +113,20 @@ final class Dictation {
     private volatile State state = State.IDLE;
     private volatile long since;
     private Recorder recorder;
+    /** Spec 147: the recording's live text, fed from the recorder as it records. */
+    private volatile Feed feed;
+    /** The live text shown under dictation's line, or null. */
+    private volatile LiveTranscriber.Update preview;
     /** Bumped by every start and cancel, so a cancelled transcription's text is dropped. */
     private long generation;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     /** Tests run the work on their own thread. */
     Consumer<Runnable> worker = r -> Thread.ofPlatform().name("jharness-dictation").daemon(true).start(r);
+    /** Spec 147: a live transcriber for a recording, given its listener; tests give canned text. */
+    java.util.function.Function<Consumer<LiveTranscriber.Update>, LiveTranscriber> transcribers =
+            listener -> new LiveTranscriber(this::whisper, listener);
+    /** Spec 147: the key's name in the hints, {@code ui.dictationKey}. */
+    volatile String keyName = DictationKey.DEFAULT;
 
     Dictation(Host host, Supplier<Recorder> recorders) {
         this.host = host;
@@ -128,6 +139,50 @@ final class Dictation {
 
     boolean active() {
         return state != State.IDLE;
+    }
+
+    /** Spec 147: the live text while dictation is on: final text and the draft tail; null when there is none. */
+    LiveTranscriber.Update preview() {
+        LiveTranscriber.Update u = preview;
+        return state == State.IDLE || u == null || u.text().isEmpty() ? null : u;
+    }
+
+    /**
+     * Spec 147: feeds the recorder's blocks into the live transcriber while it records. At the stop, whatever the recorder
+     * kept that didn't come through as a block goes in too, so the last pass has all of it.
+     */
+    private static final class Feed {
+        final LiveTranscriber live;
+        private long fed;
+        private boolean open = true;
+
+        Feed(LiveTranscriber live) {
+            this.live = live;
+        }
+
+        synchronized void accept(byte[] block) {
+            if (!open) {
+                return;
+            }
+            try {
+                live.append(block);
+                fed += block.length;
+            } catch (IllegalStateException e) {
+                // The transcriber ended (a failure, or Esc); the rest isn't needed.
+                open = false;
+            }
+        }
+
+        synchronized void close(byte[] all) {
+            if (open && all.length > fed) {
+                try {
+                    live.append(java.util.Arrays.copyOfRange(all, (int) fed, all.length));
+                } catch (IllegalStateException e) {
+                    // As above.
+                }
+            }
+            open = false;
+        }
     }
 
     /** Ctrl+G: start, or stop and transcribe. Returns at once. */
@@ -150,6 +205,7 @@ final class Dictation {
         Recorder r = recorder;
         recorder = null;
         state = State.IDLE;
+        dropLive();
         if (r != null) {
             worker.accept(r::cancel);
         }
@@ -157,6 +213,16 @@ final class Dictation {
         host.notice("▸ dictation cancelled");
         host.redraw();
         return true;
+    }
+
+    /** Ends the live text: a running pass is stopped, and the preview goes. */
+    private void dropLive() {
+        Feed f = feed;
+        feed = null;
+        preview = null;
+        if (f != null) {
+            f.live.cancel();
+        }
     }
 
     private void start() {
@@ -169,6 +235,12 @@ final class Dictation {
         long gen = ++generation;
         Recorder r = recorders.get();
         recorder = r;
+        Feed[] mine = new Feed[1];
+        Feed f = new Feed(transcribers.apply(u -> onUpdate(mine[0], u)));
+        mine[0] = f;
+        feed = f;
+        preview = null;
+        r.listen(f::accept);
         state = State.RECORDING;
         since = clock.getAsLong();
         host.redraw();
@@ -191,10 +263,46 @@ final class Dictation {
                     }
                     recorder = null;
                     state = State.IDLE;
+                    dropLive();
                 }
                 fail(e.reason, e.getMessage());
             }
         });
+    }
+
+    /**
+     * Spec 147: a live pass's text, from the transcriber's thread: shown under dictation's line. A pass that failed while
+     * recording (whisper-cli broke) ends the dictation with its message, as a failed transcription did before.
+     */
+    private void onUpdate(Feed f, LiveTranscriber.Update u) {
+        if (f == null || feed != f) {
+            return;
+        }
+        if (!u.done()) {
+            preview = u;
+            host.redraw();
+            return;
+        }
+        if (!u.failed() || u.reason().equals("cancelled")) {
+            // The last pass: the stop inserts it.
+            return;
+        }
+        Recorder r;
+        synchronized (this) {
+            if (feed != f || state != State.RECORDING) {
+                return;
+            }
+            generation++;
+            r = recorder;
+            recorder = null;
+            state = State.IDLE;
+            feed = null;
+            preview = null;
+        }
+        if (r != null) {
+            worker.accept(r::cancel);
+        }
+        fail(u.reason(), u.message());
     }
 
     /** Stops by itself after {@link Recorder#MAX_SECONDS}, or when the device goes. */
@@ -222,19 +330,25 @@ final class Dictation {
     private void stopAndTranscribe() {
         Recorder r = recorder;
         recorder = null;
+        Feed f = feed;
         long gen = generation;
         state = State.TRANSCRIBING;
         since = clock.getAsLong();
         host.redraw();
-        worker.accept(() -> transcribe(r, gen));
+        worker.accept(() -> transcribe(r, f, gen));
     }
 
-    private void transcribe(Recorder r, long gen) {
+    /**
+     * After the stop: the rest of the audio goes to the live transcriber, whose last pass gives the whole text (spec 147);
+     * an unchanged tail keeps its draft. The text replaces the preview at the prompt's cursor.
+     */
+    private void transcribe(Recorder r, Feed f, long gen) {
         long t0 = clock.getAsLong();
         String text;
         double seconds;
         try {
             byte[] pcm = stopSafely(r);
+            f.close(pcm);
             seconds = Wav.seconds(pcm.length, Recorder.RATE, Recorder.CHANNELS);
             if (seconds < 0.3) {
                 throw new DictationException("too-short", "nothing recorded");
@@ -243,7 +357,18 @@ final class Dictation {
                 throw new DictationException("silence", "only silence was recorded; on macOS, check that the terminal may use the microphone"
                         + " (System Settings → Privacy & Security → Microphone)");
             }
-            text = whisper(pcm);
+            LiveTranscriber.Update u = f.live.finish(TRANSCRIBE_TIMEOUT);
+            if (u.failed()) {
+                if (u.reason().equals("cancelled")) {
+                    return;
+                }
+                throw switch (u.reason()) {
+                    case "silence", "no-speech" -> new DictationException("no-speech", "no speech was heard");
+                    case "too-short" -> new DictationException("too-short", "nothing recorded");
+                    default -> new DictationException(u.reason(), u.message());
+                };
+            }
+            text = u.finalText();
             if (text.isEmpty()) {
                 throw new DictationException("no-speech", "no speech was heard");
             }
@@ -253,6 +378,7 @@ final class Dictation {
                     return;
                 }
                 state = State.IDLE;
+                dropLive();
             }
             fail(e.reason, e.getMessage());
             return;
@@ -262,6 +388,8 @@ final class Dictation {
                 return;
             }
             state = State.IDLE;
+            feed = null;
+            preview = null;
         }
         host.insert(text);
         host.publish("dictation.completed", Json.object().put("audioSeconds", Math.round(seconds * 10) / 10.0)
@@ -398,6 +526,67 @@ final class Dictation {
         host.redraw();
     }
 
+    /** Spec 147: one row of live text; {@code text} up to {@code split} is final, the rest is the draft, shown dimmed. */
+    record PreviewRow(String text, int split) {
+    }
+
+    /** Spec 147: how many rows the live text may take in a window this many rows high: 3, 1 under 16 rows, none under 8. */
+    static int previewRoom(int rows) {
+        return rows < 8 ? 0 : rows < 16 ? 1 : 3;
+    }
+
+    /**
+     * Spec 147: the live text as rows of at most {@code width - 1} characters, wrapped at spaces, the last {@code room}
+     * of them. When earlier rows don't fit, the first shown row starts with an ellipsis. Empty when there is no text.
+     */
+    static List<PreviewRow> previewRows(String fin, String draft, int width, int room, boolean unicode) {
+        String f = fin.strip().replaceAll("\\s+", " ");
+        String d = draft.strip().replaceAll("\\s+", " ");
+        String text = LiveTranscriber.join(f, d);
+        if (text.isEmpty() || room <= 0) {
+            return List.of();
+        }
+        int split = f.length();
+        int max = Math.max(1, width - 1);
+        List<int[]> spans = new java.util.ArrayList<>();
+        int at = 0;
+        while (at < text.length()) {
+            int end = Math.min(text.length(), at + max);
+            if (end < text.length()) {
+                int space = text.lastIndexOf(' ', end);
+                if (space > at) {
+                    end = space;
+                }
+            }
+            spans.add(new int[] {at, end});
+            at = end;
+            while (at < text.length() && text.charAt(at) == ' ') {
+                at++;
+            }
+        }
+        boolean cut = spans.size() > room;
+        List<int[]> shown = cut ? spans.subList(spans.size() - room, spans.size()) : spans;
+        List<PreviewRow> out = new java.util.ArrayList<>();
+        String more = unicode ? "…" : "...";
+        for (int i = 0; i < shown.size(); i++) {
+            int a = shown.get(i)[0];
+            int b = shown.get(i)[1];
+            String row = text.substring(a, b);
+            int sp = Math.clamp(split - a, 0, row.length());
+            if (i == 0 && cut) {
+                int drop = Math.min(row.length(), Math.max(0, more.length() + row.length() - max));
+                row = more + row.substring(drop);
+                sp = Math.clamp(sp - drop, 0, row.length() - more.length()) + more.length();
+                if (split <= a + drop) {
+                    // The row is all draft: the ellipsis goes with it.
+                    sp = 0;
+                }
+            }
+            out.add(new PreviewRow(row, sp));
+        }
+        return out;
+    }
+
     /**
      * The status-area line while dictation is on, or null: {@code ● recording · 4s · Ctrl+G stops · Esc cancels}, then
      * {@code ⠹ transcribing · 2s · Esc cancels}.
@@ -413,7 +602,7 @@ final class Dictation {
         if (s == State.RECORDING) {
             // The dot blinks: on for four frames, off for four.
             String dot = Math.floorMod(frame, 8L) < 4 ? (unicode ? "●" : "*") : " ";
-            line = dot + " recording" + sep + time + sep + "Ctrl+G stops" + sep + "Esc cancels";
+            line = dot + " recording" + sep + time + sep + keyName + " stops" + sep + "Esc cancels";
         } else {
             String[] frames = unicode ? WaitingLine.FRAMES : WaitingLine.ASCII_FRAMES;
             line = frames[(int) Math.floorMod(frame, (long) frames.length)] + " transcribing" + sep + time + sep + "Esc cancels";
