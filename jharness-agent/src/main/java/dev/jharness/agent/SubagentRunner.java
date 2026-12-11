@@ -106,6 +106,8 @@ final class SubagentRunner implements Subagents {
         final String task;
         final String customAgent;
         final String model;
+        /** Spec 140: the model id its provider calls, resolved at its start; a later /model of main doesn't change it. */
+        final String modelId;
         final boolean background;
         final int maxSteps;
         /** Spec 069: the mode it asked for or its custom agent sets, or null for the session's. */
@@ -150,11 +152,12 @@ final class SubagentRunner implements Subagents {
         /** Wakes a question it holds, so a stop doesn't wait for the time limit. */
         volatile Runnable wake = () -> {};
 
-        Run(String name, String task, String customAgent, String model, boolean background, int maxSteps) {
+        Run(String name, String task, String customAgent, String model, String modelId, boolean background, int maxSteps) {
             this.name = name;
             this.task = task;
             this.customAgent = customAgent;
             this.model = model;
+            this.modelId = modelId;
             this.background = background;
             this.maxSteps = maxSteps;
         }
@@ -185,7 +188,7 @@ final class SubagentRunner implements Subagents {
     }
 
     /** For {@code /agents} and {@code api.agents}: one row per subagent, oldest first. */
-    record Info(String name, String task, String customAgent, String model, boolean background, String status, int steps, long durationMs,
+    record Info(String name, String task, String customAgent, String model, String modelId, boolean background, String status, int steps, long durationMs,
             boolean open, String mode, boolean byUser, int contextTokens, String current, String replyLine) {}
 
     /** Spec 131: how long the card's current step and reply preview may be. */
@@ -600,7 +603,8 @@ final class SubagentRunner implements Subagents {
         FunctionLibrary fl = functions;
         SkillLibrary sl = skills;
         String system = SystemPrompt.build(context, projectMd, userMd, def) + toolsText + (fl == null ? "" : fl.prompt()) + (sl == null ? "" : sl.prompt()) + NOTE;
-        Run run = new Run(name, task, def == null ? "default" : def.name(), modelName(model, def), background, steps);
+        String modelId = provider.model() == null ? "" : provider.model();
+        Run run = new Run(name, task, def == null ? "default" : def.name(), modelName(model, def, modelId), modelId, background, steps);
         run.wake = () -> {
             synchronized (attention) {
                 attention.notifyAll();
@@ -614,7 +618,7 @@ final class SubagentRunner implements Subagents {
         run.collected = byUser;
         runs.add(run);
         bus.publish(turns.get(), "subagent.started", Json.object().put("task", task.length() > 2000 ? task.substring(0, 2000) + "…" : task)
-                .put("customAgent", run.customAgent).put("model", run.model).put("maxSteps", steps).put("background", background)
+                .put("customAgent", run.customAgent).put("model", run.model).put("modelId", run.modelId).put("maxSteps", steps).put("background", background)
                 .put("mode", modeOf(run)).put("by", byUser ? "user" : "agent"));
         AgentDefinition d = def;
         if (!background) {
@@ -758,7 +762,7 @@ final class SubagentRunner implements Subagents {
     public String agents() {
         var list = Json.array();
         for (Info i : list()) {
-            var row = list.addObject().put("agent", i.name()).put("task", i.task()).put("customAgent", i.customAgent()).put("model", i.model())
+            var row = list.addObject().put("agent", i.name()).put("task", i.task()).put("customAgent", i.customAgent()).put("model", i.model()).put("modelId", i.modelId())
                     .put("background", i.background()).put("mode", i.mode()).put("status", i.status()).put("steps", i.steps())
                     .put("durationMs", i.durationMs());
             // Spec 080: whether api.messageAgent can continue it, and how much it already knows.
@@ -793,7 +797,7 @@ final class SubagentRunner implements Subagents {
                     // Unknown.
                 }
             }
-            out.add(new Info(r.name, r.task, r.customAgent, r.model, r.background, r.waiting != null && r.running() ? "waiting" : r.status,
+            out.add(new Info(r.name, r.task, r.customAgent, r.model, r.modelId, r.background, r.waiting != null && r.running() ? "waiting" : r.status,
                     r.stepsSoFar(), r.elapsedMs(), r.open, modeOf(r), r.byUser, tokens,
                     r.running() ? cardLine(r.waiting != null ? r.waiting : r.current, CARD_LINE) : "", r.replyLine));
         }
@@ -1071,10 +1075,13 @@ final class SubagentRunner implements Subagents {
         return Json.write(out);
     }
 
-    /** The profile name the subagent runs with, for its {@code subagent.started} event. */
-    private String modelName(String model, AgentDefinition def) {
+    /**
+     * The profile name the subagent runs with, for its {@code subagent.started} event; a session opened without a profile
+     * (a replay) names the model id its shared provider calls, as the header does (spec 140).
+     */
+    private String modelName(String model, AgentDefinition def, String modelId) {
         String n = model != null ? model : def != null && def.model() != null ? def.model() : profile;
-        return n == null ? "session" : n;
+        return n != null ? n : modelId.isEmpty() ? "session" : modelId;
     }
 
     /**

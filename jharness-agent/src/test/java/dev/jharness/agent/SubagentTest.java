@@ -81,7 +81,8 @@ class SubagentTest {
         assertEquals(1, started.get("turn").asInt(), "the parent's turn");
         assertEquals("default", started.get("customAgent").asText());
         assertEquals(100, started.get("maxSteps").asInt(), "agent.subagentMaxSteps by default");
-        assertEquals("session", started.get("model").asText(), "the session's provider");
+        assertEquals("replay", started.get("model").asText(), "the session's shared provider names its model id (spec 140)");
+        assertEquals("replay", started.get("modelId").asText());
         JsonNode done = of("subagent.completed").getFirst();
         assertEquals("done", done.get("stopReason").asText());
         assertTrue(of("loop.code").stream().anyMatch(e -> e.get("agent").asText().equals("sub-1")), "the subagent's steps carry its name");

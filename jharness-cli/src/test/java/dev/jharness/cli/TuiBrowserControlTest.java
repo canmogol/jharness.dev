@@ -286,6 +286,9 @@ class TuiBrowserControlTest {
         assertEquals("Checked everything.", got.get(1).path("reply").asText(), got.get(1).toString());
         assertEquals("", got.get(1).path("current").asText());
         assertTrue(got.get(1).path("durationMs").asLong() >= 0, got.get(1).toString());
+        // Spec 140: the model it runs, resolved at its start; this session's replay provider has no profile, so its model id.
+        assertEquals("replay", got.get(1).path("model").asText(), got.get(1).toString());
+        assertEquals("replay", got.get(1).path("modelId").asText(), got.get(1).toString());
         for (int i = 2; i <= 5; i++) {
             assertTrue(got.get(i).path("ok").asBoolean(), got.get(i).toString());
         }
