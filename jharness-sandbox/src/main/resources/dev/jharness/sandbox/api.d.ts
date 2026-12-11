@@ -145,8 +145,9 @@ type GitRequest = Timed & (
 
 /** @help Opens a GitHub pull request from head (default: the current branch; push it first) into base. The remote must
  * be https://github.com/OWNER/REPO and the user must have mapped a token for github.com, github.com/OWNER or
- * github.com/OWNER/REPO (api.help("jharness") says how). The result's JSON is
- * {"number": number, "url": string, "repository": string, "base": string, "head": string, "draft": boolean}. */
+ * github.com/OWNER/REPO (api.help("jharness") says how). The result is GitResultJson (exitCode 0, output
+ * "opened pull request #5: URL (HEAD → BASE)") plus {"number": number, "url": string, "repository": string,
+ * "base": string, "head": string, "draft": boolean}. A pull request that wasn't opened throws; exitCode is never non-zero. */
 interface PullRequest {
   op: "pr";
   title: string;

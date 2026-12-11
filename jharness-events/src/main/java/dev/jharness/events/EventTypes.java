@@ -123,6 +123,8 @@ public final class EventTypes {
         HOST.put("plugins.action", List.of("plugin", "action", "kind", "by", "outcome"));
         HOST.put("plugins.toggled", List.of("plugin", "on", "by", "reason"));
         HOST.put("plugins.limited", List.of("plugin", "limit"));
+        // Spec 137 (D-172): the git branch.
+        HOST.put("git.branch", List.of("branch", "detached", "before"));
     }
 
     private EventTypes() {}

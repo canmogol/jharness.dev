@@ -80,6 +80,41 @@ class GitHubPullsTest {
         assertFalse(sent.get("draft").asBoolean());
     }
 
+    /** Spec 135 AC-01, AC-02: the result also carries git's exitCode and output, and keeps every field it had. */
+    @Test
+    void theResultHasGitsShape() {
+        ObjectNode r = pulls().create(PR, "tok-123", Duration.ofSeconds(10));
+        assertEquals(0, r.get("exitCode").asInt());
+        assertEquals("opened pull request #7: https://github.com/o/r/pull/7 (docs-move → main)\n", r.get("output").asText());
+        assertFalse(r.get("truncated").asBoolean());
+        assertFalse(r.get("timedOut").asBoolean());
+        assertTrue(r.get("durationMs").canConvertToLong() && r.get("durationMs").asLong() >= 0);
+        assertEquals("o/r", r.get("repository").asText());
+        assertEquals("main", r.get("base").asText());
+        assertEquals("docs-move", r.get("head").asText());
+        assertFalse(r.get("draft").asBoolean());
+        assertEquals(List.of("number", "url", "repository", "base", "head", "draft", "exitCode", "output", "truncated", "timedOut",
+                "durationMs"), iterable(r.fieldNames()));
+    }
+
+    /** Spec 135 AC-02: a draft says so at the end of the line. */
+    @Test
+    void aDraftSaysSo() {
+        answer = "{\"number\": 8, \"html_url\": \"https://github.com/o/r/pull/8\", \"draft\": true}";
+        ObjectNode r = pulls().create(new GitHubPulls.Request("o", "r", "Move the docs", null, "main", "docs-move", true), "tok-123",
+                Duration.ofSeconds(10));
+        assertTrue(r.get("draft").asBoolean());
+        assertEquals(0, r.get("exitCode").asInt());
+        assertEquals("opened pull request #8: https://github.com/o/r/pull/8 (docs-move → main) (draft)\n", r.get("output").asText());
+        assertTrue(Json.parse(body.get()).get("draft").asBoolean());
+    }
+
+    private static List<String> iterable(java.util.Iterator<String> it) {
+        List<String> l = new ArrayList<>();
+        it.forEachRemaining(l::add);
+        return l;
+    }
+
     @Test
     void refusalsSayWhy() {
         status = 422;

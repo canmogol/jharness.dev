@@ -24,7 +24,9 @@ recorded reply that has Markdown, then:
 At the first size it also checks the row of waiting questions (spec 068): a background subagent's question shows
 above the status line until `/answer` answers it; and the waiting line (spec 110): against a model server that waits
 6 seconds, an animated `sonnet is thinking` line shows above the status line, the prompt takes typing meanwhile, and
-the line is gone once the reply streams; then a thin line stays under the sent message (spec 112).
+the line is gone once the reply streams; then a thin line stays under the sent message (spec 112). In a git repository
+the status line ends with the workspace and its branch, `ws-branch (master)`, and follows the agent's `git switch` and
+one made outside JHarness (spec 137).
 
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two plugins' rows sit between the prompt and
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
@@ -561,6 +563,70 @@ def check_plugins(args, w, h, tmp):
     return fails
 
 
+def git(ws, *args):
+    """Test setup only: git in the test repository, with a fixed identity."""
+    subprocess.run(["git", "-C", ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                   check=True, capture_output=True)
+
+
+def last_row_ends(text, h, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        if rows(capture(False), h)[h - 1].rstrip().endswith(text):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def check_branch(args, w, h, tmp):
+    """Spec 137: the status line shows the branch, after the agent's git switch and after one made outside JHarness."""
+    fails = []
+    if not shutil.which("git"):
+        return ["git isn't installed"]
+    home = os.path.join(tmp, "home-branch")
+    ws = os.path.join(tmp, "ws-branch")
+    os.makedirs(home)
+    os.makedirs(ws)
+    git(ws, "init", "-q", "-b", "master")
+    git(ws, "commit", "-q", "--allow-empty", "-m", "init")
+    replay = os.path.join(tmp, "branch.jsonl")
+    with open(replay, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": "```js\napi.git({op: 'switch', branch: 'agent-branch', create: true})\n```"}) + "\n")
+        f.write(json.dumps({"reply": "Switched."}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        if not last_row_ends("ws-branch (master)", h):
+            save(args.out, "branch-start", w, h)
+            return ["the status line doesn't end with ws-branch (master): %r" % rows(capture(False), h)[h - 1]]
+        tmux("send-keys", "-t", "=t:", "switch", "Enter")
+        if not wait_for("Allow git"):
+            save(args.out, "branch-noask", w, h)
+            return ["the agent's git switch didn't ask"]
+        tmux("send-keys", "-t", "=t:", "y", "Enter")
+        if not wait_for("Switched."):
+            save(args.out, "branch-noreply", w, h)
+            return ["no reply after the switch"]
+        if not last_row_ends("ws-branch (agent-branch)", h, 5):
+            save(args.out, "branch-agent", w, h)
+            fails.append("the agent's switch didn't show: %r" % rows(capture(False), h)[h - 1])
+        git(ws, "switch", "-q", "-c", "outside")
+        if not last_row_ends("ws-branch (outside)", h, 6):
+            save(args.out, "branch-outside", w, h)
+            fails.append("a switch outside JHarness didn't show: %r" % rows(capture(False), h)[h - 1])
+        save(args.out, "branch", w, h)
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
@@ -618,6 +684,12 @@ def main():
                 fails = [str(e)]
             failed = failed or bool(fails)
             print("plugins %dx%d %s%s" % (pw, ph, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        try:
+            fails = check_branch(args, w, h, tmp)
+        except (RuntimeError, subprocess.CalledProcessError) as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("branch %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

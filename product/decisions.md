@@ -180,7 +180,9 @@ Last updated: 2026-12-10
 | D-167 | Plugins: `~/.jharness/plugins/NAME/` or a trusted project's, `plugin.json` and `plugin.js`; they follow named events, keep a display (TUI rows, a resizable right pane in the browser), emit `plugin.NAME.*` events and offer actions; the full `api` through the gate in the session's mode except `spawnAgent`, `messageAgent` and `stopAgent`; nothing in plan mode; questions yes or no; nothing reaches an agent without the user's pick and send | Accepted |
 | D-168 | The browser view follows the conversation while the reader is at the bottom: one ResizeObserver pins the newest content after every height change, instantly and at most once a frame; scrolling up stops it, and "Jump to latest", End or the bottom resumes it, on the watch and control links alike | Accepted |
 | D-169 | `git.credentials` keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`; the most specific key that matches the remote wins, and git gets that one token, scoped to the remote's URL; a remote URL with userinfo is refused; a missing or refused token gets a hint naming the key, the secret file, the permissions and the restart, and `api.help("jharness")` explains setup. Extends D-055 | Accepted |
+| D-170 | `api.git({op: "pr"})` also returns git's result fields: `exitCode` 0, an `output` line (`opened pull request #N: URL (HEAD → BASE)`, ` (draft)` for a draft), `truncated`, `timedOut` and `durationMs`, beside its own; a pull request that wasn't opened still throws | Accepted |
 | D-171 | `api.git({op: "switch", branch, update: true})` fast-forwards the local branch to its upstream as last fetched (no fetch inside), then switches; `.jharness/` is checked against that end state before any ref moves; fast-forward only, never forced. A plain switch git would make from a remote branch is checked against it. Follows D-148 | Accepted |
+| D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
 
 ---
 
@@ -2644,6 +2646,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Token.** The token mapped to `github.com` in `git.credentials` is also sent, as a bearer token, to `api.github.com`, and only there, only for `pr`. It never enters the isolate, results, events or logs.
 
+**Note (D-170, spec 135).** The `pr` result is git's result shape (`exitCode` 0, `output`, `truncated`, `timedOut`, `durationMs`) plus `number`, `url`, `repository`, `base`, `head` and `draft`.
+
 **Why.** The user asked the agent to "switch to an initial branch, commit, and push" and to "create a PR"; it could commit and push but had no way to branch or open a pull request. A built-in op needs nothing installed and reuses the token, approvals and proxy the user already has.
 
 **Rejected.** A `gh` tool definition (gh's stored login would have to be readable in the sandbox). The GitHub MCP server (more setup, another process with its own token). A separate `api.github` (one more facade function for one operation; the token and remote checks are git's). Merging, closing or commenting (not asked; more power than needed).
@@ -3041,6 +3045,22 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 **Rejected.** Prefix matching for repository keys (a key for `acme/x` would cover `acme/x/anything`, which isn't that repository). Case-insensitive repository names (a host that treats them as distinct would get the wrong token; failing closed costs only a second key). Sending every matching header and letting git pick (git sends every matching `extraHeader`, so a run could carry two tokens). Reading settings again during a session (D-043's layering and trust are settled at start). Allowing `user:token@` remotes (JHarness can't redact or scope a token it doesn't know).
 
 **Source.** User report and choice ("both parts": clear errors and per-owner and per-repository tokens), 2026-12-10. Specifying 134-git-token-setup. Extends D-055, D-148.
+
+## D-170 — The pull request result has git's shape
+
+**Decision.** Spec 135. A successful `api.git({op: "pr"})` returns what every other git op returns, plus its own fields:
+
+- **Git's fields.** `exitCode` 0, `output`, `truncated` false, `timedOut` false, `durationMs`; so the result is a `GitResultJson`.
+- **The line.** `output` is `opened pull request #N: URL (HEAD → BASE)`, with ` (draft)` for a draft, ending in a newline as git's output does.
+- **Kept.** `number`, `url`, `repository`, `base`, `head`, `draft` and the `github.pr_created` event, unchanged.
+- **Failures unchanged.** A pull request that wasn't opened (GitHub refused it, the proxy refused `api.github.com`, no token, offline, denied) throws, as other git ops do for failures the host finds. Other ops return a non-zero `exitCode` only when git ran and failed; `pr` runs no process, so it never does.
+
+**Why.** The user's report, 2026-12-10: the agent pushed and read `p.exitCode` and `p.output`, then read the pull request result the same way, printed "exit undefined" for a pull request that had been opened, and nearly opened a second one. Two result shapes behind one `api.git` call is a trap, even when the help states both.
+
+**Rejected.** Only `exitCode` and `output` (the declared `GitResultJson` would still be wrong for `pr`). Returning a non-zero `exitCode` for GitHub's refusals (a thrown error can't be read as success; other ops throw for failures the host finds). Replacing the pull request fields with the line (agent code reads `number` and `url`).
+
+**Source.** User report, 2026-12-10. Specifying 135-pr-result-shape. Amends D-148's result.
+
 ## D-171 — Switch with update
 
 **Decision.** Spec 136. `api.git({op: "switch", branch, update: true})` fast-forwards the existing local branch to its upstream, then switches.
@@ -3072,6 +3092,29 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 **Rejected.** Fetching inside `switch` (network before the question, or a question that can't say where the branch goes; the proxy, token and offline paths for a local op). Switching, then pulling (the stale stop is what the rule refuses). Moving a diverged branch, or `git branch -f` (loses commits). Erroring on a missing local branch (git's own switch already starts it at the upstream). Letting `/undo` move the branch back (undo covers files; git history stays the user's, as for `commit`).
 
 **Source.** User report, 2026-12-10. Specifying 136-switch-update. Follows D-148; D-055 for git's hardening.
+
+## D-172 — The git branch in the status line
+
+**Decision.** Spec 137. In a git working tree the status line's `workspace` item reads `NAME (BRANCH)`, such as `menu.stream (master)`. On by default.
+
+| Case | Shows |
+| --- | --- |
+| A branch | `menu.stream (master)` |
+| A detached HEAD | The commit's first 7 hex digits: `menu.stream (3714d5d)` |
+| Not a git working tree | `menu.stream`, as before |
+| A name over 32 characters | Its first 31 and `…`; the terminal still cuts the whole line at its width |
+
+- **No separate item.** The branch belongs to the workspace item; `ui.statusLine` without `workspace` shows neither. A script that wants only one of them has `s.workspace`, `s.branch` and `s.detached`.
+- **Read by the host, no process.** `GitHead` finds the nearest `.git` at or above the workspace: a folder, or a file whose `gitdir:` line names the folder holding `HEAD` (worktrees, submodules). It reads only regular files, never through a link, at most 4 KB each; a link, a FIFO or anything else means no branch. The agent's deny list for `.git` doesn't change: nothing of this reaches the agent.
+- **Escaped.** A branch name is a cloned repository's text. The whole line is escaped with `TerminalSafe` as before, so ESC, CSI, OSC, C1 and bidi characters show as `\e`, `\x9b`, `\u202e`; the script's result is escaped the same way; the browser replaces them with `?` and sets the text with `textContent`.
+- **Refresh.** `Session.watchBranch` (the TUI starts it) reads HEAD again on its own thread right after each `api.call` for `git` (switch, pull, clone, commit, restore and the rest), and every 2 seconds for a `git switch` run outside JHarness. Nothing is published, and nothing redrawn, unless HEAD changed. Not in `-p`.
+- **Events.** `session.started` carries `branch` (or null) and `detached`. `git.branch` (`branch`, `detached`, `before`) is a host event, published only on a change. The status line, the watch link and the control link follow it; the control state also has `branch`.
+
+**Why.** The user wanted to see the branch without running `git status`, and chose on by default. Reading `HEAD` costs two small file reads and starts no process, so a timer can check often, and a slow or locked repository can't stall the line.
+
+**Rejected.** Running `git rev-parse` or `git status` (a process every 2 seconds, and Article IV allows git only for the agent's typed operations). A separate `branch` item (one more name for a value that only makes sense next to the workspace; the script covers other layouts). A file watcher on `.git` (platform-specific and heavier than a 2 s read). Following a `.git` link (a cloned tree could point it anywhere).
+
+**Source.** User, 2026-12-10: the status line should read `menu.stream (master)`; asked "on by default or opt-in", the user chose on by default. Specifying 137-status-branch. Extends D-080 and spec 115's header.
 
 ## Questions and answers
 
@@ -3259,7 +3302,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q178 | How should users add tools that watch the session, show what they find and suggest next steps? | Plugins: a manifest and JS per folder, run on named events in their own isolates; TUI rows and a browser pane from structured data; `plugin.NAME.*` events; the full `api` through the gate except agent control; messages to agents only through the user's pick and send | Hooks only block and the status line shows one line; nothing could keep a display, offer actions or emit its own events | D-167 |
 | Q179 | Why doesn't the browser view follow a streamed reply the way the TUI does? | It scrolled only when a node was appended, before layout; a streamed reply grows its existing block. Now one ResizeObserver keeps the newest content in view while the reader is at the bottom; scrolling up stops it and "Jump to latest" resumes it | The page jumped to the reply once it ended, or stayed on the previous messages | D-168 |
 | Q180 | How does a user find out how to set up a git token, and can a token be limited to one owner or repository? | A missing or refused token's result and TUI notice name the exact key, the secrets file (0600), the token's permissions and the restart, and `api.help("jharness")` explains it; keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`, the most specific match wins, one token per run scoped to the remote's URL | A push failed with "could not read Username" and the agent found nothing in its help; one host-wide token went to every repository | D-169 |
+| Q181 | Should `api.git({op: "pr"})` return `exitCode` and `output` like the other git ops? | Yes: git's five fields, with `output` naming the number, URL and branches, beside the pull request's own fields; failures still throw | The agent read `exitCode` from a `pr` result, printed "exit undefined" for an opened pull request and nearly opened a second | D-170 |
 | Q182 | Can the agent switch to a branch that is behind its upstream when the old commit lacks `.jharness/` but the upstream has the current one? | Yes: `switch` with `update: true` fast-forwards the branch to its upstream as last fetched, then switches; `.jharness/` is checked against the upstream's commit before any ref moves; fast-forward only, never forced; no fetch inside | After "I merged the PR", the switch to a stale master was refused and the user had to run `git switch master && git pull --ff-only` | D-171 |
+| Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
 
 ---
 

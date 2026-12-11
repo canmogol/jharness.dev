@@ -28,6 +28,7 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 
 | Check | Fails on |
 | --- | --- |
+| Branch (spec 137) | The header doesn't end the workspace with `(viewcheck)` on the watch link, or with the live repository's branch on the control link; after an outside `git symbolic-ref` to `view-BROWSER` the header doesn't show it within 8 seconds |
 | Agent cards (spec 131) | Not two cards; the waiting `sub-2` not first; a pill without its icon (`? waiting`, `✓ done`) or both pills one color; a second row other than `0 steps · 0s` on the finished card (a replayed reply without code is no step); the long task not clamped to two lines with **more**, or **more** not showing it whole; no reply preview (`Found three notes in note.txt`) on the finished card or a current step on it; no `Asks: write c.txt …` on the waiting card; buttons other than Show and Stop (waiting) or Show (finished); the waiting card's clock not moving; a console error or CSP violation (Playwright browsers only) |
 
 Then (spec 128) it starts a live session with the example plugin (`examples/.jharness/plugins/changes`), whose agent changes `a.txt` in `auto` mode, and checks the control link's plugins pane:
@@ -76,6 +77,8 @@ node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chr
 3. checks that the status line is the last row and appears once;
 4. resizes the window larger, then smaller, and checks the status line again;
 5. sends Ctrl-D and checks that JHarness exited 0.
+
+At the first size it also checks the branch (spec 137): in a git repository on `master` the status line ends with `ws-branch (master)`, then `(agent-branch)` after the agent's `git switch` and `(outside)` within 6 seconds after a `git switch` run outside JHarness.
 
 At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply. It also checks that a thin line stays under the sent message once the reply comes (spec 112), and that only the prompt's own line shows under it while the model thinks.
 
@@ -132,6 +135,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 128) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the plugins pane included: the example plugin's section, pill, row and `git` call; Review changes fills the message box and sends nothing; the header button, the left edge's drag, keys and reload; Turn off. Looked at in Dracula and Solarized Light | 80x24, 120x40 and 50x16 pass; plugin rows at 80x24, 120x40 and 50x16 between the prompt and the status line, none at 50x9; `/plugins alpha ask` fills the input without sending |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 128, after the security review) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass again, the plugins pane included; the page now ends its state polls before it unloads | 80x24, 120x40 and 50x16 pass; plugin rows pass at all four sizes (the script now waits for every plugin's row) |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 133) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the follow check included: 120-line replies streamed a line every 25 ms stay at the bottom with the newest line in view on the control link (1100 px) and the watch link (800 px, menu over the page); a wheel up and PageUp hold the page while the reply grows, Jump to latest (Tab, Enter) and End follow again; the button looked at in Dracula and Solarized Light. Before the fix to late scroll events, WebKit, third in the run on a long page, lost a PageUp once, and samples a frame whose scroll comes a frame late now and then (newest line in view, the last pixels of padding not), which the check allows once per pass | 80x24, 120x40 and 50x16 pass |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 137) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the branch included: `/ws (viewcheck)` on the watch link, the live repository's branch on the control link, and an outside `git symbolic-ref` shown within 8 seconds | 80x24, 120x40 and 50x16 pass; the branch check passes: `ws-branch (master)`, then `(agent-branch)` after the agent's `git switch` and `(outside)` after one in the shell |
 
 Notes:
 

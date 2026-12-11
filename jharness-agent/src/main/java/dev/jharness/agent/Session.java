@@ -212,6 +212,9 @@ public final class Session implements AutoCloseable {
         if (agent != null) {
             started.put("agentSource", agent.source());
         }
+        // Spec 137: the branch, for the status line and the browser view; git.branch says when it changes.
+        GitHead.Head head = GitHead.read(ws.root());
+        started.put("branch", head == null ? null : head.name()).put("detached", head != null && head.detached());
         bus.publish(turns.get(), "session.started", started);
         // Spec 066: how much context the server loaded the model with, when the provider can ask.
         String contextNotice = provider.discoverContext();
@@ -378,6 +381,7 @@ public final class Session implements AutoCloseable {
                     .put("savedModel", st.model()));
         }
         Session s = new Session(bus, log, isolate, loop, ws, turns, settings);
+        s.head = head;
         s.toolUpdates = toolUpdates;
         s.buildOps = builds;
         s.contextNotice = contextNotice;
@@ -1290,6 +1294,70 @@ public final class Session implements AutoCloseable {
         return workspace;
     }
 
+    /** Spec 137: HEAD as last read; null outside a git working tree. */
+    private volatile GitHead.Head head;
+    private volatile java.util.concurrent.ScheduledExecutorService branchTimer;
+    /** Spec 137: its own lock, not the session's, since a check publishes and subscribers may take other locks. */
+    private final Object branchLock = new Object();
+
+    /** Spec 137: the workspace's branch or detached commit as last read, or null outside git. */
+    public GitHead.Head gitHead() {
+        return head;
+    }
+
+    /**
+     * Spec 137: reads HEAD again and publishes {@code git.branch} when it changed; true then. Reads two small files at
+     * most and starts no process, so a timer can call it often.
+     */
+    public boolean checkBranch() {
+        synchronized (branchLock) {
+            GitHead.Head now = GitHead.read(workspace.root());
+            GitHead.Head before = head;
+            if (java.util.Objects.equals(now, before)) {
+                return false;
+            }
+            head = now;
+            bus.publish(turns.get(), "git.branch", Json.object().put("branch", now == null ? null : now.name())
+                    .put("detached", now != null && now.detached()).put("before", before == null ? null : before.name()));
+            return true;
+        }
+    }
+
+    /**
+     * Spec 137: keeps the branch current while a person watches: every {@code every}, for a {@code git switch} run outside
+     * JHarness, and right after each of the agents' {@code api.git} calls. Off in {@code -p}; stops when the session closes.
+     */
+    public void watchBranch(java.time.Duration every) {
+        java.util.concurrent.ScheduledExecutorService timer;
+        synchronized (branchLock) {
+            if (branchTimer != null) {
+                return;
+            }
+            timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().name("jharness-branch").daemon(true).factory());
+            branchTimer = timer;
+        }
+        Runnable check = () -> {
+            try {
+                checkBranch();
+            } catch (RuntimeException e) {
+                // The next check tries again.
+            }
+        };
+        var _ = timer.scheduleWithFixedDelay(check, every.toMillis(), every.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        // Checked on the timer's thread, not the publisher's: an event published from a subscriber would reach the
+        // later subscribers before the one that caused it.
+        bus.subscribe(e -> {
+            if (e.type().equals("api.call") && e.body().path("api").asText().equals("git") && !timer.isShutdown()) {
+                try {
+                    timer.execute(check);
+                } catch (java.util.concurrent.RejectedExecutionException x) {
+                    // Closing.
+                }
+            }
+        });
+    }
+
     public Path logPath() {
         return log.path();
     }
@@ -1341,6 +1409,11 @@ public final class Session implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        // Not under branchLock: a check holding it may be publishing; shutdownNow only interrupts it.
+        var timer = branchTimer;
+        if (timer != null) {
+            timer.shutdownNow();
+        }
         if (plugins != null) {
             plugins.close();
         }

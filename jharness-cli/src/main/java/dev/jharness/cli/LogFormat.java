@@ -23,7 +23,8 @@ final class LogFormat {
 
     /** The main fields of each type, in order; other types show their whole body. */
     private static final Map<String, List<String>> FIELDS = Map.ofEntries(
-            Map.entry("session.started", List.of("workspace", "provider", "model", "trusted", "offline")),
+            Map.entry("session.started", List.of("workspace", "branch", "provider", "model", "trusted", "offline")),
+            Map.entry("git.branch", List.of("branch", "detached", "before")),
             Map.entry("session.crashed", List.of("exception", "report")),
             Map.entry("session.resumed", List.of("from", "fork", "turns", "messages")),
             Map.entry("session.state_failed", List.of("error")),

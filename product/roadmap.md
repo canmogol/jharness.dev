@@ -207,4 +207,6 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Plugins: folders with a manifest and JS that follow the session's events, show rows in the TUI and a resizable pane in the browser view, offer actions the user picks, and call the `api` through the gate (D-167, spec 128)
 - [x] Browser view: follows the conversation as it streams while the reader is at the bottom; scrolling up stops it, Jump to latest resumes it (D-168, spec 133)
 - [x] Git token setup: a missing or refused token says which key to add, where the secret goes, the permissions and the restart; `api.help("jharness")` explains it; tokens per owner or repository, the most specific key wins (D-169, spec 134)
+- [x] git: `api.git({op: "pr"})` returns `exitCode` and `output` like every other git op (D-170, spec 135)
 - [x] git: `switch` with `update: true` fast-forwards the branch to its upstream, then switches; `.jharness/` is checked against the end state (D-171, spec 136)
+- [x] Status line and browser header: the git branch next to the workspace, `menu.stream (master)`, read from `.git/HEAD` without a process (D-172, spec 137)
