@@ -30,6 +30,9 @@
 // the jump button in Dracula and Solarized Light.
 // Spec 137: the header shows the workspace with its git branch, on the watch link from the log and on the control link
 // after a switch made outside JHarness.
+// Spec 139: a replayed session whose reply calls api.todos with done, in-progress and pending items (one long), in an 1100 px window with the menu open: the stream
+// shows a "todos (N/M done)" header and one row per item with its mark, the long item wraps under its text (not under the
+// mark), done rows are dimmed; screenshots of the list in Dracula and Solarized Light.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -82,6 +85,16 @@ function streamedReply(tag, lines) {
   out.push("End of streamed reply " + tag + ".");
   return out.join("\n");
 }
+// Spec 139: a todo list with every status; the long item wraps in the check's narrow window.
+const TODO_ITEMS = [
+  { text: "Read context: the roadmap, the decisions and the constitution", status: "done" },
+  { text: "Create branch for spec 001", status: "in_progress" },
+  { text: "Write specs/001-first-feature/spec.md with the user stories, the acceptance criteria and the out-of-scope list, "
+    + "then check every criterion against the roadmap item it comes from", status: "pending" },
+  { text: "Review, commit and push", status: "pending" },
+];
+const TODO_ITEMS_TEXT = TODO_ITEMS.map(i => i.text).join("|");
+const TODO_REPLIES = ["```js\napi.todos(" + JSON.stringify(TODO_ITEMS) + ");\n\"listed\"\n```", "Listed the steps."];
 const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "turn.completed"];
 
 function usage(msg) {
@@ -287,6 +300,102 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const judged = [...fails];
     await page.screenshot({ path: shot, fullPage: true, caret: "initial" });
     return { version: browser.version(), fails: judged };
+  } finally {
+    await browser.close();
+  }
+}
+
+// Spec 139: a replayed session whose reply sets a todo list.
+function recordTodos(bin, tmp) {
+  const home = path.join(tmp, "home-todos");
+  const ws = path.join(tmp, "ws-todos");
+  fs.mkdirSync(home);
+  fs.mkdirSync(ws);
+  const replay = path.join(tmp, "replay-todos.jsonl");
+  fs.writeFileSync(replay, TODO_REPLIES.map(reply => JSON.stringify({ reply })).join("\n") + "\n");
+  const p = spawnSync(bin, ["--home", home, "--cwd", ws, "--replay", replay, "-p", "Plan the steps."],
+    { encoding: "utf8", env: { ...process.env, NO_COLOR: "1" }, timeout: 60_000 });
+  if (p.status !== 0) throw new Error("the todo replay session failed (exit " + p.status + ")\n" + p.stdout + p.stderr);
+  return { home, ws };
+}
+
+// Runs in the page: the stream's todo list (spec 139).
+function todoFacts() {
+  const box = document.querySelector(".step.todos");
+  if (!box) return null;
+  const rows = [...box.querySelectorAll(".todo-rows > li")];
+  const lines = node => {
+    const r = document.createRange();
+    r.selectNodeContents(node);
+    return [...r.getClientRects()].filter(c => c.width > 0);
+  };
+  const long = rows.find(li => lines(li.querySelector(".todo-text")).length > 1);
+  const color = e => getComputedStyle(e).color;
+  return {
+    header: box.querySelector(".todo-head").textContent,
+    marks: rows.map(li => li.querySelector(".todo-mark").textContent),
+    classes: rows.map(li => li.className),
+    texts: rows.map(li => li.querySelector(".todo-text").textContent),
+    // The long item's wrapped lines start where its first line's text starts, right of the mark.
+    wrapped: long ? lines(long.querySelector(".todo-text")).map(c => Math.round(c.left)) : [],
+    markRight: long ? Math.round(long.querySelector(".todo-mark").getBoundingClientRect().right) : 0,
+    textLefts: rows.map(li => Math.round(lines(li.querySelector(".todo-text"))[0].left)),
+    colors: rows.map(color),
+    headColor: color(box.querySelector(".todo-head")),
+    // The terminal's roles: done dims (the dim role), in progress takes the accent, pending the text color.
+    dim: color(document.querySelector("#meta")),
+    shown: !box.classList.contains("hidden") && box.getBoundingClientRect().height > 0,
+    csp: window.__cspViolations || [],
+  };
+}
+
+function judgeTodos(f) {
+  if (!f) return ["no todo list in the stream"];
+  const fails = [];
+  if (f.header !== "▸ todos (1/4 done)") fails.push("header " + JSON.stringify(f.header));
+  if (f.marks.join("") !== "✓▸☐☐") fails.push("marks " + f.marks.join(""));
+  if (f.classes.join(",") !== "todo done,todo doing,todo pending,todo pending") fails.push("classes " + f.classes.join(","));
+  if (f.texts.join("|") !== TODO_ITEMS_TEXT) fails.push("texts " + JSON.stringify(f.texts));
+  if (f.wrapped.length < 2) fails.push("the long item didn't wrap");
+  else if (new Set(f.wrapped).size !== 1 || f.wrapped[0] < f.markRight) {
+    fails.push("no hanging indent: line lefts " + f.wrapped.join(",") + ", mark ends at " + f.markRight);
+  }
+  if (new Set(f.textLefts).size !== 1) fails.push("the items' text doesn't line up: " + f.textLefts.join(","));
+  if (f.colors[0] !== f.dim) fails.push("the done row isn't dimmed: " + f.colors[0] + " vs " + f.dim);
+  if (f.colors[1] === f.dim || f.colors[2] === f.dim || f.colors[1] === f.colors[2]) fails.push("row colors " + f.colors.join(" | "));
+  if (!f.shown) fails.push("the todo list is hidden");
+  for (const v of f.csp) fails.push("CSP violation: " + v);
+  return fails;
+}
+
+async function checkTodos(pw, name, url, out, timeout) {
+  const fails = [];
+  const shots = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => {
+      if (m.type() === "error") fails.push("console error: " + m.text());
+    });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForSelector(".step.todos .todo-rows li", { timeout: timeout * 1000 });
+    await page.waitForTimeout(500);
+    for (const theme of ["dracula", "solarized-light"]) {
+      await page.selectOption("#theme", theme);
+      const f = await page.evaluate(todoFacts);
+      fails.push(...judgeTodos(f).map(x => theme + ": " + x));
+    }
+    // Element screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
+    const judged = [...new Set(fails)];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await page.selectOption("#theme", theme);
+      const shot = path.join(out, "todos-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator(".step.todos").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
   }
@@ -914,8 +1023,33 @@ async function main() {
       console.log("viewer " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshot=" + shot
         + (r.note ? "  (" + r.note + ")" : "") + (ok ? "" : "\n  " + r.fails.join("\n  ")));
     }
-    // Spec 131: the agent cards, on a live session's control link.
+    // Spec 139: the stream's todo list, from a replayed session of its own.
     const cardBrowsers = args.browsers.filter(b => PLAYWRIGHT_BROWSERS.includes(b));
+    if (cardBrowsers.length) {
+      let todoView = null;
+      try {
+        todoView = startView(args.bin, recordTodos(args.bin, tmp), args.timeout);
+        const todoUrl = await todoView.url;
+        for (const name of cardBrowsers) {
+          let r;
+          try {
+            r = await checkTodos(pw, name, todoUrl, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("todos " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } catch (e) {
+        console.log("todos fail  " + String(e.message));
+        failed = true;
+      } finally {
+        if (todoView) todoView.child.kill();
+      }
+    }
+    // Spec 131: the agent cards, on a live session's control link.
     if (cardBrowsers.length) {
       const live = startLive(args.bin, tmp, args.timeout, "agents", AGENT_REPLIES.map(reply => ({ reply })), "go", "Started them.");
       try {
@@ -1009,7 +1143,8 @@ async function main() {
     failed = true;
   } finally {
     if (view) view.child.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // A killed `jharness view` or session may still be writing its last file; retry rather than fail a passed run.
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
   process.exit(failed ? 1 : 0);
 }
