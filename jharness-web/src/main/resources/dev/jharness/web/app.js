@@ -102,6 +102,18 @@ function jharnessTextStyle(font, size, spacing) {
     vars: { "--font": fonts[f], "--size": sizes[z], "--lh": spacings[l][0], "--lh-code": spacings[l][1] } };
 }
 
+// Spec 146: what the Settings panel's reset buttons clear. "prefs" is the panel's own settings (theme, font, size, line
+// spacing): the localStorage keys to remove and the value each select goes back to (the theme's "" is "terminal's"; the
+// rest are jharnessTextStyle's defaults). "widths" is the menu's and the plugins pane's widths (spec 130). Nothing else is
+// touched: the menu's filters, its open state and the plugins pane's are used while working, not set once. A new stored
+// setting in the panel adds its key and default here.
+function jharnessResetKeys(what) {
+  if (what === "widths") return { remove: ["jharness.menuWidth", "jharness.pluginsWidth"], values: {} };
+  if (what !== "prefs") return { remove: [], values: {} };
+  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing"],
+    values: { theme: "", font: "system", size: "medium", spacing: "normal" } };
+}
+
 // Spec 137: the header's place: the workspace with its branch, "/src/shop (main)", then trusted and offline. The branch is
 // cut to 32 characters, and controls and bidi marks become "?" (it is a cloned repository's text).
 function jharnessWhere(w) {
@@ -407,6 +419,7 @@ function jharnessFollowing(following, y, lastY, gap) {
   window.addEventListener("touchmove", e => { if (touchY !== null && e.touches.length && e.touches[0].clientY > touchY + 4) unfollow(); }, { passive: true });
   window.addEventListener("keydown", e => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (document.getElementById("settings").open) return; // spec 146: keys in the Settings panel don't scroll the page
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home" || (e.key === " " && e.shiftKey)) unfollow();
@@ -445,6 +458,8 @@ function jharnessFollowing(following, y, lastY, gap) {
   // browser remembers the width, and a double-click on the edge goes back to the default. The edge is the pane's "right"
   // (a pane on the left, the menu) or "left" (a pane on the right, spec 128's). The width is a custom property set
   // through the CSSOM, which the CSP allows; the stylesheet hides the edge where the pane is closed or overlays the page.
+  // Spec 146: each pane's reset by its storage key, for the Settings panel's "Reset widths".
+  const widthResets = {};
   function resizable(pane, edge, key, opts) {
     const def = opts.width, min = opts.min || 160, stepPx = 16;
     const max = () => Math.max(min, Math.floor(window.innerWidth * 0.5));
@@ -499,11 +514,13 @@ function jharnessFollowing(following, y, lastY, gap) {
     handle.addEventListener("pointerup", end);
     handle.addEventListener("pointercancel", end);
     handle.addEventListener("lostpointercapture", end);
-    handle.addEventListener("dblclick", () => {
+    function reset() {
       wanted = null;
       try { window.localStorage.removeItem(key); } catch (e) { /* private windows may refuse */ }
       apply();
-    });
+    }
+    handle.addEventListener("dblclick", reset);
+    widthResets[key] = reset;
     handle.addEventListener("keydown", e => {
       // The arrows move the edge; Home and End give the narrowest and the widest pane.
       const grow = edge === "right" ? 1 : -1;
@@ -633,6 +650,60 @@ function jharnessFollowing(following, y, lastY, gap) {
     sel.addEventListener("change", () => store("jharness." + k, applyText()[k]));
   }
   applyText();
+  // Spec 146: the Settings panel, a modal <dialog> opened from the header's gear. showModal makes the rest of the page inert
+  // and puts the panel in the top layer; Tab is kept inside it below (a browser may otherwise move on to its own toolbar).
+  // Esc (the dialog's cancel), Close and a click on the backdrop close it, and focus goes back to the gear.
+  const settings = document.getElementById("settings");
+  const settingsBtn = document.getElementById("settingsBtn");
+  const resetMsg = document.getElementById("resetMsg");
+  function openSettings() {
+    if (settings.open) return;
+    resetMsg.textContent = "";
+    settings.showModal();
+    themeSel.focus();
+  }
+  settingsBtn.addEventListener("click", openSettings);
+  document.getElementById("settingsClose").addEventListener("click", () => settings.close());
+  settings.addEventListener("close", () => settingsBtn.focus());
+  // The dialog box itself has no padding, so a click whose target is the dialog landed on the backdrop. Both ends of the
+  // click must be there: a drag that starts inside and ends outside is no backdrop click.
+  let downOnBackdrop = false;
+  settings.addEventListener("pointerdown", e => { downOnBackdrop = e.target === settings; });
+  settings.addEventListener("click", e => {
+    if (e.target === settings && downOnBackdrop) settings.close();
+    downOnBackdrop = false;
+  });
+  // Every Tab while it is open moves among the panel's controls, round from the last to the first (Shift+Tab the other
+  // way): the same in each browser, whichever controls it lets Tab reach, and never out to the page or the toolbar.
+  document.addEventListener("keydown", e => {
+    if (!settings.open || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+    const stops = Array.from(settings.querySelectorAll("button, select, input, textarea, [tabindex]"))
+      .filter(x => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+    if (!stops.length) return;
+    e.preventDefault();
+    const i = stops.indexOf(document.activeElement);
+    const n = stops.length;
+    (i < 0 ? stops[e.shiftKey ? n - 1 : 0] : stops[(i + (e.shiftKey ? n - 1 : 1)) % n]).focus();
+  });
+  function resetPrefs(what) {
+    const r = jharnessResetKeys(what);
+    for (const k of r.remove) {
+      try { window.localStorage.removeItem(k); } catch (e) { /* private windows may refuse */ }
+    }
+    return r;
+  }
+  document.getElementById("resetPrefs").addEventListener("click", () => {
+    const r = resetPrefs("prefs");
+    themeSel.value = r.values.theme;
+    for (const k of Object.keys(textSel)) textSel[k].value = r.values[k];
+    applyTheme();
+    applyText();
+    resetMsg.textContent = "Theme, font, size and line spacing are back to their defaults.";
+  });
+  document.getElementById("resetWidths").addEventListener("click", () => {
+    for (const k of resetPrefs("widths").remove) if (widthResets[k]) widthResets[k]();
+    resetMsg.textContent = "The menu and the plugins pane are back to their default widths.";
+  });
   // A user's theme counts only with every color given as #rrggbb; anything else shows the default.
   function followTheme(name, colors) {
     terminalTheme = typeof name === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(name) ? name : "default";
