@@ -24,6 +24,12 @@ Both take a native binary and write what they saw under `target/`.
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
 
+Then (spec 139) it records a second session whose reply calls `api.todos` with a done, an in-progress and two pending items (one of about 180 characters), opens it with its own `jharness view` in a 760 px window and checks, in Dracula and in Solarized Light:
+
+| Check | Fails on |
+| --- | --- |
+| Todo list (spec 139) | No `▸ todos (1/4 done)` header; not four rows with the marks `✓ ▸ ☐ ☐` and their items' text; the long item not wrapping, or its wrapped lines not starting where its first line's text starts (right of the mark); the rows' text not lined up; the done row not in the dim color, or the in-progress and pending rows the same color or dim; the list hidden; a console error or CSP violation (Playwright browsers only) |
+
 Then (spec 131) it starts a live session in tmux, on a tmux server of its own, whose main agent starts a subagent that replies at once and a background one that waits on a question; it opens `/view`'s control link and checks the menu's Agents panel:
 
 | Check | Fails on |
@@ -44,7 +50,7 @@ Then (spec 133) it starts another live session whose replay streams long replies
 | Follows (spec 133) | Fewer than 5 samples while a reply streams, or any sample (taken once the frame is drawn) not at the bottom with the reply's newest line in view, on either link; the page not moving down while it streams; the jump button showing while following |
 | Stops and resumes (spec 133) | After a wheel up (control) or PageUp (watch) while the reply grows: the page still at the bottom, or moving, or no **Jump to latest** in view; after Tab to it and Enter (control) or End (watch): not following again, or the button still showing; a console error or CSP violation |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the todo list in both (`todos-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
 
 ### Setup
 

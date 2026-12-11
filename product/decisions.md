@@ -184,6 +184,7 @@ Last updated: 2026-12-11
 | D-171 | `api.git({op: "switch", branch, update: true})` fast-forwards the local branch to its upstream as last fetched (no fetch inside), then switches; `.jharness/` is checked against that end state before any ref moves; fast-forward only, never forced. A plain switch git would make from a remote branch is checked against it. Follows D-148 | Accepted |
 | D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
 | D-173 | CI runs each target's build as parallel jobs (JVM tests, one per native image, the local reviewer and package), with a job named after the target that needs them all; SonarQube Cloud in its own job; the model helper with `-Ob` on macOS pull requests; the macOS watchdog exits once any macOS job has a runner and doesn't count time the account's macOS slots are full; `ci-macos-rerun.yml` reruns a run that got no macOS runner, twice at most. Amends D-143 and D-149 | Accepted |
+| D-174 | The browser view shows a todo list as the terminal does: a `▸ todos (N/M done)` step header (with the subagent's name), then one row per item with the terminal's mark (`✓` done, `▸` in progress, `☐` pending); long items wrap under their text; done dims, in progress takes the accent. The menu's Todos panel uses the same marks and colors | Accepted |
 
 ---
 
@@ -3148,6 +3149,16 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11 ("without reducing the fundamental checks; such as integrity, security, functionality"; the six items of spec 138). Specifying 138-faster-ci. Amends D-143 and D-149; D-117 had kept automatic reruns for later.
 
+## D-174 — Todo lists in the browser view
+
+**Decision.** Spec 139. A `todo.updated` event shows in the conversation as the terminal shows it: a step header, `▸ todos (1/4 done)`, with `[sub-N]` before it for a subagent, then one row per item with its mark: `✓` done (dim), `▸` in progress (the theme's accent), `☐` pending (the text color). A long item wraps with a hanging indent under its text. The menu's Todos panel builds its rows from the same function, with the same marks and colors, and keeps its numbers and buttons.
+
+**Why.** The page put the whole list on one wrapped step line, and the in-progress mark `▸`, the same glyph as the step prefix, read as a new step. The terminal's layout was already the one the user liked.
+
+**Rejected.** A different mark for in progress in the page only (the two views would differ). A table or checkboxes (the stream is read-only; the panel and `/todos` edit). Collapsing older lists (out of scope; each update stays where it happened, as in the terminal).
+
+**Source.** User, 2026-12-11: "The todos in the TUI are nicely shown, but in the Web UI they are not." Specifying 139-web-todo-list. Extends spec 036's todo lines and spec 048's viewer.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3338,6 +3349,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q182 | Can the agent switch to a branch that is behind its upstream when the old commit lacks `.jharness/` but the upstream has the current one? | Yes: `switch` with `update: true` fast-forwards the branch to its upstream as last fetched, then switches; `.jharness/` is checked against the upstream's commit before any ref moves; fast-forward only, never forced; no fetch inside | After "I merged the PR", the switch to a stale master was refused and the user had to run `git switch master && git pull --ff-only` | D-171 |
 | Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
 | Q184 | How can CI finish sooner without dropping any check? | Run each target's checks as parallel jobs gated by one job with the old name; SonarQube Cloud off the build's path; `-Ob` for the model helper on macOS pull requests; a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came | A pull request took 40 minutes on macOS and often needed a manual rerun | D-173 |
+| Q185 | How should the browser view show a todo list? | As the terminal does: a `todos (N/M done)` header and one row per item with the terminal's mark, wrapping under the text; done dims, in progress takes the accent; the Todos panel uses the same marks | The page showed the list on one wrapped line where the in-progress `▸` read as a new step | D-174 |
 
 ---
 
