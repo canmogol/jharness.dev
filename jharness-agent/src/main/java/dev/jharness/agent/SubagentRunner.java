@@ -828,8 +828,12 @@ final class SubagentRunner implements Subagents {
     List<String> closeIdleByUser(String reason) {
         List<String> out = new ArrayList<>();
         for (Run r : List.copyOf(runs)) {
-            if (r.open && !r.running() && !r.name.equals(attended) && close(r, "user", reason) == null) {
-                out.add(r.name);
+            try {
+                if (r.open && !r.running() && !r.name.equals(attended) && close(r, "user", reason) == null) {
+                    out.add(r.name);
+                }
+            } catch (IllegalArgumentException e) {
+                // It started a follow-up meanwhile; it stays.
             }
         }
         return out;
