@@ -1,0 +1,33 @@
+# Spec 138, D-173: when GitHub gives a pull request's ci-macos job no runner (the watchdog cancelled the run, or GitHub
+# cancelled a job it couldn't place), start the run again, twice at most. Only the newest run of the branch, and never
+# a macOS job that ran and failed. Runs master's copy of the script; nothing from the pull request is checked out.
+name: ci-macos-rerun
+
+on:
+  workflow_run:
+    workflows: [ci-macos]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    name: rerun a macOS run that got no runner
+    if: github.event.workflow_run.event == 'pull_request' && contains(fromJSON('["cancelled", "failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: scripts/macos-rerun.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Rerun if no runner came
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: scripts/macos-rerun.sh

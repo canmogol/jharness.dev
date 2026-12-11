@@ -1,5 +1,8 @@
 # Spec 116, D-149: one target's JVM tests, native binaries and checks, called by ci.yml (Linux) and ci-macos.yml (macOS),
 # so the macOS run can be cancelled on its own when no runner is free.
+# Spec 138, D-173: the checks run as parallel jobs: the JVM tests, one job per native image, and a package job that
+# needs the jharness and model helper binaries. The job named after the target needs them all and fails when any did,
+# so the check name "build (TARGET) / TARGET" means what it meant. SonarQube Cloud has its own job, report only.
 name: build
 
 on:
@@ -22,139 +25,19 @@ env:
   MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
 
 jobs:
-  run:
-    name: ${{ inputs.target }}
+  tests:
+    name: JVM tests
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - uses: ./.github/actions/host-setup
         with:
-          # Spec 106: SonarQube Cloud needs the history for blame and new code; only linux-amd64 analyzes.
-          fetch-depth: ${{ inputs.target == 'linux-amd64' && 0 || 1 }}
-
-      - uses: graalvm/setup-graalvm@v1.6.11
-        with:
-          java-version: "25"
-          distribution: graalvm
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
-      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
-      - name: Maven cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Read the build
-        run: scripts/maven-resolve.sh
-
-      # rg backs api.grep and api.listFiles (D-027); the Java fallback is tested without it.
-      - name: Install ripgrep
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then brew install ripgrep; else sudo apt-get update -q && sudo apt-get install -y -q ripgrep; fi
-          rg --version | head -1
-
-      # Every child process runs in an OS sandbox (D-048): Seatbelt ships with macOS; Linux needs
-      # bubblewrap and unprivileged user namespaces, which Ubuntu 24.04 restricts through AppArmor.
-      - name: Install bubblewrap
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install -y -q bubblewrap
-          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
-            echo "bwrap refused; allowing unprivileged user namespaces"
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true
-          fi
-
-      # More build tools (spec 118): the JVM tests run the real pnpm, Yarn, uv and pytest; the image has pip and Cargo.
-      # Installed before the next step takes the write bit off the npm folders.
-      - name: Install pnpm, Yarn, uv and pytest
-        if: runner.os == 'Linux'
-        run: |
-          npm install -g --ignore-scripts pnpm@10.34.9 yarn@1.22.22
-          # pnpm 12 too, for a second run of the pnpm cases: its native binary, unpacked (no install script), with node beside it.
-          arch=$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)
-          mkdir -p "$HOME/pnpm12/bin" "$RUNNER_TEMP/pnpm12"
-          (cd "$RUNNER_TEMP/pnpm12" && npm pack "@pnpm/exe.linux-$arch@12.26.0" --silent && tar -xzf ./*.tgz)
-          install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/pnpm12/bin/pnpm"
-          ln -s "$(readlink -f "$(command -v node)")" "$HOME/pnpm12/bin/node"
-          "$HOME/pnpm12/bin/pnpm" --version
-          # Into the home, as a user's own pipx puts them: the image points pipx at /opt, whose folders JHarness may
-          # refuse as writable by others (spec 015), which skipped the uv and pytest cases.
-          export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
-          pipx install uv==0.13.13
-          pipx install pytest==9.2.0
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          pnpm --version; yarn --version; uv --version; pytest --version
-          pip3 --version || true
-          cargo --version || true
-
-      # The same tools on macOS (spec 118): Homebrew's node and Yarn share /opt/homebrew/bin, so Yarn finds node beside it;
-      # pnpm 12.26.0 is pinned; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
-      - name: Install pnpm, Yarn, uv, pytest and Rust (macOS)
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
-        run: |
-          brew install node yarn
-          # pnpm pinned like Linux's, not Homebrew's moving one: the native binary, unpacked (no install script), with node beside it.
-          mkdir -p "$HOME/.local/pnpm/bin" "$RUNNER_TEMP/pnpm12"
-          (cd "$RUNNER_TEMP/pnpm12" && npm pack @pnpm/exe.darwin-arm64@12.26.0 --silent && tar -xzf ./*.tgz)
-          install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/.local/pnpm/bin/pnpm"
-          ln -s "$(readlink -f "$(command -v node)")" "$HOME/.local/pnpm/bin/node"
-          echo "$HOME/.local/pnpm/bin" >> "$GITHUB_PATH"
-          export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
-          command -v pipx || brew install pipx
-          pipx install uv==0.13.13
-          pipx install pytest==9.2.0
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          # The runner image ships rustup; no install script is downloaded and run.
-          if ! command -v rustup; then
-            echo "::error::rustup is missing from the macOS runner image"
-            exit 1
-          fi
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/pnpm/bin:$HOME/.cargo/bin:$PATH"
-          for t in node pnpm yarn uv pytest pip3 cargo; do
-            p=$(command -v "$t") && ls -ld "$(dirname "$p")" "$(readlink -f "$p")" && "$t" --version
-          done
-
-      # The hosted Linux image leaves /usr/local (node, npm) writable by everyone. JHarness refuses to
-      # run a tool anyone may swap (spec 015, AC-05), which skipped the npm cases, so make it owner-only.
-      - name: Make npm owner-writable
-        if: runner.os == 'Linux'
-        run: |
-          sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
-          ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
-          # Spec 118: the image's Maven and Gradle are writable by everyone too, which skipped their sandbox cases.
-          for t in mvn gradle; do
-            d=$(dirname "$(dirname "$(readlink -f "$(command -v "$t")")")")
-            sudo chmod -R o-w "$d"
-            ls -ld "$d/bin" "$d/bin/$t"
-          done
-
-      # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version: "1.27.4"
-          cache: false
-
-      # The runner images ship their tool cache writable by everyone, and JHarness refuses executables others can
-      # write to (spec 015), so it would see no go. Take that write bit away, as a user's own install has it.
-      - name: Tool cache not writable by others
-        run: |
-          ls -ld "$(dirname "$(command -v go)")"
-          chmod -R o-w "$RUNNER_TOOL_CACHE"
-          ls -ld "$(dirname "$(command -v go)")"
+          build-tools: "true"
 
       # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
       - name: JVM tests
@@ -199,10 +82,42 @@ jobs:
           path: "*/target/site/jacoco/"
           retention-days: 14
 
-      # Spec 106, D-139: SonarQube Cloud on the classes and coverage above, as a report only: it never fails the job.
-      # Fork and Dependabot runs get no token; they skip with a note.
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: part-${{ inputs.target }}-tests
+          path: "**/target/surefire-reports/*.txt"
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # Spec 106, D-139: SonarQube Cloud on the classes and the coverage the tests job measured, as a report only: it never
+  # fails the run, and nothing waits for it (spec 138). Fork and Dependabot runs get no token; they skip with a note.
+  sonar:
+    name: SonarQube Cloud (report only)
+    if: inputs.target == 'linux-amd64'
+    needs: tests
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Spec 106: SonarQube Cloud needs the history for blame and new code.
+          fetch-depth: 0
+
+      - uses: ./.github/actions/host-setup
+        with:
+          tools: "false"
+          go: "false"
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: coverage
+
       - name: SonarQube Cloud (report only)
-        if: inputs.target == 'linux-amd64'
         continue-on-error: true
         timeout-minutes: 15
         env:
@@ -212,26 +127,76 @@ jobs:
             echo "SonarQube Cloud skipped: no token in this run (fork or Dependabot)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          ls */target/site/jacoco/jacoco.xml
+          mvn -B -ntp install -DskipTests
           mvn -B -ntp sonar:sonar -Dsonar.qualitygate.wait=false
           echo "SonarQube Cloud report: https://sonarcloud.io/project/overview?id=canmogol_jharness.dev" >> "$GITHUB_STEP_SUMMARY"
 
-      # Spec 108, D-143: pull requests build these two images in quick build mode (-Ob): the same checks, a faster build.
-      # master (where release candidates come from) and releases stay fully optimized; the model helper always does,
-      # since its reviewer cases have time limits.
+  smoke:
+    name: native smoke
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ./.github/actions/host-setup
+
+      # Spec 138: what else holds the runner's memory before a native build (macOS runners have 7 GB).
+      - name: Memory
+        if: runner.os == 'macOS'
+        run: scripts/runner-memory.sh
+
+      # Spec 108, D-143: pull requests build the images in quick build mode (-Ob): the same checks, a faster build.
+      # master (where release candidates come from) and releases stay fully optimized.
       - name: Native smoke binary
         env:
           NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
-        run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests
+        run: mvn -B -ntp -Pnative -pl jharness-testkit -am package -DskipTests
 
       - name: Run native smoke
         run: |
           ls -l jharness-testkit/target/jharness-smoke
           ./jharness-testkit/target/jharness-smoke | tee smoke-${{ inputs.target }}.jsonl
 
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: part-${{ inputs.target }}-smoke
+          path: smoke-*.jsonl
+          retention-days: 1
+          if-no-files-found: ignore
+
+  jharness:
+    name: native jharness
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ./.github/actions/host-setup
+
+      - name: Memory
+        if: runner.os == 'macOS'
+        run: scripts/runner-memory.sh
+
       - name: Native jharness binary
         env:
           NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
-        run: mvn -B -ntp -Pnative -pl jharness-cli package -DskipTests
+        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+
+      # The binary this job checks is the one the package job archives (download-artifact checks its digest).
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bin-${{ inputs.target }}-jharness
+          path: jharness-cli/target/jharness
+          retention-days: 1
+          if-no-files-found: error
 
       # A headless run with a recorded reply: the CLI, session, isolate and api in the native binary.
       - name: Run native jharness
@@ -403,9 +368,79 @@ jobs:
           "$bin" log --home "$tmp/home-rev" --cwd "$tmp/ws" last --json --type review. | tee "$tmp/rev-log.txt"
           grep '"type":"review.verdict"' "$tmp/rev-log.txt" | grep '"outcome":"deny"' >/dev/null
 
+      # The P3 gate (docs/p3-gate.md): the shipped custom agent and hook work in the native binary.
+      - name: P3 gate
+        run: scripts/p3-gate.sh jharness-cli/target/jharness
+
+      # The JLine TUI in the native binary through a pseudo-terminal: approval prompt, step, reply, /help, Ctrl-D.
+      - name: TUI pseudo-terminal check
+        run: python3 -I scripts/tui-pty-check.py jharness-cli/target/jharness
+
+  helper:
+    name: native model helper
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ./.github/actions/host-setup
+        with:
+          tools: "false"
+          go: "false"
+
+      - name: Memory
+        if: runner.os == 'macOS'
+        run: scripts/runner-memory.sh
+
       # The local reviewer (spec 075): the model helper's own native image, with ModelJars and the Rust kernel.
+      # Spec 138: quick build mode on pull requests too, like the other images (D-143 amended by D-173).
       - name: Native model helper
-        run: mvn -B -ntp -Pnative -pl jharness-model-helper package -DskipTests
+        env:
+          NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
+        run: mvn -B -ntp -Pnative -pl jharness-model-helper -am package -DskipTests
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bin-${{ inputs.target }}-helper
+          path: jharness-model-helper/target/jharness-model-helper
+          retention-days: 1
+          if-no-files-found: error
+
+  # The local reviewer, the release scripts and the candidate archive need both binaries.
+  package:
+    name: local reviewer and package
+    needs: [jharness, helper]
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ./.github/actions/host-setup
+        with:
+          maven: "false"
+          go: "false"
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: bin-${{ inputs.target }}-jharness
+          path: jharness-cli/target
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: bin-${{ inputs.target }}-helper
+          path: jharness-model-helper/target
+
+      # Artifacts don't keep the executable bit.
+      - name: Binaries
+        run: |
+          chmod 755 jharness-cli/target/jharness jharness-model-helper/target/jharness-model-helper
+          ls -l jharness-cli/target/jharness jharness-model-helper/target/jharness-model-helper
 
       # Laya's weights (449 MB), kept by their checksum; without them the next step pulls them through the proxy.
       - name: Laya weights
@@ -443,7 +478,6 @@ jobs:
           grep '"type":"review.verdict"' "$tmp/local-log.jsonl" | tee /dev/stderr | grep '"api":"writeFile"' >/dev/null
           grep -q '"type":"reviewer.helper.stopped"' "$tmp/local-log.jsonl"
 
-      # The P3 gate (docs/p3-gate.md): the shipped custom agent and hook work in the native binary.
       # The release scripts (spec 062): package, install from a local folder with a good and a bad checksum, formula.
       - name: Release scripts
         env:
@@ -460,21 +494,37 @@ jobs:
           path: candidate/jharness-${{ inputs.target }}.tar.gz
           retention-days: 14
 
-      - name: P3 gate
-        run: scripts/p3-gate.sh jharness-cli/target/jharness
-
-      # The JLine TUI in the native binary through a pseudo-terminal: approval prompt, step, reply, /help, Ctrl-D.
-      - name: TUI pseudo-terminal check
-        run: python3 -I scripts/tui-pty-check.py jharness-cli/target/jharness
-
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: smoke-${{ inputs.target }}
+          name: part-${{ inputs.target }}-package
           path: |
-            smoke-*.jsonl
             helper-cases-*.json
             jharness-cli/target/jharness
             jharness-model-helper/target/jharness-model-helper
-            **/target/surefire-reports/*.txt
+          retention-days: 1
           if-no-files-found: ignore
+
+  # Spec 138: the check named after the target, as before the split. It needs every part, fails when any part didn't
+  # succeed, and gathers the parts' files into smoke-TARGET as the single job uploaded them.
+  result:
+    name: ${{ inputs.target }}
+    needs: [tests, smoke, jharness, helper, package]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/upload-artifact/merge@v7.0.2
+        continue-on-error: true
+        with:
+          name: smoke-${{ inputs.target }}
+          pattern: part-${{ inputs.target }}-*
+          retention-days: 14
+          delete-merged: true
+
+      - name: Every part passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          test "$(echo "$RESULTS" | jq '[.[] | select(.result != "success")] | length')" = 0

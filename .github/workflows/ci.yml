@@ -67,6 +67,10 @@ jobs:
       - name: ruff
         run: ruff check scripts/*.py
 
+      # Spec 138: the macOS watchdog and rerun scripts against a stand-in gh.
+      - name: macOS watchdog check
+        run: scripts/macos-watchdog-check.sh
+
   build:
     name: build (${{ matrix.target }})
     strategy:

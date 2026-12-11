@@ -1,6 +1,7 @@
 # Spec 116, D-149: the macOS build, in a run of its own. GitHub's macOS arm64 runners are scarce and it cancels a job it
-# can't place after 15 minutes; on a pull request the watchdog cancels this run after 5, so the check says so sooner and
-# the commit is checked on a local macOS machine instead. master, release branches and manual runs wait for a runner.
+# can't place after 15 minutes; on a pull request the watchdog cancels this run after 5, so the check says so sooner.
+# Spec 138, D-173: ci-macos-rerun.yml then starts it again, twice at most; after that the commit is checked on a local
+# macOS machine instead. master, release branches and manual runs wait for a runner.
 name: ci-macos
 
 on:
@@ -31,7 +32,8 @@ jobs:
     name: macOS runner watchdog
     if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Spec 138: time while other runs hold this account's macOS slots doesn't count toward the 5 minutes.
+    timeout-minutes: 60
     permissions:
       actions: write
     steps:
@@ -40,7 +42,7 @@ jobs:
           sparse-checkout: scripts/macos-watchdog.sh
           sparse-checkout-cone-mode: false
 
-      - name: Cancel the run if no macOS runner takes the job within 5 minutes
+      - name: Cancel the run if no macOS runner takes a job within 5 minutes
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

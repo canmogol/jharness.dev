@@ -1,0 +1,155 @@
+# Spec 138, D-173: the host setup each build.yml job needs, in one place, so splitting the build into parallel jobs
+# doesn't copy it five times. The steps are the ones build.yml's single job ran before.
+name: host-setup
+description: GraalVM and Maven, and the tools the JVM tests and native checks run (rg, bubblewrap, npm, go, build tools)
+
+inputs:
+  maven:
+    description: GraalVM, the Maven cache and a first read of the build
+    default: "true"
+  tools:
+    description: ripgrep, bubblewrap (Linux), npm and the Maven and Gradle installs made owner-writable (Linux)
+    default: "true"
+  go:
+    description: the Go tool, with the runner's tool cache made not writable by others
+    default: "true"
+  build-tools:
+    description: pnpm 10 and 12, Yarn, uv, pytest (and node and Rust on macOS) for the real-tool JVM test cases (spec 118)
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.maven == 'true'
+      uses: graalvm/setup-graalvm@v1.6.11
+      with:
+        java-version: "25"
+        distribution: graalvm
+        github-token: ${{ github.token }}
+
+    # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
+    # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+    - name: Maven cache
+      if: inputs.maven == 'true'
+      uses: actions/cache@v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Read the build
+      if: inputs.maven == 'true'
+      shell: bash
+      run: scripts/maven-resolve.sh
+
+    # rg backs api.grep and api.listFiles (D-027); the Java fallback is tested without it.
+    - name: Install ripgrep
+      if: inputs.tools == 'true'
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = "macOS" ]; then brew install ripgrep; else sudo apt-get update -q && sudo apt-get install -y -q ripgrep; fi
+        rg --version | head -1
+
+    # Every child process runs in an OS sandbox (D-048): Seatbelt ships with macOS; Linux needs
+    # bubblewrap and unprivileged user namespaces, which Ubuntu 24.04 restricts through AppArmor.
+    - name: Install bubblewrap
+      if: inputs.tools == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get install -y -q bubblewrap
+        if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
+          echo "bwrap refused; allowing unprivileged user namespaces"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true
+        fi
+
+    # More build tools (spec 118): the JVM tests run the real pnpm, Yarn, uv and pytest; the image has pip and Cargo.
+    # Installed before the next step takes the write bit off the npm folders.
+    - name: Install pnpm, Yarn, uv and pytest
+      if: inputs.build-tools == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        npm install -g --ignore-scripts pnpm@10.34.9 yarn@1.22.22
+        # pnpm 12 too, for a second run of the pnpm cases: its native binary, unpacked (no install script), with node beside it.
+        arch=$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64)
+        mkdir -p "$HOME/pnpm12/bin" "$RUNNER_TEMP/pnpm12"
+        (cd "$RUNNER_TEMP/pnpm12" && npm pack "@pnpm/exe.linux-$arch@12.26.0" --silent && tar -xzf ./*.tgz)
+        install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/pnpm12/bin/pnpm"
+        ln -s "$(readlink -f "$(command -v node)")" "$HOME/pnpm12/bin/node"
+        "$HOME/pnpm12/bin/pnpm" --version
+        # Into the home, as a user's own pipx puts them: the image points pipx at /opt, whose folders JHarness may
+        # refuse as writable by others (spec 015), which skipped the uv and pytest cases.
+        export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+        pipx install uv==0.13.13
+        pipx install pytest==9.2.0
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        pnpm --version; yarn --version; uv --version; pytest --version
+        pip3 --version || true
+        cargo --version || true
+
+    # The same tools on macOS (spec 118): Homebrew's node and Yarn share /opt/homebrew/bin, so Yarn finds node beside it;
+    # pnpm 12.26.0 is pinned; uv and pytest go into the home as on Linux; Cargo through rustup's stable toolchain in ~/.cargo.
+    - name: Install pnpm, Yarn, uv, pytest and Rust (macOS)
+      if: inputs.build-tools == 'true' && runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      run: |
+        brew install node yarn
+        # pnpm pinned like Linux's, not Homebrew's moving one: the native binary, unpacked (no install script), with node beside it.
+        mkdir -p "$HOME/.local/pnpm/bin" "$RUNNER_TEMP/pnpm12"
+        (cd "$RUNNER_TEMP/pnpm12" && npm pack @pnpm/exe.darwin-arm64@12.26.0 --silent && tar -xzf ./*.tgz)
+        install -m 755 "$RUNNER_TEMP/pnpm12/package/pnpm" "$HOME/.local/pnpm/bin/pnpm"
+        ln -s "$(readlink -f "$(command -v node)")" "$HOME/.local/pnpm/bin/node"
+        echo "$HOME/.local/pnpm/bin" >> "$GITHUB_PATH"
+        export PIPX_HOME="$HOME/.local/share/pipx" PIPX_BIN_DIR="$HOME/.local/bin" PATH="$HOME/.local/bin:$PATH"
+        command -v pipx || brew install pipx
+        pipx install uv==0.13.13
+        pipx install pytest==9.2.0
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        # The runner image ships rustup; no install script is downloaded and run.
+        if ! command -v rustup; then
+          echo "::error::rustup is missing from the macOS runner image"
+          exit 1
+        fi
+        rustup toolchain install stable --profile minimal
+        rustup default stable
+        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.local/pnpm/bin:$HOME/.cargo/bin:$PATH"
+        for t in node pnpm yarn uv pytest pip3 cargo; do
+          p=$(command -v "$t") && ls -ld "$(dirname "$p")" "$(readlink -f "$p")" && "$t" --version
+        done
+
+    # The hosted Linux image leaves /usr/local (node, npm) writable by everyone. JHarness refuses to
+    # run a tool anyone may swap (spec 015, AC-05), which skipped the npm cases, so make it owner-only.
+    - name: Make npm owner-writable
+      if: inputs.tools == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo chmod -R o-w /usr/local/bin /usr/local/lib/node_modules
+        ls -ld /usr/local/bin "$(readlink -f "$(command -v npm)")"
+        # Spec 118: the image's Maven and Gradle are writable by everyone too, which skipped their sandbox cases.
+        for t in mvn gradle; do
+          d=$(dirname "$(dirname "$(readlink -f "$(command -v "$t")")")")
+          sudo chmod -R o-w "$d"
+          ls -ld "$d/bin" "$d/bin/$t"
+        done
+
+    # The Go tool (spec 059): the JVM tests and the native step run the real go and gofmt.
+    - if: inputs.go == 'true'
+      uses: actions/setup-go@v7.1.0
+      with:
+        go-version: "1.27.4"
+        cache: false
+
+    # The runner images ship their tool cache writable by everyone, and JHarness refuses executables others can
+    # write to (spec 015), so it would see no go. Take that write bit away, as a user's own install has it.
+    - name: Tool cache not writable by others
+      if: inputs.go == 'true'
+      shell: bash
+      run: |
+        ls -ld "$(dirname "$(command -v go)")"
+        chmod -R o-w "$RUNNER_TOOL_CACHE"
+        ls -ld "$(dirname "$(command -v go)")"
