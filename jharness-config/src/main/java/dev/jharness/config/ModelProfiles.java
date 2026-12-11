@@ -2,29 +2,53 @@ package dev.jharness.config;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The {@code model} and {@code models} sections: named profiles and the default (D-032). */
+/**
+ * The {@code model} and {@code models} sections: named profiles and the default (D-032), and the {@code instructions} lists
+ * (spec 144, D-179): the top-level list and each profile's own, which replaces it for that profile.
+ */
 public final class ModelProfiles {
 
     private static final Set<String> KEYS = Set.of("provider", "baseUrl", "model", "apiKeyEnv", "maxTokens", "notes", "retries",
-            "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens");
+            "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens", "instructions");
+
+    /** Spec 144: the instruction files read when no list is set; {@code JHARNESS.md} is always read after them. */
+    public static final List<String> DEFAULT_INSTRUCTIONS = List.of("AGENTS.md");
+    /** Spec 144: the most entries one {@code instructions} list may have. */
+    public static final int MAX_INSTRUCTIONS = 16;
 
     private final String defaultName;
     private final Map<String, ModelProfile> profiles;
+    private final List<String> instructions;
+    private final Map<String, List<String>> profileInstructions;
 
-    private ModelProfiles(String defaultName, Map<String, ModelProfile> profiles) {
+    private ModelProfiles(String defaultName, Map<String, ModelProfile> profiles, List<String> instructions,
+            Map<String, List<String>> profileInstructions) {
         this.defaultName = defaultName;
         this.profiles = profiles;
+        this.instructions = instructions;
+        this.profileInstructions = profileInstructions;
     }
 
     public static ModelProfiles empty() {
-        return new ModelProfiles(null, Map.of());
+        return new ModelProfiles(null, Map.of(), DEFAULT_INSTRUCTIONS, Map.of());
+    }
+
+    /**
+     * Spec 144: the instruction files for a profile, as written in the settings: the profile's own list, else the top-level
+     * {@code instructions}, else {@link #DEFAULT_INSTRUCTIONS}. A null or unknown name gets the top-level list.
+     */
+    public List<String> instructions(String profile) {
+        List<String> own = profile == null ? null : profileInstructions.get(profile);
+        return own != null ? own : instructions;
     }
 
     public Map<String, ModelProfile> all() {
@@ -59,20 +83,26 @@ public final class ModelProfiles {
     }
 
     static ModelProfiles parse(JsonNode model, JsonNode models, String source) throws ConfigException {
-        return parse(model, models, source, true);
+        return parse(model, models, null, source, true);
     }
 
     /** @param requireDefault false when checking one layer alone: its "model" may name a profile from another layer */
-    static ModelProfiles parse(JsonNode model, JsonNode models, String source, boolean requireDefault) throws ConfigException {
+    static ModelProfiles parse(JsonNode model, JsonNode models, JsonNode instructions, String source, boolean requireDefault) throws ConfigException {
         Map<String, ModelProfile> out = new LinkedHashMap<>();
+        Map<String, List<String>> own = new LinkedHashMap<>();
         if (models != null) {
             if (!models.isObject()) {
                 throw new ConfigException(source + ": \"models\" must be an object");
             }
             for (Map.Entry<String, JsonNode> e : models.properties()) {
                 out.put(e.getKey(), profile(e.getKey(), e.getValue(), source));
+                JsonNode list = e.getValue().get("instructions");
+                if (list != null) {
+                    own.put(e.getKey(), instructionList(list, source + ": models." + e.getKey() + ".instructions"));
+                }
             }
         }
+        List<String> top = instructions == null ? DEFAULT_INSTRUCTIONS : instructionList(instructions, source + ": instructions");
         String def = null;
         if (model != null) {
             if (!model.isTextual()) {
@@ -83,7 +113,30 @@ public final class ModelProfiles {
                 throw new ConfigException(source + ": \"model\" names \"" + def + "\", which is not in \"models\"");
             }
         }
-        return new ModelProfiles(def, Collections.unmodifiableMap(out));
+        return new ModelProfiles(def, Collections.unmodifiableMap(out), top, Collections.unmodifiableMap(own));
+    }
+
+    /**
+     * Spec 144: an {@code instructions} list's shape: an array of at most {@link #MAX_INSTRUCTIONS} non-empty strings without
+     * control characters. Whether each path may be read is checked when the files are read, where a bad one is a warning.
+     */
+    static List<String> instructionList(JsonNode n, String where) throws ConfigException {
+        if (!n.isArray()) {
+            throw new ConfigException(where + ": expected a list of file paths relative to the workspace, such as [\"AGENTS.md\"]");
+        }
+        if (n.size() > MAX_INSTRUCTIONS) {
+            throw new ConfigException(where + ": at most " + MAX_INSTRUCTIONS + " files");
+        }
+        List<String> l = new ArrayList<>();
+        for (JsonNode x : n) {
+            if (!x.isTextual() || x.asText().isBlank() || x.asText().length() > 1024 || x.asText().chars().anyMatch(Character::isISOControl)) {
+                throw new ConfigException(where + ": each entry is a file path relative to the workspace, such as \"AGENTS.md\"");
+            }
+            if (!l.contains(x.asText())) {
+                l.add(x.asText());
+            }
+        }
+        return List.copyOf(l);
     }
 
     /** True for key names that look like a secret value rather than a reference to one. */
