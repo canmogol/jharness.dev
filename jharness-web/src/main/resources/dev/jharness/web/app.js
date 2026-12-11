@@ -66,6 +66,17 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
   return Math.round(Math.max(min, Math.min(max, w)));
 }
 
+// Spec 133: whether the view keeps following the newest content after a scroll. gap is how far the page's bottom lies below
+// the window's; y and lastY are the scroll position now and at the previous scroll. At the bottom it follows; a move up (the
+// reader) stops it; a move down that ends near the bottom (the reader coming back) resumes it. Content that grows never moves
+// the page up, and the page's own scrolls only go down, so they never stop it.
+function jharnessFollowing(following, y, lastY, gap) {
+  if (gap <= 2) return true;
+  if (y < lastY - 0.5) return false;
+  if (y > lastY && gap <= 40) return true;
+  return following;
+}
+
 (function () {
   // The token the server put in this script's address: the one in the page's address, or, for a paired browser (spec 100),
   // the control token, as its address has none.
@@ -114,7 +125,7 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
     node.dataset.agent = ev.agent || "main";
     filterOne(node);
     box(ev).appendChild(node);
-    if (atBottom) window.scrollTo(0, document.body.scrollHeight);
+    if (!node.classList.contains("hidden")) arrived();
     return node;
   }
 
@@ -161,6 +172,7 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
       body.pending = false;
       JHarnessMarkdown.render(body, body.raw);
     });
+    arrived();
   }
 
   function noteAgent(a) {
@@ -187,10 +199,65 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
   showThinking.addEventListener("change", filterAll);
   showRaw.addEventListener("change", filterAll);
 
-  let atBottom = true;
+  // Spec 133: the view follows the conversation as the terminal does. While the reader is at the bottom, any change in the
+  // page's height (a streamed reply's Markdown, a diff, thinking, the message box) keeps the newest content in view: one
+  // ResizeObserver notices it after layout and scrolls before the frame is painted, instantly and at most once a frame.
+  // Scrolling up (wheel, touch, keys, the scroll bar) stops following; "Jump to latest", End, or scrolling back to the
+  // bottom resumes it.
+  const pageEl = document.scrollingElement || document.documentElement;
+  const jump = document.getElementById("jump");
+  let following = true;
+  let lastY = window.scrollY;
+  let scrolledAt = null; // the frame (its timeline time) that scrolled last
+  let retry = false;
+  const gap = () => pageEl.scrollHeight - window.innerHeight - window.scrollY;
+  function showJump(on) { if (jump.classList.contains("hidden") === on) jump.classList.toggle("hidden", !on); }
+  function pin() {
+    if (!following || gap() <= 0) return;
+    const frame = document.timeline ? document.timeline.currentTime : null;
+    if (frame !== null && frame === scrolledAt) {
+      // This frame has scrolled once already: the next one catches up.
+      if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }
+      return;
+    }
+    scrolledAt = frame;
+    window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });
+  }
+  // New content out of view: the jump button offers it (while following, the ResizeObserver shows it).
+  function arrived() {
+    if (!following) showJump(true);
+  }
+  // After the reader's wheel or key, scroll events still at that spot (a pin's, sent late) don't resume following.
+  let heldAt = null;
+  // A page too short to scroll has nothing to scroll back from, so it keeps following.
+  function unfollow() {
+    if (pageEl.scrollHeight <= window.innerHeight) return;
+    following = false;
+    heldAt = window.scrollY;
+  }
+  function follow() { following = true; heldAt = null; showJump(false); pin(); }
   window.addEventListener("scroll", () => {
-    atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 40;
+    if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }
+    heldAt = null;
+    following = jharnessFollowing(following, window.scrollY, lastY, gap());
+    lastY = window.scrollY;
+    if (following) showJump(false);
+  }, { passive: true });
+  // The reader's intent counts before the scroll it causes, so a pin can't undo a wheel or a key's first step.
+  window.addEventListener("wheel", e => { if (e.deltaY < 0) unfollow(); }, { passive: true });
+  let touchY = null;
+  window.addEventListener("touchstart", e => { touchY = e.touches.length ? e.touches[0].clientY : null; }, { passive: true });
+  window.addEventListener("touchmove", e => { if (touchY !== null && e.touches.length && e.touches[0].clientY > touchY + 4) unfollow(); }, { passive: true });
+  window.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home" || (e.key === " " && e.shiftKey)) unfollow();
+    else if (e.key === "End") follow(); // the end of the page, wherever it has got to by then
   });
+  document.getElementById("jumpBtn").addEventListener("click", follow);
+  if (window.ResizeObserver) new ResizeObserver(pin).observe(document.querySelector(".content"));
+  window.addEventListener("resize", pin);
 
   // Spec 115: the menu on the left opens and closes; a wide window remembers it, a narrow one opens it over the page.
   const menuBtn = document.getElementById("menuBtn");
@@ -348,6 +415,11 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
   const headerHeight = () => document.documentElement.style.setProperty("--header", header.offsetHeight + "px");
   if (window.ResizeObserver) new ResizeObserver(headerHeight).observe(header);
   headerHeight();
+  // Spec 133: the jump button sits just above the message box (none on a watch link).
+  const footer = document.getElementById("control");
+  const footerHeight = () => document.documentElement.style.setProperty("--footer", footer.offsetHeight + "px");
+  if (window.ResizeObserver) new ResizeObserver(footerHeight).observe(footer);
+  footerHeight();
 
   // Spec 115: the header's status. A watch link builds it from the events: the model (after /model too) and the turn.
   // A control link shows the terminal's status items instead (control/state), so it follows the session exactly.
