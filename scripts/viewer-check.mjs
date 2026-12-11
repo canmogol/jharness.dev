@@ -34,6 +34,11 @@
 // Spec 139: a replayed session whose reply calls api.todos with done, in-progress and pending items (one long), in an 1100 px window with the menu open: the stream
 // shows a "todos (N/M done)" header and one row per item with its mark, the long item wraps under its text (not under the
 // mark), done rows are dimmed; screenshots of the list in Dracula and Solarized Light.
+// Spec 142: on a view of its own of the first session, each Font, Size and Line spacing choice gives the reply's prose the
+// font family, size and line height it names while the code block stays monospace and follows the size and spacing; a reload
+// keeps the choice and a stored value that isn't an option gets the default; at the largest size nothing overflows a 390 px
+// window (the watch link with the menu open, and the plugins check's control link); screenshots at the smallest and largest
+// size in Dracula and Solarized Light.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -402,6 +407,119 @@ async function checkTodos(pw, name, url, out, timeout) {
   }
 }
 
+// Spec 142: the menu's Font, Size and Line spacing. The values the page should compute for each choice (app.js's
+// jharnessTextStyle has them too; ViewerTextStyleTest checks that function).
+const TEXT_FONTS = { system: "system-ui", helvetica: "Helvetica", georgia: "Georgia", verdana: "Verdana", mono: "ui-monospace" };
+const TEXT_SIZES = { small: 13, medium: 15, large: 17, larger: 19, largest: 21 };
+const TEXT_SPACINGS = { compact: [1.3, 1.3], normal: [1.5, 1.45], relaxed: [1.75, 1.6] };
+
+// Runs in the page: the reply's prose and code block, as computed.
+function textFacts() {
+  const s = e => { const c = getComputedStyle(e); return { family: c.fontFamily, size: parseFloat(c.fontSize), lh: parseFloat(c.lineHeight) }; };
+  return {
+    prose: s(document.querySelector(".reply .md p")), code: s(document.querySelector(".reply .md pre")),
+    chosen: ["font", "size", "spacing"].map(id => document.getElementById(id).value).join(","),
+    stored: ["font", "size", "spacing"].map(k => localStorage.getItem("jharness." + k)).join(","),
+    csp: window.__cspViolations || [],
+  };
+}
+
+// Runs in the page: nothing wider than the window; the header, the menu, the message box, the plugins pane and the jump
+// button (shown for the measure) each fit their own box.
+function fitFacts() {
+  const over = [];
+  const doc = document.documentElement;
+  if (doc.scrollWidth > doc.clientWidth + 1) over.push("page " + doc.scrollWidth + " > " + doc.clientWidth);
+  for (const sel of ["header", "#menu", "#control", "#plugins", "main"]) {
+    const e = document.querySelector(sel);
+    if (e && e.getClientRects().length && e.scrollWidth > e.clientWidth + 1) over.push(sel + " " + e.scrollWidth + " > " + e.clientWidth);
+  }
+  const jump = document.getElementById("jump");
+  const hidden = jump.classList.contains("hidden");
+  jump.classList.remove("hidden");
+  const r = document.getElementById("jumpBtn").getBoundingClientRect();
+  if (r.left < 0 || r.right > doc.clientWidth + 1) over.push("jump button " + Math.round(r.left) + ".." + Math.round(r.right));
+  if (hidden) jump.classList.add("hidden");
+  return over;
+}
+
+function judgeText(f, font, size, spacing, what) {
+  const fails = [];
+  const near = (a, b) => Math.abs(a - b) < 0.05;
+  if (!f.prose.family.includes(TEXT_FONTS[font])) fails.push("prose font " + f.prose.family);
+  if (!/^ui-monospace\b/.test(f.code.family)) fails.push("code font " + f.code.family);
+  const px = TEXT_SIZES[size];
+  if (!near(f.prose.size, px)) fails.push("prose size " + f.prose.size + ", want " + px);
+  if (!near(f.code.size, px * 12.5 / 15)) fails.push("code size " + f.code.size + ", want " + px * 12.5 / 15);
+  const [lh, code] = TEXT_SPACINGS[spacing];
+  if (!near(f.prose.lh, px * lh)) fails.push("prose line height " + f.prose.lh + ", want " + px * lh);
+  if (!near(f.code.lh, px * 12.5 / 15 * code)) fails.push("code line height " + f.code.lh + ", want " + px * 12.5 / 15 * code);
+  if (f.chosen !== [font, size, spacing].join(",")) fails.push("the menu shows " + f.chosen);
+  for (const v of f.csp) fails.push("CSP violation: " + v);
+  return fails.map(x => what + ": " + x);
+}
+
+async function checkText(pw, name, url, out, timeout) {
+  const fails = [];
+  const shots = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
+    fails.push(...judgeText(await page.evaluate(textFacts), "system", "medium", "normal", "defaults"));
+    for (const font of Object.keys(TEXT_FONTS)) {
+      await page.selectOption("#font", font);
+      fails.push(...judgeText(await page.evaluate(textFacts), font, "medium", "normal", font));
+    }
+    await page.selectOption("#font", "system");
+    for (const size of Object.keys(TEXT_SIZES)) {
+      await page.selectOption("#size", size);
+      fails.push(...judgeText(await page.evaluate(textFacts), "system", size, "normal", size));
+    }
+    for (const spacing of Object.keys(TEXT_SPACINGS)) {
+      await page.selectOption("#spacing", spacing);
+      fails.push(...judgeText(await page.evaluate(textFacts), "system", "largest", spacing, spacing));
+    }
+    // A reload keeps the choice; a stored value that isn't an option gets the default.
+    await page.selectOption("#font", "georgia");
+    await page.selectOption("#spacing", "relaxed");
+    const stored = (await page.evaluate(textFacts)).stored;
+    if (stored !== "georgia,largest,relaxed") fails.push("stored " + stored);
+    await page.evaluate(() => localStorage.setItem("jharness.spacing", "huge"));
+    await page.reload();
+    await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
+    fails.push(...judgeText(await page.evaluate(textFacts), "georgia", "largest", "normal", "after a reload"));
+    // The largest size in a phone-width window, with the menu open over the page.
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForTimeout(200);
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "390 px wide: " + x));
+    await page.click("#menuBtn");
+    await page.waitForTimeout(200);
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "390 px wide, menu open: " + x));
+    await page.click("#menuBtn");
+    await page.setViewportSize({ width: 1100, height: 800 });
+    // Screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
+    const judged = [...fails];
+    await page.selectOption("#font", "system");
+    for (const size of ["small", "largest"]) {
+      await page.selectOption("#size", size);
+      for (const theme of ["dracula", "solarized-light"]) {
+        await page.selectOption("#theme", theme);
+        const shot = path.join(out, "text-" + name + "-" + size + "-" + theme + "-" + os.platform() + ".png");
+        await page.screenshot({ path: shot, caret: "initial" });
+        shots.push(shot);
+      }
+    }
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 131: a live session in tmux, on a server of its own, answered by the replay lines given; `prompt` (if any) is sent and
 // `until` waited for before `/view`. Resolves with `/view`'s watch and control links.
 function startLive(bin, tmp, timeout, tag, lines, prompt, until) {
@@ -559,6 +677,15 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
       await page.click("#plugins details.plugin button:text('Turn off')");
       await page.waitForFunction(() => (document.querySelector("#plugins .pill") || {}).textContent === "off", null, { timeout: timeout * 1000 });
     }
+    // Spec 142: the control link at the largest size: the header, message box and plugins pane fit, wide and phone-width.
+    await page.selectOption("#size", "largest");
+    await page.waitForTimeout(200);
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "largest size: " + x));
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForTimeout(200);
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "largest size, 390 px wide: " + x));
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.selectOption("#size", "medium");
     const csp = await page.evaluate(() => window.__cspViolations || []);
     for (const v of csp) fails.push("CSP violation: " + v);
     // Playwright's element screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
@@ -1068,6 +1195,31 @@ async function main() {
         failed = true;
       } finally {
         if (todoView) todoView.child.kill();
+      }
+    }
+    // Spec 142: font, size and line spacing, on a view of its own of the first session (each page and reload is a viewer).
+    if (cardBrowsers.length) {
+      let textView = null;
+      try {
+        textView = startView(args.bin, s, args.timeout);
+        const textUrl = await textView.url;
+        for (const name of cardBrowsers) {
+          let r;
+          try {
+            r = await checkText(pw, name, textUrl, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("text " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } catch (e) {
+        console.log("text fail  " + String(e.message));
+        failed = true;
+      } finally {
+        if (textView) textView.child.kill();
       }
     }
     // Spec 131: the agent cards, on a live session's control link.
