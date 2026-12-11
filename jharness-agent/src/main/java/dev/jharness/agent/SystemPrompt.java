@@ -81,6 +81,14 @@ public final class SystemPrompt {
         if (list.isEmpty()) {
             return b.append("\nNo tools are defined.\n").toString();
         }
+        // Spec 149: add and remove change the manifest and the lockfile, so the model needn't edit them by hand.
+        for (var t : list) {
+            if (t.path("available").asBoolean() && t.path("operations").has("add") && t.path("operations").has("remove")) {
+                b.append("Add or remove a dependency with the tool's add and remove operations, not by editing package.json, "
+                        + "pyproject.toml or Cargo.toml; nothing like npx runs a package.\n");
+                break;
+            }
+        }
         for (var t : list) {
             b.append("\n- ").append(t.path("name").asText());
             if (!t.path("available").asBoolean()) {

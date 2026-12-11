@@ -30,6 +30,8 @@ final class TestProxy implements AutoCloseable {
     final EgressProxy proxy;
     final ChildSandbox sandbox;
     final Path sessionDir;
+    /** Spec 149: paths the stub answers with a body of its own, such as a small npm registry; others get {@link #BODY}. */
+    final java.util.Map<String, byte[]> routes = new java.util.concurrent.ConcurrentHashMap<>();
 
     TestProxy(Path workspace, EventBus bus, Path tmp) throws Exception {
         stub = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
@@ -61,7 +63,7 @@ final class TestProxy implements AutoCloseable {
         return "http://" + EgressProxy.USER + ":" + password() + "@127.0.0.1:" + proxy.address().getPort();
     }
 
-    /** Answers every request with {@link #BODY}. */
+    /** Answers a request for a path in {@link #routes} with its body, and every other request with {@link #BODY}. */
     private void serve() {
         while (!stub.isClosed()) {
             try (Socket c = stub.accept()) {
@@ -74,9 +76,17 @@ final class TestProxy implements AutoCloseable {
                         break;
                     }
                 }
+                String[] start = head.toString().split("\r\n", 2)[0].split(" ");
+                String path = start.length > 1 ? start[1].replaceFirst("^http://[^/]+", "") : "/";
+                byte[] body = routes.getOrDefault(path, BODY.getBytes(StandardCharsets.US_ASCII));
+                int status = routes.containsKey(path) || routes.isEmpty() ? 200 : 404;
+                if (status == 404) {
+                    body = new byte[0];
+                }
                 OutputStream out = c.getOutputStream();
-                out.write(("HTTP/1.1 200 OK\r\nContent-Length: " + BODY.length() + "\r\nConnection: close\r\n\r\n" + BODY)
-                        .getBytes(StandardCharsets.US_ASCII));
+                out.write(("HTTP/1.1 " + status + (status == 200 ? " OK" : " Not Found") + "\r\nContent-Length: " + body.length
+                        + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.write(body);
                 out.flush();
             } catch (IOException e) {
                 // closed

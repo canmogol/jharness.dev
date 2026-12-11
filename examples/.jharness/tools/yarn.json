@@ -1,5 +1,5 @@
 {
-  "description": "Yarn (classic or Berry). Install scripts never run, a yarnPath release file in the project is never run, and a project whose .yarnrc.yml loads plugins is refused; run executes a script from package.json.",
+  "description": "Yarn (classic or Berry). Install scripts never run (also in add and remove, which change package.json and the lockfile), a yarnPath release file in the project is never run, and a project whose .yarnrc.yml loads plugins is refused; run executes a script from package.json.",
   "executable": "yarn",
   "proxy": "yarn",
   "env": {
@@ -19,11 +19,26 @@
   "checks": ["yarn-plugins"],
   "operations": {
     "install": { "args": ["install", "--mode=skip-build", "{frozen}"] },
+    "add":     { "args": ["add", "--mode=skip-build", "{dev}", "{package}{version}"] },
+    "remove":  { "args": ["remove", "--mode=skip-build", "{package}"] },
     "test":    { "args": ["test"] },
     "run":     { "args": ["run", "{script}"] },
     "dev":     { "args": ["run", "dev", "--port", "{port}"], "serves": "port" }
   },
   "fields": {
+    "package": {
+      "type": "string",
+      "pattern": "(?!.*\\.(?:tgz|tar|gz|zip)$)(?=.{1,214}$)(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*",
+      "required": true,
+      "description": "A package name from the registry, such as zod or @types/node"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "(?!.*\\.(?:tgz|tar|gz|zip)$)(?:[~^<>=]{0,2}v?[0-9*xX][0-9A-Za-z.+*-]{0,63}(?:(?: | ?\\|\\| ?)[~^<>=]{0,2}v?[0-9*xX][0-9A-Za-z.+*-]{0,63}){0,7}|[a-z][a-z0-9-]{0,31})",
+      "args": ["@{}"],
+      "description": "A version, range or dist-tag, such as 3.23.8, ^3 or latest (no URLs, git, file: or paths)"
+    },
+    "dev": { "type": "flag", "args": ["--dev"], "description": "Add it to devDependencies" },
     "frozen": { "type": "flag", "args": ["--frozen-lockfile"], "description": "Fail instead of changing yarn.lock" },
     "script": {
       "type": "string",

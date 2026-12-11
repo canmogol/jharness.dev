@@ -17,11 +17,11 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
 /**
- * {@code jharness tools [list|show NAME|check|reset [NAME]]} (spec 028, D-066). Exit codes: 0; 1 when
+ * {@code jharness tools [list|show NAME|check|reset [NAME]|update [NAME]]} (spec 028, D-066; update: spec 149, D-184). Exit codes: 0; 1 when
  * {@code check} finds a broken file; 2 for a bad argument.
  */
 @Command(name = "tools", mixinStandardHelpOptions = true,
-        description = {"List, show, check or reset the tool definitions.",
+        description = {"List, show, check, reset or update the tool definitions.",
                 "They are kept in ~/.jharness/tools/ and in the project's .jharness/tools/."})
 final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
 
@@ -30,15 +30,16 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
             new String[] {"list", "Each tool, where it comes from and whether it runs here. The default."},
             new String[] {"show NAME", "The tool's definition in use."},
             new String[] {"check", "Check every tool file and say what is wrong."},
-            new String[] {"reset [NAME]", "Write the shipped definition again: of NAME, or of every shipped tool."});
+            new String[] {"reset [NAME]", "Write the shipped definition again: of NAME, or of every shipped tool."},
+            new String[] {"update [NAME]", "Add the shipped operations your file lacks, keeping your changes: of NAME, or of every shipped tool."});
 
     @ParentCommand
     Main parent;
 
-    @Parameters(index = "0", arity = "0..1", paramLabel = "ACTION", description = "list, show, check or reset")
+    @Parameters(index = "0", arity = "0..1", paramLabel = "ACTION", description = "list, show, check, reset or update")
     String verb = "list";
 
-    @Parameters(index = "1", arity = "0..1", paramLabel = "NAME", description = "The tool to show or reset.")
+    @Parameters(index = "1", arity = "0..1", paramLabel = "NAME", description = "The tool to show, reset or update.")
     String arg;
 
     @Option(names = "--cwd", paramLabel = "DIR", description = "Workspace folder (default: the current folder).")
@@ -152,6 +153,30 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
                 }
                 return 0;
             }
+            case "update" -> {
+                List<String> names = arg == null ? ToolDefinitions.DEFAULTS : List.of(arg);
+                if (arg != null && !ToolDefinitions.DEFAULTS.contains(arg)) {
+                    err.println("jharness tools: " + TerminalSafe.escape(arg) + " is not a shipped tool (shipped: " + String.join(", ", ToolDefinitions.DEFAULTS) + ")");
+                    return 2;
+                }
+                int failed = 0;
+                for (String n : names) {
+                    ToolDefinitions.Update u = ToolDefinitions.update(h, n);
+                    String f = TerminalSafe.escape(u.file().toString());
+                    if (u.error() != null) {
+                        failed++;
+                        err.println("jharness tools: " + f + " was not changed: " + TerminalSafe.escape(u.error()));
+                    } else if (u.replaced()) {
+                        out.println("Wrote the shipped " + f + (u.added().isEmpty() ? "" : " (new: " + String.join(", ", u.added()) + ")")
+                                + "; it had no changes of yours.");
+                    } else if (u.added().isEmpty()) {
+                        out.println(f + " already has every shipped operation.");
+                    } else {
+                        out.println("Added " + String.join(", ", u.added()) + " to " + f + "; your other changes are kept.");
+                    }
+                }
+                return failed == 0 ? 0 : 1;
+            }
             default -> {
                 return usage(err);
             }
@@ -159,7 +184,7 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
     }
 
     private static int usage(PrintStream err) {
-        err.println("jharness tools: usage: jharness tools [list | show NAME | check | reset [NAME]]");
+        err.println("jharness tools: usage: jharness tools [list | show NAME | check | reset [NAME] | update [NAME]]");
         return 2;
     }
 }

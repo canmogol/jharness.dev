@@ -244,7 +244,8 @@ public final class Session implements AutoCloseable {
         Optional<Executable> git = Executables.resolve("git", ws.root());
         GitOperations gitOps = git.map(g -> new GitOperations(runner, g, ws, settings.timeouts().process(), settings.timeouts().processMax(),
                 settings.offline(), tokens, List.of(), settings.git().credentials())).orElse(null);
-        // Spec 060: before seeding, so a first start, which writes every shipped tool, reports nothing.
+        // Spec 060: before seeding, so a first start, which writes every shipped tool, reports nothing. Spec 149: it also
+        // replaces each unedited earlier shipped file with this version's.
         ToolDefinitions.Updates toolUpdates = ToolDefinitions.updates(home);
         ToolDefinitions.seed(home);
         ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools());
@@ -391,6 +392,9 @@ public final class Session implements AutoCloseable {
             toolUpdates.missing().forEach(missing::add);
             var differ = ev.putArray("differ");
             toolUpdates.differ().forEach(differ::add);
+            // Spec 149: unedited shipped files replaced with this version's.
+            var updated = ev.putArray("updated");
+            toolUpdates.updated().forEach(updated::add);
             bus.publish(turns.get(), "tools.updates", ev);
         }
         String forkedFrom = resume == null ? null : resume.fork() ? resume.state().session() : resume.state().forkedFrom();
