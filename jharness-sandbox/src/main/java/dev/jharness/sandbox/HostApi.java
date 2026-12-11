@@ -691,7 +691,8 @@ public final class HostApi {
         return call("git", kind, summary, a, () -> {
             List<Path> restored = new java.util.ArrayList<>();
             if (s.checkpoints() != null && kind == Operation.Kind.GIT_WRITE) {
-                s.checkpoints().touchedGit(turn(), op);
+                // Spec 136: undo doesn't move a fast-forwarded branch back; its note names the op, and the result names the old commit.
+                s.checkpoints().touchedGit(turn(), op.equals("switch") && a.path("update").asBoolean(false) ? "switch with update" : op);
                 if (op.equals("restore") && !a.path("staged").asBoolean(false)) {
                     for (JsonNode p : a.path("paths")) {
                         FilePolicy.Target t = s.files().write(p.asText());
