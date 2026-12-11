@@ -81,6 +81,27 @@ function jharnessTodoRows(items) {
   return { header: "todos (" + rows.filter(r => r.cls === "done").length + "/" + rows.length + " done)", rows };
 }
 
+// Spec 142: the menu's Font, Size and Line spacing. Each choice names one of a few fixed values, set as the page's custom
+// properties; a stored or picked name that isn't one of them gets the default, which is the page's look before the choice.
+// Fonts are system stacks (nothing is downloaded); code keeps its own monospace stack and follows the size and spacing.
+function jharnessTextStyle(font, size, spacing) {
+  const fonts = {
+    system: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+    helvetica: '"Helvetica Neue", Helvetica, Arial, sans-serif',
+    georgia: 'Georgia, "Times New Roman", serif',
+    verdana: 'Verdana, Geneva, "DejaVu Sans", sans-serif',
+    mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace',
+  };
+  const sizes = { small: "13px", medium: "15px", large: "17px", larger: "19px", largest: "21px" };
+  const spacings = { compact: ["1.3", "1.3"], normal: ["1.5", "1.45"], relaxed: ["1.75", "1.6"] };
+  const pick = (table, key, fallback) => typeof key === "string" && Object.prototype.hasOwnProperty.call(table, key) ? key : fallback;
+  const f = pick(fonts, font, "system");
+  const z = pick(sizes, size, "medium");
+  const l = pick(spacings, spacing, "normal");
+  return { font: f, size: z, spacing: l,
+    vars: { "--font": fonts[f], "--size": sizes[z], "--lh": spacings[l][0], "--lh-code": spacings[l][1] } };
+}
+
 // Spec 137: the header's place: the workspace with its branch, "/src/shop (main)", then trusted and offline. The branch is
 // cut to 32 characters, and controls and bidi marks become "?" (it is a cloned repository's text).
 function jharnessWhere(w) {
@@ -599,6 +620,19 @@ function jharnessFollowing(following, y, lastY, gap) {
   const savedTheme = stored("jharness.theme");
   if (savedTheme && themes.includes(savedTheme)) themeSel.value = savedTheme;
   themeSel.addEventListener("change", () => { store("jharness.theme", themeSel.value); applyTheme(); });
+  // Spec 142: font, size and line spacing, this browser's like the theme; set on the root so rem sizes follow.
+  const textSel = { font: document.getElementById("font"), size: document.getElementById("size"), spacing: document.getElementById("spacing") };
+  function applyText() {
+    const t = jharnessTextStyle(textSel.font.value, textSel.size.value, textSel.spacing.value);
+    for (const [k, v] of Object.entries(t.vars)) document.documentElement.style.setProperty(k, v);
+    return t;
+  }
+  const savedText = jharnessTextStyle(stored("jharness.font"), stored("jharness.size"), stored("jharness.spacing"));
+  for (const [k, sel] of Object.entries(textSel)) {
+    sel.value = savedText[k];
+    sel.addEventListener("change", () => store("jharness." + k, applyText()[k]));
+  }
+  applyText();
   // A user's theme counts only with every color given as #rrggbb; anything else shows the default.
   function followTheme(name, colors) {
     terminalTheme = typeof name === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(name) ? name : "default";
