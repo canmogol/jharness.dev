@@ -30,6 +30,12 @@ Then (spec 139) it records a second session whose reply calls `api.todos` with a
 | --- | --- |
 | Todo list (spec 139) | No `▸ todos (1/4 done)` header; not four rows with the marks `✓ ▸ ☐ ☐` and their items' text; the long item not wrapping, or its wrapped lines not starting where its first line's text starts (right of the mark); the rows' text not lined up; the done row not in the dim color, or the in-progress and pending rows the same color or dim; the list hidden; a console error or CSP violation (Playwright browsers only) |
 
+Then (spec 142) it opens the first session with another `jharness view` in a 1100 px window and checks:
+
+| Check | Fails on |
+| --- | --- |
+| Font, size and line spacing (spec 142) | At the defaults, or after picking each Font, Size and Line spacing, the reply's paragraph doesn't compute the font family, size (13–21 px) and line height (1.3, 1.5, 1.75 times) named, or its code block isn't `ui-monospace` at 12.5/15 of the size with 1.3, 1.45 or 1.6; a reload forgets Georgia and Largest, or a stored `jharness.spacing` of `huge` doesn't give Normal; at Largest in a 390 px window the page, header, menu (open) or jump button overflows; a console error or CSP violation. It saves the page at Small and Largest in Dracula and Solarized Light. The plugins check also measures the control link (header, message box, plugins pane) at Largest, 1200 and 390 px wide (Playwright browsers only) |
+
 Then (spec 131) it starts a live session in tmux, on a tmux server of its own, whose main agent starts a subagent that replies at once and a background one that waits on a question; it opens `/view`'s control link and checks the menu's Agents panel:
 
 | Check | Fails on |
@@ -143,6 +149,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 133) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the follow check included: 120-line replies streamed a line every 25 ms stay at the bottom with the newest line in view on the control link (1100 px) and the watch link (800 px, menu over the page); a wheel up and PageUp hold the page while the reply grows, Jump to latest (Tab, Enter) and End follow again; the button looked at in Dracula and Solarized Light. Before the fix to late scroll events, WebKit, third in the run on a long page, lost a PageUp once, and samples a frame whose scroll comes a frame late now and then (newest line in view, the last pixels of padding not), which the check allows once per pass | 80x24, 120x40 and 50x16 pass |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 137) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the branch included: `/ws (viewcheck)` on the watch link, the live repository's branch on the control link, and an outside `git symbolic-ref` shown within 8 seconds | 80x24, 120x40 and 50x16 pass; the branch check passes: `ws-branch (master)`, then `(agent-branch)` after the agent's `git switch` and `(outside)` after one in the shell |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 139) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the todo list included: `▸ todos (1/4 done)`, four rows marked `✓ ▸ ☐ ☐`, the long item's wrapped line under its text, the done row dimmed; looked at in Dracula and Solarized Light. One run failed only in removing its temporary folder after every check passed (a killed process still writing); the removal now retries | 80x24, 120x40 and 50x16 pass |
+| 2026-12-11 | 0.1.0-SNAPSHOT (spec 142) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the text check included: every font, size and spacing computed on the reply's prose, the code block monospace at its own size and spacing, the defaults as before, a reload keeping Georgia and Largest and a bad stored spacing giving Normal, nothing overflowing at Largest in a 390 px window on the watch and control links; looked at Small and Largest in Dracula and Solarized Light | 80x24, 120x40 and 50x16 pass |
 
 Notes:
 
