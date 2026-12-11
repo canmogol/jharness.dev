@@ -27,7 +27,8 @@ above the status line until `/answer` answers it; and the waiting line (spec 110
 the line is gone once the reply streams; then a thin line stays under the sent message (spec 112). A foreground subagent
 shows only its start line on the main view; `/follow sub-1` shows its steps and diff, and `/agents sub-2` its events (spec 141). In a git repository
 the status line ends with the workspace and its branch, `ws-branch (master)`, and follows the agent's `git switch` and
-one made outside JHarness (spec 137).
+one made outside JHarness (spec 137). Against a fake System One server, one write's review answers and one times out;
+`/reviewer` then shows the server, `timeoutMs`, the counts, the times, the last failure and the timeout hint (spec 143).
 
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two plugins' rows sit between the prompt and
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
@@ -716,6 +717,78 @@ def check_branch(args, w, h, tmp):
     return fails
 
 
+def check_reviewer(args, w, h, tmp):
+    """Spec 143: /reviewer shows a server reviewer's settings, its reviews, their times and a timeout's hint."""
+    import http.server
+    import threading
+    fails = []
+    calls = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            calls.append(len(body))
+            # The first answers in 0.3 s; the second takes longer than timeoutMs.
+            time.sleep(0.3 if len(calls) == 1 else 2.0)
+            out = json.dumps({"answers": {"fits": {"type": "noul", "noul": 0.95}}}).encode()
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    home = os.path.join(tmp, "home-reviewer")
+    ws = os.path.join(tmp, "ws-reviewer")
+    os.makedirs(os.path.join(home, ".jharness"))
+    os.makedirs(ws)
+    with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+        json.dump({"reviewer": {"enabled": True, "url": "http://127.0.0.1:%d/v1/systemone" % server.server_address[1], "timeoutMs": 1000}}, f)
+    replay = os.path.join(tmp, "reviewer.jsonl")
+    with open(replay, "w", encoding="utf-8") as f:
+        for name in ("a", "b"):
+            f.write(json.dumps({"reply": "```js\napi.writeFile('%s.txt', 'x')\n```" % name}) + "\n")
+            f.write(json.dumps({"reply": "Wrote %s." % name}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        for name in ("a", "b"):
+            tmux("send-keys", "-t", "=t:", "write " + name, "Enter")
+            if not wait_for("Allow writeFile: write %s.txt" % name):
+                save(args.out, "reviewer-noask-" + name, w, h)
+                return ["writing %s.txt didn't ask" % name]
+            tmux("send-keys", "-t", "=t:", "y", "Enter")
+            if not wait_for("Wrote %s." % name):
+                save(args.out, "reviewer-noreply-" + name, w, h)
+                return ["no reply after writing %s.txt" % name]
+        tmux("send-keys", "-t", "=t:", "/reviewer", "Enter")
+        for text in ("at http://127.0.0.1:%d/v1/systemone" % server.server_address[1], "timeoutMs 1000 · onError ask",
+                     "Reviews: 2 (1 allowed, 0 asked, 0 refused) · 1 failed", "Time: median",
+                     "Last failure: writeFile: no answer within 1000 ms",
+                     "1 of 2 reviews timed out (1 s)", "Details: jharness log last --type review. --type reviewer."):
+            if not wait_for(text, 5):
+                fails.append("/reviewer doesn't show %r" % text)
+        save(args.out, "reviewer", w, h)
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+        server.shutdown()
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
@@ -785,6 +858,12 @@ def main():
             fails = [str(e)]
         failed = failed or bool(fails)
         print("branch %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        try:
+            fails = check_reviewer(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("reviewer %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")
