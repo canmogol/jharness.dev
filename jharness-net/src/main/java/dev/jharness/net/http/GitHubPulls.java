@@ -49,8 +49,16 @@ public final class GitHubPulls {
      * @throws HttpException with GitHub's reason, readable, when it refuses
      */
     public ObjectNode create(Request r, String token, Duration timeout) {
+        return create(r, token, "the token mapped to github.com", timeout);
+    }
+
+    /**
+     * Spec 134: as {@link #create(Request, String, Duration)}; {@code source} says where the token came from, such as
+     * {@code the token in GITHUB_TOKEN (git.credentials key "github.com/acme")}, for the 401 and 403 messages. Never the token.
+     */
+    public ObjectNode create(Request r, String token, String source, Duration timeout) {
         if (token == null || token.isBlank()) {
-            throw new HttpException("no GitHub token: map one to github.com in git.credentials");
+            throw new HttpException("no GitHub token for github.com/" + r.owner() + "/" + r.repo() + ": the user maps one in git.credentials");
         }
         ObjectNode body = Json.object().put("title", r.title()).put("head", r.head()).put("base", r.base()).put("draft", r.draft());
         if (r.body() != null) {
@@ -88,7 +96,7 @@ public final class GitHubPulls {
                     .put("exitCode", 0).put("output", output(number, url, r.head(), r.base(), draft))
                     .put("truncated", false).put("timedOut", false).put("durationMs", (System.nanoTime() - start) / 1_000_000);
         }
-        throw new HttpException(redact(reason(res.statusCode(), answer, res.body(), r), token));
+        throw new HttpException(redact(reason(res.statusCode(), answer, res.body(), r, source), token), res.statusCode());
     }
 
     /** Spec 135: the result's one line, like the output of git's own operations. */
@@ -113,6 +121,11 @@ public final class GitHubPulls {
 
     /** GitHub's reason in words: its message and each error's message, with a hint for the usual cases. */
     static String reason(int status, JsonNode answer, String raw, Request r) {
+        return reason(status, answer, raw, r, "the token mapped to github.com");
+    }
+
+    /** As above; {@code source} names the secret and key the token came from (spec 134). */
+    static String reason(int status, JsonNode answer, String raw, Request r, String source) {
         StringBuilder why = new StringBuilder();
         String message = answer.path("message").asText("");
         why.append(message.isBlank() ? cut(raw) : message);
@@ -124,8 +137,12 @@ public final class GitHubPulls {
         }
         String text = why.toString();
         String hint = switch (status) {
-            case 401 -> " (the token mapped to github.com was refused; check it hasn't expired)";
-            case 403 -> " (the token can't open pull requests on " + r.owner() + "/" + r.repo() + "; it needs pull request write access)";
+            case 401 -> " (" + source + " was refused: it may have expired or been revoked. The user (not the agent) puts a new token in"
+                    + " ~/.jharness/secrets (mode 0600) or the environment, then restarts JHarness, which reads secrets only at start)";
+            case 403 -> " (" + source + " can't open pull requests on " + r.owner() + "/" + r.repo() + ": a fine-grained token needs"
+                    + " Pull requests: read and write and Contents: read on " + r.owner() + "/" + r.repo() + ", a classic token the repo scope."
+                    + " The user (not the agent) changes the token's access on GitHub, or maps another token to github.com/" + r.owner() + "/"
+                    + r.repo() + " in git.credentials in ~/.jharness/settings.json and restarts JHarness)";
             case 404 -> " (no repository " + r.owner() + "/" + r.repo() + " the token can see)";
             case 422 -> text.contains("already exists") ? " (a pull request from " + r.head() + " to " + r.base() + " is already open)"
                     : text.contains("No commits between") ? " (" + r.head() + " has no commits that " + r.base() + " lacks)"

@@ -48,8 +48,9 @@ type FilesJson = string;
 /** {"matches": [{"path": string, "line": number, "text": string}], "truncated": boolean} */
 type MatchesJson = string;
 
-/** {"exitCode": number, "output": string, "truncated": boolean, "timedOut": boolean, "durationMs": number}
- *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far */
+/** {"exitCode": number, "output": string, "truncated": boolean, "timedOut": boolean, "durationMs": number, "hint"?: string}
+ *   — output is the last 30,000 characters; on timeout the process tree is killed and output is what it printed so far;
+ *   hint says how the user fixes a missing or refused git token */
 type GitResultJson = string;
 
 /** Same shape as GitResultJson. */
@@ -122,9 +123,9 @@ interface HttpRequest {
 /**
  * fetch, pull, push and clone use https:// remotes only, through network rules. remote defaults
  * to "origin"; ref is a branch or tag name (no refspecs); pull is fast-forward only; push never
- * forces. clone's dir defaults to the URL's last part. They fail offline.
- * switch with update: true first fast-forwards the existing branch to its upstream as last fetched
- * (fetch first), then switches; it refuses a branch with local commits or no upstream, and never forces.
+ * forces. clone's dir defaults to the URL's last part. They fail offline. Token setup: api.help("jharness").
+ * switch with update: true fast-forwards the branch to its upstream as last fetched (fetch first), then
+ * switches; it refuses a branch with local commits or no upstream, and never forces.
  */
 type GitRequest = Timed & (
   | { op: "status"; paths?: string[] }
@@ -143,10 +144,10 @@ type GitRequest = Timed & (
   | PullRequest);
 
 /** @help Opens a GitHub pull request from head (default: the current branch; push it first) into base. The remote must
- * be https://github.com/OWNER/REPO and the user must have mapped a github.com token. The result is GitResultJson
- * (exitCode 0, output "opened pull request #5: URL (HEAD → BASE)") plus {"number": number, "url": string,
- * "repository": string, "base": string, "head": string, "draft": boolean}. A pull request that wasn't opened (GitHub
- * refused it, the proxy refused api.github.com, no token) throws, as a denied git op does; exitCode is never non-zero. */
+ * be https://github.com/OWNER/REPO and the user must have mapped a token for github.com, github.com/OWNER or
+ * github.com/OWNER/REPO (api.help("jharness") says how). The result is GitResultJson (exitCode 0, output
+ * "opened pull request #5: URL (HEAD → BASE)") plus {"number": number, "url": string, "repository": string,
+ * "base": string, "head": string, "draft": boolean}. A pull request that wasn't opened throws; exitCode is never non-zero. */
 interface PullRequest {
   op: "pr";
   title: string;

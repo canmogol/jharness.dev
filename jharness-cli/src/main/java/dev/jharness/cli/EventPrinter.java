@@ -258,6 +258,9 @@ final class EventPrinter {
                             + ", reviewer's model skipped"));
                 }
             }
+            case "git.credentials_needed" ->
+                // Spec 134: a missing or refused token, with what the user does about it; names keys and secrets, never a token.
+                tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + e.body().path("notice").asText()))));
             case "review.failed" -> tui.raw.println(tui.styler.error("▸ reviewer failed on " + e.body().get("api").asText() + ": "
                     + e.body().get("error").asText() + (e.body().get("outcome").asText().equals("deny") ? "; refused" : "; asking you")));
             case "model.retry" -> {

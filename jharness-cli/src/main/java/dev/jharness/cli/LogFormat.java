@@ -65,6 +65,7 @@ final class LogFormat {
             Map.entry("review.failed", List.of("api", "error", "outcome")),
             Map.entry("review.check", List.of("api", "check", "outcome")),
             Map.entry("review.skipped", List.of("api", "reason")),
+            Map.entry("git.credentials_needed", List.of("op", "target", "key", "secret", "refused")),
             Map.entry("turn.started", List.of("prompt")),
             Map.entry("turn.completed", List.of("steps", "stopReason", "contextTokens", "error")),
             Map.entry("model.request", List.of("profile", "model", "attempt", "messages")),
@@ -164,7 +165,8 @@ final class LogFormat {
         return status.equals("error") || status.equals("denied") || status.equals("blocked")
                 || outcome.equals("deny") || outcome.equals("block") || outcome.equals("error") || outcome.equals("timeout")
                 || body.path("stopReason").asText("").equals("error")
-                || type.equals("permission.decided") && body.has("allowed") && !body.path("allowed").asBoolean(true);
+                || type.equals("permission.decided") && body.has("allowed") && !body.path("allowed").asBoolean(true)
+                || type.equals("git.credentials_needed");
     }
 
     private String fields(String type, JsonNode e) {

@@ -133,7 +133,8 @@ class ApiTest {
         assertTrue(Json.parse(ok(all, "api.git({op: 'status'})")).get("output").asText().contains(" b1"));
         long asked = fx.events.stream().filter(e -> e.type().equals("permission.decided")).count();
         RunResult pr = run(new DefaultGate(), "api.git({op: 'pr', title: 'T', base: 'main'})");
-        assertTrue(pr.error().contains("network access") || pr.error().contains("GitHub token"), pr.error());
+        // Spec 134: the remote is read first, to find the token for its repository.
+        assertTrue(pr.error().contains("network access") || pr.error().contains("GitHub token") || pr.error().contains("no remote named"), pr.error());
         assertEquals(asked, fx.events.stream().filter(e -> e.type().equals("permission.decided")).count(), "not asked");
         assertTrue(run(all, "api.git({op: 'pr', base: 'main'})").error().contains("title"));
         // Spec 114: project configuration may be staged and unstaged, never changed; secrets can't be staged.

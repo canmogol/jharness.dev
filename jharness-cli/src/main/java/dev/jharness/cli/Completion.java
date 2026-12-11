@@ -151,7 +151,7 @@ final class Completion {
             }
             case "/extensions" -> {
                 // Spec 081: then the names of that kind.
-                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp")
+                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git")
                         : n == 1 && s != null ? s.extensionNames(before.getFirst()) : List.of();
             }
             case "/switch" -> {

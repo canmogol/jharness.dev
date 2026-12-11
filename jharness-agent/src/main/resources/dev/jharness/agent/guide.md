@@ -19,7 +19,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
 | `/events [LEVEL]` | Show or set the event level (none: replies only; steps; all) and the session log file |
-| `/extensions [KIND]` | List custom agents, slash commands, hooks, plugins and MCP servers, or one kind |
+| `/extensions [KIND]` | List custom agents, slash commands, skills, hooks, plugins, MCP servers and git tokens (keys only), or one kind |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
 | `/follow [NAME]` | Watch a background subagent live |
 | `/help` | Show the commands |
@@ -60,3 +60,11 @@ Command line:
 | `--help`, `--version` | Help and version |
 
 Settings live in `~/.jharness/settings.json`, and a trusted project can add `.jharness/settings.json`.
+
+Git tokens (credentials for push, private repositories and GitHub pull requests). Only the user sets them up; the agent can't, and a project's settings can't:
+
+1. Map a key to a secret name in `~/.jharness/settings.json`: `"git": {"credentials": {"github.com": "GITHUB_TOKEN"}}`. A key is `HOST` (every repository there), `HOST/OWNER` (`github.com/acme`) or `HOST/OWNER/REPO` (`github.com/acme/menu.stream`); the most specific key that matches the remote wins.
+2. Put the token in `~/.jharness/secrets` as `GITHUB_TOKEN=...` (mode 0600, `chmod 600 ~/.jharness/secrets`) or in the environment.
+3. Restart JHarness: settings and secrets are read only at start. `/extensions git` lists the keys.
+
+A fine-grained GitHub token needs Contents: read and write for push (read for fetch, pull and clone of a private repository), and Pull requests: read and write for `api.git({op: "pr"})`. git never asks for a password or runs a credential helper, so without a token a push fails with "could not read Username"; the result's `hint` then names the exact key to add.

@@ -160,6 +160,51 @@ class GitHubPullsTest {
         }
     }
 
+    /** Spec 134, AC-05: GitHub's 401 and 403 name the secret and key, the permissions and the restart; never the token. */
+    @Test
+    void refusedTokensSayHowToFixThem() {
+        String source = "the token in ACME_TOKEN (git.credentials key \"github.com/o\")";
+        status = 401;
+        answer = "{\"message\": \"Bad credentials\"}";
+        HttpException e = assertThrows(HttpException.class, () -> pulls().create(PR, "tok-123", source, Duration.ofSeconds(10)));
+        assertEquals(401, e.status());
+        assertTrue(e.getMessage().contains(source + " was refused") && e.getMessage().contains("~/.jharness/secrets (mode 0600)")
+                && e.getMessage().contains("restarts JHarness"), e.getMessage());
+        status = 403;
+        answer = "{\"message\": \"Resource not accessible by personal access token tok-123\"}";
+        e = assertThrows(HttpException.class, () -> pulls().create(PR, "tok-123", source, Duration.ofSeconds(10)));
+        assertEquals(403, e.status());
+        assertTrue(e.getMessage().contains("Pull requests: read and write") && e.getMessage().contains("github.com/o/r")
+                && e.getMessage().contains(source), e.getMessage());
+        assertFalse(e.getMessage().contains("tok-123"), e.getMessage());
+    }
+
+    /** Spec 134, AC-04: a redirect from the API isn't followed, so the token never reaches the place it points to. */
+    @Test
+    void aRedirectIsNotFollowed() throws IOException {
+        HttpServer other = HttpServer.create(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        List<String> hits = new java.util.concurrent.CopyOnWriteArrayList<>();
+        other.createContext("/", ex -> {
+            hits.add(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
+            ex.sendResponseHeaders(201, -1);
+            ex.close();
+        });
+        other.start();
+        try {
+            server.removeContext("/");
+            server.createContext("/", ex -> {
+                ex.getResponseHeaders().add("Location", "http://127.0.0.1:" + other.getAddress().getPort() + "/repos/o/r/pulls");
+                ex.sendResponseHeaders(307, -1);
+                ex.close();
+            });
+            HttpException e = assertThrows(HttpException.class, () -> pulls().create(PR, "tok-123", Duration.ofSeconds(10)));
+            assertTrue(e.getMessage().contains("HTTP 307"), e.getMessage());
+            assertTrue(hits.isEmpty(), "followed to " + hits);
+        } finally {
+            other.stop(0);
+        }
+    }
+
     @Test
     void noTokenNoRequest() {
         assertThrows(HttpException.class, () -> pulls().create(PR, null, Duration.ofSeconds(10)));
