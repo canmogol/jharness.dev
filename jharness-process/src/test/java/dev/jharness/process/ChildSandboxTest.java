@@ -413,9 +413,26 @@ class ChildSandboxTest {
                 "the callers' folder is emptied and only the plugin's put back: " + b);
         assertFalse(b.contains("--ro-bind " + main.callerDir()), b);
         String sbpl = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(), true), plugin);
-        int deny = sbpl.indexOf("(deny file-read* file-write* (subpath \"" + plugin.callersDir() + "\"))");
-        assertTrue(deny > 0 && deny < sbpl.indexOf("(allow file-read* (subpath \"" + plugin.callerDir() + "\"))"), sbpl);
+        int deny = rule(sbpl, "(deny file-read* file-write* ", plugin.callersDir());
+        assertTrue(deny > 0 && deny < rule(sbpl, "(allow file-read* ", plugin.callerDir()), sbpl);
         assertFalse(sbpl.contains("(allow file-read* (subpath \"" + main.callerDir() + "\"))"), sbpl);
+    }
+
+    /**
+     * Where the profile's rule starting with {@code start} names {@code path} as one of its subpaths, or -1. On macOS a
+     * rule names the resolved path too (the temp folder is under /var, a link to /private/var), so it can hold two.
+     */
+    private static int rule(String profile, String start, Path path) {
+        int from = 0;
+        while ((from = profile.indexOf(start, from)) >= 0) {
+            int end = profile.indexOf('\n', from);
+            String line = profile.substring(from, end < 0 ? profile.length() : end);
+            if (line.contains("(subpath \"" + path + "\")")) {
+                return from;
+            }
+            from += start.length();
+        }
+        return -1;
     }
 
     /**
@@ -438,10 +455,10 @@ class ChildSandboxTest {
             if (os.equals("Linux")) {
                 assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
             } else {
-                assertTrue(w.contains("(allow file-read* (subpath \"" + mine + "\"))"), w);
+                int allow = rule(w, "(allow file-read* ", mine);
+                assertTrue(allow >= 0, w);
                 int broad = w.indexOf("(allow file-read*)\n");
-                int deny = w.indexOf("(deny file-read* file-write* (subpath \"" + main.callersDir() + "\"))");
-                int allow = w.indexOf("(allow file-read* (subpath \"" + mine + "\"))");
+                int deny = rule(w, "(deny file-read* file-write* ", main.callersDir());
                 assertTrue(broad >= 0 && broad < deny && deny < allow,
                         "the broad read allow, then the callers' deny, then this caller's allow (the last match wins): " + w);
             }
