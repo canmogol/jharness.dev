@@ -137,7 +137,10 @@ class ViewerAgentCardsTest {
         }
     }
 
-    /** Each ResizeObserver changes sizes only in the next frame, never in its callback (WebKit reports a loop otherwise). */
+    /**
+     * Each ResizeObserver changes sizes only in the next frame, never in its callback (WebKit reports a loop otherwise).
+     * The one exception is spec 133's pin, which only scrolls (no observed size changes) and must scroll before the paint.
+     */
     @Test
     void resizeObserversDeferTheirWork() {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("new ResizeObserver\\(([^)]*\\))?").matcher(app);
@@ -145,6 +148,12 @@ class ViewerAgentCardsTest {
         while (m.find()) {
             n++;
             String at = app.substring(m.start(), Math.min(app.length(), m.start() + 120));
+            if (at.startsWith("new ResizeObserver(pin)")) {
+                String pin = app.substring(app.indexOf("  function pin() {"), app.indexOf("\n  }\n", app.indexOf("  function pin() {")));
+                assertFalse(pin.matches("(?s).*(style|classList|textContent|innerHTML|appendChild|setProperty).*"),
+                        "pin only scrolls: " + pin);
+                continue;
+            }
             assertTrue(at.contains("requestAnimationFrame"), "an observer that works in its callback: " + at);
         }
         assertTrue(n >= 2, "the header's and the Agents panel's observers");
