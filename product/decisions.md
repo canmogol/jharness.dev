@@ -187,6 +187,7 @@ Last updated: 2026-12-11
 | D-174 | The browser view shows a todo list as the terminal does: a `▸ todos (N/M done)` step header (with the subagent's name), then one row per item with the terminal's mark (`✓` done, `▸` in progress, `☐` pending); long items wrap under their text; done dims, in progress takes the accent. The menu's Todos panel uses the same marks and colors | Accepted |
 | D-175 | Each browser agent card names the model its subagent runs, resolved at its start: the profile first in the second row (`opus · 8 steps · 23s`), `profile (model-id)` in the tooltip as the header names main's; `subagent.started` and the agents state carry `modelId`; main's later `/model` relabels no subagent; the watch link's started line names it | Accepted |
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
+| D-178 | `review.verdict` and `review.failed` carry `durationMs` (from the send to the answer or failure, less any wait), `inputChars` (the request's size as sent) and, for a local review that waited for the model's load or the review before it, `waitedMs`; `/reviewer` in the TUI shows the reviewer, Laya's state, the thresholds, `timeoutMs`, `onError` and this run's counts and times, with a plain hint when timeouts dominate; it reads the session log and sends nothing. Not in the browser view | Accepted |
 
 ---
 
@@ -3208,6 +3209,27 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11 ("Browser's rule": "Terminal's main view shows only main's own output; you'd follow a subagent (/follow sub-N) to see its steps"). Specifying 141-main-view-only-main. Amends D-065 (a background subagent's end line) and D-069 (only background subagents could be followed).
 
+## D-178 — Reviewer timing and /reviewer
+
+**Decision.** Spec 143. The reviewer's events say how long each review took and how much it was sent, and `/reviewer` sums them up.
+
+| Field | In | Meaning |
+| --- | --- | --- |
+| `durationMs` | `review.verdict`, `review.failed` | From sending the request to its answer or failure, measured by the host, less `waitedMs` |
+| `inputChars` | both | The request's characters as sent: the user's request, the summary, a server's detail (diff), the question |
+| `waitedMs` | both, when above 0 | A local review's wait before the helper got it: the model's load (up to 30 s) or the review before it |
+
+- **`/reviewer`.** The reviewer (`MODEL at URL`, or `Laya on this machine` with not downloaded, can't run, loading, ready with load time and memory, failed or stopped), the thresholds, rule checks, `timeoutMs`, `onError`; reviews since the last start-up by outcome, failures with the last error, rule checks, skipped; median and slowest `durationMs` with the slowest's `inputChars`, the longest `waitedMs`; then `jharness log last --type review. --type reviewer.`.
+- **Hint.** When timeouts are 3 or more or at least half the reviews: "T of N reviews timed out (10 s); the slowest took 14.2 s with 9,800 characters; consider a larger reviewer.timeoutMs." Otherwise 3 or more failures get one line naming the count and what `onError` did.
+- **Read-only.** It reads the session log, as `/usage` does; it never sends a request or emits an event, so it works during a turn. Off, it says how to turn the reviewer on.
+- **Browser view.** Not there: the menu has no reviewer panel and its Session section is for control links only. The data is in `jharness log` and the watch link's raw events.
+
+**Why.** A user saw "reviewer failed on editFile: no answer within 10000 ms; asking you" with Laya and asked how to find out whether the reviewer works. Without times and sizes a slow model, a busy machine, a queue and a large input looked the same.
+
+**Rejected.** A probe request from `/reviewer` (it would spend a review and could ask nothing of the user's request). Counting `durationMs` from before the rule checks and the wait, as before (it hid queueing). A browser panel now (no natural place in the menu).
+
+**Source.** User, 2026-12-11: "How can I find whether the reviewer is working as expected? or if there is a problem." Specifying 143-reviewer-status. Extends D-031, D-108, D-110.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3401,6 +3423,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q185 | How should the browser view show a todo list? | As the terminal does: a `todos (N/M done)` header and one row per item with the terminal's mark, wrapping under the text; done dims, in progress takes the accent; the Todos panel uses the same marks | The page showed the list on one wrapped line where the in-progress `▸` read as a new step | D-174 |
 | Q186 | Can the browser view's agent cards show which model each subagent runs? | Yes: the profile first in the second row, `opus · 8 steps · 23s`, and `profile (model-id)` in the tooltip, resolved at its start so main's later `/model` relabels none; the watch link's started line names it too | The cards didn't say which model a subagent ran | D-175 |
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
+| Q189 | How can a user tell whether the action reviewer works, and why a review failed? | Review events carry `durationMs`, `inputChars` and `waitedMs`; `/reviewer` shows the reviewer, Laya's state, the settings, this run's counts, times, last failure and a hint when timeouts dominate; the user guide's Failures bullet points at it and at `jharness log last --type review. --type reviewer.` | A local review timed out at 10 s and nothing told a slow model from a busy machine, a queue or a big input | D-178 |
 
 ---
 
