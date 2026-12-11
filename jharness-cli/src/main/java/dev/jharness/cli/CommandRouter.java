@@ -25,7 +25,12 @@ final class CommandRouter {
     boolean command(Session session, String line) {
         String[] parts = line.split("\\s+", 2);
         parts[0] = Tui.ALIASES.getOrDefault(parts[0], parts[0]);
-        if (tui.waitsForTurn(parts[0], parts.length > 1 ? parts[1].strip() : "")) {
+        String arg0 = parts.length > 1 ? parts[1].strip() : "";
+        // Spec 141: a foreground subagent runs inside the main turn, so /follow of it doesn't wait for that turn.
+        boolean followsForeground = parts[0].equals("/follow") && Talking.foregroundRunning(session, arg0.isEmpty()
+                ? (Talking.running(session).size() == 1 ? Talking.running(session).getFirst() : "")
+                : Completion.subagentFor(session.subagents(), arg0, said -> { }));
+        if (!followsForeground && tui.waitsForTurn(parts[0], arg0)) {
             tui.out.flush();
             return true;
         }

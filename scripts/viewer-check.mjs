@@ -651,6 +651,18 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     const after = await page.evaluate(() => document.querySelector("#agents .agent-card[data-agent=sub-2] .card-time").textContent);
     if (before === after) fails.push("the waiting agent's elapsed time didn't change (" + before + ")");
     await page.click("#agents .agent-card[data-agent=sub-1] .card-more"); // "less": the screenshots show the clamp
+    // Spec 141: "main" shows main's own lines, each subagent's start line and sub-2's waiting question; no subagent's steps.
+    await page.selectOption("#agent", "main");
+    const onMain = await page.evaluate(() => [...document.querySelectorAll("#log [data-agent]")]
+      .filter(n => !n.classList.contains("hidden") && n.dataset.agent !== "main").map(n => n.textContent.trim()));
+    if (!onMain.some(t => t.startsWith("[sub-1]▸ started: ") && t.includes("(Agent: sub-1 shows its steps)"))) fails.push("main doesn't show sub-1's start line: " + JSON.stringify(onMain));
+    if (!onMain.some(t => t.startsWith("[sub-2]▸ is waiting for you: "))) fails.push("main doesn't show sub-2's question: " + JSON.stringify(onMain));
+    const extra = onMain.filter(t => !/^\[sub-\d\]▸ (started|continued|is waiting for you|asked|no one answered)/.test(t));
+    if (extra.length) fails.push("main shows a subagent's other lines: " + JSON.stringify(extra));
+    await page.selectOption("#agent", "sub-1");
+    const sub1 = await page.evaluate(() => [...document.querySelectorAll("#log [data-agent]")].filter(n => !n.classList.contains("hidden")).length);
+    if (sub1 < 2) fails.push("sub-1's filter shows " + sub1 + " lines");
+    await page.selectOption("#agent", "");
     // Spec 137: the header names the branch, and follows a switch made outside JHarness within a few seconds.
     const where = await page.evaluate(() => document.getElementById("where").textContent);
     if (!/\/ws-agents \([^)]+\) · /.test(where)) fails.push("the header doesn't show the branch: " + JSON.stringify(where));

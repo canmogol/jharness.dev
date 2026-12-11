@@ -75,11 +75,11 @@ Last updated: 2026-12-11
 | D-062 | In the TUI, Tab on a lone `/` prints the `/help` text above the prompt; Tab after a partial `/command` completes it, listing matches with descriptions taken from the help text | Accepted |
 | D-063 | Custom agents: a folder with `agent.json` (description, model, tools, maxSteps, plan), `prompt.md` and `helpers.js`; chosen with `--agent` at start; they only narrow; project agents only in trusted projects | Accepted |
 | D-064 | `api.spawnAgent` runs a subagent: fresh conversation with the task, own isolate (`subagent` profile), the session's gate narrowed by a custom agent, optional model profile; depth one, 10 per turn and 100 steps by default (configurable); `api.models()` lists profiles; returns its final reply | Accepted |
-| D-065 | Background subagents: `spawnAgent({background: true})`, `api.waitAgent`, `api.agents`, `api.stopAgent`; at most 4 running (configurable); they never ask (questions denied as unattended); uncollected replies come with the next prompt; Esc leaves them running, closing the session stops them; `/agents`, `/stop`, `jharness log --agent/--source` | Accepted; questions held in interactive sessions since D-072; `api.waitAgent` removed and replies start turns since D-087 |
+| D-065 | Background subagents: `spawnAgent({background: true})`, `api.waitAgent`, `api.agents`, `api.stopAgent`; at most 4 running (configurable); they never ask (questions denied as unattended); uncollected replies come with the next prompt; Esc leaves them running, closing the session stops them; `/agents`, `/stop`, `jharness log --agent/--source` | Accepted; questions held in interactive sessions since D-072; `api.waitAgent` removed and replies start turns since D-087; end lines only for `/a-NAME` ones since D-176 |
 | D-066 | Build tools are JSON definition files in `~/.jharness/tools/` (seeded on first run from `examples/.jharness/tools/`) and a trusted project's `.jharness/tools/`; typed fields map to fixed arguments; git and `rg` stay in code | Accepted |
 | D-067 | `api.tool(name, request)` runs every defined tool and `api.tools()` lists them; `api.maven`, `api.gradle` and `api.npm` are removed | Accepted |
 | D-068 | git and `rg` stay in Java code, not tool definitions: per-operation approvals, use in untrusted projects, injection defences, secrets, undo and structured results need host code | Accepted |
-| D-069 | `/follow [NAME]` shows a running background subagent like the main loop (streamed reply, steps, diffs) until Esc or its end; it stays a view, and shared model clients name the subagent on its events | Accepted |
+| D-069 | `/follow [NAME]` shows a running background subagent like the main loop (streamed reply, steps, diffs) until Esc or its end; it stays a view, and shared model clients name the subagent on its events | Accepted; amended by D-176 (foreground subagents too) |
 | D-070 | Project folders under `sessions/`, `projects/` and `checkpoints/` are the workspace path as a slug plus 7 hex characters; session ids are the UTC start time plus 4 hex characters; old folders are left alone | Accepted |
 | D-071 | `/switch NAME` makes the prompt talk to a subagent: new turns in its own conversation, its questions asked instead of denied, Esc stops its turn; subagents stay open after their task (at most 16 idle); `/switch main` goes back | Accepted |
 | D-072 | In an interactive session a background subagent's question waits (up to `agent.backgroundQuestionWait`, 10 min) with a notice; `/switch` asks it; `agent.backgroundQuestions: deny` and `-p` deny at once | Accepted; `/answer` asks in place since D-087 |
@@ -185,6 +185,7 @@ Last updated: 2026-12-11
 | D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
 | D-173 | CI runs each target's build as parallel jobs (JVM tests, one per native image, the local reviewer and package), with a job named after the target that needs them all; SonarQube Cloud in its own job; the model helper with `-Ob` on macOS pull requests; the macOS watchdog exits once any macOS job has a runner and doesn't count time the account's macOS slots are full; `ci-macos-rerun.yml` reruns a run that got no macOS runner, twice at most. Amends D-143 and D-149 | Accepted |
 | D-174 | The browser view shows a todo list as the terminal does: a `▸ todos (N/M done)` step header (with the subagent's name), then one row per item with the terminal's mark (`✓` done, `▸` in progress, `☐` pending); long items wrap under their text; done dims, in progress takes the accent. The menu's Todos panel uses the same marks and colors | Accepted |
+| D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 
 ---
 
@@ -1089,6 +1090,8 @@ The file policy applies in every mode, `bypass` included: paths stay inside the 
 
 **Source.** User review of spec 026, 2026-11-24. Recommended options accepted while the user was away, specifying 027-background-subagents, 2026-11-24.
 
+**Amended by D-176.** The main view shows a background subagent's start line, not its end, unless the user started it with `/a-NAME`.
+
 ---
 
 ## D-066 — Build tools are definition files
@@ -1170,6 +1173,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** A split screen with every agent at once (JLine has no panes; one followed agent keeps the output readable). Esc stopping the subagent (watching and stopping are separate; `/stop` exists). Typing to the subagent now (planned separately).
 
 **Source.** User request in the review of spec 027, 2026-11-24. Recommended options accepted while the user was away, specifying 030-follow-subagent, 2026-11-24.
+
+**Amended by D-176.** A foreground subagent can be followed too, during the main turn that waits for it; the main view no longer shows its steps.
 
 ---
 
@@ -3159,6 +3164,28 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "The todos in the TUI are nicely shown, but in the Web UI they are not." Specifying 139-web-todo-list. Extends spec 036's todo lines and spec 048's viewer.
 
+## D-176 — The main view shows only the main agent
+
+**Decision.** Spec 141. Both UIs follow the browser's rule.
+
+| Event of a subagent that isn't followed | Terminal main view | Browser "main" |
+| --- | --- | --- |
+| Start, follow-up | `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, `… continued: …` (`in the background` for one) | `[sub-1] ▸ started: TASK (Agent: sub-1 shows its steps)` |
+| Steps, results, diffs, todos, processes, compaction, reviewer lines | Hidden | Hidden |
+| End | Hidden; one started with `/a-NAME` shows its end and reply | Hidden |
+| Question (`subagent.waiting`), `permission.asked`, a question's timeout | Shown | Shown |
+| Missing git token (`git.credentials_needed`) | Shown | — |
+
+- **Following.** `/follow sub-N` shows a subagent's reply, steps and diffs, in the background or in the foreground. For a foreground one it works during the main turn that waits for it; a question that waits for the user ends the watch, so the prompt can ask it.
+- **Elsewhere.** `/agents sub-N` and `jharness log --agent sub-N` list everything; `/events all` still prints every event line.
+- **Waiting.** The start line is the hint while the main agent waits on a foreground subagent; nothing else prints until it ends.
+
+**Why.** "In the browser, main shows only the main agent; in the terminal I also see the subagents' step lines and their diffs, printed with no label, so they look like the main agent's" (user, 2026-12-11). Asked which rule should hold for both, the user chose the browser's.
+
+**Rejected.** The terminal's old rule in the browser (a mixed view in both). Labelling the diffs but keeping them on main (still not main's output). Hiding the start line (the screen would be silent while the main agent waits).
+
+**Source.** User, 2026-12-11 ("Browser's rule": "Terminal's main view shows only main's own output; you'd follow a subagent (/follow sub-N) to see its steps"). Specifying 141-main-view-only-main. Amends D-065 (a background subagent's end line) and D-069 (only background subagents could be followed).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3350,6 +3377,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
 | Q184 | How can CI finish sooner without dropping any check? | Run each target's checks as parallel jobs gated by one job with the old name; SonarQube Cloud off the build's path; `-Ob` for the model helper on macOS pull requests; a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came | A pull request took 40 minutes on macOS and often needed a manual rerun | D-173 |
 | Q185 | How should the browser view show a todo list? | As the terminal does: a `todos (N/M done)` header and one row per item with the terminal's mark, wrapping under the text; done dims, in progress takes the accent; the Todos panel uses the same marks | The page showed the list on one wrapped line where the in-progress `▸` read as a new step | D-174 |
+| Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 
 ---
 
