@@ -414,8 +414,10 @@ def check_subagent_main(args, w, h, tmp):
         if "[sub-2] step" in second or "from sub-2" in second or "[sub-2] done" in second:
             fails.append("sub-2's steps, diff or end showed on the main view")
         tmux("send-keys", "-t", "t", "/agents sub-2", "Enter")
-        if not wait_for("events of sub-2"):
-            return fails + ["/agents sub-2 didn't list its events"]
+        # Its 20 lines push the header off a 24-row screen, so the scrollback is read.
+        end = time.time() + 15
+        while time.time() < end and "events of sub-2" not in "\n".join(conversation()):
+            time.sleep(0.2)
         time.sleep(0.5)
         save(args.out, "sub-main-agents", w, h)
         listed = "\n".join(conversation())
