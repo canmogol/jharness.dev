@@ -1,6 +1,6 @@
 # Spec 150 — Build tools run in a folder of the project
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-11
+Status: Done · Phase: After v0.1 · Created: 2026-12-11
 
 ## Summary
 

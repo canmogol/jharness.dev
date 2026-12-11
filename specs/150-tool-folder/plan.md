@@ -1,6 +1,6 @@
 # Plan 150 — Build tools run in a folder of the project
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-11
+Spec: `spec.md` · Status: Done · Created: 2026-12-11
 
 ## Approach
 
