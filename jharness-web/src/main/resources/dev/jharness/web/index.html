@@ -103,9 +103,14 @@
       <pre id="cmdOut" class="hidden"></pre>
       <div id="questions"></div>
       <div class="row small"><label id="toLabel" class="hidden">To <select id="to"></select></label><span id="ctlMsg" class="status"></span></div>
+      <div id="dictation" class="dictation hidden" role="status" aria-live="polite"><span id="dictState" class="dict-state"></span><span id="dictFinal" class="dict-final"></span><span id="dictDraft" class="dict-draft"></span></div>
       <div class="composer">
         <textarea id="message" rows="2" placeholder="Message the main agent"></textarea>
         <div class="composer-buttons">
+          <button id="micBtn" type="button" class="icon mic" aria-label="Dictate" aria-pressed="false" title="Dictate">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="7.5" y="3" width="5" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7V17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span id="micTime" class="mic-time hidden"></span>
+          </button>
           <button id="stopBtn" type="button" class="icon stop" aria-label="Stop the turn" title="Stop the turn" disabled>
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="currentColor"/></svg>
           </button>
