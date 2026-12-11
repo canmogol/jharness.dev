@@ -37,7 +37,7 @@ final class Tui {
               /events LEVEL   none (replies only), steps or all
               /exit           quit (also /quit, /q, or Ctrl-D)
               /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks, plugins, MCP servers and git tokens, one kind, or one whole
-              /follow [NAME]  watch a background subagent live, like the main loop (Esc stops watching)
+              /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
               /model          list model profiles
@@ -979,6 +979,11 @@ final class Tui {
 
     /** Spec 067: a main-agent question is waiting to take the prompt. */
     private volatile boolean answerNow;
+
+    /** Spec 141: a question waits to take the prompt, so /follow lets it go. */
+    boolean questionWaiting() {
+        return answerNow;
+    }
 
     /**
      * Spec 067: ends the prompt's read so the loop asks the main agent's question. Spec 084: it keeps trying until the
