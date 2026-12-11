@@ -215,7 +215,9 @@ class ProxyNetworkTest {
     @Test
     void aPluginsProcessCantReadMainsProxySettings() throws Exception {
         ChildSandbox sb = net.sandbox.withCallers(c -> "TOKEN-OF-" + c);
-        Path cat = Path.of("/usr/bin/cat").toRealPath();
+        // /bin/cat on macOS; /usr/bin/cat (often also /bin/cat) on Linux. The same check runs under Seatbelt and bubblewrap.
+        Path cat = java.util.stream.Stream.of(Path.of("/bin/cat"), Path.of("/usr/bin/cat")).filter(Files::isExecutable).findFirst()
+                .orElseThrow().toRealPath();
         Path mainSettings = BuildOperations.writeMavenSettings(sb.route());
         String mainPassword = sb.route().password();
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, sb);
