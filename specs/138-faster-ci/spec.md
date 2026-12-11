@@ -4,11 +4,11 @@ Status: Draft · Phase: After v0.1 · Created: 2026-12-11
 
 ## Summary
 
-A pull request's checks took 40 minutes on macOS and 25 on linux-amd64, because one job per target ran the JVM tests, four native builds and their checks one after another. Each target's build now runs as parallel jobs: the JVM tests, one job per native image, and a package job that needs the `jharness` and model helper binaries. Every check that ran before still runs and still gates. SonarQube Cloud gets its own job off the build's path, the model helper builds with `-Ob` on pull requests, the macOS watchdog stops cancelling runs it shouldn't, and a run that got no macOS runner is started again automatically.
+A pull request's checks took 40 minutes on macOS and 25 on linux-amd64, because one job per target ran the JVM tests, four native builds and their checks one after another. Each target's build now runs as parallel jobs: the JVM tests, one job per native image, and a package job that needs the `jharness` and model helper binaries. Every check that ran before still runs and still gates. SonarQube Cloud gets its own job off the build's path, the model helper builds with `-Ob` on macOS pull requests, the macOS watchdog stops cancelling runs it shouldn't, and a run that got no macOS runner is started again automatically.
 
 ## Roadmap items
 
-- Faster CI: each target's build as parallel jobs, `-Ob` for the model helper on pull requests, SonarQube Cloud off the build's path, a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came (D-173, spec 138)
+- Faster CI: each target's build as parallel jobs, `-Ob` for the model helper on macOS pull requests, SonarQube Cloud off the build's path, a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came (D-173, spec 138)
 
 ## User stories
 
@@ -23,7 +23,7 @@ A pull request's checks took 40 minutes on macOS and 25 on linux-amd64, because 
 | --- | --- |
 | AC-01 | `build.yml` runs each target as parallel jobs: `JVM tests` (JVM tests, coverage on linux-amd64, the pnpm 12 cases, the skipped-case report), `native smoke`, `native jharness` (its native checks, the P3 gate and the TUI pseudo-terminal check), `native model helper`, and `local reviewer and package` (the local reviewer, the release scripts, the candidate archive), which needs the two binaries. Each native job builds with `mvn -Pnative -pl MODULE -am package -DskipTests`. Every step the single job ran before runs in one of them, unchanged. |
 | AC-02 | A job named after the target (`build (TARGET) / TARGET`, the old check name) needs every part and fails when any part didn't succeed. It merges the parts' files into `smoke-TARGET`; `candidate-TARGET` and `coverage` keep their names, so `release-candidate.sh` works unchanged. |
-| AC-03 | On pull requests the model helper builds with `-Ob`, like the smoke and `jharness` images; `master`, `nightly.yml` and `release.yml` keep full optimization. |
+| AC-03 | `-Ob` for the model helper on pull requests is measured on every target and kept where it shortens the run (macOS); `master`, `nightly.yml` and `release.yml` keep full optimization. |
 | AC-04 | SonarQube Cloud runs in its own job after the JVM tests (linux-amd64), on their coverage report; it stays report-only and nothing waits for it. |
 | AC-05 | The macOS native smoke build's ten minutes are explained and recorded here (Findings). |
 | AC-06 | The macOS watchdog exits once any macOS job of the run has a runner, doesn't count time while this repository's other runs hold five or more running macOS jobs (the Free plan's limit), and checks the jobs once more before it cancels. `ci-macos-rerun.yml` starts a pull request's `ci-macos` run again, twice at most, when a macOS job got no runner; never a superseded run, a release branch, or a macOS job that ran and failed. `scripts/macos-watchdog-check.sh` checks both scripts against a stand-in `gh` in the lint job. |

@@ -13,8 +13,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-11
   | `SonarQube Cloud (report only)` | JVM tests | linux-amd64 only; `coverage` downloaded, `mvn install -DskipTests`, `mvn sonar:sonar`; `continue-on-error` on the job and the step |
   | `native smoke` | — | native smoke binary (`-Ob` on PRs), run it |
   | `native jharness` | — | native `jharness` (`-Ob` on PRs), uploaded as `bin-TARGET-jharness`; run native jharness, P3 gate, TUI pseudo-terminal check |
-  | `native model helper` | — | native helper (`-Ob` on PRs, D-173), uploaded as `bin-TARGET-helper` |
-  | `local reviewer and package` | jharness, helper | both binaries downloaded (digest checked) and made executable; Laya weights; native local reviewer; release scripts; candidate archive (`candidate-TARGET`) |
+  | `native model helper` | — | native helper (`-Ob` on macOS PRs, D-173), uploaded as `bin-TARGET-helper`; with Laya's weights cached, the reviewer case sets run here |
+  | `local reviewer and package` | jharness, helper | both binaries downloaded (digest checked) and made executable; Laya weights; native local reviewer (the case sets only when the helper job didn't run them); release scripts; candidate archive (`candidate-TARGET`) |
   | `TARGET` | all but Sonar | `!cancelled()`; merges `part-TARGET-*` into `smoke-TARGET`; fails unless every part succeeded |
 
 - **Native builds.** `mvn -B -ntp -Pnative -pl MODULE -am package -DskipTests`, as `release.yml` does: one reactor build of the module and what it needs, with no install.
