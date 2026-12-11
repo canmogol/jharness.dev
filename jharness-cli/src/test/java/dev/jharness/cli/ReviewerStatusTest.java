@@ -62,7 +62,8 @@ class ReviewerStatusTest {
         add("review.skipped").put("api", "editFile").put("reason", "a saved rule");
         assertEquals(List.of(
                 "Action reviewer: jev-latest at https://api.example.com/v1/systemone",
-                "  asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on · timeoutMs 10000 · onError ask",
+                "  asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on",
+                "  timeoutMs 10000 · onError ask",
                 "Reviews: 4 (2 allowed, 1 asked, 1 refused) · 0 failed · 1 rule check · 1 skipped",
                 "  Time: median 700 ms, slowest 2.5 s (9,800 characters)",
                 "Details: jharness log last --type review. --type reviewer."), lines());
@@ -78,11 +79,11 @@ class ReviewerStatusTest {
         verdict("keep", 900, 1100);
         List<String> l = lines();
         assertEquals("Action reviewer: Laya on this machine, ready (loaded in 2.1 s, 610 MB)", l.get(0));
-        assertEquals("Reviews: 4 (2 allowed, 0 asked, 0 refused) · 2 failed", l.get(2));
-        assertEquals("  Time: median 5.6 s, slowest 10 s (9,800 characters) · waited up to 3.1 s for the model to load or an earlier review", l.get(3));
-        assertEquals("  Last failure: editFile: no answer within 10000 ms", l.get(4));
+        assertEquals("Reviews: 4 (2 allowed, 0 asked, 0 refused) · 2 failed", l.get(3));
+        assertEquals("  Time: median 5.6 s, slowest 10 s (9,800 characters) · waited up to 3.1 s for the model to load or an earlier review", l.get(4));
+        assertEquals("  Last failure: editFile: no answer within 10000 ms", l.get(5));
         assertEquals("2 of 4 reviews timed out (10 s); the slowest took 10 s with 9,800 characters; one waited 3.1 s before the model saw it;"
-                + " consider a larger reviewer.timeoutMs.", l.get(5));
+                + " consider a larger reviewer.timeoutMs.", l.get(6));
     }
 
     @Test
@@ -132,7 +133,7 @@ class ReviewerStatusTest {
         failed("HTTP 500", 30, 1000, 0);
         ready("jev-latest", "u");
         verdict("keep", 300, 1000);
-        assertEquals("Reviews: 1 (1 allowed, 0 asked, 0 refused) · 0 failed", lines().get(2));
+        assertEquals("Reviews: 1 (1 allowed, 0 asked, 0 refused) · 0 failed", lines().get(3));
     }
 
     @Test

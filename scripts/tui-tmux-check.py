@@ -726,7 +726,9 @@ def scroll_wait(text, seconds):
     """Waits for text on the screen or in the scrollback, with wrapped lines joined."""
     end = time.time() + seconds
     while time.time() < end:
-        if text in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:"):
+        shown = tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:")
+        # A line the TUI redrew may not be marked as wrapped, so also look with the rows run together.
+        if text in shown or text in "".join(r.rstrip() for r in shown.split("\n")):
             return True
         time.sleep(0.2)
     return False

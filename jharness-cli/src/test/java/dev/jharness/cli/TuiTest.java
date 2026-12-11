@@ -1613,7 +1613,8 @@ class TuiTest {
         }
         String sc = screen();
         assertTrue(sc.contains("Action reviewer: Laya on this machine, not downloaded (run jharness models pull laya)"), sc);
-        assertTrue(sc.contains("asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on · timeoutMs 10000 · onError ask"), sc);
+        assertTrue(sc.contains("asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on"), sc);
+        assertTrue(sc.contains("  timeoutMs 10000 · onError ask"), sc);
         assertTrue(sc.contains("Reviews: none yet"), sc);
         assertTrue(sc.contains("Reviews: 1 (0 allowed, 0 asked, 0 refused) · 1 failed"), sc);
         assertTrue(sc.contains("Last failure: writeFile: Laya is not downloaded (run jharness models pull laya)"), sc);

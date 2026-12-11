@@ -137,8 +137,8 @@ final class ReviewerStatus {
             return out;
         }
         out.add("Action reviewer: " + which());
-        out.add("  " + thresholds(ready) + (ready.path("checks").asBoolean(true) ? " · rule checks on" : " · rule checks off")
-                + " · timeoutMs " + ready.path("timeoutMs").asLong() + " · onError " + ready.path("onError").asText("ask"));
+        out.add("  " + thresholds(ready) + (ready.path("checks").asBoolean(true) ? " · rule checks on" : " · rule checks off"));
+        out.add("  timeoutMs " + ready.path("timeoutMs").asLong() + " · onError " + ready.path("onError").asText("ask"));
         if (reviews() == 0) {
             out.add("Reviews: none yet" + extras());
         } else {
