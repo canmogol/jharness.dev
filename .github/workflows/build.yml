@@ -144,10 +144,15 @@ jobs:
 
       - uses: ./.github/actions/host-setup
 
-      # Spec 138: what else holds the runner's memory before a native build (macOS runners have 7 GB).
+      # Spec 138: the macOS runner starts with most of its 7 GB in the file cache, and Native Image's heap, sized
+      # from the total, then lands in the memory compressor. Stop Spotlight indexing the build and flush the cache.
       - name: Memory
         if: runner.os == 'macOS'
-        run: scripts/runner-memory.sh
+        run: |
+          scripts/runner-memory.sh
+          sudo mdutil -a -i off > /dev/null || true
+          sudo purge
+          scripts/runner-memory.sh
 
       # Spec 108, D-143: pull requests build the images in quick build mode (-Ob): the same checks, a faster build.
       # master (where release candidates come from) and releases stay fully optimized.
@@ -181,9 +186,15 @@ jobs:
 
       - uses: ./.github/actions/host-setup
 
+      # Spec 138: the macOS runner starts with most of its 7 GB in the file cache, and Native Image's heap, sized
+      # from the total, then lands in the memory compressor. Stop Spotlight indexing the build and flush the cache.
       - name: Memory
         if: runner.os == 'macOS'
-        run: scripts/runner-memory.sh
+        run: |
+          scripts/runner-memory.sh
+          sudo mdutil -a -i off > /dev/null || true
+          sudo purge
+          scripts/runner-memory.sh
 
       - name: Native jharness binary
         env:
@@ -380,6 +391,8 @@ jobs:
     name: native model helper
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
+    outputs:
+      cases: ${{ steps.cases.outcome }}
     defaults:
       run:
         shell: bash
@@ -391,15 +404,22 @@ jobs:
           tools: "false"
           go: "false"
 
+      # Spec 138: the macOS runner starts with most of its 7 GB in the file cache, and Native Image's heap, sized
+      # from the total, then lands in the memory compressor. Stop Spotlight indexing the build and flush the cache.
       - name: Memory
         if: runner.os == 'macOS'
-        run: scripts/runner-memory.sh
+        run: |
+          scripts/runner-memory.sh
+          sudo mdutil -a -i off > /dev/null || true
+          sudo purge
+          scripts/runner-memory.sh
 
       # The local reviewer (spec 075): the model helper's own native image, with ModelJars and the Rust kernel.
-      # Spec 138: quick build mode on pull requests too, like the other images (D-143 amended by D-173).
+      # Spec 138, D-173: quick build mode on macOS pull requests, where it halves the build and the case sets take as
+      # long; on Linux -Ob made the case sets about 100 s slower than the build saved, so Linux keeps full optimization.
       - name: Native model helper
         env:
-          NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
+          NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && runner.os == 'macOS' && '-Ob' || '' }}
         run: mvn -B -ntp -Pnative -pl jharness-model-helper -am package -DskipTests
 
       - uses: actions/upload-artifact@v7.0.2
@@ -408,6 +428,29 @@ jobs:
           path: jharness-model-helper/target/jharness-model-helper
           retention-days: 1
           if-no-files-found: error
+
+      # Laya's weights (449 MB), kept by their checksum. Spec 138: with them, the reviewer case sets (specs 076 and 119)
+      # run here, beside the jharness build, instead of after it; without them the package job pulls the weights
+      # through the native binary's proxy and runs the sets there.
+      - name: Laya weights
+        id: laya
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/jharness/models/laya-q8_0.gguf
+          key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
+
+      - name: Reviewer case sets
+        id: cases
+        if: steps.laya.outputs.cache-hit == 'true'
+        run: scripts/helper-case-sets.sh jharness-model-helper/target/jharness-model-helper "${{ inputs.target }}"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: part-${{ inputs.target }}-helper
+          path: helper-cases-*.json
+          retention-days: 1
+          if-no-files-found: ignore
 
   # The local reviewer, the release scripts and the candidate archive need both binaries.
   package:
@@ -453,6 +496,8 @@ jobs:
       # answers the reviewer case sets (specs 076 and 119), and a native session with "model": "local" starts it next to jharness, in the
       # sandbox with no network, and reviews a write with it.
       - name: Native local reviewer
+        env:
+          CASES: ${{ needs.helper.outputs.cases }}
         run: |
           bin=jharness-cli/target/jharness
           helper=jharness-model-helper/target/jharness-model-helper
@@ -460,11 +505,8 @@ jobs:
           "$bin" models pull laya --yes
           "$bin" models | tee models.txt
           grep -Eq "^laya +449 MB +Apache-2.0 +downloaded" models.txt
-          weights="$HOME/.cache/jharness/models/laya-q8_0.gguf"
-          for set in calibration check summaries; do
-            python3 -I scripts/helper-cases.py "$helper" "$weights" --cases "jharness-model-helper/src/test/resources/reviewer-$set.json" \
-              --rounds 1 --check --json "helper-cases-$set-${{ inputs.target }}.json"
-          done
+          # The case sets ran in the helper job when the weights were cached (spec 138).
+          if [ "$CASES" != success ]; then scripts/helper-case-sets.sh "$helper" "${{ inputs.target }}"; fi
           tmp=$(mktemp -d)
           mkdir -p "$tmp/bin" "$tmp/home/.jharness" "$tmp/home/.cache/jharness" "$tmp/ws"
           cp "$bin" "$helper" "$tmp/bin/"

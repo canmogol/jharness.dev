@@ -16,10 +16,12 @@ started() {
   gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq "[.jobs[] | $macos | select((.runner_name // \"\") != \"\")] | length"
 }
 
-# Running macOS jobs of this repository's other runs.
+# Running macOS jobs of this repository's other runs. A run with a queued job is listed as queued, not in progress.
 busy() {
   n=0
-  for r in $(gh api "repos/$REPO/actions/runs?status=in_progress&per_page=100" --jq ".workflow_runs[] | select(.id != $RUN) | .id"); do
+  for r in $(for s in in_progress queued; do
+    gh api "repos/$REPO/actions/runs?status=$s&per_page=100" --jq ".workflow_runs[] | select(.id != $RUN) | .id"
+  done); do
     c=$(gh api "repos/$REPO/actions/runs/$r/jobs?per_page=100" --jq "[.jobs[] | $macos | select(.status == \"in_progress\")] | length")
     n=$((n + c))
   done

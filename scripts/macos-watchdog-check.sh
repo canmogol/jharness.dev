@@ -44,6 +44,7 @@ case "$1" in
     case "$2" in
       */actions/runs/"$RUN"/jobs* | */actions/runs/"$RUN"/attempts/*) f=$(next mine) ;;
       */actions/runs\?status=in_progress*) f=$FAKE/runs.json ;;
+      */actions/runs\?status=queued*) f=$FAKE/queued-runs.json ;;
       */actions/runs/*/jobs*) f=$(next others) ;;
       */actions/runs/"$RUN") f=$FAKE/run.json ;;
       */actions/workflows/*/runs*) f=$FAKE/newest.json ;;
@@ -74,7 +75,8 @@ jobs "$f/some-unplaced.json" "$(job "build (macos-aarch64) / macos-aarch64" ubun
 jobs "$f/real-failure.json" "$(job "build (macos-aarch64) / JVM tests" macos-26 completed failure r1)" \
   "$(job "build (macos-aarch64) / native smoke" macos-26 completed cancelled -)"
 jobs "$f/all-ran.json" "$(job "build (macos-aarch64) / JVM tests" macos-26 completed cancelled r1)"
-echo '{"workflow_runs": [{"id": 42}, {"id": 7}]}' > "$f/runs.json"
+echo '{"workflow_runs": [{"id": 7}]}' > "$f/runs.json"
+echo '{"workflow_runs": [{"id": 42}, {"id": 8}]}' > "$f/queued-runs.json"
 
 # watchdog CASE MINE-SEQ OTHERS-SEQ EXPECT-CANCELS [MIN-POLLS]
 watchdog() {
@@ -97,7 +99,7 @@ watchdog "queued past the limit cancels once" "queued" "idle" 1
 watchdog "a job that starts exits without cancelling" "queued queued one-started" "idle" 0
 watchdog "a job placed at the limit is seen by the last check" "queued queued queued one-started" "idle" 0
 watchdog "a job GitHub cancelled unplaced isn't a start" "unplaced-done" "idle" 1
-watchdog "slots held by other runs don't count" "queued" "busy busy busy busy busy busy idle" 1 8
+watchdog "slots held by other runs don't count" "queued" "busy busy busy busy busy busy busy busy busy busy busy busy idle" 1 9
 
 # rerun CASE EVENT CONCLUSION ATTEMPT BRANCH NEWEST MINE EXPECT (none, all or failed)
 rerun() {
