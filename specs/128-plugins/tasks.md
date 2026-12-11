@@ -42,7 +42,7 @@ The user answered P-01 to P-13 on 2026-12-10 (`plan.md`).
 
 ## Group 7 — Check
 - [x] T023 `mvn -o verify` (AC-18)
-- [ ] T024 CI green
+- [x] T024 CI green
 
 ## Traceability
 

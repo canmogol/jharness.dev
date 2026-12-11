@@ -90,7 +90,7 @@ In `product/decisions.md` (D-167, Q178), with the user's answers.
 - [ ] Native `jharness` with the example plugin and `PluginSecurityTest` (CI)
 - [ ] `viewer-check.mjs` in Chromium, Firefox and WebKit; screenshots in a dark and a light theme looked at
 - [ ] `tui-tmux-check.py` at 80x24, 120x40 and 50x16 on Linux and macOS
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
