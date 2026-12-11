@@ -177,6 +177,7 @@ Last updated: 2026-12-10
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
+| D-168 | The browser view follows the conversation while the reader is at the bottom: one ResizeObserver pins the newest content after every height change, instantly and at most once a frame; scrolling up stops it, and "Jump to latest", End or the bottom resumes it, on the watch and control links alike | Accepted |
 | D-169 | `git.credentials` keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`; the most specific key that matches the remote wins, and git gets that one token, scoped to the remote's URL; a remote URL with userinfo is refused; a missing or refused token gets a hint naming the key, the secret file, the permissions and the restart, and `api.help("jharness")` explains setup. Extends D-055 | Accepted |
 
 ---
@@ -2963,6 +2964,27 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Source.** User report and choice ("saved rule wins"), 2026-12-10. Specifying 132-saved-rule-over-reviewer. Changes D-031; follows D-040, D-110.
 
+## D-168 — The browser view follows the conversation
+
+**Decision.** Spec 133. The browser view keeps the newest content in view while the reader is at the bottom, as the TUI does:
+
+| Piece | Choice |
+| --- | --- |
+| Pin | One `ResizeObserver` on the conversation's column (log, note, message box) scrolls to the bottom after layout and before paint whenever its height changes: a streamed chunk, a Markdown re-render, a diff, thinking, a question; a window resize too. Instant (`behavior: "auto"`), at most once a frame |
+| Stop | A scroll that moves the page up (wheel, touch, PageUp, ArrowUp, Home, Shift+Space, the scroll bar); a wheel up, a touch moving down and those keys stop it before their scroll starts. Keys typed in a field don't count |
+| Resume | The bottom (or a move down that ends within 40 px of it), End, or **Jump to latest** |
+| Jump to latest | A button above the message box (above the window's bottom on a watch link), shown only while not following and new content has arrived; Tab reaches it; the theme's roles style it |
+| Both links | The watch and control links, a narrow window with the menu over the page and a wide one with the resizable menu |
+| CSP | Unchanged: the footer's height is a custom property (`--footer`) set through the CSSOM; no inline style or script, no new dependency |
+
+Content that grows never moves the page up, and the page's own scrolls only go down, so neither is taken for the reader scrolling up. For the browser check, a replay line may give `deltaMs` (at most 1000): the wait before each of its streamed lines after the first.
+
+**Why.** The user's report, 2026-12-10: the TUI scrolled with the reply, but the browser either jumped to the latest only once the reply was done, or stayed on the previous messages. The page scrolled only when a node was appended; a streamed reply grows its existing block and renders in a later frame, so it stayed below the fold until the next step, and a reply that ended the turn was never brought into view. Its scroll listener could also take the page's growth for the reader scrolling up and stop following for good.
+
+**Rejected.** Scroll calls after each kind of change (every new kind of content would need one, which is how the reply was missed). Smooth scrolling while following (it lags a fast stream, and a running animation fights the reader). CSS `overflow-anchor` alone (it keeps a position, it doesn't follow). Following always (it pulls the reader away from what they scrolled up to read).
+
+**Source.** User report, 2026-12-10 ("The Web UI should follow the messages just like the TUI."). Specifying 133-web-follows-output. Follows D-150 and D-164.
+
 ## D-169 — Git tokens per owner and repository, and errors that say how to set one up
 
 **Decision.** Spec 134. Extends D-055 and D-148.
@@ -3169,6 +3191,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q175 | Can the browser view's menu, and later the plugins pane, be made wider or narrower with the mouse? | Yes: drag the pane's inner edge (or use the arrow keys, Home and End on it), between 160 px and half the window; the browser remembers it and a double-click gives the default; one helper serves the menu now and spec 128's right pane later | The menu had a fixed 280 px width | D-164 |
 | Q176 | How should the browser view's Agents panel show subagents so they are easy to read? | One card each: name and a status pill with an icon, custom agent · steps · elapsed time, the task clamped to two lines with more/less, the current step or the reply's first line, Show and Stop; running and waiting first | Each agent was one run-on line with its whole task | D-165 |
 | Q177 | Should an "always for this project" answer to the action reviewer's question stop the reviewer asking about that action again? | Yes: a saved rule answers before the reviewer's model in every mode; the rule checks, CONFIG questions and plan mode are unchanged; `review.skipped` says why | In `auto` mode the saved rule was never read, so the same edit asked again | D-166 |
+| Q179 | Why doesn't the browser view follow a streamed reply the way the TUI does? | It scrolled only when a node was appended, before layout; a streamed reply grows its existing block. Now one ResizeObserver keeps the newest content in view while the reader is at the bottom; scrolling up stops it and "Jump to latest" resumes it | The page jumped to the reply once it ended, or stayed on the previous messages | D-168 |
 | Q180 | How does a user find out how to set up a git token, and can a token be limited to one owner or repository? | A missing or refused token's result and TUI notice name the exact key, the secrets file (0600), the token's permissions and the restart, and `api.help("jharness")` explains it; keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`, the most specific match wins, one token per run scoped to the remote's URL | A push failed with "could not read Username" and the agent found nothing in its help; one host-wide token went to every repository | D-169 |
 
 ---
