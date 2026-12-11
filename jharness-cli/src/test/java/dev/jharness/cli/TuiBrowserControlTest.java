@@ -216,11 +216,19 @@ class TuiBrowserControlTest {
                     replies.add(state().path("status").asText());
                     post("mode", "{\"mode\":\"plan\"}");
                     replies.add(state().path("status").asText());
+                    // Spec 137: the header's branch, and a switch made outside JHarness.
+                    replies.add(state().path("branch").asText());
+                    Files.writeString(tmp.resolve("ws-status/.git/HEAD"), "ref: refs/heads/feature-y\n");
+                    Await.until("the outside switch in the state", () -> stateNow().path("branch").asText().equals("feature-y"));
+                    replies.add(state().path("branch").asText());
                 }),
-                (BooleanSupplier) () -> replies.size() == 2, "/exit\r");
+                (BooleanSupplier) () -> replies.size() == 4, "/exit\r");
+        Files.createDirectories(tmp.resolve("ws-status/.git"));
+        Files.writeString(tmp.resolve("ws-status/.git/HEAD"), "ref: refs/heads/master\n");
         try (Session s = open("status", "Never.")) {
             tui[0].run(s);
         }
+        assertEquals(List.of("master", "feature-y"), replies.subList(2, 4));
         assertTrue(replies.get(0).contains(" · ask"), replies.get(0));
         assertTrue(replies.get(1).contains(" · plan") && !replies.get(1).contains(" · ask"), replies.get(1));
         assertFalse(replies.get(0).contains("ws-status"), "the workspace is in the header already: " + replies.get(0));

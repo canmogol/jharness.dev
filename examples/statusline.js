@@ -12,5 +12,8 @@ function status(s) {
     parts.push("$" + s.costUsd.toFixed(2));
   }
   parts.push(s.busy ? "working" : "turn " + s.turn);
+  if (s.branch !== null) {
+    parts.push((s.detached ? "detached at " : "on ") + s.branch);
+  }
   return parts.join(" | ");
 }

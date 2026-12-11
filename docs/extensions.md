@@ -409,6 +409,9 @@ function status(s) {
     parts.push("$" + s.costUsd.toFixed(2));
   }
   parts.push(s.busy ? "working" : "turn " + s.turn);
+  if (s.branch !== null) {
+    parts.push((s.detached ? "detached at " : "on ") + s.branch);
+  }
   return parts.join(" | ");
 }
 ```
@@ -421,6 +424,7 @@ function status(s) {
 - `agents`: `running`, `held` and `names`;
 - `cache`: `readTokens`, `writeTokens`, `inputTokens` and `readTotal`;
 - `costUsd` (or null), `turn`, `busy`, `waiting` (a main-turn request is out with no reply yet), `busySeconds` (since the turn began; 0 when idle) and `workspace`;
+- `branch`, the workspace's git branch (the short commit id when HEAD is detached; null outside git), and `detached`;
 - `line`, the default line.
 
 If it throws, hits a limit or returns something other than a string, the default line shows and the TUI says why once. A run over 1 second turns it off for the session.

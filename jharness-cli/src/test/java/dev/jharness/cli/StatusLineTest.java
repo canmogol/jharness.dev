@@ -271,12 +271,14 @@ class StatusLineTest {
     void theExampleScriptRuns() throws Exception {
         try (StatusScript s = script(Files.readString(Path.of("..", "examples", "statusline.js")))) {
             JsonNode snap = Json.object().put("model", "claude-opus-5-5").put("plan", true).put("busy", false).put("turn", 3)
-                    .put("costUsd", 0.4213)
+                    .put("costUsd", 0.4213).put("branch", "main").put("detached", false)
                     .<com.fasterxml.jackson.databind.node.ObjectNode>set("context", Json.object().put("percent", 41).put("estimated", false))
                     .set("agents", Json.object().put("running", 1).put("held", 1));
             StatusScript.Outcome o = s.run(snap);
             assertTrue(o.ok(), String.valueOf(o));
-            assertEquals("claude-opus-5-5 | 41% | PLAN | 1 running, 1 waiting for you | $0.42 | turn 3", o.line());
+            assertEquals("claude-opus-5-5 | 41% | PLAN | 1 running, 1 waiting for you | $0.42 | turn 3 | on main", o.line());
+            StatusScript.Outcome none = s.run(((com.fasterxml.jackson.databind.node.ObjectNode) snap).putNull("branch"));
+            assertEquals("claude-opus-5-5 | 41% | PLAN | 1 running, 1 waiting for you | $0.42 | turn 3", none.line(), "outside git");
         }
     }
 
@@ -312,5 +314,54 @@ class StatusLineTest {
         assertTrue(r.startsWith("? 6 waiting: sub-1 (write file1.txt) · "), r);
         assertTrue(r.matches(".* · \\+\\d more  /answer NAME"), r);
         assertTrue(r.length() <= 79, r);
+    }
+
+    /** Spec 137: the workspace item names the branch, or the short commit of a detached HEAD; git.branch changes it. */
+    @Test
+    void theWorkspaceShowsTheBranch() {
+        StatusState s = new StatusState();
+        s.workspace = "menu.stream";
+        assertEquals("menu.stream", s.line(List.of("workspace")), "outside git, as before");
+        s.branch = "master";
+        assertEquals("menu.stream (master)", s.line(List.of("workspace")));
+        assertEquals("ask", s.line(List.of("mode")), "a line without the workspace item has no branch");
+        assertTrue(s.apply(event("main", 0, "git.branch", Json.object().put("branch", "3714d5d").put("detached", true).put("before", "master"))));
+        assertEquals("menu.stream (3714d5d)", s.line(List.of("workspace")));
+        JsonNode snap = s.snapshot(List.of("workspace"));
+        assertEquals("3714d5d", snap.get("branch").asText());
+        assertTrue(snap.get("detached").asBoolean());
+        assertTrue(s.apply(event("main", 0, "git.branch", Json.object().putNull("branch").put("detached", false).put("before", "3714d5d"))));
+        assertEquals("menu.stream", s.line(List.of("workspace")), "the repository went away");
+        snap = s.snapshot(List.of("workspace"));
+        assertTrue(snap.get("branch").isNull());
+        assertFalse(snap.get("detached").asBoolean());
+        s.branch = "feature/" + "a".repeat(60);
+        String line = s.line(List.of("workspace"));
+        assertEquals("menu.stream (feature/" + "a".repeat(StatusState.BRANCH_MAX - 9) + "…)", line, "a long name is cut");
+        assertEquals("x".repeat(StatusState.BRANCH_MAX - 2) + "…", StatusState.cut("x".repeat(StatusState.BRANCH_MAX - 2) + "\uD83D\uDE00tail"),
+                "never half of a surrogate pair");
+    }
+
+    /** Spec 137 AC-03: a branch name is a cloned repository's text; no escape sequence of it reaches the terminal. */
+    @Test
+    void aHostileBranchNameIsEscaped() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home-evil"));
+        Path ws = Files.createDirectories(tmp.resolve("evil/.git")).getParent();
+        String evil = "x\u001b]0;pwned\u0007\u001b[2J\u009b31m\u202eabc";
+        Files.writeString(ws.resolve(".git/HEAD"), "ref: refs/heads/" + evil + "\n");
+        List<String> painted = new CopyOnWriteArrayList<>();
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns));
+                StatusLine line = new StatusLine(session, List.of("workspace"), null, painted::add, n -> { })) {
+            String r = line.render();
+            assertEquals("evil (x\\e]0;pwned\\x07\\e[2J\\x9b31m\\u202eabc)", r);
+            assertTrue(r.chars().noneMatch(c -> TerminalSafe.control((char) c) || TerminalSafe.bidi((char) c)), r);
+            // The script gets the name as written; its result is escaped the same way.
+            try (StatusScript script = script("function status(s) { return s.workspace + ' on ' + s.branch; }");
+                    StatusLine scripted = new StatusLine(session, List.of("workspace"), script, painted::add, n -> { })) {
+                String sr = scripted.render();
+                assertEquals("evil on x\\e]0;pwned\\x07\\e[2J\\x9b31m\\u202eabc", sr);
+            }
+        }
     }
 }

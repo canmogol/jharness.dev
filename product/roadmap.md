@@ -208,3 +208,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Browser view: follows the conversation as it streams while the reader is at the bottom; scrolling up stops it, Jump to latest resumes it (D-168, spec 133)
 - [x] git: `api.git({op: "pr"})` returns `exitCode` and `output` like every other git op (D-170, spec 135)
 - [x] git: `switch` with `update: true` fast-forwards the branch to its upstream, then switches; `.jharness/` is checked against the end state (D-171, spec 136)
+- [x] Status line and browser header: the git branch next to the workspace, `menu.stream (master)`, read from `.git/HEAD` without a process (D-172, spec 137)
