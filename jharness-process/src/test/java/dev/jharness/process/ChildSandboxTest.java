@@ -417,4 +417,29 @@ class ChildSandboxTest {
                 < sbpl.indexOf("(allow file-read* (subpath \"" + plugin.callerDir() + "\"))"), sbpl);
         assertFalse(sbpl.contains("(allow file-read* (subpath \"" + main.callerDir() + "\"))"), sbpl);
     }
+
+    /**
+     * Security review of spec 128: wrap(), which every run goes through, builds the sandbox from the caller's route, so a
+     * plugin's run sees its own settings folder and never main's (bubblewrap binds, the Seatbelt profile).
+     */
+    @Test
+    void wrapUsesTheCallersRoute() throws Exception {
+        Path net = Files.createDirectories(tmp.resolve("net"));
+        var main = new ChildSandbox.ProxyRoute(4321, net.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
+        Path mine = main.callerDir().resolveSibling("plugin-x");
+        Files.createDirectories(main.callerDir());
+        Files.createDirectories(mine);
+        for (String os : List.of("Linux", "Mac OS X")) {
+            ChildSandbox sb = ChildSandbox.detect(policy(), os).withProxy(main, List.of("bridge")).withCallers(c -> "TOKEN-OF-" + c);
+            String w = dev.jharness.security.Caller.as("plugin-x",
+                    () -> String.join(" ", sb.wrap(List.of("mvn"), ws, new ChildSandbox.Grants(List.of(), true))));
+            assertFalse(w.contains(main.callerDir().toString()), os + ": main's settings folder reaches a plugin's run: " + w);
+            assertFalse(w.contains("MAIN-TOKEN"), os + ": " + w);
+            if (os.equals("Linux")) {
+                assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
+            } else {
+                assertTrue(w.contains("(allow file-read* (subpath \"" + mine + "\"))"), w);
+            }
+        }
+    }
 }

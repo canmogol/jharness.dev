@@ -401,7 +401,7 @@ public final class BuildOperations {
         return sb.append("  </proxies>\n</settings>\n").toString();
     }
 
-    private Path writeMavenSettings(ChildSandbox.ProxyRoute route) {
+    static Path writeMavenSettings(ChildSandbox.ProxyRoute route) {
         Path dir = route.callerDir();
         Path f = route.settingsFile();
         try {

@@ -343,6 +343,9 @@ public final class ChildSandbox {
     }
 
     List<String> wrap(List<String> argv, Path cwd, Grants g) {
+        // The caller's route, taken once: the binds, the profile and the bridge all follow the caller on this thread, as
+        // the run's environment and Maven settings do (security review of spec 128).
+        ProxyRoute route = route();
         if (g.network() && route == null) {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
         }
