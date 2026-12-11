@@ -23,6 +23,11 @@
 // pane opens and closes from the header, its left edge drags and takes keys and its width is remembered after a reload;
 // the section shows the line, the rows, the pill and the calls; "Review changes" fills the message box and sends nothing;
 // "Turn off" turns it off; screenshots of the pane in a dark and a light theme.
+// Spec 133: a second live session, whose replay streams long replies a line every 25 ms ("deltaMs"), checks that the page
+// follows the conversation: on the control link in a wide window and the watch link in a narrow one with the menu open over
+// it, the reply's newest line stays in view while it streams; a wheel or PageUp stops following and the page stays put while
+// the reply grows; "Jump to latest" shows, is pressed with the keyboard and resumes following; End resumes it too. It saves
+// the jump button in Dracula and Solarized Light.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -64,6 +69,17 @@ const AGENT_REPLIES = [
   "```js\napi.writeFile('c.txt', 'saved')\n```",
   "Started them.",
 ];
+// Spec 133: long replies streamed a line at a time, three per browser (A and B check following, C the jump button's looks).
+const FOLLOW_PACE_MS = 25;
+function streamedReply(tag, lines) {
+  const out = ["## Streamed reply " + tag, ""];
+  for (let i = 1; i <= lines; i++) {
+    out.push("Line " + i + " of streamed reply " + tag + ": the browser view keeps the newest line in sight while it arrives.", "");
+    if (i % 40 === 20) out.push("```java", "int line = " + i + ";", "```", "");
+  }
+  out.push("End of streamed reply " + tag + ".");
+  return out.join("\n");
+}
 const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "turn.completed"];
 
 function usage(msg) {
@@ -272,17 +288,18 @@ async function withPlaywright(pw, name, url, shot, timeout) {
   }
 }
 
-// Spec 131: a live session in tmux, on a server of its own; resolves with `/view`'s control link.
-function startLive(bin, tmp, timeout) {
-  const home = path.join(tmp, "home-agents");
-  const ws = path.join(tmp, "ws-agents");
+// Spec 131: a live session in tmux, on a server of its own, answered by the replay lines given; `prompt` (if any) is sent and
+// `until` waited for before `/view`. Resolves with `/view`'s watch and control links.
+function startLive(bin, tmp, timeout, tag, lines, prompt, until) {
+  const home = path.join(tmp, "home-" + tag);
+  const ws = path.join(tmp, "ws-" + tag);
   fs.mkdirSync(home);
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "note.txt"), "note\n");
-  const replay = path.join(tmp, "agents.jsonl");
-  fs.writeFileSync(replay, AGENT_REPLIES.map(r => JSON.stringify({ reply: r })).join("\n") + "\n");
-  const sock = "jharness-viewer-check-" + process.pid;
-  const name = "vc" + process.pid;
+  const replay = path.join(tmp, tag + ".jsonl");
+  fs.writeFileSync(replay, lines.map(l => JSON.stringify(l)).join("\n") + "\n");
+  const sock = "jharness-viewer-check-" + tag + "-" + process.pid;
+  const name = "vc" + tag + process.pid;
   const tmux = (...a) => spawnSync("tmux", ["-u", "-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8" });
   const screen = () => tmux("capture-pane", "-p", "-J", "-t", "=" + name + ":").stdout || "";
   const waitFor = async (text) => {
@@ -294,20 +311,23 @@ function startLive(bin, tmp, timeout) {
     return false;
   };
   const stop = () => tmux("kill-server");
-  const url = (async () => {
+  const urls = (async () => {
     const r = tmux("new-session", "-d", "-s", name, "-x", "220", "-y", "50", "env", "TERM=xterm-256color", "NO_COLOR=1", bin,
       "--home", home, "--cwd", ws, "--replay", replay);
     if (r.status !== 0) throw new Error("tmux couldn't start the session: " + (r.stderr || r.error));
     if (!await waitFor("[y] trust")) throw new Error("no trust question:\n" + screen().trim().slice(-400));
     tmux("send-keys", "-t", "=" + name + ":", "n", "Enter");
     if (!await waitFor("/help for commands")) throw new Error("no banner");
-    tmux("send-keys", "-t", "=" + name + ":", "go", "Enter");
-    if (!await waitFor("Started them.")) throw new Error("the main agent didn't start its subagents:\n" + screen().trim().slice(-600));
+    if (prompt) {
+      tmux("send-keys", "-t", "=" + name + ":", prompt, "Enter");
+      if (!await waitFor(until)) throw new Error("the main agent didn't finish its turn:\n" + screen().trim().slice(-600));
+    }
     tmux("send-keys", "-t", "=" + name + ":", "/view", "Enter");
     if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
-    return /Control: (http\S+)/.exec(screen())[1];
+    const text = screen();
+    return { watch: /Watch: +(http\S+)/.exec(text)[1], control: /Control: (http\S+)/.exec(text)[1] };
   })();
-  return { url, stop };
+  return { urls, stop };
 }
 
 // Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks).
@@ -534,6 +554,163 @@ async function checkCards(pw, name, url, out, timeout) {
   }
 }
 
+// Spec 133: runs in the page once the frame being drawn is done (a rendered chunk and the scroll that follows it): where the
+// page is, and how far reply TAG has got.
+async function followFacts(tag) {
+  await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+  const md = [...document.querySelectorAll(".reply .md")].find(m => m.textContent.includes("Streamed reply " + tag));
+  const el = document.scrollingElement;
+  const footer = document.getElementById("control");
+  const limit = footer && !footer.classList.contains("hidden") ? footer.getBoundingClientRect().top : window.innerHeight;
+  const jump = document.getElementById("jump");
+  const btn = document.getElementById("jumpBtn").getBoundingClientRect();
+  return {
+    lines: md ? (md.textContent.match(/Line \d+ of streamed/g) || []).length : 0,
+    done: !!md && md.textContent.includes("End of streamed reply " + tag),
+    gap: Math.round(el.scrollHeight - window.innerHeight - window.scrollY),
+    y: Math.round(window.scrollY),
+    tall: el.scrollHeight > window.innerHeight + 100,
+    // The reply's last line is above the message box (or the window's bottom on a watch link).
+    lastSeen: md ? md.getBoundingClientRect().bottom <= limit + 1 && md.getBoundingClientRect().bottom > 0 : false,
+    jump: !jump.classList.contains("hidden"),
+    jumpInView: !jump.classList.contains("hidden") && btn.top >= 0 && btn.bottom <= limit + 1 && btn.height >= 24,
+  };
+}
+
+// Samples page until reply TAG has `until` lines (or is done): each sample is followFacts plus the time.
+async function sample(page, tag, until, timeout) {
+  const out = [];
+  const end = Date.now() + timeout * 1000;
+  while (Date.now() < end) {
+    const f = await page.evaluate(followFacts, tag);
+    out.push(f);
+    if (f.done || f.lines >= until) break;
+    await page.waitForTimeout(80);
+  }
+  return out;
+}
+
+// While a reply streams, every sample of a page taller than the window must show the reply's newest line, and all but one
+// must be at the very bottom: WebKit, on a long page, now and then samples a frame whose scroll comes a frame late (the
+// newest line in view, the page's last few pixels of padding not).
+function judgePinned(samples, what) {
+  const fails = [];
+  const mid = samples.filter(f => f.lines > 0 && !f.done && f.tall);
+  const unseen = mid.filter(f => !f.lastSeen);
+  const off = mid.filter(f => f.gap > 2);
+  if (mid.length < 5) fails.push(what + ": only " + mid.length + " samples while the reply streamed");
+  if (unseen.length || off.length > 1) fails.push(what + ": of " + mid.length + " samples while it streamed, " + unseen.length
+    + " didn't show the newest line and " + off.length + " weren't at the bottom (gaps " + off.slice(0, 5).map(f => f.gap).join(", ") + ")");
+  const ys = mid.map(f => f.y);
+  if (ys.length > 1 && !(ys[ys.length - 1] > ys[0])) fails.push(what + ": the page didn't move down while the reply streamed");
+  if (mid.some(f => f.jump)) fails.push(what + ": the jump button showed while following");
+  return fails;
+}
+
+async function send(page, text) {
+  await page.fill("#message", text);
+  await page.click("#sendBtn");
+}
+
+async function waitReply(page, tag, lines, timeout) {
+  await page.waitForFunction(([t, n]) => [...document.querySelectorAll(".reply .md")].some(m => m.textContent.includes("Streamed reply " + t)
+    && ((m.textContent.match(/Line \d+ of streamed/g) || []).length >= n || m.textContent.includes("End of streamed reply " + t))),
+  [tag, lines], { timeout: timeout * 1000 });
+}
+
+// The reader stops following with `leave`, then must stay put while the reply grows, with the jump button in view.
+async function stopsFollowing(page, tag, leave, what) {
+  const fails = [];
+  await leave();
+  await page.waitForTimeout(400);
+  const a = await page.evaluate(followFacts, tag);
+  await page.waitForTimeout(1000);
+  const b = await page.evaluate(followFacts, tag);
+  if (b.done) fails.push(what + ": the reply ended before the check (make it longer)");
+  if (!(a.gap > 100)) fails.push(what + ": the page is still at the bottom (gap " + a.gap + ")");
+  if (Math.abs(b.y - a.y) > 1) fails.push(what + ": the page moved from " + a.y + " to " + b.y + " after the reader scrolled up");
+  if (!(b.lines > a.lines)) fails.push(what + ": the reply didn't grow meanwhile (" + a.lines + " → " + b.lines + " lines)");
+  return { fails, jump: b.jumpInView };
+}
+
+async function checkFollow(pw, name, urls, n, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const ctx = await browser.newContext();
+    const open = async (url, size) => {
+      const page = await ctx.newPage();
+      await page.setViewportSize(size);
+      await page.addInitScript(CSP_WATCH);
+      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("pageerror", e => fails.push("page error: " + e.message));
+      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      await page.goto(url);
+      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      return page;
+    };
+    // The control link in a wide window with the menu beside it; the watch link in a narrow one with the menu over it.
+    const control = await open(urls.control, { width: 1100, height: 700 });
+    const watch = await open(urls.watch, { width: 800, height: 700 });
+    await watch.click("#menuBtn");
+    if (!await watch.evaluate(() => document.body.classList.contains("menu-open"))) fails.push("the narrow window's menu didn't open");
+    // A: both pages follow a long reply while it streams, not only at its end.
+    const A = n + "A", B = n + "B", C = n + "C";
+    await send(control, "Stream " + A);
+    await waitReply(control, A, 1, timeout);
+    const [sc, sw] = await Promise.all([sample(control, A, 1e9, timeout), sample(watch, A, 1e9, timeout)]);
+    fails.push(...judgePinned(sc, "control, reply " + A), ...judgePinned(sw, "watch, reply " + A));
+    for (const [p, w] of [[control, "control"], [watch, "watch"]]) {
+      const f = await p.evaluate(followFacts, A);
+      if (!f.done || f.gap > 2 || !f.lastSeen) fails.push(w + ": not at the end of reply " + A + " once it ended (gap " + f.gap + ")");
+    }
+    // B: the control link's reader wheels up, the watch link's presses PageUp; each page stays put while the reply grows.
+    await control.waitForTimeout(500);
+    await send(control, "Stream " + B);
+    await waitReply(control, B, 15, timeout);
+    await control.mouse.move(600, 300);
+    await watch.evaluate(() => document.activeElement && document.activeElement.blur());
+    const [wc, ww] = await Promise.all([
+      stopsFollowing(control, B, () => control.mouse.wheel(0, -600), "control, wheel up"),
+      stopsFollowing(watch, B, () => watch.keyboard.press("PageUp"), "watch, PageUp"),
+    ]);
+    fails.push(...wc.fails, ...ww.fails);
+    if (!wc.jump) fails.push("control: no Jump to latest in view after scrolling up while the reply grew");
+    if (!ww.jump) fails.push("watch: no Jump to latest in view after scrolling up while the reply grew");
+    // The control link's reader Tabs to the button and presses Enter; the watch link's presses End. Both follow again.
+    await control.focus("#jumpBtn");
+    await control.keyboard.press("Enter");
+    await watch.keyboard.press("End");
+    const [rc, rw] = await Promise.all([sample(control, B, 1e9, timeout), sample(watch, B, 1e9, timeout)]);
+    fails.push(...judgePinned(rc, "control, after Jump to latest"), ...judgePinned(rw, "watch, after End"));
+    for (const [p, w] of [[control, "control"], [watch, "watch"]]) {
+      const f = await p.evaluate(followFacts, B);
+      if (f.jump) fails.push(w + ": the jump button still shows once following again");
+    }
+    // C: the jump button's looks, in a dark and a light theme, judged first (WebKit's screenshot trips the CSP).
+    await control.waitForTimeout(500);
+    await send(control, "Stream " + C);
+    await waitReply(control, C, 10, timeout);
+    await control.mouse.move(600, 300);
+    await control.mouse.wheel(0, -500);
+    await control.waitForFunction(() => !document.getElementById("jump").classList.contains("hidden"), null, { timeout: timeout * 1000 });
+    for (const p of [control, watch]) for (const v of await p.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
+    const judged = [...fails];
+    const shots = [];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await control.selectOption("#theme", theme);
+      const shot = path.join(out, "follow-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await control.screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await control.selectOption("#theme", "");
+    await waitReply(control, C, 1e9, timeout);
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 130: the menu's edge. A mouse drag changes the width between 160 px and half the window, selects no text and is
 // remembered after a reload; the arrow keys, Home and End move it too; a smaller window narrows it until the window grows
 // back; a double-click goes back to 280 px.
@@ -725,11 +902,11 @@ async function main() {
     // Spec 131: the agent cards, on a live session's control link.
     const cardBrowsers = args.browsers.filter(b => PLAYWRIGHT_BROWSERS.includes(b));
     if (cardBrowsers.length) {
-      const live = startLive(args.bin, tmp, args.timeout);
+      const live = startLive(args.bin, tmp, args.timeout, "agents", AGENT_REPLIES.map(reply => ({ reply })), "go", "Started them.");
       try {
         let url = null;
         try {
-          url = await live.url;
+          url = (await live.urls).control;
         } catch (e) {
           console.log("agents fail  " + String(e.message));
           failed = true;
@@ -771,6 +948,37 @@ async function main() {
           const ok = r.fails.length === 0;
           failed = failed || !ok;
           console.log("plugins " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
+    // Spec 133: the page follows a streamed reply, on a live session's watch and control links.
+    if (cardBrowsers.length) {
+      const replies = [];
+      cardBrowsers.forEach((b, i) => {
+        for (const [part, lines] of [["A", 120], ["B", 120], ["C", 60]]) replies.push({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS });
+      });
+      const live = startLive(args.bin, tmp, args.timeout, "follow", replies, null, null);
+      try {
+        let urls = null;
+        try {
+          urls = await live.urls;
+        } catch (e) {
+          console.log("follow fail  " + String(e.message));
+          failed = true;
+        }
+        for (const [i, name] of (urls ? cardBrowsers : []).entries()) {
+          let r;
+          try {
+            r = await checkFollow(pw, name, urls, i + 1, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("follow " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
             + (ok ? "" : "\n  " + r.fails.join("\n  ")));
         }
       } finally {

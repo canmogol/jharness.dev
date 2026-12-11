@@ -36,7 +36,14 @@ Then (spec 128) it starts a live session with the example plugin (`examples/.jha
 | --- | --- |
 | Plugins pane (spec 128) | The pane hidden; the section's name, `on` pill, `… · 1 file changed` line, `a.txt` row in the accent tone or `git` call missing; buttons other than Review changes, Refresh and Turn off; a plugin step in the conversation; **Review changes** not filling the message box, or sending it, or the terminal not noting it; the header button not closing and opening the pane; a 120 px drag of its left edge not giving 400 px, ArrowLeft not 416 px, or a reload forgetting it; **Turn off** not giving the `off` pill (in the last browser, as the browsers share the session); a console error or CSP violation (Playwright browsers only) |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`) and the plugins pane in both (`plugins-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards and the pane need tmux.
+Then (spec 133) it starts another live session whose replay streams long replies a line every 25 ms (`"deltaMs": 25`), opens `/view`'s control link in a 1100 px window (menu beside the page) and its watch link in an 800 px one (menu open over the page), sends three messages from the control link and checks:
+
+| Check | Fails on |
+| --- | --- |
+| Follows (spec 133) | Fewer than 5 samples while a reply streams, or any sample (taken once the frame is drawn) not at the bottom with the reply's newest line in view, on either link; the page not moving down while it streams; the jump button showing while following |
+| Stops and resumes (spec 133) | After a wheel up (control) or PageUp (watch) while the reply grows: the page still at the bottom, or moving, or no **Jump to latest** in view; after Tab to it and Enter (control) or End (watch): not following again, or the button still showing; a console error or CSP violation |
+
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
 
 ### Setup
 
@@ -124,6 +131,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 131) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the agent cards included: a waiting card first with `? waiting`, its question and Stop, a finished card with `✓ done`, a clamped task with more/less and its reply preview; the menu looked at in Dracula and Solarized Light | Not run: no TUI layout change |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 128) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the plugins pane included: the example plugin's section, pill, row and `git` call; Review changes fills the message box and sends nothing; the header button, the left edge's drag, keys and reload; Turn off. Looked at in Dracula and Solarized Light | 80x24, 120x40 and 50x16 pass; plugin rows at 80x24, 120x40 and 50x16 between the prompt and the status line, none at 50x9; `/plugins alpha ask` fills the input without sending |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 128, after the security review) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass again, the plugins pane included; the page now ends its state polls before it unloads | 80x24, 120x40 and 50x16 pass; plugin rows pass at all four sizes (the script now waits for every plugin's row) |
+| 2026-12-10 | 0.1.0-SNAPSHOT (spec 133) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the follow check included: 120-line replies streamed a line every 25 ms stay at the bottom with the newest line in view on the control link (1100 px) and the watch link (800 px, menu over the page); a wheel up and PageUp hold the page while the reply grows, Jump to latest (Tab, Enter) and End follow again; the button looked at in Dracula and Solarized Light. Before the fix to late scroll events, WebKit, third in the run on a long page, lost a PageUp once, and samples a frame whose scroll comes a frame late now and then (newest line in view, the last pixels of padding not), which the check allows once per pass | 80x24, 120x40 and 50x16 pass |
 
 Notes:
 
