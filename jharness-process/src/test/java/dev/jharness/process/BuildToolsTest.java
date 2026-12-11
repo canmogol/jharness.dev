@@ -151,6 +151,75 @@ class BuildToolsTest {
         assertFalse(one.full().contains(net.password()));
     }
 
+    /** Spec 150 AC-08: go vet, go test and go mod tidy in a module in a subfolder, with no go.mod at the root. */
+    @Test
+    void goRunsInAModuleInASubfolder() throws Exception {
+        assumeTrue(tools.containsKey("go"), "go is not installed");
+        Path api = Files.createDirectories(root.resolve("api"));
+        Files.writeString(api.resolve("go.mod"), "module example.com/api\n\ngo 1.22\n");
+        Files.writeString(api.resolve("calc.go"), "package calc\n\nfunc Add(a, b int) int { return a + b }\n");
+        Files.writeString(api.resolve("calc_test.go"), "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) { if Add(2, 2) != 4 { t.Fatal(\"2+2\") } }\n");
+        ProcessResult atRoot = run("go", "{\"op\":\"vet\",\"timeoutMs\":300000}");
+        assertNotEquals(0, atRoot.exitCode(), "no go.mod at the root: " + atRoot.output());
+        ProcessResult vet = run("go", "{\"op\":\"vet\",\"folder\":\"api\",\"timeoutMs\":300000}");
+        assertEquals(0, vet.exitCode(), vet.output());
+        ProcessResult test = run("go", "{\"op\":\"test\",\"folder\":\"api\",\"timeoutMs\":300000}");
+        assertEquals(0, test.exitCode(), test.output());
+        assertTrue(test.output().contains("ok"), test.output());
+        ProcessResult tidy = run("go", "{\"op\":\"mod-tidy\",\"folder\":\"api\",\"timeoutMs\":300000}");
+        assertEquals(0, tidy.exitCode(), tidy.output());
+        assertFalse(Files.exists(root.resolve("go.mod")), "nothing was written at the root");
+    }
+
+    /** Spec 150 AC-08: npm run reads the subfolder's package.json and runs the script there. */
+    @Test
+    void npmRunsAScriptInASubfolder() throws Exception {
+        Path web = Files.createDirectories(root.resolve("web"));
+        Files.writeString(web.resolve("package.json"), "{\"name\":\"web\",\"version\":\"1.0.0\",\"scripts\":{"
+                + "\"where\":\"node -e \\\"console.log('in ' + process.cwd())\\\"\"}}");
+        ProcessResult r = run("npm", "{\"op\":\"run\",\"script\":\"where\",\"folder\":\"web\"}");
+        assertEquals(0, r.exitCode(), r.output());
+        assertTrue(r.output().contains("in " + web), r.output());
+    }
+
+    /**
+     * Spec 150 AC-09, the user's words: "A project can have a go app in a folder, a python app in another folder, a nodejs app in a
+     * third folder." One workspace, one BuildOperations (one session): each tool runs in its own folder. Tools not installed here
+     * are left out; the case is skipped when none is.
+     */
+    @Test
+    void oneSessionBuildsThreeAppsInTheirOwnFolders() throws Exception {
+        Path go = Files.createDirectories(root.resolve("go"));
+        Files.writeString(go.resolve("go.mod"), "module example.com/app\n\ngo 1.22\n");
+        Files.writeString(go.resolve("app_test.go"), "package app\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) {}\n");
+        Path py = Files.createDirectories(root.resolve("py"));
+        Files.writeString(py.resolve("pyproject.toml"), "[project]\nname = \"app\"\nversion = \"0.1.0\"\n");
+        Files.writeString(py.resolve("test_app.py"), "import os\n\ndef test_here():\n    assert os.path.basename(os.getcwd()) == 'py'\n");
+        Path web = Files.createDirectories(root.resolve("web"));
+        Files.writeString(web.resolve("package.json"), "{\"name\":\"web\",\"version\":\"1.0.0\",\"scripts\":{"
+                + "\"test\":\"node -e \\\"console.log('web ok in ' + process.cwd())\\\"\"}}");
+        int ran = 0;
+        if (tools.containsKey("go")) {
+            ProcessResult r = ops.run("go", Json.parseObject("{\"op\":\"test\",\"folder\":\"go\",\"timeoutMs\":300000}"));
+            assertEquals(0, r.exitCode(), r.output());
+            assertTrue(r.output().contains("ok"), r.output());
+            ran++;
+        }
+        if (tools.containsKey("pytest")) {
+            ProcessResult r = ops.run("pytest", Json.parseObject("{\"op\":\"test\",\"folder\":\"py\"}"));
+            assertEquals(0, r.exitCode(), r.output());
+            assertTrue(r.output().contains("1 passed"), r.output());
+            ran++;
+        }
+        if (tools.containsKey("npm")) {
+            ProcessResult r = ops.run("npm", Json.parseObject("{\"op\":\"test\",\"folder\":\"web\"}"));
+            assertEquals(0, r.exitCode(), r.output());
+            assertTrue(r.output().contains("web ok in " + web), r.output());
+            ran++;
+        }
+        assumeTrue(ran > 0, "none of go, pytest and npm is installed");
+    }
+
     /** Spec 059 AC-04: GOTOOLCHAIN=local, so a go.mod asking for a newer Go fails instead of downloading one. */
     @Test
     void goNeverDownloadsAToolchain() throws Exception {

@@ -27,6 +27,11 @@ public final class Ticker {
                     }
                 }
             }
+            case "pwd" -> {
+                // Spec 150: the folder the tool runs in.
+                System.out.println("cwd " + new java.io.File(".").getCanonicalPath());
+                System.out.flush();
+            }
             case "fail" -> {
                 System.out.println("broken");
                 System.exit(3);
