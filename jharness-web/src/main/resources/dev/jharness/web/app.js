@@ -58,6 +58,17 @@ function jharnessAgentCard(a) {
   };
 }
 
+// Spec 139: a todo list as the terminal shows it: a header with how many are done, then one row per item with its mark
+// (done ✓, in progress ▸, pending ☐) and a class for the theme's role. Plain strings: the page sets them with textContent.
+function jharnessTodoRows(items) {
+  const marks = { done: ["✓", "done"], in_progress: ["▸", "doing"] };
+  const rows = (Array.isArray(items) ? items : []).map(i => {
+    const m = marks[i && i.status] || ["☐", "pending"];
+    return { mark: m[0], cls: m[1], text: String(i && i.text != null ? i.text : "") };
+  });
+  return { header: "todos (" + rows.filter(r => r.cls === "done").length + "/" + rows.length + " done)", rows };
+}
+
 // Spec 137: the header's place: the workspace with its branch, "/src/shop (main)", then trusted and offline. The branch is
 // cut to 32 characters, and controls and bidi marks become "?" (it is a cloned repository's text).
 function jharnessWhere(w) {
@@ -221,6 +232,25 @@ function jharnessFollowing(following, y, lastY, gap) {
   function step(ev, text, cls) {
     if (jharnessDetail(ev)) cls = (cls ? cls + " " : "") + "detail";
     return add(ev, who(ev, el("div", "step" + (cls ? " " + cls : ""), "▸ " + text)));
+  }
+
+  // Spec 139: one row per item, its text wrapping under itself rather than under the mark.
+  function todoRow(r, tag, text) {
+    const row = el(tag, "todo " + r.cls);
+    row.appendChild(el("span", "todo-mark", r.mark));
+    row.appendChild(el("span", "todo-text", text));
+    return row;
+  }
+
+  // Spec 139: todo.updated as the terminal shows it: a step header, "▸ todos (1/3 done)", then the list.
+  function todoList(ev) {
+    const t = jharnessTodoRows(ev.items);
+    const node = el("div", "step todos" + (jharnessDetail(ev) ? " detail" : ""));
+    node.appendChild(who(ev, el("div", "todo-head", "▸ " + t.header)));
+    const list = el("ul", "todo-rows");
+    t.rows.forEach(r => list.appendChild(todoRow(r, "li", r.text)));
+    node.appendChild(list);
+    return add(ev, node);
   }
 
   function diff(text) {
@@ -704,7 +734,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         if (ev.outcome !== "ok") step(ev, "hook " + ev.hook + ": " + ev.outcome + (ev.reason ? " — " + ev.reason : ""), ev.outcome === "block" ? "bad" : "ask");
         break;
       case "todo.updated":
-        step(ev, "todos: " + (ev.items || []).map(i => (i.status === "done" ? "✓ " : i.status === "in_progress" ? "▸ " : "☐ ") + i.text).join("  "));
+        todoList(ev);
         break;
       case "turn.completed":
         replies.delete(ev.agent);
@@ -941,11 +971,11 @@ function jharnessFollowing(following, y, lastY, gap) {
         document.getElementById("todos").replaceChildren(...Object.entries(st.todos).map(([agent, items]) => {
           const box = el("div", "todo-list");
           box.appendChild(el("div", "who", agent));
-          items.forEach((t, i) => {
+          jharnessTodoRows(items).rows.forEach((r, i) => {
             n++;
-            const row = el("div", "item" + (t.status === "done" ? " done" : ""));
-            row.appendChild(el("span", "", (t.status === "done" ? "✓ " : t.status === "in_progress" ? "▸ " : "☐ ") + (i + 1) + ". " + t.text));
-            if (t.status !== "done") row.appendChild(button("Done", () => act("todo", { agent, change: "done", value: String(i + 1) })));
+            const row = todoRow(r, "div", (i + 1) + ". " + r.text);
+            row.classList.add("item");
+            if (r.cls !== "done") row.appendChild(button("Done", () => act("todo", { agent, change: "done", value: String(i + 1) })));
             row.appendChild(button("Remove", () => act("todo", { agent, change: "remove", value: String(i + 1) }), "deny"));
             box.appendChild(row);
           });
