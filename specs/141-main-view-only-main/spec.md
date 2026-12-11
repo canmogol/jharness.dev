@@ -1,6 +1,6 @@
 # Spec 141 — The main view shows only the main agent
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-11
+Status: Done · Phase: After v0.1 · Created: 2026-12-11
 
 ## Summary
 
