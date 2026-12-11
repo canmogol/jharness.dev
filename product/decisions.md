@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ---
 
@@ -153,13 +153,13 @@ Last updated: 2026-12-10
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
 | D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted |
 | D-142 | Anthropic profiles take their context window from Anthropic's Models API (`max_input_tokens`), capped by the profile's `contextWindow`; 200,000 when it doesn't answer | Accepted |
-| D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted |
+| D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted; amended by D-173 (the model helper builds with `-Ob` on macOS pull requests too) |
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
 | D-145 | Dictation: Ctrl+G records inside the binary through the OS audio API (AudioQueue, ALSA) with the foreign function API; `whisper-cli` from `PATH`, sandboxed with no network, transcribes with Whisper base.en into the prompt; never sent on its own | Accepted |
 | D-146 | The TUI keeps the prompt's thin line under each sent message, printed just before the first text that follows it; never when nothing follows | Accepted |
 | D-147 | `/events none` (and `ui.events` `none`) shows only the replies: no step lines and none of the agent's `js` blocks, which stay numbered for `/copy`; `steps` (default) and `all` are unchanged; no `/code` command | Accepted |
 | D-148 | `api.git` gains `switch` (make or move to a branch) and `pr` (open a GitHub pull request through the REST API with the `github.com` token, sent only to `api.github.com`); both are git writes, which ask in `ask` and `accept-edits`; no merge, close or other hosts | Accepted; wording fixed by D-159 (`auto` doesn't ask) |
-| D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted |
+| D-149 | The macOS CI build runs in its own workflow (`ci-macos.yml`); on a pull request a watchdog cancels it when no runner takes the job within 5 minutes. A pull request whose macOS job never started may be merged after a local macOS run of the same commit passes, with every other check green | Accepted; amended by D-173 (the watchdog counts only GitHub's wait; two automatic reruns) |
 | D-150 | The browser view puts its filters and the control link's panels and actions in a collapsible menu on the left; the message box is as wide as the conversation, with Send and Stop inside it; the header follows the current model and, with the control link, shows the terminal's status items | Accepted |
 | D-151 | The TUI wraps `/help` at word boundaries for the window's width; on a resize while the prompt reads, it erases from the prompt's row down before JLine redraws, and sends no line feed first | Accepted |
 | D-152 | More build tools: shipped pnpm, Yarn, uv, pip, pytest and Cargo definitions with no install scripts, no downloaded package managers, Pythons or toolchains, caches under `~/.cache`, and pip and pytest from the project's `.venv`; `yarn` and `pnpm` proxy methods; pnpm 10 to 12; project files that would make an install run code are overridden on the command line or refused (pip requirements only by name, Yarn plugins); `make` and `gmake` are refused executables; Docker (a root-equivalent socket) is not shipped | Accepted |
@@ -183,6 +183,7 @@ Last updated: 2026-12-10
 | D-170 | `api.git({op: "pr"})` also returns git's result fields: `exitCode` 0, an `output` line (`opened pull request #N: URL (HEAD → BASE)`, ` (draft)` for a draft), `truncated`, `timedOut` and `durationMs`, beside its own; a pull request that wasn't opened still throws | Accepted |
 | D-171 | `api.git({op: "switch", branch, update: true})` fast-forwards the local branch to its upstream as last fetched (no fetch inside), then switches; `.jharness/` is checked against that end state before any ref moves; fast-forward only, never forced. A plain switch git would make from a remote branch is checked against it. Follows D-148 | Accepted |
 | D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
+| D-173 | CI runs each target's build as parallel jobs (JVM tests, one per native image, the local reviewer and package), with a job named after the target that needs them all; SonarQube Cloud in its own job; the model helper with `-Ob` on macOS pull requests; the macOS watchdog exits once any macOS job has a runner and doesn't count time the account's macOS slots are full; `ci-macos-rerun.yml` reruns a run that got no macOS runner, twice at most. Amends D-143 and D-149 | Accepted |
 
 ---
 
@@ -2592,6 +2593,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User, 2026-12-08 ("make the `-Ob` and the nightly future-defaults check a small spec (108). We don't need to do anything for `-march`"; on the 429s: "Do what is meaningful, and fold that into spec 108"). Specifying 108-native-build-flags.
 
+**Amended by D-173.** The model helper builds with `-Ob` on macOS pull requests too.
+
 ## D-144 — The TUI's waiting line
 
 **Decision.** Spec 110. While the agent the prompt talks to waits, a row in the status area, above the status line, says for what: `⠹ sonnet is thinking · 14s · Esc stops`. Phases come from events: `model.request` (thinking), `model.retry` (waiting to retry), `sandbox.run_started` (running code), a foreground `process.started` (running mvn). It hides on streamed text (and on thinking text when `ui.thinking` is `show`), on `question.waiting`, at the end of a run and of the turn. A braille spinner in bold cyan, 8 frames a second; `| / - \` when the terminal isn't UTF-8. `"ui": {"waitingLine": false}` turns it off.
@@ -2668,6 +2671,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** Waiting the full 15 minutes (the user: "We don't need to wait for a macOS runner for 15 minutes"). A watchdog in `ci.yml` (cancelling the run would cancel the Linux jobs). Dropping macOS from CI (release archives are built and attested there). Moving to `macos-15` (D-117).
 
 **Source.** User, 2026-12-08 ("we already ran this on the [local Mac], so we don't have to wait for the macOS CI runner, and we can merge the PR"; "I agree"; "I think it should be 5 minutes"). Specifying 116-macos-ci-queue-limit. Amends D-117.
+
+**Amended by D-173.** The run has several macOS jobs: the watchdog exits once any has a runner, doesn't count time the account's macOS slots are full, and checks once more before cancelling; `ci-macos-rerun.yml` reruns a run that got no runner, twice at most.
 
 ## D-150 — The browser view's menu and header
 
@@ -3116,6 +3121,33 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-10: the status line should read `menu.stream (master)`; asked "on by default or opt-in", the user chose on by default. Specifying 137-status-branch. Extends D-080 and spec 115's header.
 
+## D-173 — Faster CI
+
+**Decision.** Spec 138. Every check that ran on a pull request still runs and still gates; they run side by side.
+
+| Job (per target) | Needs | Holds |
+| --- | --- | --- |
+| JVM tests | — | `mvn install` (coverage on linux-amd64), pnpm 12 cases, skipped-case report |
+| native smoke | — | the smoke image and its run |
+| native jharness | — | the `jharness` image, its native checks, the P3 gate, the TUI pseudo-terminal check |
+| native model helper | — | the helper image |
+| local reviewer and package | jharness, helper | the local reviewer, release scripts, candidate archive |
+| TARGET (the old check name) | all of the above | fails unless every part succeeded; gathers `smoke-TARGET` |
+| SonarQube Cloud (linux-amd64) | JVM tests | report only; nothing waits for it |
+
+- **Native builds.** Each native job runs `mvn -Pnative -pl MODULE -am package -DskipTests` on a fresh runner; the binaries reach the package job as artifacts, whose digests `download-artifact` checks.
+- **`-Ob`.** The model helper builds in quick build mode on macOS pull requests, where that halves its build and the reviewer case sets take as long. On Linux the sets ran about 100 s longer with `-Ob` than the build saved, so Linux keeps full optimization; `master`, nightly and releases do everywhere.
+- **Reviewer case sets.** They need only the helper and Laya's weights, so they run in the helper job, beside the `jharness` build, when the weights are cached; otherwise the package job pulls the weights and runs them, as before.
+- **Watchdog.** Watches every job of the run whose runner label starts with `macos`, and exits once any has a runner. Time while other runs of this repository hold five or more running macOS jobs (the Free plan's limit) doesn't count toward the 5 minutes. It checks once more before cancelling.
+- **Reruns.** `ci-macos-rerun.yml` (on `workflow_run`) reruns a pull request's `ci-macos` run when a macOS job was cancelled without a runner: the whole run when no job had one, the cancelled and failed jobs otherwise. Twice at most, only the branch's newest run, never a release branch, never a run where a macOS job ran and failed. After the third attempt D-149's local macOS run still applies.
+- **Parallel JVM tests.** PARALLEL_DECISION
+
+**Why.** A pull request waited 40 minutes for macOS and 25 for linux-amd64 (#241), because one job per target ran the tests and four native builds in a row. The macOS smoke build took up to ten minutes as the first native build after the tests in the same job: Native Image sizes its heap from the runner's total memory, and the slow builds show the signs of swapping (few, long GCs; peak RSS near 2.8 GB of 7.5; CPU load 1.7 of 3). Of 25 `ci-macos` runs in four days with a job that never got a runner, 23 had zero to two of the repository's macOS jobs running: GitHub had no runner, and each needed a manual `gh run rerun`. Jobs that miss GitHub's first placement get a runner at about 303 or 604 s, or are cancelled at 901 s. With four macOS jobs per run, the old watchdog would also have cancelled runs waiting only for the account's own slots.
+
+**Rejected.** Dropping or merging checks (the user: "without reducing the fundamental checks"). A longer watchdog limit (D-149's 5 minutes stands; reruns cover the misses). Fewer macOS jobs to spare the five slots (the slower path for every run, to help only bursts). Self-hosted or larger macOS runners.
+
+**Source.** User, 2026-12-11 ("without reducing the fundamental checks; such as integrity, security, functionality"; the six items of spec 138). Specifying 138-faster-ci. Amends D-143 and D-149; D-117 had kept automatic reruns for later.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3305,6 +3337,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q181 | Should `api.git({op: "pr"})` return `exitCode` and `output` like the other git ops? | Yes: git's five fields, with `output` naming the number, URL and branches, beside the pull request's own fields; failures still throw | The agent read `exitCode` from a `pr` result, printed "exit undefined" for an opened pull request and nearly opened a second | D-170 |
 | Q182 | Can the agent switch to a branch that is behind its upstream when the old commit lacks `.jharness/` but the upstream has the current one? | Yes: `switch` with `update: true` fast-forwards the branch to its upstream as last fetched, then switches; `.jharness/` is checked against the upstream's commit before any ref moves; fast-forward only, never forced; no fetch inside | After "I merged the PR", the switch to a stale master was refused and the user had to run `git switch master && git pull --ff-only` | D-171 |
 | Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
+| Q184 | How can CI finish sooner without dropping any check? | Run each target's checks as parallel jobs gated by one job with the old name; SonarQube Cloud off the build's path; `-Ob` for the model helper on macOS pull requests; a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came | A pull request took 40 minutes on macOS and often needed a manual rerun | D-173 |
 
 ---
 
