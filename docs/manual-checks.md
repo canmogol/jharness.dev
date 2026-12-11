@@ -24,6 +24,12 @@ Both take a native binary and write what they saw under `target/`.
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
 
+Then (spec 139) it records a second session whose reply calls `api.todos` with a done, an in-progress and two pending items (one of about 180 characters), opens it with its own `jharness view` in a 1100 px window and checks, in Dracula and in Solarized Light:
+
+| Check | Fails on |
+| --- | --- |
+| Todo list (spec 139) | No `▸ todos (1/4 done)` header; not four rows with the marks `✓ ▸ ☐ ☐` and their items' text; the long item not wrapping, or its wrapped lines not starting where its first line's text starts (right of the mark); the rows' text not lined up; the done row not in the dim color, or the in-progress and pending rows the same color or dim; the list hidden; a console error or CSP violation (Playwright browsers only) |
+
 Then (spec 131) it starts a live session in tmux, on a tmux server of its own, whose main agent starts a subagent that replies at once and a background one that waits on a question; it opens `/view`'s control link and checks the menu's Agents panel:
 
 | Check | Fails on |
@@ -44,7 +50,7 @@ Then (spec 133) it starts another live session whose replay streams long replies
 | Follows (spec 133) | Fewer than 5 samples while a reply streams, or any sample (taken once the frame is drawn) not at the bottom with the reply's newest line in view, on either link; the page not moving down while it streams; the jump button showing while following |
 | Stops and resumes (spec 133) | After a wheel up (control) or PageUp (watch) while the reply grows: the page still at the bottom, or moving, or no **Jump to latest** in view; after Tab to it and Enter (control) or End (watch): not following again, or the button still showing; a console error or CSP violation |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the todo list in both (`todos-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
 
 ### Setup
 
@@ -136,6 +142,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 128, after the security review) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass again, the plugins pane included; the page now ends its state polls before it unloads | 80x24, 120x40 and 50x16 pass; plugin rows pass at all four sizes (the script now waits for every plugin's row) |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 133) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the follow check included: 120-line replies streamed a line every 25 ms stay at the bottom with the newest line in view on the control link (1100 px) and the watch link (800 px, menu over the page); a wheel up and PageUp hold the page while the reply grows, Jump to latest (Tab, Enter) and End follow again; the button looked at in Dracula and Solarized Light. Before the fix to late scroll events, WebKit, third in the run on a long page, lost a PageUp once, and samples a frame whose scroll comes a frame late now and then (newest line in view, the last pixels of padding not), which the check allows once per pass | 80x24, 120x40 and 50x16 pass |
 | 2026-12-10 | 0.1.0-SNAPSHOT (spec 137) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, the branch included: `/ws (viewcheck)` on the watch link, the live repository's branch on the control link, and an outside `git symbolic-ref` shown within 8 seconds | 80x24, 120x40 and 50x16 pass; the branch check passes: `ws-branch (master)`, then `(agent-branch)` after the agent's `git switch` and `(outside)` after one in the shell |
+| 2026-12-11 | 0.1.0-SNAPSHOT (spec 139) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the todo list included: `▸ todos (1/4 done)`, four rows marked `✓ ▸ ☐ ☐`, the long item's wrapped line under its text, the done row dimmed; looked at in Dracula and Solarized Light. One run failed only in removing its temporary folder after every check passed (a killed process still writing); the removal now retries | 80x24, 120x40 and 50x16 pass |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 140) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the agent cards included: both cards' second rows start with `replay · ` with the tooltip `model: replay`, and the log's started lines read `started on replay:` | 80x24, 120x40 and 50x16 pass (the TUI didn't change; `/agents` already had its MODEL column) |
 
 Notes:

@@ -206,3 +206,15 @@ aside button.link:hover { text-decoration: underline; }
   padding: 5px 14px; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
 .jump button:hover { border-color: var(--accent); color: var(--accent); }
 .jump button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Spec 139: todo lists as the terminal shows them: a mark, then the text, which wraps under itself (not under the mark).
+   Colors come from the theme's roles: done dims, in progress takes the accent, pending the text color. */
+.todo-rows { list-style: none; margin: 2px 0 0; padding: 0 0 0 1.2em; }
+.todo-rows .todo { display: grid; grid-template-columns: 1.3em minmax(0, 1fr); margin: 1px 0; }
+.todo-mark { white-space: nowrap; }
+.todo-text { min-width: 0; overflow-wrap: anywhere; }
+.item.todo { align-items: baseline; gap: 0 8px; }
+.item.todo .todo-mark { flex: none; width: 1.3em; margin-right: -8px; }
+.item.todo .todo-text { flex: 1 1 10em; }
+.todo.done { color: var(--dim); }
+.todo.doing { color: var(--accent); }
+.todo.pending { color: var(--fg); }
