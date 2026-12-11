@@ -204,6 +204,55 @@ class ModelHelperTest {
         }
     }
 
+    /** Spec 143, AC-02: the load's wait is told apart from the model's time. */
+    @Test
+    void tellsHowLongAReviewWaitedForTheLoad() throws Exception {
+        try (ModelHelper h = helper(new Script(Script.ok().load(), 800, 300, -1))) {
+            h.start();
+            long[] waited = {-1};
+            long t0 = System.nanoTime();
+            assertNotNull(h.ask(REQUEST, Duration.ofMillis(2000), w -> waited[0] = w));
+            long total = (System.nanoTime() - t0) / 1_000_000;
+            assertTrue(waited[0] >= 600, "waited for the load: " + waited[0]);
+            assertTrue(total - waited[0] >= 250, "the answer's own time is apart: " + (total - waited[0]));
+        }
+    }
+
+    /** Spec 143, AC-02: a request waits for the one before it, and says so. */
+    @Test
+    void tellsHowLongAReviewWaitedForTheOneBefore() throws Exception {
+        try (ModelHelper h = helper(new Script(Script.ok().load(), 0, 400, -1))) {
+            h.start();
+            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
+            long[] first = {-1};
+            long[] second = {-1};
+            Thread a = Thread.ofPlatform().start(() -> {
+                try {
+                    h.ask(REQUEST, Duration.ofSeconds(5), w -> first[0] = w);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            Thread.sleep(100); // real time: the first holds the helper
+            h.ask(REQUEST, Duration.ofSeconds(5), w -> second[0] = w);
+            a.join();
+            assertTrue(first[0] < 100, "the first didn't wait: " + first[0]);
+            assertTrue(second[0] >= 200, "the second waited for the first: " + second[0]);
+        }
+    }
+
+    /** Spec 143: a review that fails still says how long it waited. */
+    @Test
+    void aFailureStillTellsTheWait() throws Exception {
+        ModelHelper h = helper(Script.ok());
+        h.start();
+        assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
+        long[] waited = {-1};
+        h.close();
+        assertThrows(IOException.class, () -> h.ask(REQUEST, Duration.ofSeconds(1), w -> waited[0] = w));
+        assertTrue(waited[0] >= 0 && waited[0] < 1000, "told once, even on failure: " + waited[0]);
+    }
+
     @Test
     void aLateAnswerIsNotTakenForTheNextOne() throws Exception {
         try (ModelHelper h = helper(new Script(Script.ok().load(), 0, 400, -1))) {

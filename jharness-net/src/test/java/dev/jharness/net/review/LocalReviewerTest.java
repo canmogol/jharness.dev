@@ -189,4 +189,65 @@ class LocalReviewerTest {
         assertTrue(v.reason().startsWith("rule check ci: this changes CI configuration (.github/workflows/release.yml)"), v.reason());
         assertEquals(Outcome.KEEP, reviewer("ask", answer(noul(0.9)), false).review(ci, "sub-1").outcome());
     }
+
+    /** Spec 143: a link that tells how long the request waited, as the model helper does. */
+    LocalReviewer timed(long waitMs, long modelMs, String answerOrNull) {
+        var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW,
+                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND, ReviewerSettings.LOCAL_DENY_BELOW, Duration.ofMillis(3000), "ask", false);
+        return new LocalReviewer(s, new LocalReviewer.Link() {
+            @Override
+            public String ask(String line, Duration timeout) throws IOException {
+                throw new AssertionError("the reviewer asks with the wait");
+            }
+
+            @Override
+            public String ask(String line, Duration timeout, java.util.function.LongConsumer waitedMs) throws IOException {
+                sent.add(Json.parse(line));
+                try {
+                    Thread.sleep(waitMs + modelMs); // real time: a slow model, and a queue before it
+                } catch (InterruptedException e) {
+                    throw new IOException("interrupted");
+                }
+                waitedMs.accept(waitMs);
+                if (answerOrNull == null) {
+                    throw new IOException("no answer within 3000 ms");
+                }
+                return answerOrNull;
+            }
+        }, bus, () -> Origin.main(1), "shop");
+    }
+
+    JsonNode last(String type) {
+        return events.stream().filter(e -> e.type().equals(type)).reduce((a, b) -> b).orElseThrow().body();
+    }
+
+    /** Spec 143, AC-01: the verdict says how long the model took and how much it was sent. */
+    @Test
+    void aVerdictCarriesItsTimeAndSize() {
+        timed(0, 200, noul(0.7)).review(EDIT, "main");
+        JsonNode v = last("review.verdict");
+        assertTrue(v.get("durationMs").asLong() >= 180 && v.get("durationMs").asLong() < 2000, v.toString());
+        assertEquals(Json.write(sent.getFirst()).length(), v.get("inputChars").asInt(), "the request's size as sent");
+        assertFalse(v.has("waitedMs"), "no wait, no field");
+    }
+
+    /** Spec 143, AC-02: a wait for the load or an earlier request is counted apart from the model's time. */
+    @Test
+    void aQueuedReviewCountsItsWaitApart() {
+        timed(400, 100, noul(0.7)).review(EDIT, "main");
+        JsonNode v = last("review.verdict");
+        assertEquals(400, v.get("waitedMs").asLong());
+        assertTrue(v.get("durationMs").asLong() >= 80 && v.get("durationMs").asLong() < 400, "the model's time alone: " + v);
+    }
+
+    /** Spec 143, AC-01: a timeout carries its time and size too. */
+    @Test
+    void aTimeoutCarriesItsTimeAndSize() {
+        Verdict r = timed(0, 150, null).review(EDIT, "main");
+        assertEquals(Outcome.ASK, r.outcome());
+        JsonNode f = last("review.failed");
+        assertEquals("no answer within 3000 ms", f.get("error").asText());
+        assertTrue(f.get("durationMs").asLong() >= 130, f.toString());
+        assertTrue(f.get("inputChars").asInt() > 100, f.toString());
+    }
 }

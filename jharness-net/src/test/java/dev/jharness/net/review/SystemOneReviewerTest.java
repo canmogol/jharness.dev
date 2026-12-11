@@ -159,4 +159,22 @@ class SystemOneReviewerTest {
         assertEquals(Outcome.ASK, down.outcome());
         assertTrue(down.reason().contains("cannot reach it"), down.reason());
     }
+
+    /** Spec 143, AC-01: a server's verdict and timeout carry the time and the size sent; a server never queues. */
+    @Test
+    void verdictsAndTimeoutsCarryTimeAndSize() throws Exception {
+        Reply[] next = {noul(0.95).withDelay(200)};
+        String url = start(b -> next[0]);
+        SystemOneReviewer r = reviewer(url, null, "ask", 600);
+        r.review(PUSH, "main");
+        JsonNode v = events.stream().filter(e -> e.type().equals("review.verdict")).findFirst().orElseThrow().body();
+        assertTrue(v.get("durationMs").asLong() >= 180, v.toString());
+        assertEquals(Json.write(bodies.getFirst()).length(), v.get("inputChars").asInt());
+        assertFalse(v.has("waitedMs"));
+        next[0] = noul(0.95).withDelay(1500);
+        r.review(PUSH, "main");
+        JsonNode f = events.stream().filter(e -> e.type().equals("review.failed")).findFirst().orElseThrow().body();
+        assertTrue(f.get("durationMs").asLong() >= 590 && f.get("durationMs").asLong() < 1500, f.toString());
+        assertTrue(f.get("inputChars").asInt() > 100);
+    }
 }
