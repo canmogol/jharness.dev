@@ -37,7 +37,8 @@ public final class AgentLoop {
     private final ApiServices services;
     private final EventBus bus;
     private final TurnCounter turns;
-    private final String system;
+    /** Spec 144: built again when a profile switch changes the instruction files. */
+    private volatile String system;
     private final int maxSteps;
     private final int resultChars;
     private final List<ChatMessage> conversation = new ArrayList<>();
@@ -471,6 +472,11 @@ public final class AgentLoop {
 
     public String systemPrompt() {
         return system;
+    }
+
+    /** Spec 144: the system prompt for the next request on; the conversation is kept. */
+    public void useSystem(String prompt) {
+        this.system = prompt;
     }
 
     /** One user turn. Never throws for model or guest problems; they end the turn with a stop reason. */
