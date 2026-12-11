@@ -784,6 +784,9 @@ def check_reviewer(args, w, h, tmp):
             return ["no banner"]
         for name, review in (("a", None), ("b", "reviewer failed on writeFile: no answer within 1500 ms")):
             tmux("send-keys", "-t", "=t:", "write " + name, "Enter")
+            if not scroll_wait("api.writeFile('%s.txt'" % name, 5):
+                # Typed while the last turn's prompt was still settling: the text is in the input; Enter again sends it.
+                tmux("send-keys", "-t", "=t:", "Enter")
             if review and not scroll_wait(review, 15):
                 save(args.out, "reviewer-nofail-" + name, w, h)
                 return ["the second review didn't time out"]
@@ -795,13 +798,19 @@ def check_reviewer(args, w, h, tmp):
                 save(args.out, "reviewer-noreply-" + name, w, h)
                 return ["no reply after writing %s.txt" % name]
         tmux("send-keys", "-t", "=t:", "/reviewer", "Enter")
+        if not scroll_wait("Reviews: ", 5):
+            # As above: an Enter right after a turn can be lost under load; the command waits in the input.
+            tmux("send-keys", "-t", "=t:", "Enter")
         # The scrollback too (-S -), with wrapped lines joined: the output may scroll at 80x24.
-        for text in ("at http://127.0.0.1:%d/v1/systemone" % server.server_address[1], "timeoutMs 1500 · onError ask",
+        for text in ("Action reviewer: jev-latest at http://127.0.0.1:%d/v1/systemone\n" % server.server_address[1], "timeoutMs 1500 · onError ask",
                      "Reviews: 2 (1 allowed, 0 asked, 0 refused) · 1 failed", "Time: median",
                      "Last failure: writeFile: no answer within 1500 ms",
                      "1 of 2 reviews timed out (1.5 s)", "Details: jharness log last --type review. --type reviewer."):
             if not scroll_wait(text, 15):
                 fails.append("/reviewer doesn't show %r" % text)
+        if fails:
+            with open(os.path.join(args.out, "tui-%dx%d-reviewer-fail.txt" % (w, h)), "w", encoding="utf-8") as f:
+                f.write(tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:"))
         save(args.out, "reviewer", w, h)
         tmux("send-keys", "-t", "=t:", "C-d")
     finally:
