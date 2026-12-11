@@ -566,7 +566,8 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Spec 133: the jump button sits just above the message box (none on a watch link).
   const footer = document.getElementById("control");
   const footerHeight = () => document.documentElement.style.setProperty("--footer", footer.offsetHeight + "px");
-  if (window.ResizeObserver) new ResizeObserver(footerHeight).observe(footer);
+  // In the next frame too, as for the header: the property moves the jump button.
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(footerHeight)).observe(footer);
   footerHeight();
 
   // Spec 115: the header's status. A watch link builds it from the events: the model (after /model too) and the turn.

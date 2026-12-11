@@ -145,6 +145,9 @@ class ViewerAgentCardsTest {
         while (m.find()) {
             n++;
             String at = app.substring(m.start(), Math.min(app.length(), m.start() + 120));
+            if (at.startsWith("new ResizeObserver(pin)")) {
+                continue; // Spec 133: pin only scrolls, before the frame is painted; it changes no size, so it can't loop
+            }
             assertTrue(at.contains("requestAnimationFrame"), "an observer that works in its callback: " + at);
         }
         assertTrue(n >= 2, "the header's and the Agents panel's observers");
