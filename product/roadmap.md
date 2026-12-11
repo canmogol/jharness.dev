@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ---
 
@@ -212,4 +212,6 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] git: `switch` with `update: true` fast-forwards the branch to its upstream, then switches; `.jharness/` is checked against the end state (D-171, spec 136)
 - [x] Status line and browser header: the git branch next to the workspace, `menu.stream (master)`, read from `.git/HEAD` without a process (D-172, spec 137)
 - [x] Browser view: todo lists as the terminal shows them, a header with the done count and one row per item with its mark (D-174, spec 139)
+- [x] Browser view: each agent card names the model its subagent runs, resolved at its start (D-175, spec 140)
+- [x] The terminal's main view shows only the main agent, as the browser's "main" filter: a subagent's start line and questions, its steps and diffs in `/follow sub-N` (foreground ones too) and `/agents sub-N` (D-176, spec 141)
 - [x] Browser view: the menu picks the font, size and line spacing, remembered per browser (D-177, spec 142)

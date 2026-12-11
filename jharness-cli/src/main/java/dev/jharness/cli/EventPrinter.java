@@ -42,11 +42,12 @@ final class EventPrinter {
             // Spec 111: dictation says what it does in the status area and its own notices; its whisper-cli run isn't a step.
             return;
         }
-        // The subagent being followed is shown like the main loop: its reply streams, then its steps (spec 030).
+        // The subagent being followed is shown like the main loop: its reply streams, then its steps (spec 030). Spec 141: the
+        // main view shows only main's own output, as the browser's "main" filter does; a subagent there gets a start line and
+        // what the user must act on.
         boolean followed = e.agent().equals(tui.following);
-        if (!followed && !e.agent().equals("main") && (tui.background.contains(e.agent())
-                || e.type().equals("subagent.started") && e.body().path("background").asBoolean(false))) {
-            backgroundEvent(e);
+        if (!followed && !e.agent().equals("main")) {
+            subagentOnMain(e);
             return;
         }
         if (followed && e.type().equals("model.delta")) {
@@ -358,34 +359,55 @@ final class EventPrinter {
         return outcome.equals("timeout") ? tui.styler.error("▸ " + who + "no one answered in time; that question was denied") : null;
     }
 
-    /** A background subagent's start and end, above the prompt if the user is typing; its other events stay in the log. */
-    private void backgroundEvent(Event e) {
+    /**
+     * Spec 141: a subagent's event on the main view, when it isn't followed. Only its start (or follow-up) line, the end of
+     * one the user started (its reply is theirs), its questions and a missing git token show; its steps, diffs and the
+     * rest stay in /follow, /agents NAME and the session log. Lines go above the prompt if the user is typing.
+     */
+    private void subagentOnMain(Event e) {
         String who = "[" + e.agent() + "] ";
+        boolean steps = !tui.events.equals("none");
         String text = switch (e.type()) {
             case "subagent.started" -> {
-                tui.background.add(e.agent());
-                if (e.body().path("by").asText().equals("user")) {
-                    tui.router.userStarted.add(e.agent());
+                boolean background = e.body().path("background").asBoolean(false);
+                if (background) {
+                    tui.background.add(e.agent());
+                    if (e.body().path("by").asText().equals("user")) {
+                        tui.router.userStarted.add(e.agent());
+                    }
                 }
-                String task = e.body().get("task").asText().strip().replaceAll("\\s+", " ");
-                String agent = e.body().get("customAgent").asText();
-                yield tui.styler.step("▸ " + who + "started in the background" + (agent.equals("default") ? "" : " as " + agent) + ": "
-                        + (task.length() > 100 ? task.substring(0, 100) + "…" : task));
+                String task = cutLine(e.body().get("task").asText(), 100);
+                String agent = e.body().path("customAgent").asText("default");
+                yield steps ? tui.styler.step("▸ " + who + "started" + (background ? " in the background" : "")
+                        + (agent.equals("default") ? "" : " as " + agent) + ": " + task + " (/follow " + e.agent() + " to watch)") : null;
+            }
+            case "subagent.continued" -> {
+                boolean background = e.body().path("background").asBoolean(false);
+                yield steps ? tui.styler.step(TerminalSafe.escape("▸ " + who + "continued" + (background ? " in the background" : "") + ": "
+                        + cutLine(e.body().get("message").asText(), 100) + " (/follow " + e.agent() + " to watch)")) : null;
             }
             case "subagent.completed" -> {
+                tui.background.remove(e.agent());
+                if (!tui.router.userStarted.remove(e.agent())) {
+                    yield null;
+                }
                 String stop = e.body().get("stopReason").asText();
                 String t = "▸ " + who + stop + " after " + count(e.body().get("steps").asInt(), "step") + " (/agents " + e.agent() + " shows its events)";
-                String head = stop.equals("done") ? tui.styler.step(t) : tui.styler.error(t);
-                yield tui.router.userStarted.remove(e.agent()) ? head + "\n" + tui.router.userReply(e.agent()) : head;
+                yield (stop.equals("done") ? tui.styler.step(t) : tui.styler.error(t)) + "\n" + tui.router.userReply(e.agent());
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);
-            case "subagent.continued" -> {
-                String msg = e.body().get("message").asText().strip().replaceAll("\\s+", " ");
-                yield tui.styler.step(TerminalSafe.escape("▸ " + who + "continued in the background: " + (msg.length() > 100 ? msg.substring(0, 100) + "…" : msg)));
+            case "git.credentials_needed" -> tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + e.body().path("notice").asText())));
+            case "file.changed" -> {
+                // Its question showed this diff already; the main view's next change of that path prints again.
+                TerminalPrompter p = tui.prompter;
+                if (p != null && e.body().path("path").asText().equals(p.shownPath)) {
+                    p.shownPath = null;
+                }
+                yield tui.events.equals("all") ? shownEventLine(e) : null;
             }
             default -> tui.events.equals("all") && !streamed(e) ? shownEventLine(e) : null;
         };
-        if (text == null || tui.events.equals("none") && !e.type().equals("subagent.completed") && !e.type().startsWith("subagent.wait")) {
+        if (text == null) {
             return;
         }
         // Spec 078: the main reply's partial line stays pending; flushed here, on the subagent's thread, it was cut off

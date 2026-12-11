@@ -18,7 +18,8 @@
 // Spec 131: it then runs a live session in tmux (its own server) whose main agent starts a subagent that finishes and a
 // background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
 // name, the status pill with its icon, the steps, the elapsed time, the task clamped to two lines with "more", the reply
-// preview, the current question and Stop; it saves screenshots of the menu in a dark and a light theme.
+// preview, the current question and Stop; it saves screenshots of the menu in a dark and a light theme. Spec 140: each card's
+// second row starts with the model the subagent runs (a replay session's model id, "replay"), with the name in its tooltip.
 // Spec 128: a live session with the example plugin (examples/.jharness/plugins/changes): on the control link the plugins
 // pane opens and closes from the header, its left edge drags and takes keys and its width is remembered after a reload;
 // the section shows the line, the rows, the pill and the calls; "Review changes" fills the message box and sends nothing;
@@ -714,6 +715,7 @@ function cardFacts() {
       pill: pill ? pill.textContent : "",
       pillColor: pill ? getComputedStyle(pill).color : "",
       meta: (c.querySelector(".card-meta") || {}).textContent || "",
+      modelTitle: (c.querySelector(".card-model") || {}).title || "",
       clamp: task ? getComputedStyle(task).webkitLineClamp || getComputedStyle(task).getPropertyValue("-webkit-line-clamp") : "",
       overflows: task ? task.scrollHeight > task.clientHeight + 1 : false,
       lines: task ? Math.round(task.clientHeight / parseFloat(getComputedStyle(task).lineHeight || "18")) : 0,
@@ -734,8 +736,10 @@ function judgeCards(cards) {
   if (!/^✓\s*done$/.test(done.pill)) fails.push("sub-1's pill is " + JSON.stringify(done.pill) + ", not ✓ done");
   if (live.pillColor === done.pillColor) fails.push("waiting and done pills have the same color");
   // A reply without code is the agent's answer, not a step: the replayed sub-1 ends after 0 steps, at once.
-  if (!/^0 steps · \d+(s|m)$/.test(done.meta)) fails.push("sub-1's second row is " + JSON.stringify(done.meta) + ", not \"0 steps · Ns\"");
-  if (!/^\d+ steps? · \d+(s|m)$/.test(live.meta)) fails.push("sub-2's second row is " + JSON.stringify(live.meta));
+  // Spec 140: the model first; the replay session has no profile, so its provider's model id, as the header names it.
+  if (!/^replay · 0 steps · \d+(s|m)$/.test(done.meta)) fails.push("sub-1's second row is " + JSON.stringify(done.meta) + ", not \"replay · 0 steps · Ns\"");
+  if (!/^replay · \d+ steps? · \d+(s|m)$/.test(live.meta)) fails.push("sub-2's second row is " + JSON.stringify(live.meta));
+  for (const c of cards) if (c.modelTitle !== "model: replay") fails.push(c.name + "'s model tooltip is " + JSON.stringify(c.modelTitle));
   if (String(done.clamp) !== "2" || !done.overflows || done.more !== "more") {
     fails.push("sub-1's long task isn't clamped to 2 lines with more (clamp " + done.clamp + ", overflows " + done.overflows + ", more "
       + JSON.stringify(done.more) + ")");
@@ -764,6 +768,11 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     await page.waitForFunction(() => document.querySelectorAll("#agents .agent-card").length === 2, null, { timeout: timeout * 1000 });
     await page.waitForTimeout(300);
     fails.push(...judgeCards(await page.evaluate(cardFacts)));
+    // Spec 140: the log's started lines (the watch link's too) name the model from subagent.started.
+    const started = await page.evaluate(() => document.getElementById("log") ? document.getElementById("log").textContent : document.body.textContent);
+    if (!started.includes("started on replay: Read note.txt") || !started.includes("started in the background on replay: Save c.txt")) {
+      fails.push("the log's started lines don't name the model replay");
+    }
     // "more" shows the whole task, "less" clamps it again.
     const t0 = await page.evaluate(() => document.querySelector("#agents .agent-card[data-agent=sub-1] .card-task").clientHeight);
     await page.click("#agents .agent-card[data-agent=sub-1] .card-more");
@@ -778,6 +787,18 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     const after = await page.evaluate(() => document.querySelector("#agents .agent-card[data-agent=sub-2] .card-time").textContent);
     if (before === after) fails.push("the waiting agent's elapsed time didn't change (" + before + ")");
     await page.click("#agents .agent-card[data-agent=sub-1] .card-more"); // "less": the screenshots show the clamp
+    // Spec 141: "main" shows main's own lines, each subagent's start line and sub-2's waiting question; no subagent's steps.
+    await page.selectOption("#agent", "main");
+    const onMain = await page.evaluate(() => [...document.querySelectorAll("#log [data-agent]")]
+      .filter(n => !n.classList.contains("hidden") && n.dataset.agent !== "main").map(n => n.textContent.trim()));
+    if (!onMain.some(t => /^\[sub-1\]▸ started( on \S+)?: /.test(t) && t.includes("(Agent: sub-1 shows its steps)"))) fails.push("main doesn't show sub-1's start line: " + JSON.stringify(onMain));
+    if (!onMain.some(t => t.startsWith("[sub-2]▸ is waiting for you: "))) fails.push("main doesn't show sub-2's question: " + JSON.stringify(onMain));
+    const extra = onMain.filter(t => !/^\[sub-\d\]▸ (started|continued|is waiting for you|asked|no one answered)/.test(t));
+    if (extra.length) fails.push("main shows a subagent's other lines: " + JSON.stringify(extra));
+    await page.selectOption("#agent", "sub-1");
+    const sub1 = await page.evaluate(() => [...document.querySelectorAll("#log [data-agent]")].filter(n => !n.classList.contains("hidden")).length);
+    if (sub1 < 2) fails.push("sub-1's filter shows " + sub1 + " lines");
+    await page.selectOption("#agent", "");
     // Spec 137: the header names the branch, and follows a switch made outside JHarness within a few seconds.
     const where = await page.evaluate(() => document.getElementById("where").textContent);
     if (!/\/ws-agents \([^)]+\) · /.test(where)) fails.push("the header doesn't show the branch: " + JSON.stringify(where));

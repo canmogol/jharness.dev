@@ -29,7 +29,7 @@ final class LogFormat {
             Map.entry("session.resumed", List.of("from", "fork", "turns", "messages")),
             Map.entry("session.state_failed", List.of("error")),
             Map.entry("session.model_changed", List.of("profile", "provider", "model", "contextWindow")),
-            Map.entry("subagent.started", List.of("customAgent", "model", "maxSteps", "background", "task")),
+            Map.entry("subagent.started", List.of("customAgent", "model", "modelId", "maxSteps", "background", "task")),
             Map.entry("subagent.delivered", List.of("agents")),
             Map.entry("mcp.connected", List.of("server", "transport", "tools", "error")),
             Map.entry("mcp.called", List.of("server", "tool", "isError", "error")),

@@ -255,10 +255,56 @@ class TuiTest {
         tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.completed",
                 Json.object().put("stopReason", "done").put("steps", 1).put("durationMs", 5)));
         String sc = screen();
-        assertTrue(sc.contains("▸ [sub-1] started as reviewer: Find the bug"), sc);
-        assertTrue(sc.contains("▸ [sub-1] step 1: running 2 lines"), sc);
-        assertTrue(sc.contains("▸ [sub-1] done after 1 step"), sc);
-        assertFalse(sc.contains("after 1 steps"), sc);
+        assertTrue(sc.contains("▸ [sub-1] started as reviewer: Find the bug (/follow sub-1 to watch)"), sc);
+        // Spec 141: the main view shows only main's own output; a foreground subagent's steps and end show when followed.
+        assertFalse(sc.contains("step 1: running"), sc);
+        assertFalse(sc.contains("done after"), sc);
+        tui.following = "sub-1";
+        tui.onEvent(new dev.jharness.events.Event("e4", java.time.Instant.now(), "s", "sub-1", 1, "host", "loop.code",
+                Json.object().put("step", 2).put("lines", 2)));
+        tui.onEvent(new dev.jharness.events.Event("e5", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.completed",
+                Json.object().put("stopReason", "done").put("steps", 2).put("durationMs", 5)));
+        sc = screen();
+        assertTrue(sc.contains("▸ [sub-1] step 2: running 2 lines"), sc);
+        assertTrue(sc.contains("▸ [sub-1] done after 2 steps"), sc);
+    }
+
+    /** Spec 141, AC-02, AC-03: a subagent's diff prints only when it is followed; main's always does. */
+    @Test
+    void aSubagentsDiffShowsOnlyWhenFollowed() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-1", 1, "host", "file.changed",
+                Json.object().put("path", "a.txt").put("diff", "--- a.txt\n+++ a.txt\n@@ -0,0 +1 @@\n+from the subagent\n")));
+        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "main", 1, "host", "file.changed",
+                Json.object().put("path", "b.txt").put("diff", "--- b.txt\n+++ b.txt\n@@ -0,0 +1 @@\n+from main\n")));
+        String sc = screen();
+        assertFalse(sc.contains("from the subagent"), sc);
+        assertTrue(sc.contains("+from main"), sc);
+        tui.following = "sub-1";
+        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-1", 1, "host", "file.changed",
+                Json.object().put("path", "c.txt").put("diff", "--- c.txt\n+++ c.txt\n@@ -0,0 +1 @@\n+followed change\n")));
+        assertTrue(screen().contains("+followed change"), screen());
+    }
+
+    /** Spec 141, AC-04: on the main view a subagent's question, its timeout and a missing git token still show. */
+    @Test
+    void aSubagentsQuestionsStillShowOnMain() throws Exception {
+        Tui tui = new Tui(terminal(""), null);
+        tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.started",
+                Json.object().put("task", "Save it").put("customAgent", "default").put("maxSteps", 30)));
+        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.waiting",
+                Json.object().put("api", "writeFile").put("summary", "write c.txt (5 bytes)")));
+        tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.wait_ended",
+                Json.object().put("api", "writeFile").put("outcome", "timeout")));
+        tui.onEvent(new dev.jharness.events.Event("e4", java.time.Instant.now(), "s", "sub-1", 1, "host", "git.credentials_needed",
+                Json.object().put("notice", "git push to github.com/acme/x needs a token")));
+        tui.onEvent(new dev.jharness.events.Event("e5", java.time.Instant.now(), "s", "sub-1", 1, "host", "loop.result",
+                Json.object().put("step", 1).put("status", "ok")));
+        String sc = screen();
+        assertTrue(sc.contains("▸ [sub-1] is waiting for you: write c.txt (5 bytes) (/answer sub-1 to answer)"), sc);
+        assertTrue(sc.contains("▸ [sub-1] no one answered in time; that question was denied"), sc);
+        assertTrue(sc.contains("▸ [sub-1] git push to github.com/acme/x needs a token"), sc);
+        assertFalse(sc.contains("step 1: ok"), sc);
     }
 
     /** Spec 134, AC-08: a missing git token shows as a notice that says what the user does. */
@@ -297,7 +343,7 @@ class TuiTest {
         assertTrue(screen().contains("▸ that code didn't run (code outside a code block); asking for it in a js block"), screen());
     }
 
-    /** Spec 027 AC-07: a background subagent shows only its start and end. */
+    /** Spec 027 AC-07, spec 141: a background subagent shows only its start. */
     @Test
     void backgroundSubagentsShowOnlyStartAndEnd() throws Exception {
         Tui tui = new Tui(terminal(""), null);
@@ -310,7 +356,8 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-2] started in the background: Scan"), sc);
         assertFalse(sc.contains("running 2 lines"), sc);
-        assertTrue(sc.contains("▸ [sub-2] stopped after 1 step (/agents sub-2 shows its events)"), sc);
+        // Spec 141: the end of one the main agent started stays out of the main view, as in the browser's.
+        assertFalse(sc.contains("stopped after"), sc);
     }
 
     /**
@@ -408,7 +455,7 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] started in the background: spin forever"), sc);
         assertTrue(sc.matches("(?s).*NAME +STATUS +STEPS +MODE +AGENT +MODEL +TIME +TASK.*"), sc);
-        assertTrue(sc.matches("(?s).*sub-1 +running +[01] +ask +default +session .*spin forever.*"), sc);
+        assertTrue(sc.matches("(?s).*sub-1 +running +[01] +ask +default +replay .*spin forever.*"), sc);
         assertTrue(sc.contains("events of sub-1 (jharness log --agent sub-1 shows all):") && sc.contains("[sub-1]  subagent.started"), sc);
         assertTrue(sc.contains("No subagent sub-9 in this session. Subagents: sub-1."), sc);
         assertTrue(sc.contains("/undo waits for the background subagents to end: sub-1 still running. Stop them with /stop all."), sc);
@@ -444,6 +491,38 @@ class TuiTest {
         assertTrue(watched.contains("sub-1 has ended; /agents sub-1 shows its events."), watched);
         assertTrue(watched.contains("sub-1 isn't running; /agents sub-1 shows its events."), watched);
         assertFalse(sc.substring(0, follow).contains("Sub says hi."), "not shown before /follow");
+    }
+
+    /**
+     * Spec 141, AC-01, AC-05: a foreground subagent's steps and diff stay off the main view, which shows its start line;
+     * /follow watches them while the main turn waits for it.
+     */
+    @Test
+    void followWatchesAForegroundSubagent() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws141"));
+        Tui[] ref = new Tui[1];
+        Tui tui = new Tui(xterm(new Keys("go\r", (java.util.function.BooleanSupplier) () -> screen().contains("[sub-1] started"),
+                "/follow sub-1\r", Keys.settled(() -> ref[0]), "/exit\r")), null, java.util.Map.of());
+        ref[0] = tui;
+        try (Session session = replaySession(tmp.resolve("home141"), ws, "{\"permissions\": {\"mode\": \"accept-edits\"}}", tui,
+                "```js\napi.spawnAgent({task: 'write a'})\n```",
+                "```js\nconst t = Date.now(); while (Date.now() - t < 3000) {}\n'slept'\n```",
+                "```js\napi.writeFile('a.txt', 'from sub\\n')\n```",
+                "Wrote a.txt.",
+                "Sub-1 wrote it.")) {
+            tui.run(session);
+        }
+        String sc = screen().replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>])", "");
+        int follow = sc.indexOf("Following sub-1 (write a");
+        assertTrue(follow > 0, sc);
+        String before = sc.substring(0, follow);
+        assertTrue(before.contains("▸ [sub-1] started: write a (/follow sub-1 to watch)"), before);
+        assertFalse(before.contains("[sub-1] step"), before);
+        String watched = sc.substring(follow);
+        assertTrue(watched.contains("▸ [sub-1] step 2: running"), watched);
+        assertTrue(watched.contains("+from sub"), "its diff prints while followed: " + watched);
+        assertTrue(watched.contains("sub-1 has ended; /agents sub-1 shows its events."), watched);
+        assertEquals("from sub\n", Files.readString(ws.resolve("a.txt")));
     }
 
     /** Spec 032: /switch talks to a subagent, whose questions come to the user, and /switch main goes back. */

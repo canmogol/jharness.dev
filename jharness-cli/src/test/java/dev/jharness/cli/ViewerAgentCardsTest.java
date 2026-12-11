@@ -36,7 +36,7 @@ class ViewerAgentCardsTest {
         engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
                 .err(OutputStream.nullOutputStream()).build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String name : new String[] {"jharnessElapsed", "jharnessAgentLive", "jharnessAgentOrder", "jharnessAgentCard"}) {
+        for (String name : new String[] {"jharnessElapsed", "jharnessAgentLive", "jharnessAgentOrder", "jharnessModelName", "jharnessAgentCard"}) {
             Matcher m = Pattern.compile("(?s)\nfunction " + name + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + name + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -103,6 +103,29 @@ class ViewerAgentCardsTest {
         assertEquals("Found three notes.", d.getMember("reply").asString());
         assertEquals("", d.getMember("now").asString());
         assertFalse(d.getMember("live").asBoolean());
+    }
+
+    /**
+     * Spec 140 AC-01, AC-02: the card's model: the profile, cut to 24 characters, with the whole "profile (model-id)" in
+     * its tooltip, as the header names main's; a replay's shared provider names its model id; old logs' "session" nothing.
+     */
+    @Test
+    void aCardNamesItsModel() {
+        Value c = card("{\"name\":\"sub-1\",\"status\":\"done\",\"steps\":8,\"durationMs\":23000,\"model\":\"opus\","
+                + "\"modelId\":\"claude-opus-4\"}");
+        assertEquals("opus", c.getMember("model").getMember("label").asString());
+        assertEquals("opus (claude-opus-4)", c.getMember("model").getMember("title").asString());
+        assertEquals("8 steps", meta(c), "the model comes first, before the steps");
+        assertEquals("qwen|qwen", eval("[jharnessModelName('qwen', 'qwen')].map(m => m.label + '|' + m.title).join()"),
+                "a profile named as its model id once");
+        assertEquals("replay|replay", eval("[jharnessModelName('replay', '')].map(m => m.label + '|' + m.title).join()"));
+        assertEquals("|", eval("[jharnessModelName('session', undefined)].map(m => m.label + '|' + m.title).join()"));
+        assertEquals("m-1|m-1", eval("[jharnessModelName(undefined, 'm-1')].map(m => m.label + '|' + m.title).join()"));
+        String longName = "a-very-long-profile-name-for-tests";
+        assertEquals("a-very-long-profile-nam…|" + longName + " (x)",
+                eval("[jharnessModelName('" + longName + "', 'x')].map(m => m.label + '|' + m.title).join()"));
+        assertTrue(app.contains("m.title = \"model: \" + c.model.title;"), "the tooltip has the whole name");
+        assertTrue(app.contains("(m ? \" on \" + m : \"\")"), "the watch link's started line names the model");
     }
 
     /** AC-01: every status the host sends has a pill with an icon, so color isn't the only sign. */
