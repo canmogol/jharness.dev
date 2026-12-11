@@ -413,8 +413,8 @@ class ChildSandboxTest {
                 "the callers' folder is emptied and only the plugin's put back: " + b);
         assertFalse(b.contains("--ro-bind " + main.callerDir()), b);
         String sbpl = ChildSandbox.seatbeltProfile(policy(), new ChildSandbox.Grants(List.of(), true), plugin);
-        assertTrue(sbpl.indexOf("(deny file-read* (subpath \"" + plugin.callersDir() + "\"))")
-                < sbpl.indexOf("(allow file-read* (subpath \"" + plugin.callerDir() + "\"))"), sbpl);
+        int deny = sbpl.indexOf("(deny file-read* file-write* (subpath \"" + plugin.callersDir() + "\"))");
+        assertTrue(deny > 0 && deny < sbpl.indexOf("(allow file-read* (subpath \"" + plugin.callerDir() + "\"))"), sbpl);
         assertFalse(sbpl.contains("(allow file-read* (subpath \"" + main.callerDir() + "\"))"), sbpl);
     }
 
@@ -439,7 +439,32 @@ class ChildSandboxTest {
                 assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
             } else {
                 assertTrue(w.contains("(allow file-read* (subpath \"" + mine + "\"))"), w);
+                int broad = w.indexOf("(allow file-read*)\n");
+                int deny = w.indexOf("(deny file-read* file-write* (subpath \"" + main.callersDir() + "\"))");
+                int allow = w.indexOf("(allow file-read* (subpath \"" + mine + "\"))");
+                assertTrue(broad >= 0 && broad < deny && deny < allow,
+                        "the broad read allow, then the callers' deny, then this caller's allow (the last match wins): " + w);
             }
         }
+    }
+
+    /**
+     * Security review of spec 128: Seatbelt matches resolved paths, so with the socket's folder reached through a link (macOS's
+     * /var is /private/var) the deny and the allow name the resolved folder too.
+     */
+    @Test
+    void theSeatbeltRulesNameTheResolvedCallersFolder() throws Exception {
+        Path real = Files.createDirectories(tmp.resolve("real-net"));
+        Path link = Files.createSymbolicLink(tmp.resolve("net-link"), real);
+        var main = new ChildSandbox.ProxyRoute(4321, link.resolve("proxy.sock"), "jharness", "MAIN-TOKEN");
+        ChildSandbox sb = ChildSandbox.detect(policy(), "Mac OS X").withProxy(main, List.of()).withCallers(c -> "TOKEN-OF-" + c);
+        String w = dev.jharness.security.Caller.as("plugin-x",
+                () -> String.join(" ", sb.wrap(List.of("mvn"), ws, new ChildSandbox.Grants(List.of(), true))));
+        Path realCallers = real.toRealPath().resolve("callers");
+        int deny = w.indexOf("(deny file-read* file-write* (subpath \"" + realCallers + "\") (subpath \"" + link.resolve("callers") + "\"))");
+        int allow = w.indexOf("(allow file-read* (subpath \"" + realCallers.resolve("plugin-x") + "\") (subpath \""
+                + link.resolve("callers/plugin-x") + "\"))");
+        assertTrue(deny > 0 && deny < allow, w);
+        assertFalse(w.contains(realCallers.resolve("main").toString()), w);
     }
 }

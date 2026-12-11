@@ -422,10 +422,28 @@ public final class ChildSandbox {
             sb.append("(allow network-outbound (remote ip \"localhost:").append(route.port()).append("\"))\n");
         }
         if (route != null) {
-            // Each caller's proxy settings hold its own credentials: a run reads only its caller's folder.
-            sb.append("(deny file-read* (subpath ").append(quote(route.callersDir())).append("))\n");
+            // Each caller's proxy settings hold its own credentials: a run reads only its caller's folder. Seatbelt matches
+            // the resolved path (/private/var/... for /var/...), so the rules name both it and the path as given. The deny
+            // comes after the broad allow of reads, and this caller's allow after the deny: the last matching rule wins.
+            Path callers = route.callersDir();
+            try {
+                Files.createDirectories(callers);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException("cannot create " + callers, e);
+            }
+            Path realCallers = realOrAbsolute(callers);
+            sb.append("(deny file-read* file-write* (subpath ").append(quote(realCallers)).append(')');
+            if (!realCallers.equals(callers.toAbsolutePath().normalize())) {
+                sb.append(" (subpath ").append(quote(callers.toAbsolutePath().normalize())).append(')');
+            }
+            sb.append(")\n");
             if (g.network()) {
-                sb.append("(allow file-read* (subpath ").append(quote(route.callerDir())).append("))\n");
+                Path mine = realCallers.resolve(route.callerDir().getFileName());
+                sb.append("(allow file-read* (subpath ").append(quote(mine)).append(')');
+                if (!realCallers.equals(callers.toAbsolutePath().normalize())) {
+                    sb.append(" (subpath ").append(quote(route.callerDir().toAbsolutePath().normalize())).append(')');
+                }
+                sb.append(")\n");
             }
         }
         if (g.serves() != 0) {
