@@ -54,6 +54,7 @@ Rules:
 - A model key is used only if one is provided for the run. Export it in the test shell; never write it to a file, print it or put it in a finding. Without a key, use a local OpenAI-compatible model if one is reachable, or `--replay`; the findings say which.
   - `--replay FILE` (for tests; not in `--help`) answers each model call with the next line of `FILE`, a JSON object:
     `{"reply": "..."}` is the model's reply, with any `js` blocks the agent should run, and `{"error": "..."}` a failed call.
+    `"deltaMs": N` (at most 1000) streams the reply a line every N milliseconds, to watch it arrive.
     When the lines run out, the turn ends with an error.
 - Nothing is posted anywhere: no issues, comments or messages.
 
