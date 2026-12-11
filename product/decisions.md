@@ -184,6 +184,7 @@ Last updated: 2026-12-11
 | D-171 | `api.git({op: "switch", branch, update: true})` fast-forwards the local branch to its upstream as last fetched (no fetch inside), then switches; `.jharness/` is checked against that end state before any ref moves; fast-forward only, never forced. A plain switch git would make from a remote branch is checked against it. Follows D-148 | Accepted |
 | D-172 | The status line's `workspace` item and the browser view's header show the git branch, `menu.stream (master)`, or the short commit of a detached HEAD; on by default, no separate item. The host reads `.git/HEAD` (or a worktree's `gitdir:`) without a process, after each `api.git` call and every 2 seconds; `session.started` carries `branch` and `detached`, and `git.branch` says when it changes | Accepted |
 | D-173 | CI runs each target's build as parallel jobs (JVM tests, one per native image, the local reviewer and package), with a job named after the target that needs them all; SonarQube Cloud in its own job; the model helper with `-Ob` on macOS pull requests; the macOS watchdog exits once any macOS job has a runner and doesn't count time the account's macOS slots are full; `ci-macos-rerun.yml` reruns a run that got no macOS runner, twice at most. Amends D-143 and D-149 | Accepted |
+| D-175 | Each browser agent card names the model its subagent runs, resolved at its start: the profile first in the second row (`opus · 8 steps · 23s`), `profile (model-id)` in the tooltip as the header names main's; `subagent.started` and the agents state carry `modelId`; main's later `/model` relabels no subagent; the watch link's started line names it | Accepted |
 
 ---
 
@@ -3148,6 +3149,27 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11 ("without reducing the fundamental checks; such as integrity, security, functionality"; the six items of spec 138). Specifying 138-faster-ci. Amends D-143 and D-149; D-117 had kept automatic reruns for later.
 
+## D-175 — The model on the agent cards
+
+**Decision.** Spec 140. Each agent card's second row starts with the model profile its subagent runs, `opus · 8 steps · 23s`, cut to 24 characters; the tooltip names it as the header names main's: `profile (model-id)`, or the profile alone when the two are the same.
+
+| Started as | Shows |
+| --- | --- |
+| Inheriting | main's profile when it started |
+| A custom agent with `model` | the custom agent's profile |
+| `api.spawnAgent({model})` | that profile |
+| In a session without a profile (`--replay`) | the shared provider's model id, which used to be `session` |
+
+- **Resolved at the start.** The profile was already fixed when the subagent started; its provider's `model()` is now kept beside it as `modelId`. Main's `/model` changes only later subagents, so a running or finished card keeps its label, which is the truth.
+- **Carried.** `subagent.started`, `api.agents`, `Session.Subagent` and the control state's `agents[]` have `model` and `modelId`; `jharness log` shows both. The watch link has no cards; its `started` line reads `started on opus (claude-opus-4): TASK` from the event.
+- **TUI.** `/agents` already had a MODEL column with the profile; it stays, so both name the model the same way.
+
+**Why.** The user couldn't tell which model a subagent ran. The profile is what the user picks and what the header shows; the model id is in the tooltip so the card stays narrow.
+
+**Rejected.** The full `profile (model-id)` in the row (too wide for the menu). Looking up the profile's model when the card is drawn (a profile edited later would relabel a finished subagent).
+
+**Source.** User, 2026-12-11: "the Agents section doesn't show the subagent's model. Can we show which model the agent is running?" Specifying 140-agent-card-model. Extends D-165.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3338,6 +3360,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q182 | Can the agent switch to a branch that is behind its upstream when the old commit lacks `.jharness/` but the upstream has the current one? | Yes: `switch` with `update: true` fast-forwards the branch to its upstream as last fetched, then switches; `.jharness/` is checked against the upstream's commit before any ref moves; fast-forward only, never forced; no fetch inside | After "I merged the PR", the switch to a stale master was refused and the user had to run `git switch master && git pull --ff-only` | D-171 |
 | Q183 | Should the status line show the git branch next to the workspace, on by default or opt-in? | On by default, inside the `workspace` item: `menu.stream (master)`; a detached HEAD shows its short commit; read from `.git/HEAD` by the host, no process; scripts get `s.branch` and `s.detached`; the browser header shows it too | The user wanted to see the branch without running `git status` | D-172 |
 | Q184 | How can CI finish sooner without dropping any check? | Run each target's checks as parallel jobs gated by one job with the old name; SonarQube Cloud off the build's path; `-Ob` for the model helper on macOS pull requests; a macOS watchdog that counts only GitHub's wait, and automatic reruns when no macOS runner came | A pull request took 40 minutes on macOS and often needed a manual rerun | D-173 |
+| Q186 | Can the browser view's agent cards show which model each subagent runs? | Yes: the profile first in the second row, `opus · 8 steps · 23s`, and `profile (model-id)` in the tooltip, resolved at its start so main's later `/model` relabels none; the watch link's started line names it too | The cards didn't say which model a subagent ran | D-175 |
 
 ---
 
