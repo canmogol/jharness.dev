@@ -753,6 +753,7 @@ public final class HostApi {
     /**
      * Spec 114: {@code api.git({op: "pr"})} opens a GitHub pull request. The request was checked and its summary built
      * (repository, branches, title) before this; it asks as a git write, then posts through the session's HTTP client.
+     * Spec 135: the result carries {@code exitCode} 0 and an {@code output} line, as other git results do; a refusal throws.
      */
     private String pullRequest(ObjectNode a, Operation.Kind kind, String summary) {
         GitOperations.PullRequest p;
