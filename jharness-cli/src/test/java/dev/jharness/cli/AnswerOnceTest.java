@@ -151,13 +151,14 @@ class AnswerOnceTest {
         }
         go.countDown();
         Answer got = asked.get(5, TimeUnit.SECONDS);
-        assertEquals(1, won.get(), "exactly one browser wins");
         assertEquals("browser", by.get(5, TimeUnit.SECONDS), "for permission.decided");
         String said = "Already answered in the browser: " + (got == Answer.ONCE ? "yes" : "no") + ".";
         for (var t : tries) {
             String m = t.get(5, TimeUnit.SECONDS);
             assertTrue(m == null || m.equals(said), m);
         }
+        // Counted after every try ends: the winner counts itself only after the asker has woken.
+        assertEquals(1, won.get(), "exactly one browser wins");
         assertEquals(List.of(), p.waiting());
     }
 

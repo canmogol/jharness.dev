@@ -43,6 +43,9 @@ public final class GitHubPulls {
      * Opens the pull request.
      *
      * @return {@code {"number": N, "url": "https://github.com/…/pull/N", "repository": "OWNER/REPO", "base": …, "head": …, "draft": …}}
+     *     plus, as every other {@code api.git} result has them (spec 135, D-170), {@code "exitCode": 0}, an {@code "output"} line
+     *     such as {@code "opened pull request #N: URL (HEAD → BASE)\n"}, {@code "truncated": false}, {@code "timedOut": false}
+     *     and {@code "durationMs"}
      * @throws HttpException with GitHub's reason, readable, when it refuses
      */
     public ObjectNode create(Request r, String token, Duration timeout) {
@@ -63,6 +66,7 @@ public final class GitHubPulls {
                 .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8))
                 .build();
         HttpResponse<String> res;
+        long start = System.nanoTime();
         try {
             res = client.get().send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (IOException e) {
@@ -78,10 +82,18 @@ public final class GitHubPulls {
             if (number <= 0 || !url.startsWith("https://")) {
                 throw new HttpException("GitHub answered 201 without a pull request number or URL");
             }
+            boolean draft = answer.path("draft").asBoolean(r.draft());
             return Json.object().put("number", number).put("url", url).put("repository", r.owner() + "/" + r.repo())
-                    .put("base", r.base()).put("head", r.head()).put("draft", answer.path("draft").asBoolean(r.draft()));
+                    .put("base", r.base()).put("head", r.head()).put("draft", draft)
+                    .put("exitCode", 0).put("output", output(number, url, r.head(), r.base(), draft))
+                    .put("truncated", false).put("timedOut", false).put("durationMs", (System.nanoTime() - start) / 1_000_000);
         }
         throw new HttpException(redact(reason(res.statusCode(), answer, res.body(), r), token));
+    }
+
+    /** Spec 135: the result's one line, like the output of git's own operations. */
+    static String output(int number, String url, String head, String base, boolean draft) {
+        return "opened pull request #" + number + ": " + url + " (" + head + " → " + base + ")" + (draft ? " (draft)" : "") + "\n";
     }
 
     /** The proxy's refusal of a CONNECT tunnel, as the JDK reports it (see {@code ProxyWiringTest}). */

@@ -207,4 +207,6 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] An "always for this project" answer to the action reviewer's question takes effect: a saved rule answers before the reviewer's model in every mode; rule checks still ask (D-166, spec 132)
 - [x] Plugins: folders with a manifest and JS that follow the session's events, show rows in the TUI and a resizable pane in the browser view, offer actions the user picks, and call the `api` through the gate (D-167, spec 128)
 - [x] Browser view: follows the conversation as it streams while the reader is at the bottom; scrolling up stops it, Jump to latest resumes it (D-168, spec 133)
+- [x] git: `api.git({op: "pr"})` returns `exitCode` and `output` like every other git op (D-170, spec 135)
 - [x] git: `switch` with `update: true` fast-forwards the branch to its upstream, then switches; `.jharness/` is checked against the end state (D-171, spec 136)
+- [x] Status line and browser header: the git branch next to the workspace, `menu.stream (master)`, read from `.git/HEAD` without a process (D-172, spec 137)

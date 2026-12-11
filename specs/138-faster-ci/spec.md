@@ -48,9 +48,28 @@ The smoke image isn't bigger than `jharness` (86,000 against 95,000 reachable me
 
 From the 120 `ci-macos` runs of 2026-12-08 to 12-11: 25 runs had a job that never got a runner. In 23 of them, zero to two of this repository's macOS jobs were running, so GitHub had no runner, not the account limit; in two (the 07:51 and 23:10 bursts), five were running. Jobs that miss GitHub's first placement start at about 303 s (11 runs) or 604 s (3 runs), or GitHub cancels them at 901 s (3 `master` runs). The 5-minute watchdog therefore cancels exactly the jobs that missed two placements; that is D-149 working as decided, and the manual `gh run rerun` after it was the cost. With the split, a run has four macOS jobs at once, so the old watchdog would also have cancelled runs that only waited for this account's own five slots, and would have watched one job by name. The fix: exit once any macOS job of the run has a runner, don't count time while other runs hold the slots, check once more before cancelling, and rerun automatically (D-117 had kept automatic reruns for later "if cancellations continue").
 
+### `-Ob` for the model helper (AC-03)
+
+Measured on this pull request's first run (helper built with `-Ob` on every target, case sets after it):
+
+| Target | Helper build | Reviewer step | Reviewer step before (#241, `-O2`) |
+| --- | --- | --- | --- |
+| macos-aarch64 | 104 s | 432 s | 426 s |
+| linux-amd64 | about 45 s | 432 s | 341 s |
+| linux-aarch64 | about 40 s | 330 s | 224 s |
+
+On macOS `-Ob` halves the build and the case sets take as long. On Linux the case sets ran about 100 s longer than the build saved, and with the sets in the helper job that time is on the path. So the helper builds with `-Ob` on macOS pull requests only.
+
 ### Parallel JVM tests (AC-07)
 
-To be measured.
+`mvn -o verify` of the whole build (1,122 tests) on an 8-core Linux machine, three runs each:
+
+| Mode | Runs (s) | Failures |
+| --- | --- | --- |
+| Serial (as CI runs it) | 460, 366, 364 | none |
+| `-T 4` (modules in parallel, each in its own surefire JVM) | 300, 299, 300 | none |
+
+`-T 4` passed every time and was 18 % faster here. Not adopted: after the split, the JVM tests job is off the longest path on every target (linux-amd64: tests 9.5 minutes, the jharness and package path 14), so it wouldn't shorten any run; CI's runners have 3 (macOS) and 4 cores, not 8, so the gain shrinks; and the TUI tests have timed out on the 3-core macOS runner before (D-117), which parallel modules would make likelier. Revisit if the JVM tests become a target's longest job.
 
 ## Out of scope
 

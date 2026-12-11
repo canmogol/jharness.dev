@@ -54,6 +54,9 @@ final class StatusLine implements AutoCloseable {
         state.compactAt = c.threshold();
         state.workspace = session.workspace().root().getFileName() == null ? session.workspace().root().toString()
                 : session.workspace().root().getFileName().toString();
+        var head = session.gitHead();
+        state.branch = head == null ? null : head.name();
+        state.detached = head != null && head.detached();
         state.mode = session.permissionMode();
         state.plan = state.mode.equals("plan");
         // A resumed session's earlier runs count toward the cost (spec 049); read once, before any turn of this run.
