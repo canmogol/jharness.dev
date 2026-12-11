@@ -408,7 +408,7 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("▸ [sub-1] started in the background: spin forever"), sc);
         assertTrue(sc.matches("(?s).*NAME +STATUS +STEPS +MODE +AGENT +MODEL +TIME +TASK.*"), sc);
-        assertTrue(sc.matches("(?s).*sub-1 +running +[01] +ask +default +session .*spin forever.*"), sc);
+        assertTrue(sc.matches("(?s).*sub-1 +running +[01] +ask +default +replay .*spin forever.*"), sc);
         assertTrue(sc.contains("events of sub-1 (jharness log --agent sub-1 shows all):") && sc.contains("[sub-1]  subagent.started"), sc);
         assertTrue(sc.contains("No subagent sub-9 in this session. Subagents: sub-1."), sc);
         assertTrue(sc.contains("/undo waits for the background subagents to end: sub-1 still running. Stop them with /stop all."), sc);
