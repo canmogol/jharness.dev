@@ -735,10 +735,31 @@ public final class BuildOperations {
         ToolDefinition d = definition(tool);
         String op = op(d, req);
         StringBuilder b = new StringBuilder(tool).append(' ').append(op);
+        // Spec 149: an argument built from two or more fields, such as {package}{version}, shows as the tool gets it: zod@^3.
+        Set<String> shown = new java.util.HashSet<>();
+        for (String x : d.operations().get(op)) {
+            Matcher m = ToolDefinition.PLACEHOLDER.matcher(x);
+            List<String> in = new ArrayList<>();
+            while (m.find()) {
+                in.add(m.group(1));
+            }
+            if (in.size() < 2 || in.stream().noneMatch(f -> given(req.get(f)))) {
+                continue;
+            }
+            StringBuilder sb = new StringBuilder();
+            m.reset();
+            while (m.find()) {
+                JsonNode n = req.get(m.group(1));
+                m.appendReplacement(sb, Matcher.quoteReplacement(given(n) ? expand(d.fields().get(m.group(1)), n).getFirst() : ""));
+            }
+            m.appendTail(sb);
+            b.append(' ').append(sb);
+            shown.addAll(in);
+        }
         List<String> parts = new ArrayList<>();
         for (String f : d.fieldsOf(op)) {
             JsonNode n = req.get(f);
-            if (n == null || n.isNull() || n.isBoolean() && !n.asBoolean()) {
+            if (!given(n) || shown.contains(f)) {
                 continue;
             }
             parts.add(n.isBoolean() ? f : f + " " + n.asText());
@@ -750,6 +771,10 @@ public final class BuildOperations {
             b.append(" (the project's tool)");
         }
         return b.toString();
+    }
+
+    private static boolean given(JsonNode n) {
+        return n != null && !n.isNull() && !(n.isBoolean() && !n.asBoolean());
     }
 
     /** {@code api.tools()}: every tool with its operations and fields, and whether it can run here. */

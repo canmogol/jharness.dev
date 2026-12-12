@@ -1,5 +1,5 @@
 {
-  "description": "uv for Python projects. sync installs into the project's .venv; test runs the project's pytest there. uv never downloads a Python.",
+  "description": "uv for Python projects. sync installs into the project's .venv; add and remove change pyproject.toml and uv.lock without building or installing anything (run sync after); test runs the project's pytest there. uv never downloads a Python.",
   "executable": "uv",
   "proxy": "env",
   "env": {
@@ -14,10 +14,24 @@
     "sync":    { "args": ["sync", "{locked}", "{noDev}"] },
     "lock":    { "args": ["lock", "{locked}"] },
     "venv":    { "args": ["venv"] },
+    "add":     { "args": ["add", "--no-sync", "--no-build", "{dev}", "{package}{version}"] },
+    "remove":  { "args": ["remove", "--no-sync", "--no-build", "{dev}", "{package}"] },
     "test":    { "args": ["run", "{locked}", "pytest", "{keyword}", "{exitFirst}", "{tests}"] },
     "version": { "args": ["--version"] }
   },
   "fields": {
+    "package": {
+      "type": "string",
+      "pattern": "(?!.*\\.(?:whl|zip|gz|tgz|tar|bz2|xz|egg|py|txt|toml|cfg|in)$)[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9])?",
+      "required": true,
+      "description": "A package name from the index, such as requests"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "(?:==|~=|!=|<=|>=|<|>)[0-9][0-9A-Za-z.*+!_-]{0,63}(?:, ?(?:==|~=|!=|<=|>=|<|>)[0-9][0-9A-Za-z.*+!_-]{0,63}){0,3}",
+      "description": "A version specifier with its operator, such as ==2.32.3, >=2.31 or >=2,<3 (no URLs or paths)"
+    },
+    "dev": { "type": "flag", "args": ["--dev"], "description": "The dev dependency group" },
     "locked": { "type": "flag", "args": ["--locked"], "description": "Fail instead of changing uv.lock" },
     "noDev": { "type": "flag", "args": ["--no-dev"], "description": "Skip the dev dependency group" },
     "tests": {
