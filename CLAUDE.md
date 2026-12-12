@@ -26,16 +26,17 @@ of truth**; nothing outside it (chat notes, older design docs) overrides them.
   1. `/p-spec:p-spec-next-feature` starts or resumes a feature: `NNN-<slug>` branch and `specs/NNN-<slug>/`.
   2. Work through `tasks.md` in order; tick each task `- [x]` when it's done. Every task names the acceptance criteria (`AC-NN`) it proves.
   3. `/p-spec:p-spec-finish-feature` checks the spec, ticks the roadmap items, commits and opens a PR.
-  4. After the user merges, `/p-spec:p-spec-changelog` on `master` updates `CHANGELOG.md`.
+  4. Claude merges the PR when it's green (D-186), then `/p-spec:p-spec-changelog` updates `CHANGELOG.md` in a PR of its own.
 - No production code without a spec (constitution Article XI). Spike code under `spike/` is thrown away or rewritten under a later spec.
 - Fill in the constitution check in every `plan.md`. If a design would fail a row, raise it with the user instead of writing it.
 - When an answer settles something architectural, add it to `product/decisions.md` (index row, `## D-NNN` section, Q&A row, `Last updated`) after the user confirms. Never change an accepted decision silently.
-- Work on branches and open PRs to `master`. Don't push to `master` directly; the user merges.
+- Work on branches and open PRs to `master`. Don't push to `master` directly; Claude merges green PRs (D-186).
 
 ## Commits and PRs
 
 - On feature branches (`NNN-<slug>` and other non-default branches), Claude may commit and push the branch to GitHub without asking each time, and open PRs to `master`. This overrides the general "never commit or push unless asked" rule for this repo.
-- Never commit on `master` or `main`, and never push to them; the user merges.
+- Never commit on `master` or `main`, and never push to them.
+- Claude merges a PR (`gh pr merge --merge`) once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs (D-186).
 - Never add a `Co-Authored-By` line or any Claude attribution to commits, PR titles or PR bodies.
 - Short imperative subjects (`Add ProcessRunner argument checks`). Spec-finishing commits: `Finish NNN: <Title>`.
 
