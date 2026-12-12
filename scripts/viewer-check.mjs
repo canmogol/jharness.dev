@@ -111,18 +111,19 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,agents,plugins,follow,dictation]");
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "target", "viewer-check"), timeout: 20 };
+  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "target", "viewer-check"), timeout: 20, only: null };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
     if (v === "--browsers") a.browsers = String(argv[++i] || "").split(",").filter(Boolean);
     else if (v === "--out") a.out = path.resolve(String(argv[++i] || ""));
     else if (v === "--timeout") a.timeout = Number(argv[++i]);
+    else if (v === "--only") a.only = String(argv[++i] || "").split(",").filter(Boolean);
     else if (v === "-h" || v === "--help") usage();
     else if (v.startsWith("-")) usage("unknown option " + v);
     else rest.push(v);
@@ -667,11 +668,12 @@ async function checkSettings(pw, name, url, out, timeout) {
 
 // Spec 131: a live session in tmux, on a server of its own, answered by the replay lines given; `prompt` (if any) is sent and
 // `until` waited for before `/view`. Resolves with `/view`'s watch and control links.
-function startLive(bin, tmp, timeout, tag, lines, prompt, until) {
+function startLive(bin, tmp, timeout, tag, lines, prompt, until, opts = {}) {
   const home = path.join(tmp, "home-" + tag);
   const ws = path.join(tmp, "ws-" + tag);
   fs.mkdirSync(home);
   fs.mkdirSync(ws);
+  if (opts.setup) opts.setup(home);
   fs.writeFileSync(path.join(ws, "note.txt"), "note\n");
   spawnSync("git", ["init", "-q", "-b", "live-check", ws]);
   const replay = path.join(tmp, tag + ".jsonl");
@@ -690,7 +692,7 @@ function startLive(bin, tmp, timeout, tag, lines, prompt, until) {
   };
   const stop = () => tmux("kill-server");
   const urls = (async () => {
-    const r = tmux("new-session", "-d", "-s", name, "-x", "220", "-y", "50", "env", "TERM=xterm-256color", "NO_COLOR=1", bin,
+    const r = tmux("new-session", "-d", "-s", name, "-x", "220", "-y", "50", "env", "TERM=xterm-256color", "NO_COLOR=1", ...(opts.env || []), bin,
       "--home", home, "--cwd", ws, "--replay", replay);
     if (r.status !== 0) throw new Error("tmux couldn't start the session: " + (r.stderr || r.error));
     if (!await waitFor("[y] trust")) throw new Error("no trust question:\n" + screen().trim().slice(-400));
@@ -705,7 +707,7 @@ function startLive(bin, tmp, timeout, tag, lines, prompt, until) {
     const text = screen();
     return { watch: /Watch: +(http\S+)/.exec(text)[1], control: /Control: (http\S+)/.exec(text)[1] };
   })();
-  return { urls, stop, ws };
+  return { urls, stop, ws, screen };
 }
 
 // Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks).
@@ -1206,6 +1208,202 @@ async function afterReload(page, before) {
   return fails;
 }
 
+// Spec 145: a live session for dictation: a stand-in whisper-cli on PATH that names as many words as the audio it is given
+// lasts (two a second, from a fixed list, into the -of file as whisper-cli does), a model file of the right size, and a
+// fake microphone: chromium plays a WAV of tone bursts with pauses, firefox its own constant tone.
+const DICT_WORDS = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango";
+function dictationSetup(tmp) {
+  const bin = path.join(tmp, "bin-dictation");
+  fs.mkdirSync(bin);
+  const stand = path.join(bin, "whisper-cli");
+  fs.writeFileSync(stand, "#!/bin/sh\n# Stand-in whisper-cli for viewer-check (spec 145).\nwav=\nout=\n"
+    + "while [ $# -gt 0 ]; do case \"$1\" in -f) wav=$2; shift;; -of) out=$2; shift;; esac; shift; done\n"
+    + "bytes=$(wc -c < \"$wav\")\nn=$(( (bytes - 44) / 16000 ))\n[ \"$n\" -lt 1 ] && n=1\n[ \"$n\" -gt 20 ] && n=20\n"
+    + "echo 'whisper_init_from_file: loading model' >&2\n"
+    + "text=$(echo '" + DICT_WORDS + "' | cut -d ' ' -f 1-$n)\necho \"$text\" > \"$out.txt\"\necho \" $text\"\n");
+  fs.chmodSync(stand, 0o755);
+  // 16-bit mono 48 kHz: 2.5 s of a warbling tone, then 1.2 s of silence, twice; chromium loops it.
+  const rate = 48000;
+  const parts = [[2.5, true], [1.2, false], [2.5, true], [1.2, false]];
+  const n = parts.reduce((s, p) => s + Math.round(p[0] * rate), 0);
+  const wav = Buffer.alloc(44 + n * 2);
+  wav.write("RIFF", 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write("WAVE", 8); wav.write("fmt ", 12);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(n * 2, 40);
+  let at = 0;
+  for (const [secs, loud] of parts) {
+    const m = Math.round(secs * rate);
+    for (let i = 0; i < m; i++) {
+      const t = i / rate;
+      const v = loud ? 0.45 * Math.sin(2 * Math.PI * (220 + 80 * Math.sin(2 * Math.PI * 3 * t)) * t) : 0;
+      wav.writeInt16LE(Math.round(v * 32767), 44 + 2 * (at + i));
+    }
+    at += m;
+  }
+  const wavPath = path.join(tmp, "speech.wav");
+  fs.writeFileSync(wavPath, wav);
+  return { bin, wavPath, setup(home) {
+    const models = path.join(home, ".cache", "jharness", "models");
+    fs.mkdirSync(models, { recursive: true });
+    const fd = fs.openSync(path.join(models, "ggml-base.en.bin"), "w");
+    fs.ftruncateSync(fd, 147964211);
+    fs.closeSync(fd);
+  } };
+}
+
+async function launchWithMic(pw, name, wavPath) {
+  if (name === "chromium") {
+    return pw.chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+      "--use-file-for-fake-audio-capture=" + wavPath, "--autoplay-policy=no-user-gesture-required"] });
+  }
+  if (name === "firefox") {
+    return pw.firefox.launch({ firefoxUserPrefs: { "media.navigator.streams.fake": true, "media.navigator.permission.disabled": true,
+      "media.autoplay.default": 0 } });
+  }
+  return pw[name].launch();
+}
+
+// Runs in the page: the strip and the message box.
+function dictFacts() {
+  const strip = document.getElementById("dictation");
+  const msg = document.getElementById("message");
+  return { shown: !strip.classList.contains("hidden"), cls: strip.className, state: document.getElementById("dictState").textContent,
+    final: document.getElementById("dictFinal").textContent, draft: document.getElementById("dictDraft").textContent,
+    value: msg.value, mic: document.getElementById("micBtn").className, micName: document.getElementById("micBtn").ariaLabel || "",
+    time: document.getElementById("micTime").textContent, prompts: document.querySelectorAll("#log .prompt").length,
+    draftColor: getComputedStyle(document.getElementById("dictDraft")).color, finalColor: getComputedStyle(document.getElementById("dictFinal")).color };
+}
+
+// Samples the strip until want(f) or the time runs out; returns every sample.
+async function watchStrip(page, want, ms) {
+  const seen = [];
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const f = await page.evaluate(dictFacts);
+    seen.push(f);
+    if (want(f, seen)) break;
+    await page.waitForTimeout(200);
+  }
+  return seen;
+}
+
+async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
+  const fails = [];
+  const notes = [];
+  const browser = await launchWithMic(pw, name, wavPath);
+  try {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+    if (name === "chromium") await context.grantPermissions(["microphone"]).catch(() => {});
+    const page = await context.newPage();
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    page.on("response", r => {
+      // A refused dictation request says why in the strip; only the page's own files count here.
+      if (r.status() >= 400 && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
+    });
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    const name0 = await page.evaluate(() => document.getElementById("micBtn").ariaLabel || "");
+    if (!/^Dictate \(.+\)$/.test(name0)) fails.push("the microphone button's name is " + JSON.stringify(name0));
+
+    // The key field refuses browser-reserved, editing and bare keys, and takes a good one.
+    await page.click("#dictKey");
+    // As on macOS, where Safari and WebKit don't focus a clicked button: the keys go to the page, not the field.
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    // Keys a browser would act on itself (Ctrl+W, Ctrl+T) aren't pressed here; the unit tests refuse those.
+    const refusedKeys = ["Control+Enter", "Control+KeyA", "Control+KeyV", "Control+KeyE", "Control+KeyK", "KeyD", "Shift+KeyX", "Control+ArrowUp", "Alt+Enter"];
+    for (const k of refusedKeys) {
+      await page.keyboard.press(k);
+      const m = await page.evaluate(() => [document.getElementById("dictKeyMsg").textContent, document.getElementById("dictKeyMsg").className]);
+      if (!m[0].includes("can't be used") || !m[1].includes("bad")) fails.push("the key field didn't refuse " + k + ": " + m[0]);
+    }
+    await page.keyboard.press("Alt+Shift+KeyK");
+    const kept = await page.evaluate(() => [localStorage.getItem("jharness.dictationKey"), document.getElementById("dictKey").textContent]);
+    if (kept[0] !== "Alt+Shift+K" || kept[1] !== "Alt+Shift+K") fails.push("the key field didn't take Alt+Shift+K: " + kept.join(", "));
+    if (!pageFine(await page.evaluate(() => location.href), url)) fails.push("a refused key left the page");
+
+    // Tap the button: the strip shows a draft, then (chromium's pauses) final text, while it records.
+    await page.fill("#message", "before after");
+    await page.evaluate(() => { const m = document.getElementById("message"); m.focus(); m.setSelectionRange(7, 7); });
+    await page.click("#micBtn");
+    const first = await watchStrip(page, f => /bad/.test(f.cls) || f.draft || f.final, 12000);
+    const last = first[first.length - 1];
+    if (/bad/.test(last.cls)) {
+      const why = last.state;
+      // Playwright's WebKit has no fake microphone, and a headless Firefox on a machine without a sound device never
+      // starts an AudioContext: both are said in the strip, and the audio part is skipped there.
+      if ((name === "webkit" || name === "firefox") && /microphone|audio didn't start/.test(why)) {
+        notes.push("audio skipped: " + why);
+        await page.keyboard.press("Escape");
+      } else {
+        fails.push("dictation failed: " + why);
+      }
+    } else if (!last.draft && !last.final) {
+      fails.push("no live text within 12 s: " + JSON.stringify(last));
+    } else {
+      if (!/recording/.test(last.mic) || !/^\d:\d\d$/.test(last.time)) fails.push("the button doesn't show recording and the time: " + last.mic + " " + last.time);
+      if (!/^Stop dictating/.test(last.micName)) fails.push("the button's name while recording: " + last.micName);
+      if (last.draft && last.draftColor === last.finalColor) fails.push("the draft isn't dimmed");
+      if (name === "chromium") {
+        const fin = await watchStrip(page, f => f.final, 12000);
+        const f = fin[fin.length - 1];
+        if (!f.final) fails.push("no final text at a pause within 12 s: " + JSON.stringify(f));
+        else if (!/^[a-z ]+$/.test(f.final)) fails.push("odd final text: " + f.final);
+        // Screenshots of the strip with live text in a dark and a light theme.
+        for (const theme of ["dracula", "solarized-light"]) {
+          await pickSetting(page, "#theme", theme);
+          const shot = path.join(out, "dictation-" + name + "-" + theme + "-" + os.platform() + ".png");
+          await page.locator("#control").screenshot({ path: shot });
+          notes.push(shot);
+        }
+        await pickSetting(page, "#theme", "");
+      }
+      // Stop: one last pass, then the text goes in at the cursor; nothing is sent.
+      await page.click("#micBtn");
+      const done = await watchStrip(page, f => !f.shown || /bad/.test(f.cls), 20000);
+      const d = done[done.length - 1];
+      if (d.shown) fails.push("stop didn't insert the text: " + d.state);
+      else if (!/^before [a-z]+( [a-z]+)* after$/.test(d.value)) fails.push("not inserted at the cursor: " + JSON.stringify(d.value));
+      if (d.prompts) fails.push("something was sent: " + d.prompts + " prompts in the log");
+      if (screen().includes("> before")) fails.push("the terminal got a message");
+
+      // Esc discards: the strip goes and the message box stays as it was.
+      await page.fill("#message", "keep");
+      await page.click("#micBtn");
+      await watchStrip(page, f => f.draft || f.final || /bad/.test(f.cls), 12000);
+      await page.keyboard.press("Escape");
+      const esc = await page.evaluate(dictFacts);
+      if (esc.shown || esc.value !== "keep" || /recording/.test(esc.mic)) fails.push("Esc didn't discard: " + JSON.stringify([esc.shown, esc.value, esc.mic]));
+
+      // The key: held, it talks until released, then inserts.
+      await page.fill("#message", "");
+      await page.keyboard.down("Alt");
+      await page.keyboard.down("Shift");
+      await page.keyboard.down("KeyK");
+      const held = await watchStrip(page, f => f.draft || f.final || /bad/.test(f.cls), 12000);
+      await page.keyboard.up("KeyK");
+      await page.keyboard.up("Shift");
+      await page.keyboard.up("Alt");
+      if (!held[held.length - 1].draft && !held[held.length - 1].final) fails.push("holding the key showed no live text");
+      const after = await watchStrip(page, f => !f.shown, 20000);
+      const a = after[after.length - 1];
+      if (a.shown || !/^[a-z]+( [a-z]+)*$/.test(a.value)) fails.push("releasing the key didn't insert the text: " + JSON.stringify([a.state, a.value]));
+    }
+    await page.click("#dictKey");
+    await page.click(".dict-key-reset");
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp) fails.push("CSP violation: " + v);
+    return { version: browser.version(), fails, shots: notes };
+  } finally {
+    await browser.close();
+  }
+}
+
+function pageFine(href, url) {
+  return new URL(href).pathname === new URL(url).pathname;
+}
+
 async function freePort() {
   return new Promise(resolve => {
     const s = net.createServer();
@@ -1277,6 +1475,7 @@ async function withSafari(url, shot, timeout) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  const want = check => !args.only || args.only.includes(check);
   const needsPw = args.browsers.some(b => PLAYWRIGHT_BROWSERS.includes(b));
   const pw = needsPw ? loadPlaywright() : null;
   if (needsPw && !pw) {
@@ -1294,7 +1493,7 @@ async function main() {
     const s = record(args.bin, tmp);
     view = startView(args.bin, s, args.timeout);
     const url = await view.url;
-    for (const name of args.browsers) {
+    for (const name of want("viewer") ? args.browsers : []) {
       const shot = path.join(args.out, "viewer-" + name + "-" + os.platform() + ".png");
       let r;
       try {
@@ -1318,7 +1517,7 @@ async function main() {
     }
     // Spec 139: the stream's todo list, from a replayed session of its own.
     const cardBrowsers = args.browsers.filter(b => PLAYWRIGHT_BROWSERS.includes(b));
-    if (cardBrowsers.length) {
+    if (cardBrowsers.length && want("todos")) {
       let todoView = null;
       try {
         todoView = startView(args.bin, recordTodos(args.bin, tmp), args.timeout);
@@ -1343,7 +1542,7 @@ async function main() {
       }
     }
     // Spec 142: font, size and line spacing, on a view of its own of the first session (each page and reload is a viewer).
-    if (cardBrowsers.length) {
+    if (cardBrowsers.length && want("text")) {
       let textView = null;
       try {
         textView = startView(args.bin, s, args.timeout);
@@ -1393,7 +1592,7 @@ async function main() {
       }
     }
     // Spec 131: the agent cards, on a live session's control link.
-    if (cardBrowsers.length) {
+    if (cardBrowsers.length && want("agents")) {
       const live = startLive(args.bin, tmp, args.timeout, "agents", AGENT_REPLIES.map(reply => ({ reply })), "go", "Started them.");
       try {
         let url = null;
@@ -1420,7 +1619,7 @@ async function main() {
       }
     }
     // Spec 128: the plugins pane, on a live session's control link.
-    if (cardBrowsers.length) {
+    if (cardBrowsers.length && want("plugins")) {
       const live = startLivePlugins(args.bin, tmp, args.timeout);
       try {
         let url = null;
@@ -1447,7 +1646,7 @@ async function main() {
       }
     }
     // Spec 133: the page follows a streamed reply, on a live session's watch and control links.
-    if (cardBrowsers.length) {
+    if (cardBrowsers.length && want("follow")) {
       const replies = [];
       cardBrowsers.forEach((b, i) => {
         for (const [part, lines] of [["A", 120], ["B", 120], ["C", 60]]) replies.push({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS });
@@ -1477,7 +1676,36 @@ async function main() {
         live.stop();
       }
     }
-    const missing = TERMINAL_EVENTS.filter(e => !new RegExp("  " + e.replace(".", "\\.") + "\\b").test(view.out()));
+    // Spec 145: dictation on a live session's control link, with a fake microphone and a stand-in whisper-cli.
+    if (cardBrowsers.length && want("dictation")) {
+      const d = dictationSetup(tmp);
+      const live = startLive(args.bin, tmp, args.timeout, "dictation", [{ reply: "Nothing to do." }], null, null,
+        { setup: d.setup, env: ["PATH=" + d.bin + ":" + process.env.PATH] });
+      try {
+        let url = null;
+        try {
+          url = (await live.urls).control;
+        } catch (e) {
+          console.log("dictation fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of url ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkDictation(pw, name, url, args.out, args.timeout, d.wavPath, live.screen);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("dictation " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  " + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
+    const missing = want("viewer") ? TERMINAL_EVENTS.filter(e => !new RegExp("  " + e.replace(".", "\\.") + "\\b").test(view.out())) : [];
     const ok = missing.length === 0;
     failed = failed || !ok;
     console.log("viewer terminal " + (ok ? "pass" : "fail") + "  jharness view printed " + (ok ? TERMINAL_EVENTS.join(", ") : "no " + missing.join(", ")));

@@ -217,5 +217,6 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Browser view: the menu picks the font, size and line spacing, remembered per browser (D-177, spec 142)
 - [x] Reviewer timing in `review.verdict` and `review.failed` (`durationMs`, `waitedMs`, `inputChars`) and a read-only `/reviewer` status (D-178, spec 143)
 - [x] Instruction files: `AGENTS.md` by default, then `JHARNESS.md` last; an `instructions` list per model profile; a profile switch rebuilds the prompt (D-179, spec 144)
+- [x] Browser view: dictation from the control link with live text, local whisper.cpp, a configurable key (D-180, spec 145)
 - [x] Browser view: a Settings panel from the header's gear holds the theme, font, size and line spacing and their reset; the menu keeps what's used while working (D-181, spec 146)
 - [ ] Build tools: `add` and `remove` packages in npm, pnpm, Yarn, uv and Cargo with checked names and versions, no package code run and still no `npx`; unedited shipped tool files update at the start, `jharness tools update NAME` for edited ones (D-184, spec 149)

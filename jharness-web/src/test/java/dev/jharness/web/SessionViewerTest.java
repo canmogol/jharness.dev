@@ -157,7 +157,7 @@ class SessionViewerTest {
 
     @Test
     void thePageNeverTurnsEventTextIntoMarkup() throws Exception {
-        for (String file : List.of("app.js", "markdown.js", "highlight.js")) {
+        for (String file : List.of("app.js", "markdown.js", "highlight.js", "dictation-worklet.js")) {
             String js;
             try (InputStream in = SessionViewer.class.getResourceAsStream(file)) {
                 js = new String(in.readAllBytes(), StandardCharsets.UTF_8);

@@ -64,6 +64,14 @@ Then (spec 133) it starts another live session whose replay streams long replies
 | Stops and resumes (spec 133) | After a wheel up (control) or PageUp (watch) while the reply grows: the page still at the bottom, or moving, or no **Jump to latest** in view; after Tab to it and Enter (control) or End (watch): not following again, or the button still showing; a console error or CSP violation |
 
 It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the todo list in both (`todos-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`), the Settings panel in both and at 390 px (`settings-BROWSER-THEME-OS.png`, `settings-BROWSER-phone-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
+Then (spec 145) it starts a live session with a stand-in `whisper-cli` on `PATH` (it writes as many words, from a fixed list, as the audio lasts) and a model file of the right size, opens `/view`'s control link with a fake microphone (chromium plays a WAV of tone bursts with 1.2 s pauses through `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture`; firefox its own tone through `media.navigator.streams.fake`) and checks:
+
+| Check | Fails on |
+| --- | --- |
+| Key field (spec 145) | With focus taken off the field after the click (as Safari and WebKit on macOS leave it): Ctrl+Enter, Ctrl+A, Ctrl+V, Ctrl+E, Ctrl+K, D, Shift+X, Ctrl+Up or Alt+Enter taken as the dictation key, or taken without a red reason; Alt+Shift+K not taken or not stored as `jharness.dictationKey` |
+| Dictation (spec 145) | The microphone button without `Dictate (KEY)` as its name; no draft in the strip within 12 s of a click; the button not red with its time (`0:04`) or not named `Stop dictating` while recording; the draft not dimmed; in chromium, no final text at a pause within 12 s; a second click not inserting the text at the cursor (`before … after`); anything sent (a prompt in the page, a message in the terminal); Esc leaving the strip or changing the message box; the held key showing no live text or its release not inserting the text; a console error or CSP violation. Playwright's WebKit has no fake microphone: when the strip says recording can't start, the audio part is skipped and noted (Playwright browsers only) |
+
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the todo list in both (`todos-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), the message box with live text in both (`dictation-chromium-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
 
 ### Setup
 
@@ -85,7 +93,21 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, agents, plugins, follow, dictation)
 ```
+
+### Dictation with a real microphone (spec 145)
+
+The script's microphone is fake and its `whisper-cli` a stand-in. Before a release, and after changes to dictation, check by hand on macOS and on Linux, with whisper.cpp installed and `jharness models pull whisper-base-en` done:
+
+1. Start `jharness` in a project, type `/view` and open the control link in Chrome, Firefox and Safari (macOS); allow the microphone when asked.
+2. Click the microphone button and read a few sentences with a pause between them. The strip shows dimmed words within about 3 seconds, and the text up to each pause turns to the normal color and stays.
+3. Click again: the whole text lands in the message box at the cursor, edited by nothing and not sent. Send it yourself.
+4. Hold the dictation key (Ctrl+Shift+Space; Alt+Space on Linux) while speaking and let go: the same. Then tap it, speak, and tap again.
+5. Start once more and press Esc: the strip goes and the message box is unchanged.
+6. Deny the microphone in the site settings and click the button: the strip says how to allow it. Rename `whisper-cli` away from `PATH` for a moment: the strip names the install command.
+7. Speak for a minute without pausing: drafts keep coming, and after about 25 seconds part of the text settles.
+8. Through Tailscale Serve (`https://`, D-133), on a phone: the button records; on a plain `http://` address other than `127.0.0.1` the strip says a secure page is needed.
 
 ## Terminal sizes
 
@@ -167,6 +189,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 142) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the text check included: every font, size and spacing computed on the reply's prose, the code block monospace at its own size and spacing, the defaults as before, a reload keeping Georgia and Largest and a bad stored spacing giving Normal, nothing overflowing at Largest in a 390 px window on the watch and control links; looked at Small and Largest in Dracula and Solarized Light | 80x24, 120x40 and 50x16 pass |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 143) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass (no viewer change) | 80x24, 120x40 and 50x16 pass; `/reviewer` against a fake server shows `Reviews: 2 (1 allowed, 0 asked, 0 refused) · 1 failed`, the times, the last failure and `1 of 2 reviews timed out (1 s)` |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 144) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass | 80x24, 120x40 and 50x16 pass; the instructions check passes: `/context` shows `Instructions: AGENTS.md, JHARNESS.md` in an untrusted workspace |
+| 2026-12-11 | 0.1.0-SNAPSHOT (spec 145) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the dictation check included: in Chromium (fake audio file with pauses, stand-in `whisper-cli`) the strip shows a dimmed draft, then final text at a pause; a second click inserts `before … after` at the cursor and sends nothing; Esc discards; the held Alt+Shift+K talks and inserts on release; the key field refuses Ctrl+Enter, Ctrl+A, Ctrl+V, Ctrl+E, Ctrl+K, D, Shift+X, Ctrl+Up and Alt+Enter with focus off the field (macOS WebKit had taken Ctrl+Enter, Ctrl+A and Ctrl+V: a clicked button isn't focused there, so the field now takes keys at the window); looked at in Dracula and Solarized Light. The audio part was skipped, as designed, in Firefox (headless on a machine without a sound device, its AudioContext never starts; the strip says so) and WebKit (no fake microphone in Playwright: the strip says the microphone isn't allowed). Not yet with a real microphone and real `whisper-cli` (see the by-hand check) | 80x24, 120x40 and 50x16 pass; Ctrl+G dictation unchanged. Plugins 120x40 failed in two runs under a load of 10 and passed alone and in the next full run |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 146) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the settings check included: the gear opens a modal Settings dialog with focus on Theme, Tab and Shift+Tab go round inside it, Esc, a backdrop click and Close close it with focus back on the gear; Reset to defaults and Reset widths hold after a reload and leave details alone; at Largest in a 390 px window the panel fits and scrolls; the older theme and font checks pick through the panel; looked at in Dracula, Solarized Light and at 390 px | 80x24, 120x40 and 50x16 pass (no TUI change). Under a load of about 12, one run missed the plugins 120x40 rows and the next the waiting line; the third passed in full |
 
 Notes:
