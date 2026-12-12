@@ -5,7 +5,8 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-12
 ## Approach
 
 - `EscWatcher(reader, onEsc, typed)`: keeps the keys it reads but Esc (`keep(c)`: text, Enter, Tab, Backspace), skips the rest of an `ESC [` or `ESC O` sequence, and hands what it kept to `typed` once, as its thread ends. `pause()` takes the keys already typed (reads with a 10 ms timeout, 200 ms at most) before it goes idle; `resume()` clears `idle`, so a quick second pause waits again.
-- `Tui.typedAhead(keys)` collects them; `readPrompt` puts them in front of the read with `reader.runMacro` after the restored text (`restoreBuffer`).
+- `Tui.typedAhead(keys)` collects them; `readPrompt` turns them into text (`typedAheadText`: Enter joins with a space, a last Enter adds nothing, Backspace edits, Tab is a space), appends it to the restored text (`restoreBuffer`) and prints `Typed while it ran; Enter sends it.` dimmed above the prompt. Nothing is replayed as keys, so nothing typed ahead acts.
+- The watcher takes the keys still waiting when it stops (bounded like a pause), so none reaches the prompt as a key.
 - `Talking`: the four watchers (`/answer`, `/follow`, `talkTurn`, `watch`) pass `tui::typedAhead`; `switchTo` calls `attend()` inside `watch()` once its watcher is set.
 - `TerminalPrompter.beforeAsk`: a test hook run as a question starts asking, before the watcher's pause.
 
@@ -33,7 +34,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-12
 | The next prompt | `Tui.java` (`typedAhead`, `readPrompt`) |
 | Watchers, `/switch` order | `Talking.java` |
 | Test hook | `TerminalPrompter.java` (`beforeAsk`) |
-| Tests | `TuiLiveTest` (three tests), `EscWatcherTest` |
+| Tests | `TuiLiveTest` (five tests), `EscWatcherTest` |
 | Docs | `docs/user-guide.md`, `docs/manual-checks.md`, `product/decisions.md`, `product/roadmap.md` |
 
 ## Checks
@@ -47,7 +48,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-12
 
 | Risk | Response |
 | --- | --- |
-| Enter typed during a watched turn sends the line when the prompt comes back | That is what was typed; as typing ahead in a shell |
+| A user expects a typed-ahead Enter to send, as in a shell | The dim line says Enter sends it; sending something unseen would be worse (the user chose this) |
 | A pause waits for keys on their way and holds the question back | 10 ms per read, 200 ms in all |
 | Kept keys land in a later read than meant when the watcher's close times out | The close waits 500 ms; the watcher hands them over as its thread ends |
 | A new lock deadlocks with the rows' lock (spec 147) | The kept keys use their own monitor only; `runMacro` runs on the prompt's thread before it reads |
