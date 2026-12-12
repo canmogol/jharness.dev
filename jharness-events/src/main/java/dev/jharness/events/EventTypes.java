@@ -27,6 +27,9 @@ public final class EventTypes {
         HOST.put("conversation.cleared", List.of("messages", "clearedThrough"));
         HOST.put("checkpoints.pruned", List.of("sessions", "bytes", "days"));
         HOST.put("settings.ignored", List.of("keys"));
+        // Spec 144: the project's instruction files in the system prompt, at start and when a profile switch changes them.
+        HOST.put("instructions.loaded", List.of("listed", "files", "missing", "refused"));
+        HOST.put("instructions.changed", List.of("profile", "before", "listed", "files", "missing", "refused"));
         HOST.put("api.call", List.of("api", "status"));
         HOST.put("github.pr_created", List.of("repository", "number", "url", "base", "head"));
         // Spec 134: a git or GitHub call needed a token it didn't have, or had one refused; keys and secret names only.

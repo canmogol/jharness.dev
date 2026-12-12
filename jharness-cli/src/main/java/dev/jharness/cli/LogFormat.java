@@ -52,6 +52,8 @@ final class LogFormat {
             Map.entry("question.waiting", List.of("summary")),
             Map.entry("folder.deleted", List.of("path", "files", "bytes")),
             Map.entry("tools.updates", List.of("missing", "differ")),
+            Map.entry("instructions.loaded", List.of("profile", "files", "missing", "refused")),
+            Map.entry("instructions.changed", List.of("profile", "before", "listed", "files", "missing", "refused")),
             Map.entry("conversation.cleared", List.of("messages", "clearedThrough")),
             Map.entry("checkpoints.pruned", List.of("sessions", "bytes", "days")),
             Map.entry("question.wait_ended", List.of("api", "outcome")),

@@ -21,14 +21,14 @@ api.editFile("src/App.java", "return 41;", "return 42;");
 JSON.parse(api.git({op: "diff", paths: ["src/App.java"]})).output;
 ```
 
-Delete a file that is no longer needed, then check what is left (a whole folder goes with `api.deleteFolder`):
+Delete a file, then check what is left:
 
 ```js
 api.deleteFile("src/Old.java");
 "left in src: " + JSON.parse(api.listFiles({path: "src"})).files.join(", ");
 ```
 
-Find a tool that can run the tests, run them, and keep only the lines about failures:
+Run the tests with a tool that can, keeping only the failure lines:
 
 ```js
 const tools = JSON.parse(api.tools()).filter(t => t.available && t.operations.test);
@@ -41,7 +41,7 @@ if (tools.length === 0) {
 }
 ```
 
-Run one test class with Maven and report the exit code and the end of the output:
+Run one test class with Maven:
 
 ```js
 const r = JSON.parse(api.tool("maven", {op: "test", tests: "AppTest"}));
@@ -71,7 +71,7 @@ p.status !== 200 ? "status " + p.status
   : p.title + "\n" + p.text.split("\n").filter(l => /timeout/i.test(l)).slice(0, 20).join("\n");
 ```
 
-Hand a side task to a background subagent and keep working; end your turn when you're done, and its reply starts a new turn of yours when it finishes:
+Hand a side task to a background subagent and keep working; its reply starts a new turn of yours when it finishes:
 
 ```js
 const a = JSON.parse(api.spawnAgent({task: "List every TODO comment in src/ with its file and line.", background: true})).agent;
@@ -79,7 +79,7 @@ const mine = JSON.parse(api.grep({pattern: "class App"})).matches.length;
 "my search: " + mine + " match(es); " + a + " is listing the TODOs";
 ```
 
-Record progress during a long task, so the user can follow it in the session log:
+Record progress for the session log:
 
 ```js
 const files = JSON.parse(api.listFiles({glob: "*.md"})).files;
