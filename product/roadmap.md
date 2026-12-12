@@ -229,3 +229,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] No typed key lost when a question takes the prompt or after its answer, nor while a watched subagent's turn runs: the Esc watcher keeps the keys for the next prompt (D-190, spec 154)
 - [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
 - [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)
+- [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)

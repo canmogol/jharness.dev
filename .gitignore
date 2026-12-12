@@ -26,7 +26,6 @@ replay_pid*
 # Build output
 target/
 
-# Spec 103: jqwik failure database and Jazzer fuzzing corpus, local only
-.jqwik-database
+# Spec 103: Jazzer fuzzing corpus, local only
 .cifuzz-corpus/
 __pycache__/

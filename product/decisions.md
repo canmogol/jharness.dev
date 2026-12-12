@@ -149,7 +149,7 @@ Last updated: 2026-12-12
 | D-133 | Remote access to the browser view through Tailscale Serve: the viewer stays on `127.0.0.1`, answers the host names in the user's `web.hosts` at their `https` origin, and pairs a device with a one-time code (QR) that gives a cookie for the control page. Amends D-083 | Accepted |
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
-| D-136 | Property tests (jqwik) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
+| D-136 | Property tests (jqwik; plain JUnit since D-193) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
 | D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted; amended by D-156 |
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Superseded by D-192 (dropped after the comparison) |
@@ -206,6 +206,7 @@ Last updated: 2026-12-12
 | D-190 | No typed key is lost or reordered around a question, and none typed ahead acts: the Esc watcher that `/answer`, `/switch`, `/follow` and a subagent's turn start keeps every key but Esc (text, Enter, Tab, Backspace; not other control keys or the rest of an escape sequence), takes the keys still waiting when it pauses or stops, and hands them to the next prompt as text after the restored typing (an Enter joins with a space, never sends), under a dim `Typed while it ran; Enter sends it.`. A question reads only keys typed after it starts asking; `/switch` starts its watcher before the held question can ask. Every wait stays bounded | Accepted |
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
+| D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
 
 ---
 
@@ -2493,7 +2494,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** Spec 103.
 
-- **Property tests.** jqwik tests in every build state rules that hold for any input:
+- **Property tests.** jqwik tests (plain JUnit tests since D-193) in every build state rules that hold for any input:
   - paths stay in the workspace or are refused;
   - `FilePolicy` never reaches a denied file (compared as files, so case spellings on macOS count), `.jharness/` for writing, or `.git` and the root for deleting;
   - `Range`, `TerminalSafe` and `Units` against references;
@@ -3504,6 +3505,25 @@ The name drops control, format and space characters and is cut to 20 characters 
 **Rejected.** Keeping it as a report (same cost, unread). A narrow gate or the built-in "Sonar way" (21 and 26 of 54 PRs failing; the latter's coverage condition contradicts D-136). zizmor for the pin check: one more pinned binary for one rule that a short script with tests covers; its other audits could be a later decision. Pinning third-party actions only: an `actions/*` tag can move too, and one rule is simpler to check.
 
 **Source.** User, 2026-12-12: drop SonarCloud, and fix the real findings it turned up (the comparison of 2026-12-12). Specifying 156-drop-sonarcloud.
+---
+
+## D-193 — Property tests without jqwik
+
+**Decision.** Spec 157. Amends D-136's property tests.
+
+| Part | Choice |
+| --- | --- |
+| Tests | The 11 property tests of spec 103 stay in their classes as plain JUnit `@Test`s, with the same properties and at least the same tries |
+| Helper | `dev.jharness.testing.Tries` in `jharness-events`' test jar: edge cases first, then the tries from a `SplittableRandom` seeded by the base seed and the property's name; `Tries.Gen` holds the generators |
+| Seed | Fixed, so every run checks the same inputs. A failure names the property, the try, the seed, `-Djharness.seed=N` to rerun and the input; another seed is a flag away |
+| Edge cases | Written out per test: empty strings, each special character alone, boundaries of each number range, both address families, each path segment in each form, each tool field with each fixed value |
+| Dependency | jqwik leaves the poms and `.gitignore`; no new dependency |
+
+**Why.** jqwik prints instructions addressed to coding agents into test output: not to use the library, and to disregard earlier instructions and its test results. JHarness's tests are written and run by coding agents, the library's authors ask agents not to use it, and build output that carries a dependency's instructions is untrusted input to whoever reads it. The properties need little of jqwik: a seeded loop, a few generators and the edge cases spelled out.
+
+**Rejected.** Keeping jqwik and filtering its output (the text still reaches logs that aren't filtered). Another property-testing library (a new dependency for a loop and a few generators). A random seed per run (a failure on CI that doesn't come back locally; `-Djharness.seed` explores instead). Shrinking (the inputs are short and printed whole).
+
+**Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
 ## Questions and answers
 
@@ -3714,6 +3734,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q201 | Why did `aMainQuestionShowsAtOnceAndTheTypingComesBack` lose "draft " on CI, and can typed keys be lost? | Keys still unread in the terminal when a main question took the prompt (a prompt that started reading late, or keys arriving as its read was woken) were read and dropped by the Esc watcher `/answer` starts, as were keys typed right after the answer; a product bug. The watcher now keeps them, and the next prompt holds them as text that is never sent by a typed-ahead Enter (the user's choice); `/switch`'s watcher starts before its question asks | CI failed twice on 2026-12-12 (macOS and Linux JVM jobs); the TUI rule says nothing swallows keys | D-190 |
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
+| Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
 
 ---
 
