@@ -75,6 +75,76 @@ class TuiPluginRowsTest {
         assertTrue(Files.exists(tmp));
     }
 
+    /**
+     * Spec 151 (D-187): a plugin's row comes under one already drawn, as when alpha's init ends before bravo's. JLine's
+     * status area grows by scrolling the rows above it up, but compares the new rows with the old ones by their place in
+     * the list, so alpha's row, unchanged at the top, was taken as drawn and left blank where it moved to. The order is
+     * fixed: bravo's line comes only once alpha's row is on screen.
+     */
+    @Test
+    void aRowAddedUnderOneAlreadyDrawnLeavesNoBlankRow() throws Exception {
+        int cols = 80;
+        int rows = 24;
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        Tui[] tui = new Tui[1];
+        var seen = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
+        java.util.function.Supplier<List<String>> screen = () -> {
+            byte[] b;
+            synchronized (out) {
+                b = out.toByteArray();
+            }
+            return Vt.play(cols, rows, b);
+        };
+        java.util.function.Function<String, java.util.function.BooleanSupplier> shows = text -> () -> screen.get().stream().anyMatch(l -> l.contains(text));
+        java.util.function.BooleanSupplier ready = () -> tui[0] != null && tui[0].reading();
+        java.util.function.BooleanSupplier alpha = () -> {
+            tui[0].screen.plugins = new PluginRows(3);
+            tui[0].onEvent(display("alpha", "alpha ready"));
+            return true;
+        };
+        java.util.function.BooleanSupplier bravo = () -> {
+            tui[0].onEvent(display("bravo", "bravo ready"));
+            return true;
+        };
+        java.util.function.BooleanSupplier look = () -> {
+            seen.set(screen.get());
+            return true;
+        };
+        Keys keys = new Keys(Keys.pause(300), ready, alpha, shows.apply("alpha · alpha ready"), bravo, shows.apply("bravo · bravo ready"),
+                Keys.pause(300), look, "/exit\r");
+        var raw = new org.jline.terminal.Attributes();
+        raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
+        java.io.OutputStream screenOut = new java.io.OutputStream() {
+            @Override
+            public void write(int b) {
+                synchronized (out) {
+                    out.write(b);
+                }
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) {
+                synchronized (out) {
+                    out.write(b, off, len);
+                }
+            }
+        };
+        tui[0] = new Tui(new org.jline.terminal.impl.ExternalTerminal(null, "test", "xterm-256color", keys, screenOut,
+                java.nio.charset.StandardCharsets.UTF_8, org.jline.terminal.Terminal.SignalHandler.SIG_DFL, false, raw,
+                org.jline.terminal.Size.of(cols, rows)), null, java.util.Map.of());
+        Path ws = Files.createDirectories(tmp.resolve("ws-grow"));
+        try (dev.jharness.agent.Session s = dev.jharness.agent.Session.open(tmp.resolve("home-grow"), ws, dev.jharness.config.Settings.defaults(),
+                dev.jharness.agent.Session.Access.prompter(tui[0].prompter()),
+                (bus, turns) -> dev.jharness.llm.ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui[0].run(s);
+        }
+        keys.check();
+        int b = seen.get().indexOf("bravo · bravo ready");
+        assertTrue(b > 0, "bravo's row is drawn: " + seen.get());
+        assertEquals("alpha · alpha ready", seen.get().get(b - 1), "alpha's row stays drawn right above bravo's: " + seen.get());
+        assertTrue(b >= rows - 3, "the rows are at the bottom, above the status line: " + seen.get());
+    }
+
     /** A line shown before the rows followed the events is drawn; a later event's line wins. */
     @Test
     void linesShownBeforeTheRowsExistAreDrawn() {
