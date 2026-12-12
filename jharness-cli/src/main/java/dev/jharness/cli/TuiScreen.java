@@ -117,7 +117,12 @@ final class TuiScreen {
             waiting = new WaitingLine(session.settings().ui().thinking().equals("show"));
         }
         if (!session.plugins().isEmpty()) {
-            plugins = new PluginRows(session.settings().ui().pluginRows());
+            PluginRows pr = new PluginRows(session.settings().ui().pluginRows());
+            plugins = pr;
+            // A plugin's init may have shown its line before these rows existed, and that event isn't sent again.
+            var shown = new java.util.LinkedHashMap<String, String>();
+            session.plugins().forEach(p -> shown.put(p.name(), p.line()));
+            pr.seed(shown);
         }
         // The frames drive the waiting line (spec 110) and dictation's line (spec 111), which is always on.
         frames = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(

@@ -2,10 +2,10 @@ package dev.jharness.net.review;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import dev.jharness.config.ReviewerSettings;
 import dev.jharness.events.EventBus;
@@ -32,6 +32,14 @@ public final class LocalReviewer extends DecisionReviewer {
          * @throws IOException with a message that says why there is no answer (not ready, stopped, too slow)
          */
         String ask(String line, Duration timeout) throws IOException;
+
+        /**
+         * As {@link #ask(String, Duration)}, and tells {@code waitedMs} how long the request waited before the helper got
+         * it: for the model to load, or for the request before it (spec 143).
+         */
+        default String ask(String line, Duration timeout, LongConsumer waitedMs) throws IOException {
+            return ask(line, timeout);
+        }
     }
 
     private final Link link;
@@ -52,10 +60,10 @@ public final class LocalReviewer extends DecisionReviewer {
     }
 
     @Override
-    double send(ObjectNode body) throws Failure {
+    double send(String body, LongConsumer waitedMs) throws Failure {
         String line;
         try {
-            line = link.ask(Json.write(body), settings.timeout());
+            line = link.ask(body, settings.timeout(), waitedMs);
         } catch (IOException e) {
             throw new Failure(e.getMessage());
         }
