@@ -39,6 +39,12 @@
 // keeps the choice and a stored value that isn't an option gets the default; at the largest size nothing overflows a 390 px
 // window (the watch link with the menu open, and the plugins check's control link); screenshots at the smallest and largest
 // size in Dracula and Solarized Light.
+// Spec 146: theme, font, size and line spacing are in the Settings panel (the checks above open it from the gear to pick
+// them). On a view of its own of the first session: the menu keeps its working controls; the gear (named "Settings") opens
+// a modal dialog with focus on its first setting; Tab and Shift+Tab go round inside it; Esc, a backdrop click and Close
+// close it and focus returns to the gear; Reset to defaults gives back the defaults (only the panel's keys; details and the
+// menu width stay) and Reset widths the menu's 280 px, both after a reload; at Largest in a 390 px window the panel fits and
+// scrolls; screenshots of the panel in Dracula and Solarized Light and at the phone width.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -252,6 +258,13 @@ function judge(f) {
   return fails;
 }
 
+// Spec 146: theme, font, size and line spacing are in the Settings panel: open it from the header's gear, pick, close it.
+async function pickSetting(page, sel, value) {
+  await page.click("#settingsBtn");
+  await page.selectOption(sel, value);
+  await page.click("#settingsClose");
+}
+
 async function withPlaywright(pw, name, url, shot, timeout) {
   const fails = [];
   const browser = await pw[name].launch();
@@ -281,13 +294,13 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     }
     fails.push(...judge(await page.evaluate(pageFacts)));
     // Spec 121: the menu's theme picker; the choice is this browser's.
-    await page.selectOption("#theme", "dracula");
+    await pickSetting(page, "#theme", "dracula");
     const picked = await page.evaluate(() => [document.body.dataset.theme, getComputedStyle(document.body).backgroundColor,
       getComputedStyle(document.querySelector("pre .tok-keyword")).color]);
     if (picked[0] !== "dracula" || picked[1] !== "rgb(40, 42, 54)" || picked[2] !== "rgb(255, 121, 198)") {
       fails.push("picking Dracula gave " + picked.join(", "));
     }
-    await page.selectOption("#theme", "");
+    await pickSetting(page, "#theme", "");
     // Spec 126: "details" shows the routine lines at once, and the browser remembers it after a reload.
     await page.check("#details");
     const on = await page.evaluate(() => [...document.querySelectorAll(".step.detail")].filter(e => e.classList.contains("hidden")).length);
@@ -390,14 +403,14 @@ async function checkTodos(pw, name, url, out, timeout) {
     await page.waitForSelector(".step.todos .todo-rows li", { timeout: timeout * 1000 });
     await page.waitForTimeout(500);
     for (const theme of ["dracula", "solarized-light"]) {
-      await page.selectOption("#theme", theme);
+      await pickSetting(page, "#theme", theme);
       const f = await page.evaluate(todoFacts);
       fails.push(...judgeTodos(f).map(x => theme + ": " + x));
     }
     // Element screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
     const judged = [...new Set(fails)];
     for (const theme of ["dracula", "solarized-light"]) {
-      await page.selectOption("#theme", theme);
+      await pickSetting(page, "#theme", theme);
       const shot = path.join(out, "todos-" + name + "-" + theme + "-" + os.platform() + ".png");
       await page.locator(".step.todos").screenshot({ path: shot });
       shots.push(shot);
@@ -473,21 +486,21 @@ async function checkText(pw, name, url, out, timeout) {
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     fails.push(...judgeText(await page.evaluate(textFacts), "system", "medium", "normal", "defaults"));
     for (const font of Object.keys(TEXT_FONTS)) {
-      await page.selectOption("#font", font);
+      await pickSetting(page, "#font", font);
       fails.push(...judgeText(await page.evaluate(textFacts), font, "medium", "normal", font));
     }
-    await page.selectOption("#font", "system");
+    await pickSetting(page, "#font", "system");
     for (const size of Object.keys(TEXT_SIZES)) {
-      await page.selectOption("#size", size);
+      await pickSetting(page, "#size", size);
       fails.push(...judgeText(await page.evaluate(textFacts), "system", size, "normal", size));
     }
     for (const spacing of Object.keys(TEXT_SPACINGS)) {
-      await page.selectOption("#spacing", spacing);
+      await pickSetting(page, "#spacing", spacing);
       fails.push(...judgeText(await page.evaluate(textFacts), "system", "largest", spacing, spacing));
     }
     // A reload keeps the choice; a stored value that isn't an option gets the default.
-    await page.selectOption("#font", "georgia");
-    await page.selectOption("#spacing", "relaxed");
+    await pickSetting(page, "#font", "georgia");
+    await pickSetting(page, "#spacing", "relaxed");
     const stored = (await page.evaluate(textFacts)).stored;
     if (stored !== "georgia,largest,relaxed") fails.push("stored " + stored);
     await page.evaluate(() => localStorage.setItem("jharness.spacing", "huge"));
@@ -505,15 +518,147 @@ async function checkText(pw, name, url, out, timeout) {
     await page.setViewportSize({ width: 1100, height: 800 });
     // Screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
     const judged = [...fails];
-    await page.selectOption("#font", "system");
+    await pickSetting(page, "#font", "system");
     for (const size of ["small", "largest"]) {
-      await page.selectOption("#size", size);
+      await pickSetting(page, "#size", size);
       for (const theme of ["dracula", "solarized-light"]) {
-        await page.selectOption("#theme", theme);
+        await pickSetting(page, "#theme", theme);
         const shot = path.join(out, "text-" + name + "-" + size + "-" + theme + "-" + os.platform() + ".png");
         await page.screenshot({ path: shot, caret: "initial" });
         shots.push(shot);
       }
+    }
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
+// Spec 146: runs in the page: the Settings panel's state, its focus and its selects, and what the browser stores.
+function settingsFacts() {
+  const d = document.getElementById("settings");
+  const a = document.activeElement;
+  const prose = document.querySelector(".reply .md p");
+  return {
+    open: d.open, modal: d.matches(":modal"), active: a ? a.id || a.tagName : "", inside: d.contains(a),
+    chosen: ["theme", "font", "size", "spacing"].map(id => document.getElementById(id).value).join(","),
+    stored: ["theme", "font", "size", "spacing", "menuWidth", "details"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
+    theme: document.body.dataset.theme || "", size: prose ? parseFloat(getComputedStyle(prose).fontSize) : 0,
+    family: prose ? getComputedStyle(prose).fontFamily : "",
+    menu: Math.round(document.getElementById("menu").getBoundingClientRect().width),
+    csp: window.__cspViolations || [],
+  };
+}
+
+// Runs in the page: the open panel fits the window, and its box scrolls when it is taller.
+function settingsFit() {
+  const r = document.getElementById("settings").getBoundingClientRect();
+  const box = document.querySelector(".settings-box");
+  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: window.innerWidth, h: window.innerHeight,
+    scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto",
+    over: box.scrollWidth > box.clientWidth + 1 };
+}
+
+async function checkSettings(pw, name, url, out, timeout) {
+  const fails = [];
+  const shots = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
+    const facts = () => page.evaluate(settingsFacts);
+    // The menu keeps its working controls; the panel's settings aren't in it.
+    const inMenu = await page.evaluate(() => ["agent", "details", "theme", "font"].map(id => !!document.querySelector("#menu #" + id)).join());
+    if (inMenu !== "true,true,false,false") fails.push("menu holds agent, details, theme, font: " + inMenu);
+    if (await page.getByRole("button", { name: "Settings", exact: true }).count() !== 1) fails.push("no single button named Settings");
+    // A working setting (details) and a width the reset must and mustn't touch.
+    await page.check("#details");
+    await page.locator("#menu + .resizer").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    // The gear opens a modal dialog named Settings, with focus inside.
+    await page.click("#settingsBtn");
+    let f = await facts();
+    if (!f.open || !f.modal) fails.push("the gear didn't open a modal dialog (open " + f.open + ", modal " + f.modal + ")");
+    if (!f.inside || f.active !== "theme") fails.push("focus didn't move into the panel's first setting: " + f.active);
+    if (!await page.getByRole("dialog", { name: "Settings" }).isVisible()) fails.push("no visible dialog named Settings");
+    // Tab and Shift+Tab stay inside, round both ends.
+    const seen = [];
+    for (let i = 0; i < 9; i++) {
+      await page.keyboard.press("Tab");
+      f = await facts();
+      seen.push(f.active);
+      if (!f.inside) { fails.push("Tab left the panel after " + seen.join(",")); break; }
+    }
+    const order = "font,size,spacing,resetPrefs,resetWidths,settingsClose,theme,font,size";
+    if (seen.join() !== order) fails.push("Tab order " + seen.join() + ", want " + order);
+    await page.focus("#settingsClose");
+    await page.keyboard.press("Shift+Tab");
+    if ((await facts()).active !== "resetWidths") fails.push("Shift+Tab from Close didn't go round to Reset widths");
+    // Esc closes it and focus goes back to the gear.
+    await page.keyboard.press("Escape");
+    f = await facts();
+    if (f.open || f.active !== "settingsBtn") fails.push("Esc: open " + f.open + ", focus on " + f.active);
+    // A click inside keeps it open; a click on the backdrop closes it.
+    await page.click("#settingsBtn");
+    await page.click("#settingsTitle");
+    if (!(await facts()).open) fails.push("a click inside the panel closed it");
+    await page.mouse.click(8, 790);
+    f = await facts();
+    if (f.open || f.active !== "settingsBtn") fails.push("backdrop click: open " + f.open + ", focus on " + f.active);
+    // Close closes it.
+    await page.click("#settingsBtn");
+    await page.click("#settingsClose");
+    if ((await facts()).open) fails.push("Close didn't close the panel");
+    // Pick, then reset: back to the defaults, only the panel's keys; the width only with its own button.
+    await page.click("#settingsBtn");
+    for (const [sel, v] of [["#theme", "dracula"], ["#font", "georgia"], ["#size", "large"], ["#spacing", "relaxed"]]) await page.selectOption(sel, v);
+    f = await facts();
+    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,312,on") fails.push("picked: " + JSON.stringify(f));
+    await page.click("#resetPrefs");
+    f = await facts();
+    if (f.chosen !== ",system,medium,normal" || f.stored !== "null,null,null,null,312,on" || f.theme !== "custom" || f.size !== 15
+        || !f.family.includes("system-ui") || f.menu !== 312 || !f.open) {
+      fails.push("Reset to defaults: " + JSON.stringify(f));
+    }
+    if (!/back to their defaults/.test(await page.textContent("#resetMsg"))) fails.push("no reset message");
+    await page.click("#resetWidths");
+    f = await facts();
+    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
+    f = await facts();
+    if (f.chosen !== ",system,medium,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,on") {
+      fails.push("after a reload: " + JSON.stringify(f));
+    }
+    // A phone-width window at the largest size: the panel fits the screen and scrolls.
+    await page.setViewportSize({ width: 390, height: 600 });
+    await page.click("#settingsBtn");
+    await page.selectOption("#size", "largest");
+    await page.waitForTimeout(200);
+    const fit = await page.evaluate(settingsFit);
+    if (fit.left < 0 || fit.right > fit.w + 1 || fit.top < 0 || fit.bottom > fit.h + 1 || fit.over) fails.push("390 px wide: the panel doesn't fit " + JSON.stringify(fit));
+    if (!fit.scrolls) fails.push("390 px wide at Largest: the panel's box doesn't scroll");
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "390 px wide, panel open: " + x));
+    for (const v of (await facts()).csp) fails.push("CSP violation: " + v);
+    // Screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
+    const judged = [...new Set(fails)];
+    let shot = path.join(out, "settings-" + name + "-phone-" + os.platform() + ".png");
+    await page.screenshot({ path: shot, caret: "initial" });
+    shots.push(shot);
+    await page.selectOption("#size", "medium");
+    await page.setViewportSize({ width: 1100, height: 800 });
+    for (const theme of ["dracula", "solarized-light"]) {
+      await page.selectOption("#theme", theme);
+      shot = path.join(out, "settings-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.screenshot({ path: shot, caret: "initial" });
+      shots.push(shot);
     }
     return { version: browser.version(), fails: judged, shots };
   } finally {
@@ -680,26 +825,26 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
       await page.waitForFunction(() => (document.querySelector("#plugins .pill") || {}).textContent === "off", null, { timeout: timeout * 1000 });
     }
     // Spec 142: the control link at the largest size: the header, message box and plugins pane fit, wide and phone-width.
-    await page.selectOption("#size", "largest");
+    await pickSetting(page, "#size", "largest");
     await page.waitForTimeout(200);
     fails.push(...(await page.evaluate(fitFacts)).map(x => "largest size: " + x));
     await page.setViewportSize({ width: 390, height: 800 });
     await page.waitForTimeout(200);
     fails.push(...(await page.evaluate(fitFacts)).map(x => "largest size, 390 px wide: " + x));
     await page.setViewportSize({ width: 1200, height: 900 });
-    await page.selectOption("#size", "medium");
+    await pickSetting(page, "#size", "medium");
     const csp = await page.evaluate(() => window.__cspViolations || []);
     for (const v of csp) fails.push("CSP violation: " + v);
     // Playwright's element screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
     const judged = [...fails];
     const shots = [];
     for (const theme of ["dracula", "solarized-light"]) {
-      await page.selectOption("#theme", theme);
+      await pickSetting(page, "#theme", theme);
       const shot = path.join(out, "plugins-" + name + "-" + theme + "-" + os.platform() + ".png");
       await page.locator("#plugins").screenshot({ path: shot });
       shots.push(shot);
     }
-    await page.selectOption("#theme", "");
+    await pickSetting(page, "#theme", "");
     return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
@@ -816,12 +961,12 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     const judged = [...fails];
     const shots = [];
     for (const theme of ["dracula", "solarized-light"]) {
-      await page.selectOption("#theme", theme);
+      await pickSetting(page, "#theme", theme);
       const shot = path.join(out, "agents-" + name + "-" + theme + "-" + os.platform() + ".png");
       await page.locator("#menu").screenshot({ path: shot });
       shots.push(shot);
     }
-    await page.selectOption("#theme", "");
+    await pickSetting(page, "#theme", "");
     return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
@@ -972,12 +1117,12 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
     const judged = [...fails];
     const shots = [];
     for (const theme of ["dracula", "solarized-light"]) {
-      await control.selectOption("#theme", theme);
+      await pickSetting(control, "#theme", theme);
       const shot = path.join(out, "follow-" + name + "-" + theme + "-" + os.platform() + ".png");
       await control.screenshot({ path: shot });
       shots.push(shot);
     }
-    await control.selectOption("#theme", "");
+    await pickSetting(control, "#theme", "");
     await waitReply(control, C, 1e9, timeout);
     return { version: browser.version(), fails: judged, shots };
   } finally {
@@ -1419,6 +1564,31 @@ async function main() {
         failed = true;
       } finally {
         if (textView) textView.child.kill();
+      }
+    }
+    // Spec 146: the Settings panel, on a view of its own of the first session (each page and reload is a viewer).
+    if (cardBrowsers.length) {
+      let setView = null;
+      try {
+        setView = startView(args.bin, s, args.timeout);
+        const setUrl = await setView.url;
+        for (const name of cardBrowsers) {
+          let r;
+          try {
+            r = await checkSettings(pw, name, setUrl, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("settings " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } catch (e) {
+        console.log("settings fail  " + String(e.message));
+        failed = true;
+      } finally {
+        if (setView) setView.child.kill();
       }
     }
     // Spec 131: the agent cards, on a live session's control link.

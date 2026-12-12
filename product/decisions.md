@@ -190,6 +190,7 @@ Last updated: 2026-12-11
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
 | D-178 | `review.verdict` and `review.failed` carry `durationMs` (from the send to the answer or failure, less any wait), `inputChars` (the request's size as sent) and, for a local review that waited for the model's load or the review before it, `waitedMs`; `/reviewer` in the TUI shows the reviewer, Laya's state, the thresholds, `timeoutMs`, `onError` and this run's counts and times, with a plain hint when timeouts dominate; it reads the session log and sends nothing. Not in the browser view | Accepted |
 | D-180 | Dictation in the browser view: the control link records in the page (an AudioWorklet from its own origin, 16 kHz mono 16-bit) and posts a chunk a second to its own JHarness, which transcribes with the local whisper.cpp; `LiveTranscriber` gives live text (final at pauses, a dimmed draft tail) from passes about every 2 s, one at a time; stop inserts at the cursor, never sent; a microphone button and a per-browser key (default Ctrl+Shift+Space, Alt+Space on Linux); no Web Speech API or cloud service | Accepted |
+| D-181 | The browser view's menu keeps what's used while working (filters, session controls, panels); Theme, Font, Size and Line spacing move to a Settings panel, a modal dialog from a gear in the header, with "Reset to defaults" (those four keys only) and "Reset widths" (the menu's and plugins pane's). The panel is a list of sections where later settings go; behaviour, keys and defaults are unchanged | Accepted |
 
 ---
 
@@ -3261,6 +3262,16 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: option A, "the browser records, JHarness transcribes with the same local whisper.cpp"; "How can we show the user the text being generated while they speak? A few seconds' delay is ok."; the agreed design (chunks, passes every ~2 s, finalising at pauses, the ~25 s cut, adaptive interval, the strip, insert on stop, Esc); the configurable key with its default and refusals; the microphone button. Specifying 145-web-dictation. Extends D-145 (spec 111), D-130 and D-133.
 
+## D-181 — A Settings panel in the browser view
+
+**Decision.** Spec 146. The browser view's menu keeps what's used while working: the Agent filter, thinking, details and every event; the Session section (mode, model, Last diff, Undo turn, Compact, Clear); Agents, Todos, Commands and Processes; the plugins pane's toggle stays in the header. Theme, Font, Size and Line spacing (D-155's theme picker, D-177) move to a Settings panel: a modal `<dialog>` opened from a gear button named "Settings" in the header. Focus moves into it and returns to the gear; Tab stays inside; Esc, Close and a backdrop click close it. Each setting has a one-line note. "Reset to defaults" removes only those four preferences; "Reset widths" puts the menu's and plugins pane's widths back. The keys, defaults and live effect are unchanged, on the watch and control links. The panel is a list of sections, where later settings go (spec 145's dictation key first).
+
+**Why.** Every new preference made the menu longer, and things set once pushed down the controls used during a session. A dialog keeps the menu short, and one place with sections takes new settings without another redesign.
+
+**Rejected.** A collapsible "Settings" section at the bottom of the menu (still in the way, and hidden on a phone when the menu closes). A separate settings page (leaves the session; a reload loses the stream's place). A reset that also clears the filters or pane widths without asking (they're working state; widths have their own button).
+
+**Source.** User, 2026-12-11, asked: "Do you think we need a settings section in the Web UI, instead of adding everything to the left menu pane?"; the answer "yes", with the split above, was accepted. Specifying 146-web-settings-panel. Amends spec 115's menu and D-177's placement.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3457,6 +3468,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
 | Q189 | How can a user tell whether the action reviewer works, and why a review failed? | Review events carry `durationMs`, `inputChars` and `waitedMs`; `/reviewer` shows the reviewer, Laya's state, the settings, this run's counts, times, last failure and a hint when timeouts dominate; the user guide's Failures bullet points at it and at `jharness log last --type review. --type reviewer.` | A local review timed out at 10 s and nothing told a slow model from a busy machine, a queue or a big input | D-178 |
 | Q191 | How should dictation work in the browser view, and can it show the text while the user speaks? | The browser records and streams chunks to its own JHarness, which transcribes with the local whisper.cpp: passes about every 2 s over the not-yet-final tail, final at pauses, a cut near 25 s, one pass at a time; a strip shows final text and a dimmed draft; stop inserts at the cursor, unsent; a button and a per-browser key | The voice must stay with the user; seeing the words while speaking catches mistakes early; a few seconds' delay is fine | D-180 |
+| Q192 | Do we need a settings section in the browser view, instead of adding everything to the left menu pane? | Yes: a Settings panel from a gear in the header holds what's set once (theme, font, size, line spacing, their reset, the pane widths' reset, later the dictation key); the menu keeps what's used while working | Each new preference made the menu longer and pushed the working controls down | D-181 |
 
 ---
 
