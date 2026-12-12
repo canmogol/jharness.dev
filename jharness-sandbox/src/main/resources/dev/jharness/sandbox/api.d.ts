@@ -199,7 +199,7 @@ type SpawnResultJson = string;
 
 /** [{"agent": string, "task": string, "customAgent": string, "model": string, "background": boolean, "mode": string,
  *    "status": "running" | "waiting" | Status, "steps": number, "durationMs": number, "open": boolean, "idle": boolean,
- *    "by": "agent" | "user", "contextTokens"?: number}] — idle ones take messageAgent */
+ *    "by": "agent" | "user", "contextTokens"?: number, "idleMs"?: number}] — idle ones take messageAgent */
 type AgentsJson = string;
 
 /** agent: a name from api.agents(), such as "sub-2" */
@@ -455,8 +455,7 @@ declare const api: {
   /** This session's subagents; "waiting" means one waits for the user to answer a question. */
   agents(): AgentsJson;
   /**
-   * A follow-up for an idle subagent, in its own conversation: it keeps what it read, so prefer it to a new spawnAgent for
-   * related work. Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
+   * A follow-up for an idle subagent, in its own conversation (it keeps what it read). Foreground: answers now. Background: returns {"status": "running"}; its reply starts a turn of yours.
    */
   messageAgent(request: MessageRequest): SpawnResultJson;
   /**
@@ -471,7 +470,7 @@ declare const api: {
   saveAgent(request: AgentRequest): AgentResultJson;
   /** Deletes a custom agent, by name or {name, scope}. Always asks the user. */
   deleteAgent(request: AgentRef | string): AgentResultJson;
-  /** Stops a running background subagent. */
+  /** Stops a running background subagent, or closes an idle one. */
   stopAgent(name: string | { name: string }): string;
   /**
    * Your todo list for this task: pass the whole list to set it, or nothing to read it. Keep one item

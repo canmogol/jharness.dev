@@ -29,6 +29,7 @@ final class Tui {
               /agents NAME    show a subagent's last 20 events
               /answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main chat
               /clear          empty the conversation so the model starts fresh (files stay as they are)
+              /close NAME|idle  close an idle subagent, or all idle ones, to free its memory (the one you talk to stays)
               /compact        summarize the conversation now to free context
               /context        show how full the model's context is
               /copy [N|code]  copy the last reply, code block N or the last code block to the clipboard

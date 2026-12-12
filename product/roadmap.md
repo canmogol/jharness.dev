@@ -219,4 +219,5 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Instruction files: `AGENTS.md` by default, then `JHARNESS.md` last; an `instructions` list per model profile; a profile switch rebuilds the prompt (D-179, spec 144)
 - [x] Browser view: dictation from the control link with live text, local whisper.cpp, a configurable key (D-180, spec 145)
 - [x] Browser view: a Settings panel from the header's gear holds the theme, font, size and line spacing and their reset; the menu keeps what's used while working (D-181, spec 146)
+- [x] Closing idle subagents: `api.stopAgent` closes an idle one, `api.agents()` gives `idleMs`, `/close sub-N|idle` and a Close button on finished browser cards (D-183, spec 148)
 - [x] Build tools run in a folder of the project: `folder` on every shipped tool but gofmt, so each app of a monorepo builds in its own folder (D-185, spec 150)

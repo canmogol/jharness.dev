@@ -25,7 +25,8 @@ At the first size it also checks the row of waiting questions (spec 068): a back
 above the status line until `/answer` answers it; and the waiting line (spec 110): against a model server that waits
 6 seconds, an animated `sonnet is thinking` line shows above the status line, the prompt takes typing meanwhile, and
 the line is gone once the reply streams; then a thin line stays under the sent message (spec 112). A foreground subagent
-shows only its start line on the main view; `/follow sub-1` shows its steps and diff, and `/agents sub-2` its events (spec 141). In a git repository
+shows only its start line on the main view; `/follow sub-1` shows its steps and diff, and `/agents sub-2` its events (spec 141);
+`/close idle` closes both, and `/agents` marks them closed (spec 148). In a git repository
 the status line ends with the workspace and its branch, `ws-branch (master)`, and follows the agent's `git switch` and
 one made outside JHarness (spec 137). Against a fake System One server, one write's review answers and one times out;
 `/reviewer` then shows the server, `timeoutMs`, the counts, the times, the last failure and the timeout hint (spec 143).
@@ -426,6 +427,19 @@ def check_subagent_main(args, w, h, tmp):
         listed = listed[listed.find("events of sub-2"):]
         if "file.changed" not in listed or "b.txt" not in listed or "loop.result" not in listed:
             fails.append("/agents sub-2 doesn't show its step and change")
+        # Spec 148: /close idle closes both finished subagents; /agents marks them closed.
+        tmux("send-keys", "-t", "t", "/close idle", "Enter")
+        if not wait_for("Closed sub-1, sub-2.", 10):
+            save(args.out, "sub-main-close", w, h)
+            fails.append("/close idle didn't close sub-1 and sub-2")
+        tmux("send-keys", "-t", "t", "/agents", "Enter")
+        end = time.time() + 10
+        while time.time() < end and "/close NAME closes an idle one" not in "\n".join(conversation()):
+            time.sleep(0.2)
+        rows = [r for r in conversation() if re.match(r"^sub-[12] ", r)]
+        if len([r for r in rows[-2:] if " closed " in r]) != 2:
+            save(args.out, "sub-main-closed", w, h)
+            fails.append("/agents doesn't mark sub-1 and sub-2 closed: " + repr(rows[-2:]))
         tmux("send-keys", "-t", "t", "C-d")
     finally:
         tmux("kill-server", check=False)

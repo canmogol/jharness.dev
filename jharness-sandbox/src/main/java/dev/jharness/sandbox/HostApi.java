@@ -1037,7 +1037,7 @@ public final class HostApi {
         return call("agents", Operation.Kind.READ, "list subagents", Json.object(), () -> s.subagents().agents());
     }
 
-    /** {@code api.stopAgent} (spec 027): stops a running background subagent. */
+    /** {@code api.stopAgent} (spec 027): stops a running background subagent; spec 148: or closes an idle one. */
     @HostAccess.Export
     public String stopAgent(String name) {
         if (s.subagents() == null) {

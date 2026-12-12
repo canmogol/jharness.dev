@@ -1337,6 +1337,22 @@ public final class Session implements AutoCloseable {
         return subagents.stopAll();
     }
 
+    /**
+     * Spec 148: {@code /close NAME} and the browser's Close: closes an idle subagent, freeing its sandbox.
+     *
+     * @param reason where the user closed it, such as {@code /close} or {@code browser}
+     * @return the line to show
+     * @throws IllegalArgumentException for an unknown, running or talked-to subagent
+     */
+    public String closeSubagent(String name, String reason) {
+        return subagents.closeByUser(name, reason);
+    }
+
+    /** Spec 148: {@code /close idle}: the idle subagents it closed, all but the one the user talks to. */
+    public List<String> closeIdleSubagents(String reason) {
+        return subagents.closeIdleByUser(reason);
+    }
+
     public EventBus bus() {
         return bus;
     }
