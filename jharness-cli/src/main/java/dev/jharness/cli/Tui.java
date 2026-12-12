@@ -230,6 +230,8 @@ final class Tui {
     volatile String following;
     /** The subagent the prompt talks to after {@code /switch}, or null for the main agent (spec 032). */
     volatile String talking;
+    /** Spec 152: the name {@link #talking} goes by (its custom agent's, shortened), or null for a subagent with none. */
+    volatile String talkingName;
 
     Tui(Terminal terminal, Path historyFile) throws IOException {
         this(terminal, historyFile, Environment.all());
@@ -974,8 +976,14 @@ final class Tui {
 
     /** Spec 067: the status line's agent item follows /switch. */
     void showAgent(String name) {
+        showAgent(name, null);
+    }
+
+    /** Spec 152: {@code label}, the subagent's name if it has one, stands for it in the status line. */
+    void showAgent(String name, String label) {
         StatusLine sl = screen.statusLine;
         if (sl != null) {
+            sl.state.agentLabel = label;
             sl.state.agent = name;
             sl.refreshNow();
         }
@@ -1041,13 +1049,15 @@ final class Tui {
     }
 
     /**
-     * The prompt: {@code > }, or {@code sub-2> } while talking to a subagent; the status line shows the mode (spec 071). On a live
+     * The prompt: {@code > }, or {@code sub-2> } while talking to a subagent, {@code tester (sub-2)> } for a named one (spec
+     * 152); the status line shows the mode (spec 071). On a live
      * terminal a thin dim line across the screen sits above it (spec 067), one column short so it never wraps; spec 112 puts
      * the same line under each sent message once something answers it.
      */
     String promptText() {
         String t = talking;
-        String p = t == null ? "> " : t + "> ";
+        String n = talkingName;
+        String p = t == null ? "> " : (n == null ? t : n + " (" + t + ")") + "> ";
         if (!live) {
             return p;
         }

@@ -31,6 +31,9 @@ the status line ends with the workspace and its branch, `ws-branch (master)`, an
 one made outside JHarness (spec 137). Against a fake System One server, one write's review answers and one times out;
 `/reviewer` then shows the server, `timeoutMs`, the counts, the times, the last failure and the timeout hint (spec 143).
 In a workspace with AGENTS.md and JHARNESS.md, `/context` names both, in that order (spec 144).
+A subagent started with `/a-tester Hi` goes by its name: `[tester] started …` and `[tester] done …` on the main view; after
+`/switch tester` the line `Talking to tester (sub-1).`, the end of its last reply, a `tester (sub-1)> ` prompt and `tester` in
+the status line (spec 152).
 
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two plugins' rows sit between the prompt and
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
@@ -864,6 +867,57 @@ def check_instructions(args, w, h, tmp):
     return []
 
 
+def check_named_agent(args, w, h, tmp):
+    """Spec 152: a subagent started with /a-tester goes by its name: its lines, the /switch line, the prompt, the status line."""
+    fails = []
+    home = os.path.join(tmp, "home-named")
+    ws = os.path.join(tmp, "ws-named")
+    os.makedirs(os.path.join(home, ".jharness", "agents", "tester"))
+    os.makedirs(ws)
+    with open(os.path.join(home, ".jharness", "agents", "tester", "agent.json"), "w", encoding="utf-8") as f:
+        f.write('{"description": "tests things"}\n')
+    replay = os.path.join(tmp, "named.jsonl")
+    with open(replay, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": "Both parts build.\n\nTell me what to run: both parts, or only the backend."}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "=t:", "/a-tester Hi", "Enter")
+        if not wait_for("[tester] done after 0 steps (/agents sub-1 shows its events)", 20):
+            save(args.out, "named-nodone", w, h)
+            return ["no done line naming tester"]
+        if "[tester] started in the background: Hi (/follow sub-1 to watch)" not in "\n".join(conversation()):
+            fails.append("no start line naming tester")
+        tmux("send-keys", "-t", "=t:", "/switch tester", "Enter")
+        if not wait_for("Talking to tester (sub-1). Your messages go to it"):
+            save(args.out, "named-noswitch", w, h)
+            return fails + ["no /switch line naming tester"]
+        time.sleep(0.5)
+        save(args.out, "named", w, h)
+        text = "\n".join(conversation())
+        # At 80 columns the line is cut from the left to fit: "Its last reply ended with: …ll me what to run: …".
+        if not re.search(r"Its last reply ended with: …?[a-zA-Z ]*me what to run: both parts, or only the backend\.", text):
+            fails.append("the /switch line doesn't show the end of its last reply")
+        plain = rows(SGR.sub("", capture(True)), h)
+        if not any(r.startswith("tester (sub-1)>") for r in plain):
+            fails.append("no tester (sub-1)> prompt")
+        if not re.match(r"^replay · .*tester · ask", plain[h - 1]):
+            fails.append("the status line doesn't name tester: " + repr(plain[h - 1]))
+        tmux("send-keys", "-t", "=t:", "/switch main", "Enter")
+        if not wait_for("Back to the main agent"):
+            fails.append("/switch main didn't go back")
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
@@ -945,6 +999,12 @@ def main():
             fails = [str(e)]
         failed = failed or bool(fails)
         print("instructions %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        try:
+            fails = check_named_agent(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("named agent %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

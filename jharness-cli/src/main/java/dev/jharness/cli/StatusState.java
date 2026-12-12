@@ -26,6 +26,8 @@ final class StatusState {
     String mode = "ask";
     /** The agent the prompt talks to (spec 067): main, or a subagent after /switch. */
     volatile String agent = "main";
+    /** Spec 152: the name {@link #agent} goes by in the line (a named subagent's), or null to show {@link #agent}. */
+    volatile String agentLabel;
     boolean plan;
     int turn;
     boolean busy;
@@ -265,7 +267,7 @@ final class StatusState {
                 case "model" -> profile == null || profile.equals(model) ? model : profile + " (" + model + ")";
                 case "context" -> contextWindow <= 0 ? null
                         : (contextEstimated ? "~" : "") + Math.round(100.0 * contextTokens / contextWindow) + "% of " + kilo(contextWindow);
-                case "agent" -> agent;
+                case "agent" -> agentLabel != null && !agent.equals("main") ? agentLabel : agent;
                 case "mode" -> plan ? "plan" : mode;
                 case "agents" -> {
                     long subHeld = agents.values().stream().filter(x -> x).count();

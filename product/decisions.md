@@ -195,6 +195,7 @@ Last updated: 2026-12-12
 | D-183 | Closing idle subagents: `api.stopAgent(name)` stops a running subagent as before and closes an idle one (its isolate freed; still listed, `open: false`; `messageAgent` refuses it; `subagent.closed {by, reason}`), never the one the user talks to nor one the user started; closing a closed one is a no-op. `api.agents()` gives idle ones `idleMs`; the prompt says reuse an idle one for related work within about 5 minutes (warm cache), else spawn fresh, and close ones not needed. The user closes with `/close sub-N`, `/close idle` and a Close button on finished browser cards; a closed agent stays in `/agents` (OPEN `closed`) and on its card (marked closed). Closes are quiet on main. Plugins still can't call `stopAgent` (D-167) | Accepted |
 | D-184 | npm, pnpm, Yarn, uv and Cargo get `add` and `remove`: a registry `package` (Cargo `crate`) and an optional `version` matched by per-ecosystem patterns (no URLs, git, `file:`/`link:`/`workspace:`, paths or tarballs), joined into one argument (`zod@^3`), a `dev` flag; no package code runs; still no `npx`, `exec`, `dlx`, `uvx` or `cargo install`. A start replaces an unedited earlier shipped tool file (known by SHA-256) and names an edited one once with `jharness tools update NAME`. Extends D-009 and D-066, amends D-093 | Accepted |
 | D-186 | The coding agent merges a pull request to `master` itself, with a merge commit, once every CI check passes except SonarCloud (report-only, D-139), GitHub shows it mergeable with master merged in, its tasks are ticked and the local checks the work needs have passed; the user reads the finished spec docs afterwards. Merge order between dependent PRs holds, and after each merge The coding agent merges master into the other open PRs. Still never a push or commit to `master`. Amends the "user merges" rule in CLAUDE.md | Accepted |
+| D-188 | A subagent that runs as a custom agent goes by that agent's name in the terminal, name first: the prompt `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `▸ [tester] started …` and `▸ [tester] done … (/agents sub-27 …)`; the name loses control and format characters and is cut to 20 characters with `…`; subagents without one keep `sub-N`. After `/switch` to a finished one, the dim line shows the end of its last reply, or its status as `Its last turn ended: done.` | Accepted |
 
 ---
 
@@ -3351,6 +3352,26 @@ After each merge the agent merges master into every other open PR and fixes the 
 
 **Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
 
+## D-188 — Agent names in the terminal
+
+**Decision.** Spec 152. A subagent's name is its custom agent's (`customAgent`), the same one the browser's agent card shows in its second row (spec 140). `default`, `main`, `all` and `sub-N` aren't names: such a subagent goes by `sub-N` as before.
+
+| Where | Unnamed | Named (`tester`, sub-27) |
+| --- | --- | --- |
+| Prompt after `/switch` | `sub-27> ` | `tester (sub-27)> ` |
+| `/switch` line | `Talking to sub-27 (TASK). …` | `Talking to tester (sub-27). …` |
+| Status line | `sub-27` | `tester` |
+| Start line on main | `▸ [sub-27] started: TASK (/follow sub-27 to watch)` | `▸ [tester] started in the background: TASK (/follow sub-27 to watch)` |
+| Done line of a `/a-NAME` run | `▸ [sub-27] done after N steps (/agents sub-27 shows its events)` | `▸ [tester] done after N steps (/agents sub-27 shows its events)` |
+
+The name drops control, format and space characters and is cut to 20 characters with `…`, so the prompt stays narrow at 80 columns. The commands' hints keep `sub-N`, which always finds the one subagent. After `/switch` to a finished subagent the dim line is `Its last reply ended with: LINE`, LINE being the last line of its last reply with text, on one line and cut from the left to fit the terminal; with no reply text, `Its last turn ended: STATUS.`
+
+**Why.** The user starts `/a-tester` and then sees only `sub-27`, a number they never chose. The name says who they talk to; the number stays where a command needs it.
+
+**Rejected.** `sub-27(tester)>` (the number first; the user agreed to name first). Dropping `sub-N` from the prompt (two `tester`s would look the same). Renaming the subagents themselves, which the events, the log and `api.agents()` key on. Names on every line a subagent prints (questions, `/follow` headers): those keep `sub-N` for now.
+
+**Source.** User, 2026-12-12: "Do you think it is better to see `sub-27(tester)>` instead of `sub-27`?", then agreed to the table above; the `Its last reply ended with: done` line was found in the same session.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3552,6 +3573,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q194 | Can the model close idle subagents, and do they cost anything? | Yes: `api.stopAgent` closes an idle one (and stops a running one); `/close` and a Close button for the user. Idle ones cost no money or CPU, some memory; `idleMs` and the prompt steer reuse within about 5 minutes, else a fresh agent | The model kept starting new agents beside idle ones, and nothing could close them before 16 were open | D-183 |
 | Q195 | How should the agent add or remove a package without writing the manifest by hand, and how do existing users get the new operations? | `add` and `remove` in the shipped npm, pnpm, Yarn, uv and Cargo definitions, with checked registry names and versions joined into one argument and no package code run; still no `npx`. A start replaces an unedited earlier shipped file, known by its SHA-256; an edited one is kept and named once with `jharness tools update NAME` | `install` took no package names and `npx` stays out, so subagents edited `package.json` by hand; seeded copies never got new operations | D-184 |
 | Q197 | Can the coding agent merge pull requests itself instead of waiting for the user? | Yes, once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs | The user's merges held the queue, and each one made the next PRs conflict | D-186 |
+| Q199 | Should the terminal show a named subagent's name, such as `sub-27(tester)>`, instead of only `sub-27`? | Yes, name first: `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `[tester]` in its start and done lines; unnamed ones keep `sub-N`. The line after `/switch` shows the end of its last reply, not its status | Only the number showed for an agent the user started by name | D-188 |
 
 ---
 
