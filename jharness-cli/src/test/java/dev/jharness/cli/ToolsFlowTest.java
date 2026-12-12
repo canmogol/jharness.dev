@@ -206,4 +206,27 @@ class ToolsFlowTest {
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).lines().anyMatch(l -> l.matches("go +project +go +(ok|not found on PATH) +.+")), out.toString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(2, run(null, "tools", "frob", "--home", home.toString(), "--cwd", ws.toString()));
     }
+
+    /** Spec 149 AC-07: jharness tools update adds the shipped operations an edited file lacks and keeps the rest. */
+    @Test
+    void toolsUpdateAddsTheShippedOperations() throws Exception {
+        assertEquals(0, run(null, "tools", "list", "--home", home.toString(), "--cwd", ws.toString()));
+        Path npm = home.resolve(".jharness/tools/npm.json");
+        String t = ToolDefinitions.defaultText("npm");
+        String edited = t.replace(t.substring(t.indexOf("    \"add\":"), t.indexOf("    \"test\":")), "")
+                .replace(t.substring(t.indexOf("    \"package\": {"), t.indexOf("    \"omitDev\":")), "")
+                .replace("\"npm_config_fund\": \"false\"", "\"npm_config_fund\": \"false\", \"MY_X\": \"1\"");
+        Files.writeString(npm, edited);
+        assertEquals(0, run(null, "tools", "update", "npm", "--home", home.toString(), "--cwd", ws.toString()));
+        String o = out.toString(StandardCharsets.UTF_8);
+        assertTrue(o.contains("Added add, remove to ") && o.contains("your other changes are kept"), o);
+        String now = Files.readString(npm);
+        assertTrue(now.contains("\"MY_X\"") && now.contains("\"add\"") && now.contains("\"remove\""), now);
+        assertEquals(0, run(null, "tools", "update", "npm", "--home", home.toString(), "--cwd", ws.toString()));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("already has every shipped operation"), out.toString(StandardCharsets.UTF_8));
+        assertEquals(2, run(null, "tools", "update", "deno", "--home", home.toString(), "--cwd", ws.toString()));
+        Files.writeString(home.resolve(".jharness/tools/pip.json"), "{\"disabled\": true}");
+        assertEquals(1, run(null, "tools", "update", "pip", "--home", home.toString(), "--cwd", ws.toString()));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("was not changed: it turns the tool off"), err.toString(StandardCharsets.UTF_8));
+    }
 }

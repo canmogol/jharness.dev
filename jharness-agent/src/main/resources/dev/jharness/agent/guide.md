@@ -56,7 +56,7 @@ Command line:
 | `--no-plugins` | Don't load plugins this session |
 | `jharness log` | List this folder's sessions, or show one's events |
 | `jharness models` | List, download or remove the local reviewer's model (`jharness models pull laya`) |
-| `jharness tools` | List, show, check or reset the tool definitions |
+| `jharness tools` | List, show, check, reset or update the tool definitions |
 | `jharness usage` | Show tokens and cost of recent sessions |
 | `jharness view` | Show a session in the browser, read-only |
 | `--help`, `--version` | Help and version |

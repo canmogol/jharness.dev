@@ -1,5 +1,5 @@
 {
-  "description": "npm. Install scripts never run; run executes a script from package.json.",
+  "description": "npm. Install scripts never run (also in add and remove, which change package.json and the lockfile); run executes a script from package.json.",
   "executable": "npm",
   "proxy": "npm",
   "env": {
@@ -14,12 +14,27 @@
   "operations": {
     "ci":      { "args": ["ci", "--ignore-scripts", "{omitDev}"] },
     "install": { "args": ["install", "--ignore-scripts", "{omitDev}"] },
+    "add":     { "args": ["install", "--ignore-scripts", "{dev}", "{package}{version}"] },
+    "remove":  { "args": ["uninstall", "--ignore-scripts", "{package}"] },
     "test":    { "args": ["test"] },
     "run":     { "args": ["run", "{script}"] },
     "dev":     { "args": ["run", "dev", "--", "--port", "{port}"], "serves": "port" },
     "start":   { "args": ["start"], "serves": 3000 }
   },
   "fields": {
+    "package": {
+      "type": "string",
+      "pattern": "(?!.*\\.(?:tgz|tar|gz|zip)$)(?=.{1,214}$)(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*",
+      "required": true,
+      "description": "A package name from the registry, such as zod or @types/node"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "(?!.*\\.(?:tgz|tar|gz|zip)$)(?:[~^<>=]{0,2}v?[0-9*xX][0-9A-Za-z.+*-]{0,63}(?:(?: | ?\\|\\| ?)[~^<>=]{0,2}v?[0-9*xX][0-9A-Za-z.+*-]{0,63}){0,7}|[a-z][a-z0-9-]{0,31})",
+      "args": ["@{}"],
+      "description": "A version, range or dist-tag, such as 3.23.8, ^3 or latest (no URLs, git, file: or paths)"
+    },
+    "dev": { "type": "flag", "args": ["--save-dev"], "description": "Add it to devDependencies" },
     "omitDev": { "type": "flag", "args": ["--omit=dev"], "description": "Skip devDependencies" },
     "script": {
       "type": "string",

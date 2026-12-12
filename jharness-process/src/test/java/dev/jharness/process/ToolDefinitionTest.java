@@ -8,6 +8,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -332,8 +333,11 @@ class ToolDefinitionTest {
         assertEquals(List.of("go", "gofmt"), u.missing());
         assertEquals(List.of("maven"), u.differ());
         assertEquals(List.of("This JHarness ships tools you don't have in ~/.jharness/tools/: go, gofmt. Add one with: jharness tools reset NAME",
-                "Your ~/.jharness/tools/maven.json differs from the one this JHarness ships (jharness tools show maven); "
-                        + "jharness tools reset maven writes the shipped one in its place"), u.lines());
+                "Your ~/.jharness/tools/maven.json has your changes, so it was kept; it lacks the shipped operation clean: "
+                        + "jharness tools update maven adds it (jharness tools reset maven writes the shipped file instead)"), u.lines());
+        assertEquals(List.of("Your ~/.jharness/tools/maven.json differs from the one this JHarness ships (jharness tools show maven); "
+                + "jharness tools reset maven writes the shipped one in its place"), new ToolDefinitions.Updates(List.of(), List.of("maven")).lines(),
+                "a changed file with every shipped operation");
         Path state = home.resolve(".jharness/tools-notified.json");
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(state)));
         assertTrue(ToolDefinitions.updates(home).isEmpty(), "reported once");
@@ -342,5 +346,115 @@ class ToolDefinitionTest {
         assertEquals(List.of("go"), ToolDefinitions.updates(home).missing());
         assertEquals(List.of("This JHarness ships a tool you don't have in ~/.jharness/tools/: go. Add it with: jharness tools reset go"),
                 new ToolDefinitions.Updates(List.of("go"), List.of()).lines());
+    }
+
+    /** Spec 149: every shipped file is listed as shipped, so the next version can tell an unedited copy of it. */
+    @Test
+    void everyShippedFileIsListedAsShipped() {
+        for (String n : ToolDefinitions.DEFAULTS) {
+            String h = ToolDefinitions.sha256(ToolDefinitions.defaultText(n).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertTrue(ToolDefinitions.shippedHashes().getOrDefault(n, java.util.Set.of()).contains(h),
+                    "add \"" + n + " " + h + "\" to jharness-process/src/main/resources/dev/jharness/process/tools-shipped.txt");
+        }
+    }
+
+    /** An earlier shipped npm.json: the operations before spec 149, with this file's text otherwise. */
+    private static String npmBefore149() {
+        String t = ToolDefinitions.defaultText("npm");
+        String ops = t.substring(t.indexOf("    \"add\":"), t.indexOf("    \"test\":"));
+        String fields = t.substring(t.indexOf("    \"package\": {"), t.indexOf("    \"omitDev\":"));
+        return t.replace(ops, "").replace(fields, "");
+    }
+
+    /** Spec 149 AC-06: at the start an unedited earlier shipped file is replaced and said once; an edited one is kept with a hint. */
+    @Test
+    void uneditedShippedFilesAreUpdatedAndEditedOnesKept() throws Exception {
+        ToolDefinitions.seed(home);
+        Path dir = ToolDefinitions.userFolder(home);
+        String old = npmBefore149();
+        Files.writeString(dir.resolve("npm.json"), old);
+        String y = ToolDefinitions.defaultText("yarn");
+        y = y.replace(y.substring(y.indexOf("    \"add\":"), y.indexOf("    \"test\":")), "")
+                .replace("\"YARN_ENABLE_TELEMETRY\": \"0\"", "\"YARN_ENABLE_TELEMETRY\": \"0\", \"MY_SETTING\": \"1\"");
+        String edited = y.replace(y.substring(y.indexOf("    \"package\": {"), y.indexOf("    \"frozen\":")), "");
+        Files.writeString(dir.resolve("yarn.json"), edited);
+        Set<String> listed = new java.util.HashSet<>(ToolDefinitions.shippedHashes().get("npm"));
+        // As if the earlier file had been shipped: what tools-shipped.txt says for real files.
+        String oldHash = ToolDefinitions.sha256(old.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertFalse(listed.contains(oldHash));
+        withShipped("npm", oldHash, () -> {
+            ToolDefinitions.Updates u = ToolDefinitions.updates(home);
+            assertEquals(List.of("npm"), u.updated());
+            assertEquals(List.of("add", "remove"), u.newOps().get("npm"));
+            assertEquals(List.of("yarn"), u.differ());
+            assertEquals(List.of("add", "remove"), u.newOps().get("yarn"));
+            assertEquals(List.of("Updated ~/.jharness/tools/npm.json to the one this JHarness ships (new: add, remove); you hadn't changed it",
+                    "Your ~/.jharness/tools/yarn.json has your changes, so it was kept; it lacks the shipped operations add, remove: "
+                            + "jharness tools update yarn adds them (jharness tools reset yarn writes the shipped file instead)"), u.lines());
+            assertEquals(ToolDefinitions.defaultText("npm"), Files.readString(dir.resolve("npm.json")));
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("npm.json"))));
+            assertEquals(edited, Files.readString(dir.resolve("yarn.json")), "an edited file is never rewritten");
+            assertTrue(ToolDefinitions.updates(home).isEmpty(), "said once");
+        });
+    }
+
+    private void withShipped(String name, String hash, ThrowingRunnable r) throws Exception {
+        var before = ToolDefinitions.shippedHashes();
+        var m = new java.util.TreeMap<String, Set<String>>(before);
+        var s = new java.util.HashSet<>(m.getOrDefault(name, Set.of()));
+        s.add(hash);
+        m.put(name, s);
+        var f = ToolDefinitions.class.getDeclaredField("shipped");
+        f.setAccessible(true);
+        f.set(null, m);
+        try {
+            r.run();
+        } finally {
+            f.set(null, before);
+        }
+    }
+
+    interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    /** Spec 149 AC-07: jharness tools update adds the shipped operations an edited file lacks and keeps every change. */
+    @Test
+    void updateAddsTheLackingOperationsAndKeepsEdits() throws Exception {
+        ToolDefinitions.seed(home);
+        Path dir = ToolDefinitions.userFolder(home);
+        Files.writeString(dir.resolve("npm.json"), npmBefore149().replace("\"npm_config_fund\": \"false\"", "\"npm_config_fund\": \"false\", \"MY_X\": \"1\"")
+                .replace("    \"start\":   { \"args\": [\"start\"], \"serves\": 3000 }\n", "    \"start\":   { \"args\": [\"start\"], \"serves\": 3000 },\n"
+                        + "    \"lint\":    { \"args\": [\"run\", \"lint\"] }\n"));
+        ToolDefinitions.Update u = ToolDefinitions.update(home, "npm");
+        assertNull(u.error(), u.error());
+        assertFalse(u.replaced());
+        assertEquals(List.of("add", "remove"), u.added());
+        ToolDefinition d = ToolDefinitions.load(home, root, false).get("npm");
+        assertTrue(d.operations().keySet().containsAll(List.of("add", "remove", "lint", "ci")), d.operations().keySet().toString());
+        assertEquals("1", d.env().get("MY_X"));
+        assertEquals(ToolDefinitions.defaults().get("npm").fields().get("package").pattern().pattern(), d.fields().get("package").pattern().pattern());
+        ToolDefinitions.Update again = ToolDefinitions.update(home, "npm");
+        assertTrue(again.added().isEmpty() && again.error() == null && !again.replaced(), "nothing more to add");
+
+        // A field of the same name with another type refuses, and leaves the file.
+        String cargo = ToolDefinitions.defaultText("cargo");
+        cargo = cargo.replace(cargo.substring(cargo.indexOf("    \"add\":"), cargo.indexOf("    \"version\": { \"args\"")), "");
+        cargo = cargo.replace(cargo.substring(cargo.indexOf("    \"crate\": {"), cargo.indexOf("    \"package\": {")),
+                "    \"crate\": { \"type\": \"flag\", \"args\": [\"--x\"] },\n");
+        cargo = cargo.replace("\"fetch\":   { \"args\": [\"fetch\", \"{locked}\"] },", "\"fetch\":   { \"args\": [\"fetch\", \"{locked}\", \"{crate}\"] },");
+        Files.writeString(dir.resolve("cargo.json"), cargo);
+        assertDoesNotThrow(() -> ToolDefinition.parse("cargo", Files.readString(dir.resolve("cargo.json")), ToolDefinition.Source.USER, "c", "h"));
+        ToolDefinitions.Update c = ToolDefinitions.update(home, "cargo");
+        assertTrue(c.error() != null && c.error().contains("\"crate\" has another type"), String.valueOf(c.error()));
+        assertEquals(cargo, Files.readString(dir.resolve("cargo.json")));
+
+        // A missing file, or an unedited one, gets the shipped file.
+        Files.delete(dir.resolve("uv.json"));
+        ToolDefinitions.Update w = ToolDefinitions.update(home, "uv");
+        assertTrue(w.replaced());
+        assertEquals(ToolDefinitions.defaultText("uv"), Files.readString(dir.resolve("uv.json")));
+        Files.writeString(dir.resolve("pip.json"), "{\"disabled\": true}");
+        assertTrue(ToolDefinitions.update(home, "pip").error().contains("turns the tool off"));
     }
 }
