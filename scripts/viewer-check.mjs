@@ -1352,12 +1352,12 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
         else if (!/^[a-z ]+$/.test(f.final)) fails.push("odd final text: " + f.final);
         // Screenshots of the strip with live text in a dark and a light theme.
         for (const theme of ["dracula", "solarized-light"]) {
-          await page.selectOption("#theme", theme);
+          await pickSetting(page, "#theme", theme);
           const shot = path.join(out, "dictation-" + name + "-" + theme + "-" + os.platform() + ".png");
           await page.locator("#control").screenshot({ path: shot });
           notes.push(shot);
         }
-        await page.selectOption("#theme", "");
+        await pickSetting(page, "#theme", "");
       }
       // Stop: one last pass, then the text goes in at the cursor; nothing is sent.
       await page.click("#micBtn");
