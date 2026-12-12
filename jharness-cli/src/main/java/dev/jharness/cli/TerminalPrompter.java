@@ -327,6 +327,9 @@ final class TerminalPrompter implements Prompter {
         out.flush();
     }
 
+    /** For tests (spec 154): runs as a question starts asking in the terminal, before it takes the keys. */
+    volatile Runnable beforeAsk;
+
     /** One question at a time: a turn's own questions and the proxy's can come from different threads. */
     private synchronized Answer askNow(Operation op, long id, Ticket ticket) {
         // Spec 097: a let-go question moves from released to asking at once, unless the browser answered it meanwhile.
@@ -341,6 +344,10 @@ final class TerminalPrompter implements Prompter {
             }
             claimed = null;
             asking = new Asking(id, op, Thread.currentThread());
+        }
+        Runnable before = beforeAsk;
+        if (before != null) {
+            before.run();
         }
         EscWatcher w = watcher;
         if (w != null) {

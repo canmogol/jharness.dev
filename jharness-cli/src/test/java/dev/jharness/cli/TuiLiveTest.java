@@ -63,6 +63,11 @@ class TuiLiveTest {
         return screen.toString(StandardCharsets.UTF_8);
     }
 
+    /** The screen without its escape codes. */
+    private String plain() {
+        return screen().replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>]|\\(.)", "");
+    }
+
     private BooleanSupplier shows(String text) {
         return () -> screen().contains(text);
     }
@@ -172,6 +177,95 @@ class TuiLiveTest {
         assertTrue(tui[0].historyLines().contains("write it"), tui[0].historyLines().toString());
         var events = SessionLog.read(log);
         assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("question.wait_ended") && e.get("outcome").asText().equals("asked")));
+    }
+
+    /**
+     * Spec 154 (D-190): keys typed as the main agent's question takes the prompt, after the prompt stopped reading and
+     * before the question reads, come back in the prompt after the answer, in the order typed. Before, the watcher that
+     * {@code /answer} starts read them and dropped them: CI lost "draft " this way.
+     */
+    @Test
+    void keysTypedAsAQuestionTakesThePromptComeBack() throws Exception {
+        java.util.concurrent.CountDownLatch typed = new java.util.concurrent.CountDownLatch(1);
+        BooleanSupplier delivered = () -> {
+            typed.countDown();
+            return true;
+        };
+        live("write it\r", running(), "dr", shows("The main agent asks:"), "aft", delivered, shows("[y] once"), Keys.pause(300), "y\r",
+                shows("Written."), settled(), " two\r", shows("Second."), settled(), "/exit\r");
+        // The question starts asking only once "aft" is in the terminal's input: typed after the prompt's read ended.
+        tui[0].prompter().beforeAsk = () -> {
+            try {
+                assertTrue(typed.await(20, java.util.concurrent.TimeUnit.SECONDS), "the keys were typed");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Path ws;
+        Path log;
+        try (Session s = open("ahead", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
+                "Written.", "Second.")) {
+            ws = s.workspace().root();
+            log = s.logPath();
+            tui[0].run(s);
+        }
+        assertTrue(Files.exists(ws.resolve("a.txt")), "the answer was y, not \"afty\": " + screen());
+        assertEquals(List.of("write it", "draft two"), started(log).stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
+    }
+
+    /** Spec 154 (D-190): keys typed right after the answer, before the next prompt reads, go to that prompt. */
+    @Test
+    void keysTypedRightAfterTheAnswerReachThePrompt() throws Exception {
+        live("write it\r", running(), "draft", shows("[y] once"), Keys.pause(300), "y\r two\r", shows("Second."), settled(), "/exit\r");
+        Path log;
+        try (Session s = open("after", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
+                "Written.", "Second.")) {
+            log = s.logPath();
+            tui[0].run(s);
+        }
+        assertEquals(List.of("write it", "draft two"), started(log).stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
+    }
+
+    /**
+     * Spec 154 (D-190): after /switch to a running subagent, keys typed while its turn runs, before its question and after
+     * the answer, come to its prompt when the turn ends; the question reads only its answer. Before, the watcher
+     * dropped them, and it started after the question could already be asking, so the two could read the same keys.
+     */
+    @Test
+    void keysTypedWhileASwitchedSubagentRunsReachItsPrompt() throws Exception {
+        java.util.concurrent.CountDownLatch typed = new java.util.concurrent.CountDownLatch(1);
+        BooleanSupplier delivered = () -> {
+            typed.countDown();
+            return true;
+        };
+        live("go\r", shows("Started it."), settled(), "/switch sub-1\r", shows("Talking to sub-1"), "hel", delivered, shows("[y] once"),
+                Keys.pause(300), "y\rlo", shows("Saved c.txt."), (BooleanSupplier) () -> plain().contains("sub-1> hello"), "\r", shows("Hi."), settled(), "/switch main\r", "/exit\r");
+        tui[0].prompter().beforeAsk = () -> {
+            try {
+                assertTrue(typed.await(20, java.util.concurrent.TimeUnit.SECONDS), "the keys were typed");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Path ws = Files.createDirectories(tmp.resolve("ws-switch"));
+        Path log;
+        try (Session s = Session.open(tmp.resolve("home-switch"), ws, Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
+                Session.Access.prompter(tui[0].prompter()).interactive(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(
+                        "```js\napi.spawnAgent({task: 'save c', background: true});\n"
+                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+                                + "JSON.parse(api.agents())[0].status\n```",
+                        "```js\napi.writeFile('c.txt', 'saved')\n```",
+                        "Started it.",
+                        "Saved c.txt.",
+                        "Hi."), bus, turns))) {
+            log = s.logPath();
+            tui[0].run(s);
+        }
+        assertEquals("saved", Files.readString(ws.resolve("c.txt")), "the answer was y: " + screen());
+        var prompts = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals("sub-1"))
+                .map(e -> e.get("prompt").asText()).toList();
+        assertTrue(prompts.getLast().endsWith("They say:\n\nhello"), "the keys typed during its turn came to its prompt: " + prompts + " " + plain());
     }
 
     /**
