@@ -378,6 +378,7 @@ public final class Main implements Callable<Integer> {
         }
         try (Session s = open(h, ws, settings, Session.Access.prompter(Prompter.none()).trusted(trusted).agent(agentDef).projectTools(changed.isEmpty()).resume(from))) {
             s.toolUpdates().lines().forEach(l -> err.println("jharness: " + l));
+            s.instructions().refused().forEach(r -> err.println("jharness: " + r.line()));
             if (s.contextNotice() != null && !s.contextNotice().startsWith("Context window:")) {
                 err.println("jharness: " + s.contextNotice());
             }
