@@ -31,6 +31,11 @@ final class TuiScreen {
         tui.toTerminal(() -> {
             cleared[0] = tui.terminal.puts(org.jline.utils.InfoCmp.Capability.clear_screen);
             tui.terminal.flush();
+            StatusArea a = area;
+            if (cleared[0] && a != null) {
+                // Spec 151: the rows went with the screen, so the next draw writes them all again.
+                a.cleared();
+            }
         });
         if (cleared[0]) {
             StatusLine sl = statusLine;
@@ -43,6 +48,8 @@ final class TuiScreen {
     /** The status line (spec 042); null on dumb terminals, when {@code ui.statusLine} is off, and in {@code -p}. */
     StatusLine statusLine;
     Status status;
+    /** Spec 151 (D-187): every update of {@link #status} goes through it, under the line reader's lock. */
+    private volatile StatusArea area;
     private volatile List<AttributedString> statusLines = List.of();
 
     /** Spec 110: the animated waiting line, drawn above the status line; null when off or without a status area. */
@@ -78,9 +85,10 @@ final class TuiScreen {
             statusProblem = TerminalSafe.escape("Status line script not used: " + why + "; showing the default line");
         }
         status = Status.getStatus(tui.terminal);
+        area = new StatusArea(status);
         statusRows = tui.terminal.getSize().getRows();
         tui.reader.getWidgets().put("jharness-status", () -> {
-            status.update(statusLines);
+            area.update(statusLines);
             if (tui.reader instanceof TuiReader r) {
                 r.statusDrawn(status.size());
             }
@@ -355,8 +363,9 @@ final class TuiScreen {
             if (status == null) {
                 return;
             }
+            StatusArea a = area;
             Runnable draw = () -> {
-                status.update(statusLines);
+                a.update(statusLines);
                 tui.terminal.flush();
             };
             if (!(tui.reader instanceof TuiReader r)) {
@@ -433,12 +442,13 @@ final class TuiScreen {
         }
         synchronized (tui) {
             Status s = status;
+            StatusArea a = area;
             status = null;
             if (s != null) {
                 try {
                     // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
                     tui.toTerminal(() -> {
-                        s.update(java.util.Collections.emptyList());
+                        a.update(List.of());
                         s.close();
                         tui.terminal.flush();
                     });
