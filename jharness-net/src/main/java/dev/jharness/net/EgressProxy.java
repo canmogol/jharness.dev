@@ -183,7 +183,13 @@ public final class EgressProxy implements AutoCloseable {
         }
         Files.deleteIfExists(socket);
         ServerSocketChannel ch = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
-        ch.bind(UnixDomainSocketAddress.of(socket));
+        try {
+            ch.bind(UnixDomainSocketAddress.of(socket));
+        } catch (IOException | RuntimeException e) {
+            // Spec 156: a socket that can't be bound is closed, not left open for the life of the session.
+            ch.close();
+            throw e;
+        }
         unix = ch;
         unixPath = socket;
         Thread.ofVirtual().name("egress-proxy-unix").start(() -> {

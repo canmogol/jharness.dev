@@ -123,7 +123,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] TUI: a taller window keeps the conversation, the waiting line hides while a question waits, closing the terminal writes no crash report, Ctrl-C marks the line it drops, a queued message shows when it goes, long lines wrap at word boundaries, "1 line" (release test round 2 findings F-01, F-02, F-04–F-07, F-10; D-158, spec 123)
 - [x] git and diffs: a pull request's per-mode questions documented as spec 114 has them, diffs count lines as git does, a refused `api.github.com` says how to allow it (release test round 2 findings F-03, F-08, F-09; D-159, spec 124)
 - [x] Fix: the slow-terminal buffer works again with JLine 4.7.1's system terminal, and a terminal it can't wrap fails the tests (D-136, D-160, spec 125)
-- [ ] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106)
+- [x] SonarQube Cloud analysis in CI as a report, for one week; then a gate or dropped (D-139, spec 106); dropped after the comparison (D-192, spec 156)
 - [x] Dependency and code checks: dependency-check gate, SpotBugs and FindSecBugs reports, minimal Checkstyle gate (D-141, spec 107)
 - [x] Anthropic context window from the Models API (D-142, spec 109)
 - [x] CI build speed and reliability: `-Ob` native builds on pull requests, a nightly `--future-defaults=all` report, a Maven cache with a fallback and retries for Maven Central's 429s (D-143, spec 108)
@@ -227,3 +227,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Terminal: a subagent that runs as a custom agent goes by its name, name first: the `tester (sub-27)> ` prompt, the `/switch` line, the status line, its start and done lines; the line after `/switch` shows the end of its last reply (D-188, spec 152)
 - [x] Local reviewer: input sized for about 3 s per review on each machine (calibrated after each load), a restart instead of a timeout cascade, a helper stop that says how, and a helper sandbox without the project folder (D-189, spec 153)
 - [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
+- [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)

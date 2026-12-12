@@ -142,6 +142,33 @@ class ContextProbeTest {
         assertTrue(System.nanoTime() - t < 3_000_000_000L, "one deadline for all the asks");
     }
 
+    /** Spec 156: an interrupted caller stops waiting at once and keeps its interrupt. */
+    @Test
+    void anInterruptStopsTheWaitAndIsKept() throws Exception {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", ex -> {
+            try {
+                Thread.sleep(10_000); // real time: a server that hangs
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            ex.close();
+        });
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.start();
+        var p = profile("http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "q", null);
+        long t = System.nanoTime();
+        Thread.currentThread().interrupt();
+        ContextProbe.Found f;
+        try {
+            f = ContextProbe.probe(http, p, null, Duration.ofSeconds(30));
+        } finally {
+            assertTrue(Thread.interrupted(), "the interrupt is restored");
+        }
+        assertNull(f);
+        assertTrue(System.nanoTime() - t < 5_000_000_000L, "no further waiting once interrupted");
+    }
+
     private OpenAiCompatibleProvider provider(ModelProfile p) {
         return new OpenAiCompatibleProvider(p, http, new EventBus("s-test"), () -> Origin.main(0), k -> null);
     }

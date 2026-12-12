@@ -2,7 +2,7 @@
 # so the macOS run can be cancelled on its own when no runner is free.
 # Spec 138, D-173: the checks run as parallel jobs: the JVM tests, one job per native image, and a package job that
 # needs the jharness and model helper binaries. The job named after the target needs them all and fails when any did,
-# so the check name "build (TARGET) / TARGET" means what it meant. SonarQube Cloud has its own job, report only.
+# so the check name "build (TARGET) / TARGET" means what it meant. Spec 156, D-192: no SonarQube Cloud job.
 name: build
 
 on:
@@ -33,7 +33,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/host-setup
         with:
@@ -76,61 +76,19 @@ jobs:
 
       - name: Coverage report
         if: inputs.target == 'linux-amd64'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: "*/target/site/jacoco/"
           retention-days: 14
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: part-${{ inputs.target }}-tests
           path: "**/target/surefire-reports/*.txt"
           retention-days: 1
           if-no-files-found: ignore
-
-  # Spec 106, D-139: SonarQube Cloud on the classes and the coverage the tests job measured, as a report only: it never
-  # fails the run, and nothing waits for it (spec 138). Fork and Dependabot runs get no token; they skip with a note.
-  sonar:
-    name: SonarQube Cloud (report only)
-    if: inputs.target == 'linux-amd64'
-    needs: tests
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 20
-    continue-on-error: true
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          # Spec 106: SonarQube Cloud needs the history for blame and new code.
-          fetch-depth: 0
-
-      - uses: ./.github/actions/host-setup
-        with:
-          tools: "false"
-          go: "false"
-
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: coverage
-
-      - name: SonarQube Cloud (report only)
-        continue-on-error: true
-        timeout-minutes: 15
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          if [ -z "$SONAR_TOKEN" ]; then
-            echo "SonarQube Cloud skipped: no token in this run (fork or Dependabot)." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          ls */target/site/jacoco/jacoco.xml
-          mvn -B -ntp install -DskipTests
-          mvn -B -ntp sonar:sonar -Dsonar.qualitygate.wait=false
-          echo "SonarQube Cloud report: https://sonarcloud.io/project/overview?id=canmogol_jharness.dev" >> "$GITHUB_STEP_SUMMARY"
 
   smoke:
     name: native smoke
@@ -140,7 +98,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/host-setup
 
@@ -166,7 +124,7 @@ jobs:
           ls -l jharness-testkit/target/jharness-smoke
           ./jharness-testkit/target/jharness-smoke | tee smoke-${{ inputs.target }}.jsonl
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: part-${{ inputs.target }}-smoke
@@ -182,7 +140,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/host-setup
 
@@ -202,7 +160,7 @@ jobs:
         run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
 
       # The binary this job checks is the one the package job archives (download-artifact checks its digest).
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-${{ inputs.target }}-jharness
           path: jharness-cli/target/jharness
@@ -405,7 +363,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/host-setup
         with:
@@ -430,7 +388,7 @@ jobs:
           NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && runner.os == 'macOS' && '-Ob' || '' }}
         run: mvn -B -ntp -Pnative -pl jharness-model-helper -am package -DskipTests
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-${{ inputs.target }}-helper
           path: jharness-model-helper/target/jharness-model-helper
@@ -442,7 +400,7 @@ jobs:
       # through the native binary's proxy and runs the sets there.
       - name: Laya weights
         id: laya
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/jharness/models/laya-q8_0.gguf
           key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
@@ -452,7 +410,7 @@ jobs:
         if: steps.laya.outputs.cache-hit == 'true'
         run: scripts/helper-case-sets.sh jharness-model-helper/target/jharness-model-helper "${{ inputs.target }}"
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: part-${{ inputs.target }}-helper
@@ -470,19 +428,19 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/host-setup
         with:
           maven: "false"
           go: "false"
 
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bin-${{ inputs.target }}-jharness
           path: jharness-cli/target
 
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bin-${{ inputs.target }}-helper
           path: jharness-model-helper/target
@@ -495,7 +453,7 @@ jobs:
 
       # Laya's weights (449 MB), kept by their checksum; without them the next step pulls them through the proxy.
       - name: Laya weights
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/jharness/models/laya-q8_0.gguf
           key: laya-q8_0-c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2
@@ -538,13 +496,13 @@ jobs:
       - name: Candidate archive
         run: scripts/package.sh jharness-cli/target/jharness "${{ inputs.target }}" candidate jharness-model-helper/target/jharness-model-helper
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-${{ inputs.target }}
           path: candidate/jharness-${{ inputs.target }}.tar.gz
           retention-days: 14
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: part-${{ inputs.target }}-package
@@ -564,7 +522,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/upload-artifact/merge@v7.0.2
+      - uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: true
         with:
           name: smoke-${{ inputs.target }}
