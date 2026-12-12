@@ -225,4 +225,5 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Build tools run in a folder of the project: `folder` on every shipped tool but gofmt, so each app of a monorepo builds in its own folder (D-185, spec 150)
 - [x] TUI: plugin rows (and every status row) are drawn when the area grows under an unchanged row or after the screen was cleared (D-187, spec 151)
 - [x] Terminal: a subagent that runs as a custom agent goes by its name, name first: the `tester (sub-27)> ` prompt, the `/switch` line, the status line, its start and done lines; the line after `/switch` shows the end of its last reply (D-188, spec 152)
+- [x] Local reviewer: input sized for about 3 s per review on each machine (calibrated after each load), a restart instead of a timeout cascade, a helper stop that says how, and a helper sandbox without the project folder (D-189, spec 153)
 - [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
