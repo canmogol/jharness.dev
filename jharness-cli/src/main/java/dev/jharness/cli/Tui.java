@@ -426,6 +426,8 @@ final class Tui {
         }
         session.tools().errors().forEach((n, err) -> raw.println(styler.error("Tool " + n + " is unavailable: " + err)));
         session.toolUpdates().lines().forEach(l -> raw.println(styler.dim(TerminalSafe.escape(l))));
+        // Spec 144: a listed instruction file that isn't read is a warning, never a stop.
+        session.instructions().refused().forEach(x -> raw.println(styler.error(TerminalSafe.escape(x.line()))));
         contextLine(session);
         session.describeHooks().stream().filter(l -> l.contains("  broken: ")).forEach(l -> raw.println(styler.error("Hook " + l)));
         // Spec 128: what plugins run, and the folders that aren't loaded.

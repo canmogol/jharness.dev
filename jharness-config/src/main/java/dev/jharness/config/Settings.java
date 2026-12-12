@@ -20,7 +20,7 @@ import dev.jharness.events.Json;
  * User settings from {@code ~/.jharness/settings.json}: {@code model}, {@code models}, {@code sandbox},
  * {@code timeouts}, {@code agent},
  * {@code permissions}, {@code files}, {@code ui}, {@code http}, {@code git}, {@code offline}, {@code mcp}, {@code reviewer} and
- * {@code processes} (spec 092), {@code web} (spec 100) and {@code plugins} (spec 128). Project and session layers come with the layered-settings feature. Unknown
+ * {@code processes} (spec 092), {@code web} (spec 100), {@code plugins} (spec 128) and {@code instructions} (spec 144). Project and session layers come with the layered-settings feature. Unknown
  * keys and bad values throw {@link ConfigException}, which stops start-up.
  */
 public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent,
@@ -29,7 +29,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
 
     /** The top-level keys; docs/user-guide.md names each one (spec 065, DocsTest). */
     public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
-            "mcp", "reviewer", "processes", "web", "plugins");
+            "mcp", "reviewer", "processes", "web", "plugins", "instructions");
 
     /** Without the {@code plugins} section (spec 128): its defaults. */
     public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
@@ -85,7 +85,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         for (Map.Entry<String, JsonNode> e : root.properties()) {
             if (!TOP.contains(e.getKey())) {
                 throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent,"
-                        + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins)");
+                        + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, instructions)");
             }
         }
         JsonNode offline = root.get("offline");
@@ -93,7 +93,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             throw new ConfigException(source + ": \"offline\" must be true or false");
         }
         return new Settings(
-                ModelProfiles.parse(root.get("model"), root.get("models"), source, complete),
+                ModelProfiles.parse(root.get("model"), root.get("models"), root.get("instructions"), source, complete),
                 SandboxSettings.parse(root.get("sandbox"), source),
                 Timeouts.parse(root.get("timeouts"), source),
                 AgentSettings.parse(root.get("agent"), source),
@@ -151,7 +151,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         if (!trusted) {
             project = untrusted(project, ignored);
         }
-        parse(project, pf.toString(), false);
+        parse(layerCheck(project, pf.toString()), pf.toString(), false);
         ObjectNode merged = user.deepCopy();
         merge(merged, project, "");
         if (session != null) {
@@ -159,6 +159,28 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         }
         return new Layered(parse(merged, uf + " + " + pf + (session == null || session.isEmpty() ? "" : " + command line"), true),
                 List.copyOf(ignored));
+    }
+
+    /**
+     * Spec 144: a project may set only a profile's {@code instructions}, such as {@code "models": {"opus": {"instructions":
+     * ["CLAUDE.md"]}}}, for a profile from the user's settings. Checked alone, such an entry has its list checked and is left
+     * out; the merged settings check the profile as a whole.
+     */
+    static ObjectNode layerCheck(ObjectNode layer, String source) throws ConfigException {
+        JsonNode models = layer.get("models");
+        if (models == null || !models.isObject()) {
+            return layer;
+        }
+        ObjectNode copy = layer.deepCopy();
+        ObjectNode m = (ObjectNode) copy.get("models");
+        for (Map.Entry<String, JsonNode> e : models.properties()) {
+            JsonNode v = e.getValue();
+            if (v.isObject() && v.size() == 1 && v.has("instructions")) {
+                ModelProfiles.instructionList(v.get("instructions"), source + ": models." + e.getKey() + ".instructions");
+                m.remove(e.getKey());
+            }
+        }
+        return copy;
     }
 
     private static ObjectNode read(Path f) throws ConfigException {

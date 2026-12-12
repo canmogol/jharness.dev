@@ -12,6 +12,14 @@ final class EventPrinter {
         this.tui = tui;
     }
 
+    static List<String> texts(com.fasterxml.jackson.databind.JsonNode a) {
+        List<String> l = new java.util.ArrayList<>();
+        if (a != null) {
+            a.forEach(x -> l.add(x.asText()));
+        }
+        return l;
+    }
+
     /** Spec 123 (release test F-10): {@code 1 line}, {@code 2 lines}. */
     static String count(int n, String noun) {
         return n + " " + noun + (n == 1 ? "" : "s");
@@ -136,6 +144,16 @@ final class EventPrinter {
                     tui.out.println();
                     tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + count(e.body().get("lines").asInt(), "line")));
                 }
+            }
+            case "instructions.changed" -> {
+                // Spec 144: a profile switch changed the instruction files; one line, and a warning for each refused path.
+                if (flushed) {
+                    tui.out.println();
+                }
+                tui.raw.println(tui.styler.step(TerminalSafe.escape(dev.jharness.agent.Session.instructionsLine(texts(e.body().get("before")),
+                        texts(e.body().get("listed"))))));
+                e.body().path("refused").forEach(r -> tui.raw.println(tui.styler.error(TerminalSafe.escape(
+                        new dev.jharness.agent.InstructionFiles.Refused(r.path("path").asText(), r.path("reason").asText()).line()))));
             }
             case "folder.deleted" -> tui.raw.println(tui.styler.step(TerminalSafe.escape("▸ " + who + "deleted folder " + e.body().get("path").asText()
                     + "/ (" + e.body().get("files").asInt() + (e.body().get("files").asInt() == 1 ? " file)" : " files)"))));
