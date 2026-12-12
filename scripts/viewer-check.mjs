@@ -1164,12 +1164,14 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
 
     // The key field refuses browser-reserved, editing and bare keys, and takes a good one.
     await page.click("#dictKey");
+    // As on macOS, where Safari and WebKit don't focus a clicked button: the keys go to the page, not the field.
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
     // Keys a browser would act on itself (Ctrl+W, Ctrl+T) aren't pressed here; the unit tests refuse those.
-    const refusedKeys = ["Control+Enter", "Control+KeyA", "Control+KeyV", "KeyD", "Shift+KeyX", "Control+ArrowUp", "Alt+Enter"];
+    const refusedKeys = ["Control+Enter", "Control+KeyA", "Control+KeyV", "Control+KeyE", "Control+KeyK", "KeyD", "Shift+KeyX", "Control+ArrowUp", "Alt+Enter"];
     for (const k of refusedKeys) {
       await page.keyboard.press(k);
       const m = await page.evaluate(() => [document.getElementById("dictKeyMsg").textContent, document.getElementById("dictKeyMsg").className]);
-      if (!m[0].includes("can't be used") || !m[1].includes("bad")) fails.push("the key field took " + k + ": " + m[0]);
+      if (!m[0].includes("can't be used") || !m[1].includes("bad")) fails.push("the key field didn't refuse " + k + ": " + m[0]);
     }
     await page.keyboard.press("Alt+Shift+KeyK");
     const kept = await page.evaluate(() => [localStorage.getItem("jharness.dictationKey"), document.getElementById("dictKey").textContent]);

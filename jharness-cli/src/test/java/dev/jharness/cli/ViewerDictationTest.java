@@ -119,6 +119,10 @@ class ViewerDictationTest {
                 "Alt+Delete", "Ctrl+Home", "Cmd+End")) {
             assertFalse(check(editing).isEmpty(), editing);
         }
+        // The same on every platform: on macOS Ctrl+letters are the text fields' Emacs keys.
+        for (String emacs : List.of("Ctrl+E", "Ctrl+K", "Ctrl+B", "Ctrl+Shift+K", "Ctrl+Shift+E")) {
+            assertFalse(check(emacs).isEmpty(), emacs);
+        }
         assertEquals("Esc cancels dictation.", check("Ctrl+Esc"));
         assertTrue(check("Ctrl+Enter").contains("send"));
     }
@@ -181,6 +185,9 @@ class ViewerDictationTest {
     void recordingAndKeyWiring() {
         assertTrue(app.contains("audioWorklet.addModule(\"dictation-worklet.js?t=\" + encodeURIComponent(token))"));
         assertTrue(app.contains("store(\"jharness.dictationKey\", combo)"));
+        // Safari and WebKit on macOS don't focus a clicked button: the field takes keys at the window while it captures.
+        assertTrue(app.contains("if (dict.capturing) { if (dict.capture) dict.capture(e); return; }"));
+        assertFalse(app.contains("keycap.addEventListener(\"keydown\""));
         assertTrue(app.contains("window.isSecureContext"));
         assertTrue(app.contains("\"Content-Type\": \"application/octet-stream\""));
         assertTrue(app.contains("dictationKeyField(document.querySelector(\"#menu section\"))"), "the menu's View section, for now");
