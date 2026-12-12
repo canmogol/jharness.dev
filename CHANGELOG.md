@@ -1,6 +1,186 @@
 # Changelog
 
-<!-- last-commit: 65daa937fc8c32e64741615ddd83f21dda05e727 -->
+<!-- last-commit: 516312afa7e847ea35bfecfb61b81b0d5fa6f684 -->
+
+## 2026-12-12 · 142 Font, size and line spacing in the browser view
+
+- The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana or Monospace; system fonts only, no web fonts), the size (Small to Largest, 13–21 px) and the line spacing (Compact, Normal or Relaxed).
+- Code stays monospace and follows the size and spacing. The defaults look as before, and the choices are remembered per browser.
+- Decision: font, size and line spacing in the browser view (D-177, Q188).
+
+## 2026-12-11 · 140 The model on the agent cards
+
+- Each agent card in the browser view starts its second row with the model profile its subagent runs, `opus · 8 steps · 23s`, with `profile (model-id)` in the tooltip.
+- The model is fixed when the subagent starts, so a later `/model` for main relabels nothing. The watch link's start line names the model too; the TUI's `/agents` is unchanged.
+- Decision: the model on the agent cards (D-175, Q186).
+
+## 2026-12-11 · 141 The main view shows only the main agent
+
+- The terminal's main view shows only the main agent's own output, as the browser's "main" filter does. A subagent gets one line there, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and the git token notice.
+- A subagent's steps, diffs and end show in `/follow sub-N`, now also for a foreground subagent during the main turn, and in `/agents sub-N`.
+- The browser's "main" filter now also shows subagents' start lines and questions.
+- Decision: the main view shows only the main agent (D-176, Q187).
+
+## 2026-12-11 · 139 Todos as a list in the browser view
+
+- The browser view shows a todo list as the terminal does: a `▸ todos (N/M done)` header (with the subagent's name), then one row per item, `✓` done (dim), `▸` in progress or `☐` pending. Long items wrap under their text. Before, the list ran on one step line.
+- The menu's Todos panel uses the same marks and colors.
+- Decision: todos as a list in the browser view (D-174, Q185).
+
+## 2026-12-11 · 138 Faster CI
+
+- Each target's checks run as parallel jobs (JVM tests, one job per native image, the local reviewer and package), gated by a job named after the target. Every check still runs and gates; a pull request's macOS build went from about 40 to 17–19 minutes, Linux from 17–25 to 9–11.
+- SonarQube Cloud runs in its own job, still as a report.
+- The macOS queue watchdog waits while other runs hold the macOS runners, and a run that never got a runner is rerun, twice at most.
+- Decision: faster CI (D-173, Q184).
+
+## 2026-12-11 · 134 Git token setup
+
+- A fetch, pull, push or clone that needed credentials or had them refused says how to set up a token: the exact `git.credentials` key, the secret in `~/.jharness/secrets` or the environment, the permissions and the restart. `pr` and GitHub's 401 and 403 say the same. The TUI shows a notice, and no token is ever shown.
+- `api.help("jharness")` has a "Git tokens" part, so the agent can explain it.
+- `git.credentials` keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`; the most specific match wins. git gets only that one token, for the remote's URL; before, every host's token went with every run. A remote URL with a user name or password in it is refused.
+- `/extensions git` lists the keys and their secret names.
+- Decision: git token setup (D-169, Q180).
+
+## 2026-12-11 · 137 Branch in the status line
+
+- The status line's `workspace` item shows the git branch, `menu.stream (master)`, or the short commit of a detached HEAD. Outside git nothing changes; a name over 32 characters ends in `…`. On by default.
+- It follows the agent's `api.git` calls and outside switches (checked every 2 s). The browser view's header shows it too.
+- Status line scripts get `s.branch` and `s.detached`, and `session.started` carries them.
+- Decision: the branch in the status line (D-172, Q183).
+
+## 2026-12-11 · 135 Consistent pull request result
+
+- `api.git({op: "pr"})` also returns git's result fields, as the other git operations do: `exitCode` 0, an `output` line (`opened pull request #5: URL (HEAD → BASE)`), `truncated`, `timedOut` and `durationMs`. Its own fields and the `github.pr_created` event are unchanged.
+- Before, an agent read an opened pull request as "exit undefined" and nearly opened a second one.
+- Decision: a consistent pull request result (D-170, Q181).
+
+## 2026-12-11 · Tests
+
+- A background process test waits for the process to end instead of a fixed 2 s, so it passes on a busy machine.
+- The browser view's footer observer sets its size in the next frame, as the header's does; specs 128 and 133 had broken `master`'s viewer test together.
+
+## 2026-12-11 · 128 Plugins
+
+- Plugins, the ninth kind of extension: a folder in `~/.jharness/plugins/NAME/` or a trusted project's `.jharness/plugins/NAME/` with `plugin.json` and `plugin.js`. A plugin runs in its own isolate on the events it names, keeps a display, emits `plugin.NAME.*` events and offers actions.
+- Its `api` calls go through the same permission checks as the agent's: only the methods it lists, no starting, messaging or stopping agents, none in plan mode, and its questions take yes or no.
+- It never talks to the agent: a "send" action only fills the prompt or the browser's message box for you to send.
+- TUI: rows under the prompt, `/plugins` and `/extensions plugins`, and `--no-plugins`; the trust question lists a project's plugins. Browser: a resizable plugins pane on the right, with actions and on/off on the control link. Example: `examples/.jharness/plugins/changes/`.
+- Decision: plugins (D-167, Q178).
+
+## 2026-12-11 · 136 Switch with update
+
+- `api.git({op: "switch", branch, update: true})` fast-forwards the local branch to its upstream as the last `fetch` left it, then switches. No fetch runs inside it, so it works offline and the question names the move: `git switch master (fast-forward to origin/master: 6 commits)`.
+- It is refused, and nothing moves, when the branch is ahead or has diverged, has no fetched upstream, or is checked out in another worktree. `.jharness/` is checked against the end state before any ref moves.
+- A plain `switch` refused for `.jharness/` suggests `update: true` when the upstream's `.jharness/` matches.
+- Security fix: a plain `switch` to a branch that exists only on a remote skipped the `.jharness/` check. It now checks it.
+- Decision: switch with update (D-171, Q182).
+
+## 2026-12-11 · 133 Browser view follows the conversation
+
+- The browser view follows a streaming reply as the TUI does, including the reply that ends the turn. Before, it scrolled only when a new line was added, and could stop following for good.
+- Scrolling up (wheel, touch, PageUp, ArrowUp, Home) stops following; scrolling back to the bottom or End resumes it.
+- A "Jump to latest" button above the message box shows when new content arrives out of view.
+- Decision: the browser view follows the conversation (D-168, Q179).
+
+## 2026-12-10 · 132 A saved project rule answers before the reviewer
+
+- Fix: answering "always for this project" to the action reviewer's question saved a rule that never took effect, so the same action asked again.
+- A rule saved for this project now answers before the reviewer's model, in every mode: a covered action skips the model and logs `review.skipped`. The reviewer's rule checks still run and may still ask; plan mode and CONFIG questions are unchanged.
+- Decision: a saved project rule answers before the reviewer; changes D-031's order (D-166, Q177).
+
+## 2026-12-10 · 131 Agent cards in the browser view
+
+- The control link's Agents panel shows one card per subagent instead of a run-on line: name and a status pill (running, waiting, done, stopped, failed), the custom agent, steps and elapsed time, and the task in two lines with more/less.
+- While it runs, a card shows the current step or the waiting question; once finished, the reply's first line. Show and Stop buttons.
+- Running and waiting agents come first, then the newest.
+- Decision: agent cards in the browser view (D-165, Q176).
+
+## 2026-12-10 · 129 Prompt history per project
+
+- The TUI's prompt history is kept per project, in `~/.jharness/projects/<folder>/history` (0600), so Up and Ctrl-R in one project don't bring back another's prompts.
+- The old shared `~/.jharness/history` is no longer read and is left alone; the user guide says how to remove it.
+- Decision: prompt history per project (D-163, Q174).
+
+## 2026-12-10 · 130 Resizable menu in the browser view
+
+- Drag the menu's inner edge to resize it, from 160 px to half the window; double-click resets it to 280 px. The width is remembered per browser.
+- With the keyboard, the edge takes focus: Left and Right move it 16 px, Home and End go to the limits.
+- Decision: a resizable menu in the browser view (D-164, Q175).
+
+## 2026-12-10 · 118 More build tools: pnpm, Yarn, uv, pip, pytest and Cargo
+
+- Six new shipped tool definitions: pnpm and Yarn (`install`, `test`, `run`, `dev`), uv (`sync`, `lock`, `venv`, `test`), pip (`install -r FILE`, only into a virtualenv, wheels only), pytest, and Cargo (`build`, `check`, `test`, `clippy`, `fmt-check`, `fetch`).
+- None runs install scripts or downloads package managers, Pythons or toolchains; caches live under `~/.cache`.
+- Your own definitions may use a wrapper up to three folders below the project root, such as `.venv/bin/pytest`. A tool whose program isn't installed takes one line in the system prompt.
+- Docker and make are left out: Docker's socket is root-equivalent and skips the egress proxy, and make runs its recipes through a shell.
+- Decision: more build tools (D-152, Q163).
+
+## 2026-12-10 · 127 Syntax highlighting in the TUI and the browser view
+
+- Code blocks in replies, the agent's code among them, are highlighted in the TUI and the browser view: JS/TS, Java, Python, shell, JSON and diffs.
+- Colors come from the active theme's five new optional roles (`keyword`, `string`, `number`, `comment`, `function`); built-in themes use their published syntax colors, and user themes fall back to existing roles.
+- Decision: syntax highlighting (D-162, Q173).
+
+## 2026-12-10 · 126 Routine step lines in the browser view are details
+
+- A "details" checkbox under View, off by default and remembered per browser, hides routine lines the TUI doesn't show: approvals nobody was asked about, a foreground process's exit 0 or silent exit 1, and successful api calls. Before, one `api.git` call took four lines.
+- Questions, denials, failures, background processes, diffs and step errors still show. Events and the log are unchanged.
+- Decision: routine step lines in the browser view are details (D-161, Q172).
+
+## 2026-12-09 · 125 The slow-terminal buffer works again with JLine 4
+
+- Fix: since JLine 4.7.1, a terminal that stopped reading could stall the agent again; spec 103's 8 MiB buffer wasn't used. It wraps JLine 4's terminal now, on Linux and macOS.
+- Decision: the slow-terminal buffer wraps JLine 4's terminal (D-160, Q171).
+
+## 2026-12-09 · 123 TUI fixes from release test round 2
+
+- Fix: making the window taller no longer erases the end of the reply.
+- Fix: the waiting line hides while a question waits for you.
+- Fix: closing the terminal no longer prints a crash report, and Ctrl-C on a typed line drops it once, marked ` ^C`.
+- Fix: a queued message shows when it is sent, just above its reply, not in the middle of the turn. Trust and tools questions, start-up errors, notices and step errors wrap at word boundaries; "1 line" and "1 step" are singular.
+- Decision: TUI fixes from release test round 2 (D-158, Q169).
+
+## 2026-12-09 · 121 Themes for the TUI and the browser view
+
+- Six built-in themes besides `default` (unchanged): Dracula, Night Owl and Catppuccin Mocha (dark); Catppuccin Latte, Ayu Light and Solarized Light (light).
+- Your own themes: `~/.jharness/themes/NAME.json` with `#rrggbb` colors for any of 12 roles, the rest from a `base` theme. A broken theme falls back to `default` with a notice.
+- `/theme` lists and switches themes and saves `ui.theme`. The TUI uses 24-bit color when the terminal says it supports it, else the nearest of 256; the terminal's background stays its own, and a switch colors new output only.
+- The browser view has a Theme picker in its menu that follows the terminal unless you choose another.
+- Decision: themes (D-155, Q166).
+
+## 2026-12-09 · 124 git and diffs: pull requests per mode, git-style line counts, a refused GitHub host
+
+- `pr` asks in `ask` and `accept-edits` and not in `auto`, as spec 114 says; the user guide said it always asks and now names the modes.
+- Fix: a diff of a one-line file shows `@@ -0,0 +1 @@` and no empty `+` line; a missing final newline shows `\ No newline at end of file`.
+- Fix: when the egress proxy refuses `api.github.com`, `pr` says so and how to allow it with `/network allow`, instead of "Tunnel failed, got: 403".
+- Decision: pull requests per mode, git-style diffs, a refused GitHub host (D-159, Q170).
+
+## 2026-12-09 · 120 One answer per question across the terminal and the browser
+
+- Fix: a browser could be told "Answered." while a line typed in the terminal at the same moment was the answer used.
+- Each question takes exactly one answer, from the terminal, the control link or a paired browser: the first wins. A later one is told who answered and how, and the terminal prints `Answered in the browser: …`.
+- `permission.decided` and `plan.decided` record `by` (`terminal` or `browser`), and `jharness log` shows it.
+- Decision: one answer per question (D-154, Q165).
+
+## 2026-12-09 · 122 Skills
+
+- Skills, the eighth kind of extension: `~/.jharness/skills/NAME/` or a trusted project's `.jharness/skills/NAME/`, with `SKILL.md` (a `description` is required), an optional `helpers.js` and any other files.
+- The system prompt lists only names and descriptions (20 at most); `api.skill(NAME)` loads a skill's body and helpers when needed, and `api.skills()` lists all.
+- `/s-NAME [ARGS]` runs a skill from the prompt, and `/extensions skills` lists them. `api.saveSkill` writes one, always asking with the whole skill.
+- Example: `examples/.jharness/skills/release-notes/`.
+- Decision: skills (D-157, Q168).
+
+## 2026-12-09 · 119 Richer summaries for the local reviewer
+
+- The local reviewer sees more of each action: `git add` and `git restore` name their paths, `git commit` its message's first line, and an MCP call its whole input. Secrets are redacted first.
+- On new git cases it lets one misfit through instead of six, and asks about one fitting action instead of five. Edit diffs were measured and rejected: they let more misfits through.
+- Decision: richer summaries for the local reviewer (D-153, Q164).
+
+## 2026-12-09 · Release test
+
+- The release test now runs before every release tag and after each batch of merged changes that alter what a user sees or installs, as a dry run on a candidate from `master`; not for every pull request (D-156, Q167, amending D-137).
+- Round 2 found 10 issues (`findings/v0.1.0-SNAPSHOT-2.md`), fixed in specs 123 and 124.
 
 ## 2026-12-09 · 117 `/help` wraps; a resize redraws the prompt cleanly
 

@@ -20,7 +20,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Spec 142: the browser view's Font, Size and Line spacing. Runs {@code jharnessTextStyle} from {@code app.js} in GraalJS
- * and checks the menu's options and the stylesheet's use of the custom properties it sets.
+ * and checks the Settings panel's options (spec 146 moved them there from the menu) and the stylesheet's use of the
+ * custom properties it sets.
  */
 class ViewerTextStyleTest {
 
@@ -65,7 +66,7 @@ class ViewerTextStyleTest {
     }
 
     private static List<String> options(String id) {
-        int at = html.indexOf("<select id=\"" + id + "\">");
+        int at = html.indexOf("<select id=\"" + id + "\" aria-describedby=\"" + id + "Note\">");
         assertTrue(at > 0, id);
         String select = html.substring(at, html.indexOf("</select>", at));
         Matcher m = Pattern.compile("<option value=\"([a-z]+)\"").matcher(select);
@@ -119,7 +120,7 @@ class ViewerTextStyleTest {
         assertEquals("medium", eval("jharnessTextStyle('mono', 'hasOwnProperty').size"));
     }
 
-    /** AC-01..AC-03: the menu offers exactly the function's options, the defaults selected. */
+    /** AC-01..AC-03: the Settings panel (spec 146) offers exactly the function's options, the defaults selected. */
     @Test
     void menuOffersTheOptions() {
         assertEquals(List.of("system", "helvetica", "georgia", "verdana", "mono"), options("font"));

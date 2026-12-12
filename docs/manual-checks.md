@@ -19,7 +19,7 @@ Both take a native binary and write what they saw under `target/`.
 | No refused requests | Any response of 400 or more, the favicon included; any failed request |
 | Markdown | No `<strong>`, `<pre>`, list items, `<table>`, or `<a>` with an `https` address; raw `**` or fences left |
 | Terminal | `jharness view` didn't print `session.started`, `turn.started`, `model.completed` and `turn.completed` |
-| Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in the menu doesn't give `#282a36` (Playwright browsers only) |
+| Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in Settings doesn't give `#282a36` (Playwright browsers only) |
 | Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with **details** off; checking it doesn't show them all, or a reload forgets it (Playwright browsers only) |
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
@@ -35,6 +35,12 @@ Then (spec 142) it opens the first session with another `jharness view` in a 110
 | Check | Fails on |
 | --- | --- |
 | Font, size and line spacing (spec 142) | At the defaults, or after picking each Font, Size and Line spacing, the reply's paragraph doesn't compute the font family, size (13–21 px) and line height (1.3, 1.5, 1.75 times) named, or its code block isn't `ui-monospace` at 12.5/15 of the size with 1.3, 1.45 or 1.6; a reload forgets Georgia and Largest, or a stored `jharness.spacing` of `huge` doesn't give Normal; at Largest in a 390 px window the page, header, menu (open) or jump button overflows; a console error or CSP violation. It saves the page at Small and Largest in Dracula and Solarized Light. The plugins check also measures the control link (header, message box, plugins pane) at Largest, 1200 and 390 px wide (Playwright browsers only) |
+
+Since spec 146, Theme, Font, Size and Line spacing are in the Settings panel; every check that picks one opens the panel from the header's gear first. Then it opens the first session with another `jharness view` in a 1100 px window and checks:
+
+| Check | Fails on |
+| --- | --- |
+| Settings panel (spec 146) | The menu holds Theme or Font, or lacks Agent or details; no single button named Settings; the gear doesn't open a modal dialog named Settings with focus on Theme; nine Tabs don't go round Font, Size, Line spacing, Reset to defaults, Reset widths, Close and back, or leave the panel; Shift+Tab from Close doesn't reach Reset widths; Esc, a backdrop click or Close doesn't close it, or focus doesn't return to the gear; a click inside closes it; Reset to defaults doesn't give terminal's theme, System, Medium and Normal at once, removes more than the four keys (details and the menu width stay) or shows no message; Reset widths doesn't give the menu 280 px and forget its width; a reload loses the defaults; at Largest in a 390 px window the panel doesn't fit, its box doesn't scroll, or the page overflows; a console error or CSP violation. It saves the panel in Dracula and Solarized Light and at 390 px (Playwright browsers only) |
 
 Then (spec 131) it starts a live session in tmux, on a tmux server of its own, whose main agent starts a subagent that replies at once and a background one that waits on a question; it opens `/view`'s control link and checks the menu's Agents panel:
 
@@ -57,7 +63,7 @@ Then (spec 133) it starts another live session whose replay streams long replies
 | Follows (spec 133) | Fewer than 5 samples while a reply streams, or any sample (taken once the frame is drawn) not at the bottom with the reply's newest line in view, on either link; the page not moving down while it streams; the jump button showing while following |
 | Stops and resumes (spec 133) | After a wheel up (control) or PageUp (watch) while the reply grows: the page still at the bottom, or moving, or no **Jump to latest** in view; after Tab to it and Enter (control) or End (watch): not following again, or the button still showing; a console error or CSP violation |
 
-It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the todo list in both (`todos-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
+It saves a full-page screenshot per browser (`target/viewer-check/viewer-BROWSER-OS.png`), the menu in Dracula and Solarized Light (`agents-BROWSER-THEME-OS.png`), the todo list in both (`todos-BROWSER-THEME-OS.png`), the plugins pane in both (`plugins-BROWSER-THEME-OS.png`), the Settings panel in both and at 390 px (`settings-BROWSER-THEME-OS.png`, `settings-BROWSER-phone-OS.png`) and the jump button in both (`follow-BROWSER-THEME-OS.png`), and exits 1 if any check fails. The cards, the pane and the follow check need tmux.
 
 ### Setup
 
@@ -161,6 +167,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 142) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the text check included: every font, size and spacing computed on the reply's prose, the code block monospace at its own size and spacing, the defaults as before, a reload keeping Georgia and Largest and a bad stored spacing giving Normal, nothing overflowing at Largest in a 390 px window on the watch and control links; looked at Small and Largest in Dracula and Solarized Light | 80x24, 120x40 and 50x16 pass |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 143) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass (no viewer change) | 80x24, 120x40 and 50x16 pass; `/reviewer` against a fake server shows `Reviews: 2 (1 allowed, 0 asked, 0 refused) · 1 failed`, the times, the last failure and `1 of 2 reviews timed out (1 s)` |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 144) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass | 80x24, 120x40 and 50x16 pass; the instructions check passes: `/context` shows `Instructions: AGENTS.md, JHARNESS.md` in an untrusted workspace |
+| 2026-12-11 | 0.1.0-SNAPSHOT (spec 146) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the settings check included: the gear opens a modal Settings dialog with focus on Theme, Tab and Shift+Tab go round inside it, Esc, a backdrop click and Close close it with focus back on the gear; Reset to defaults and Reset widths hold after a reload and leave details alone; at Largest in a 390 px window the panel fits and scrolls; the older theme and font checks pick through the panel; looked at in Dracula, Solarized Light and at 390 px | 80x24, 120x40 and 50x16 pass (no TUI change). Under a load of about 12, one run missed the plugins 120x40 rows and the next the waiting line; the third passed in full |
 
 Notes:
 
