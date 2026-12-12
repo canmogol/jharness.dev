@@ -396,8 +396,10 @@ final class EventPrinter {
                 }
                 String task = cutLine(e.body().get("task").asText(), 100);
                 String agent = e.body().path("customAgent").asText("default");
-                yield steps ? tui.styler.step("▸ " + who + "started" + (background ? " in the background" : "")
-                        + (agent.equals("default") ? "" : " as " + agent) + ": " + task + " (/follow " + e.agent() + " to watch)") : null;
+                // Spec 152: a named subagent goes by its name; the hint still says sub-N.
+                String named = Talking.nameOf(agent);
+                yield steps ? tui.styler.step("▸ " + (named != null ? "[" + named + "] " : who) + "started" + (background ? " in the background" : "")
+                        + (agent.equals("default") || named != null ? "" : " as " + agent) + ": " + task + " (/follow " + e.agent() + " to watch)") : null;
             }
             case "subagent.continued" -> {
                 boolean background = e.body().path("background").asBoolean(false);
@@ -410,7 +412,8 @@ final class EventPrinter {
                     yield null;
                 }
                 String stop = e.body().get("stopReason").asText();
-                String t = "▸ " + who + stop + " after " + count(e.body().get("steps").asInt(), "step") + " (/agents " + e.agent() + " shows its events)";
+                String named = Talking.nameOf(Completion.current, e.agent());
+                String t = "▸ " + (named != null ? "[" + named + "] " : who) + stop + " after " + count(e.body().get("steps").asInt(), "step") + " (/agents " + e.agent() + " shows its events)";
                 yield (stop.equals("done") ? tui.styler.step(t) : tui.styler.error(t)) + "\n" + tui.router.userReply(e.agent());
             }
             case "subagent.waiting", "subagent.wait_ended" -> waitingLine(e, who);

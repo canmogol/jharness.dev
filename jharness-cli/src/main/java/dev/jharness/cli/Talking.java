@@ -174,6 +174,7 @@ final class Talking {
                 tui.out.println("Back to the main agent; " + tui.talking + " keeps its conversation (/switch " + tui.talking + " to go on).");
             }
             tui.talking = null;
+            tui.talkingName = null;
             tui.following = null;
             session.attend(null);
             tui.showAgent("main");
@@ -186,9 +187,12 @@ final class Talking {
                             : " Subagents: " + String.join(", ", session.subagents().stream().map(Session.Subagent::name).toList()) + "."));
             return;
         }
+        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
+        String named = nameOf(a.customAgent());
+        tui.talkingName = named;
         tui.talking = name;
         tui.following = name;
-        tui.showAgent(name);
+        tui.showAgent(name, named);
         boolean running = session.runningSubagents().contains(name);
         if (running) {
             // A held question (spec 033) is asked as soon as attend() wakes it, so the prompter must be ready first;
@@ -196,18 +200,76 @@ final class Talking {
             tui.prompter().enter();
         }
         session.attend(name);
-        Session.Subagent a = session.subagents().stream().filter(x -> x.name().equals(name)).findFirst().orElseThrow();
+        // Spec 152: a named one goes by its name; an unnamed one by its task, as before.
         String task = a.task().strip().replaceAll("\\s+", " ");
-        tui.out.println("Talking to " + name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + "). Your messages go to it and its "
-                + "questions come to you; /switch main goes back.");
+        tui.out.println("Talking to " + (named != null ? named + " (" + name + ")" : name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ")")
+                + ". Your messages go to it and its questions come to you; /switch main goes back.");
         if (running) {
             tui.out.println(name + " is running; you can type when its turn ends" + (tui.terminal.getType().startsWith("dumb") ? "." : " (Esc stops it)."));
             tui.out.flush();
             watch(session, name, () -> session.interruptSubagent(name));
         } else if (!a.status().equals("running")) {
-            tui.raw.println(tui.styler.dim("Its last reply ended with: " + a.status()));
+            tui.raw.println(tui.styler.dim(lastReplyLine(session.subagentReply(name), a.status(), tui.terminal.getColumns())));
         }
         tui.out.flush();
+    }
+
+    /** Spec 152: how many characters of a subagent's name the prompt and the status line show. */
+    static final int NAME_CAP = 20;
+
+    /**
+     * Spec 152: the name a subagent goes by in the terminal, its custom agent's, on one line without control or format
+     * characters and at most {@link #NAME_CAP} long (with …); null for one with no name of its own, which goes by sub-N.
+     */
+    static String nameOf(String customAgent) {
+        if (customAgent == null) {
+            return null;
+        }
+        String n = customAgent.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\s]+", "");
+        if (n.isEmpty() || !Completion.ownName(n)) {
+            return null;
+        }
+        if (n.length() <= NAME_CAP) {
+            return n;
+        }
+        int end = Character.isHighSurrogate(n.charAt(NAME_CAP - 2)) ? NAME_CAP - 2 : NAME_CAP - 1;
+        return n.substring(0, end) + "…";
+    }
+
+    /** Spec 152: the name of subagent {@code sub} in {@code session} (see {@link #nameOf(String)}), or null. */
+    static String nameOf(Session session, String sub) {
+        if (session == null) {
+            return null;
+        }
+        return session.subagents().stream().filter(x -> x.name().equals(sub)).findFirst().map(x -> nameOf(x.customAgent())).orElse(null);
+    }
+
+    /**
+     * Spec 152: the dim line after {@code /switch} to a finished subagent: the last line of its last reply with text, on
+     * one line and cut to fit {@code columns}; with no reply text, the status its last turn ended with.
+     */
+    static String lastReplyLine(String reply, String status, int columns) {
+        String last = "";
+        if (reply != null) {
+            String[] lines = reply.split("\\R");
+            for (int i = lines.length - 1; i >= 0 && last.isEmpty(); i--) {
+                String t = lines[i].strip();
+                if (!t.startsWith("```")) {
+                    last = t.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").replaceAll("\\s+", " ").strip();
+                }
+            }
+        }
+        if (last.isEmpty()) {
+            return "Its last turn ended: " + status.replace('_', ' ') + ".";
+        }
+        String head = "Its last reply ended with: ";
+        int room = Math.max(20, Math.min(200, (columns > 1 ? columns : 80) - 1) - head.length());
+        if (last.length() > room) {
+            // Its end is what it ended with; never half of a surrogate pair.
+            int start = last.length() - (room - 1);
+            last = "…" + last.substring(Character.isLowSurrogate(last.charAt(start)) ? start + 1 : start);
+        }
+        return head + last;
     }
 
     /** One message to the subagent the user switched to, with Esc and approvals as in a main turn. */

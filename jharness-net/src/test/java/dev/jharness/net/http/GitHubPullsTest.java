@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +31,16 @@ class GitHubPullsTest {
     private final AtomicReference<String> body = new AtomicReference<>();
     private volatile int status = 201;
     private volatile String answer = "{\"number\": 7, \"html_url\": \"https://github.com/o/r/pull/7\", \"draft\": false}";
+
+    /**
+     * Loads {@link HttpClients} first, as a session does when it starts its proxy. Otherwise this class's first request,
+     * built before {@code HttpClients::create} runs, makes the JDK read {@code jdk.http.auth.tunneling.disabledSchemes}
+     * before {@link HttpClients} clears it, and every later CONNECT in this JVM goes without credentials (spec 155).
+     */
+    @BeforeAll
+    static void clientsFirst() {
+        assertNotNull(HttpClients.create());
+    }
 
     @BeforeEach
     void start() throws IOException {
