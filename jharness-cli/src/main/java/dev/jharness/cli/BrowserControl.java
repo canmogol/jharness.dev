@@ -14,9 +14,23 @@ final class BrowserControl implements dev.jharness.web.Control {
     /** Spec 099: subagents the browser is talking to now; each turn runs on its own thread. */
     private final java.util.Set<String> browserTalks = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    /** Spec 145: the control link's dictation. */
+    private final BrowserDictation dictation;
+
     BrowserControl(Tui tui, Session session) {
         this.tui = tui;
         this.session = session;
+        this.dictation = BrowserDictation.forSession(session);
+    }
+
+    @Override
+    public String dictation(String op, String id, String reason) {
+        return dictation.handle(op, id, reason);
+    }
+
+    @Override
+    public String dictationChunk(String id, long seq, byte[] pcm) {
+        return dictation.chunk(id, seq, pcm);
     }
 
     /** Spec 100: a pairing try from a browser, noted in the terminal and logged. */
