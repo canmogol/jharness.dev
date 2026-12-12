@@ -21,6 +21,9 @@
   <button id="pluginsBtn" type="button" class="icon hidden" aria-label="Plugins" aria-controls="plugins" aria-expanded="false" title="Plugins">
     <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 4h12v12H4zM12 4v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
   </button>
+  <button id="settingsBtn" type="button" class="icon" aria-label="Settings" aria-controls="settings" aria-haspopup="dialog" title="Settings">
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="4.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><path d="M10 2.2v3.2M10 14.6v3.2M2.2 10h3.2M14.6 10h3.2M4.5 4.5l2.2 2.2M13.3 13.3l2.2 2.2M4.5 15.5l2.2-2.2M13.3 6.7l2.2-2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
 </header>
 <div class="layout">
   <aside id="menu" aria-label="Menu">
@@ -30,35 +33,6 @@
       <label class="check"><input type="checkbox" id="thinking"> thinking</label>
       <label class="check"><input type="checkbox" id="details"> details</label>
       <label class="check"><input type="checkbox" id="raw"> every event</label>
-      <label class="field">Theme <select id="theme">
-        <option value="" id="themeTerm">terminal's</option>
-        <option value="default">Default</option>
-        <option value="dracula">Dracula</option>
-        <option value="night-owl">Night Owl</option>
-        <option value="catppuccin-mocha">Catppuccin Mocha</option>
-        <option value="catppuccin-latte">Catppuccin Latte</option>
-        <option value="ayu-light">Ayu Light</option>
-        <option value="solarized-light">Solarized Light</option>
-      </select></label>
-      <label class="field">Font <select id="font">
-        <option value="system">System</option>
-        <option value="helvetica">Helvetica / Arial</option>
-        <option value="georgia">Georgia</option>
-        <option value="verdana">Verdana</option>
-        <option value="mono">Monospace</option>
-      </select></label>
-      <label class="field">Size <select id="size">
-        <option value="small">Small</option>
-        <option value="medium" selected>Medium</option>
-        <option value="large">Large</option>
-        <option value="larger">Larger</option>
-        <option value="largest">Largest</option>
-      </select></label>
-      <label class="field">Line spacing <select id="spacing">
-        <option value="compact">Compact</option>
-        <option value="normal" selected>Normal</option>
-        <option value="relaxed">Relaxed</option>
-      </select></label>
     </section>
     <section class="ctl hidden">
       <h2>Session <span id="busy" class="status"></span></h2>
@@ -126,6 +100,81 @@
     <div id="pluginList"></div>
   </aside>
 </div>
+<!-- Spec 146: Settings, set once per browser, apart from the menu (what is used while working). Each section is a
+     <section class="set-section"> with an <h3> and its settings; a setting is a <div class="setting"> with its label, its
+     control and a one-line note. A new setting goes in a section (a new one if none fits) and, if stored, in
+     jharnessResetKeys in app.js, so "Reset to defaults" covers it. -->
+<dialog id="settings" aria-labelledby="settingsTitle" aria-modal="true">
+  <div class="settings-box">
+    <div class="settings-head">
+      <h2 id="settingsTitle">Settings</h2>
+      <button id="settingsClose" type="button">Close</button>
+    </div>
+    <p class="set-note">For this browser only, on the watch and control links alike.</p>
+    <div id="settingsSections">
+      <section class="set-section" id="setLook" aria-labelledby="setLookTitle">
+        <h3 id="setLookTitle">Look</h3>
+        <div class="setting">
+          <label class="field" for="theme">Theme</label>
+          <select id="theme" aria-describedby="themeNote">
+            <option value="" id="themeTerm">terminal's</option>
+            <option value="default">Default</option>
+            <option value="dracula">Dracula</option>
+            <option value="night-owl">Night Owl</option>
+            <option value="catppuccin-mocha">Catppuccin Mocha</option>
+            <option value="catppuccin-latte">Catppuccin Latte</option>
+            <option value="ayu-light">Ayu Light</option>
+            <option value="solarized-light">Solarized Light</option>
+          </select>
+          <p class="set-note" id="themeNote">The page's colors; &ldquo;terminal's&rdquo; follows the terminal's theme.</p>
+        </div>
+        <div class="setting">
+          <label class="field" for="font">Font</label>
+          <select id="font" aria-describedby="fontNote">
+            <option value="system">System</option>
+            <option value="helvetica">Helvetica / Arial</option>
+            <option value="georgia">Georgia</option>
+            <option value="verdana">Verdana</option>
+            <option value="mono">Monospace</option>
+          </select>
+          <p class="set-note" id="fontNote">Your system's fonts; code stays monospace.</p>
+        </div>
+        <div class="setting">
+          <label class="field" for="size">Size</label>
+          <select id="size" aria-describedby="sizeNote">
+            <option value="small">Small</option>
+            <option value="medium" selected>Medium</option>
+            <option value="large">Large</option>
+            <option value="larger">Larger</option>
+            <option value="largest">Largest</option>
+          </select>
+          <p class="set-note" id="sizeNote">The size of all the page's text, code included.</p>
+        </div>
+        <div class="setting">
+          <label class="field" for="spacing">Line spacing</label>
+          <select id="spacing" aria-describedby="spacingNote">
+            <option value="compact">Compact</option>
+            <option value="normal" selected>Normal</option>
+            <option value="relaxed">Relaxed</option>
+          </select>
+          <p class="set-note" id="spacingNote">The space between lines; code stays a little tighter.</p>
+        </div>
+      </section>
+      <section class="set-section" id="setReset" aria-labelledby="setResetTitle">
+        <h3 id="setResetTitle">Reset</h3>
+        <div class="setting">
+          <button id="resetPrefs" type="button" aria-describedby="resetPrefsNote">Reset to defaults</button>
+          <p class="set-note" id="resetPrefsNote">Theme, font, size and line spacing go back to their defaults.</p>
+        </div>
+        <div class="setting">
+          <button id="resetWidths" type="button" aria-describedby="resetWidthsNote">Reset widths</button>
+          <p class="set-note" id="resetWidthsNote">The menu and the plugins pane go back to their default widths.</p>
+        </div>
+        <p id="resetMsg" class="set-note" role="status"></p>
+      </section>
+    </div>
+  </div>
+</dialog>
 <script src="highlight.js?t=__TOKEN__"></script>
 <script src="markdown.js?t=__TOKEN__"></script>
 <script src="app.js?t=__TOKEN__" id="js"></script>
