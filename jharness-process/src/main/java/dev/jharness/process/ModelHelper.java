@@ -216,7 +216,25 @@ public final class ModelHelper implements AutoCloseable {
 
     /** Sends one request and returns its answer line; the local reviewer's link to the helper. */
     public String ask(String line, Duration timeout) throws IOException {
-        long deadline = System.nanoTime() + LOAD_WAIT.toNanos();
+        return ask(line, timeout, w -> { });
+    }
+
+    /**
+     * As {@link #ask(String, Duration)}, and tells {@code waitedMs} once, before it returns or throws, how long the request
+     * waited before it was written: for the request before it (requests go one at a time) and for the load (spec 143).
+     */
+    public String ask(String line, Duration timeout, java.util.function.LongConsumer waitedMs) throws IOException {
+        long t0 = System.nanoTime();
+        long[] sent = {0};
+        try {
+            return ask(line, timeout, t0, sent);
+        } finally {
+            waitedMs.accept(((sent[0] == 0 ? System.nanoTime() : sent[0]) - t0) / 1_000_000);
+        }
+    }
+
+    private String ask(String line, Duration timeout, long t0, long[] sent) throws IOException {
+        long deadline = t0 + LOAD_WAIT.toNanos();
         synchronized (lock) {
             if (state == State.IDLE) {
                 launch();
@@ -244,7 +262,8 @@ public final class ModelHelper implements AutoCloseable {
             if (state != State.READY) {
                 throw new IOException(failure);
             }
-            deadline = System.nanoTime() + timeout.toNanos();
+            sent[0] = System.nanoTime();
+            deadline = sent[0] + timeout.toNanos();
             long id = ++nextId;
             JsonNode req = parse(line);
             if (req == null || !req.isObject()) {

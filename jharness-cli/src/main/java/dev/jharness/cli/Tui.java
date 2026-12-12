@@ -52,6 +52,7 @@ final class Tui {
               /plugins off|on NAME   turn a plugin off or on for this session
               /processes      list the background processes the agent started (dev servers, watch modes)
               /processes stop ID|all   stop one of them, or all
+              /reviewer       show the action reviewer, its state and how this session's reviews went (counts, times, failures)
               /rewind N       undo every turn after turn N (add --force to overwrite your own edits)
               /stop NAME|all  stop a running background subagent, or all of them
               /switch NAME    talk to a subagent: your messages and its questions go to it (/switch main goes back)

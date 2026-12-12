@@ -3,6 +3,7 @@ package dev.jharness.net.review;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -81,8 +82,13 @@ public abstract class DecisionReviewer implements ActionReviewer {
         return op.summary();
     }
 
-    /** Sends the request and returns the {@code noul} answer to {@link #QUESTION}, from 0 to 1. */
-    abstract double send(ObjectNode body) throws Failure;
+    /**
+     * Sends the request, as JSON text, and returns the {@code noul} answer to {@link #QUESTION}, from 0 to 1.
+     *
+     * @param waitedMs told how long the request waited before the model got it (the local model's load, or the request
+     *     before it), when it did; spec 143 counts that apart from the model's own time
+     */
+    abstract double send(String body, LongConsumer waitedMs) throws Failure;
 
     /**
      * Spec 077: plain rules about what Laya can't judge from a summary; a match asks without the model. Spec 132: the
@@ -103,33 +109,49 @@ public abstract class DecisionReviewer implements ActionReviewer {
 
     @Override
     public Verdict review(Operation op, String agent) {
-        long t0 = System.nanoTime();
         Origin o = new Origin(agent, origin.get().turn());
         Verdict checked = checks(op, agent);
         if (checked.outcome() != Outcome.KEEP) {
             return checked;
         }
-        ObjectNode body = request(op, agent);
+        String body = Json.write(request(op, agent));
+        long[] waited = {0};
+        long t0 = System.nanoTime();
         double noul;
         try {
-            noul = send(body);
+            noul = send(body, w -> waited[0] = Math.max(0, w));
         } catch (Failure f) {
             boolean deny = settings.onError().equals("deny");
-            bus.publish(o, "review.failed", Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("error", f.getMessage())
-                    .put("outcome", deny ? "deny" : "ask").put("durationMs", ms(t0)));
+            bus.publish(o, "review.failed", timing(Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("error", f.getMessage())
+                    .put("outcome", deny ? "deny" : "ask"), t0, waited[0], body));
             return new Verdict(deny ? Outcome.DENY : Outcome.ASK, -1,
                     "the action reviewer failed (" + f.getMessage() + "), so " + (deny ? "this is refused" : "you are asked"));
         }
         // Spec 076: the threshold for asking can depend on the action's kind.
         Outcome out = noul < settings.denyBelow() ? Outcome.DENY : noul < settings.askBelow(op.kind().wire()) ? Outcome.ASK : Outcome.KEEP;
-        bus.publish(o, "review.verdict", Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("confidence", noul)
-                .put("outcome", out.name().toLowerCase(Locale.ROOT)).put("durationMs", ms(t0)));
+        bus.publish(o, "review.verdict", timing(Json.object().put("api", op.api()).put("kind", op.kind().wire()).put("confidence", noul)
+                .put("outcome", out.name().toLowerCase(Locale.ROOT)), t0, waited[0], body));
         String c = String.format("%.2f", noul);
         return switch (out) {
             case DENY -> new Verdict(out, noul, "the action reviewer judged this action off-task (confidence " + c + ")");
             case ASK -> new Verdict(out, noul, "the action reviewer is not sure this action fits the request (confidence " + c + ")");
             case KEEP -> new Verdict(out, noul, "the action reviewer agreed (confidence " + c + ")");
         };
+    }
+
+    /**
+     * Spec 143: {@code durationMs}, from sending the request to its answer or failure, less {@code waitedMs}, the time it
+     * waited for the model to load or for the request before it (only when it did); {@code inputChars}, the request's
+     * size as sent (the user's request, the action's summary and any detail such as a diff, and the question).
+     */
+    static ObjectNode timing(ObjectNode event, long t0, long waitedMs, String body) {
+        long total = ms(t0);
+        long waited = Math.min(waitedMs, total);
+        event.put("durationMs", total - waited).put("inputChars", body.length());
+        if (waited > 0) {
+            event.put("waitedMs", waited);
+        }
+        return event;
     }
 
     /** What the rule checks read: the user's latest message, and a subagent's task after it (spec 077). */
