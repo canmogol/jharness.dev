@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ---
 
@@ -190,6 +190,7 @@ Last updated: 2026-12-11
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
 | D-178 | `review.verdict` and `review.failed` carry `durationMs` (from the send to the answer or failure, less any wait), `inputChars` (the request's size as sent) and, for a local review that waited for the model's load or the review before it, `waitedMs`; `/reviewer` in the TUI shows the reviewer, Laya's state, the thresholds, `timeoutMs`, `onError` and this run's counts and times, with a plain hint when timeouts dominate; it reads the session log and sends nothing. Not in the browser view | Accepted |
 | D-181 | The browser view's menu keeps what's used while working (filters, session controls, panels); Theme, Font, Size and Line spacing move to a Settings panel, a modal dialog from a gear in the header, with "Reset to defaults" (those four keys only) and "Reset widths" (the menu's and plugins pane's). The panel is a list of sections where later settings go; behaviour, keys and defaults are unchanged | Accepted |
+| D-186 | The coding agent merges a pull request to `master` itself, with a merge commit, once every CI check passes except SonarCloud (report-only, D-139), GitHub shows it mergeable with master merged in, its tasks are ticked and the local checks the work needs have passed; the user reads the finished spec docs afterwards. Merge order between dependent PRs holds, and after each merge The coding agent merges master into the other open PRs. Still never a push or commit to `master`. Amends the "user merges" rule in CLAUDE.md | Accepted |
 
 ---
 
@@ -3252,6 +3253,23 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11, asked: "Do you think we need a settings section in the Web UI, instead of adding everything to the left menu pane?"; the answer "yes", with the split above, was accepted. Specifying 146-web-settings-panel. Amends spec 115's menu and D-177's placement.
 
+## D-186 — The coding agent merges green pull requests
+
+**Decision.** The coding agent that writes the specs merges a pull request to `master` itself (`gh pr merge --merge`, a merge commit as before) when all of these hold:
+
+1. Every CI check passes except SonarCloud, which is report-only until its comparison (D-139). A macOS job that never got a runner follows D-149: a local macOS run of the same commit passes instead.
+2. GitHub shows it `MERGEABLE`, and master is merged into it: conflicts are fixed on the branch first, never on `master`.
+3. Its `tasks.md` is ticked, "CI green" included, and the local checks the work needs have passed (the browser and terminal checks on Linux and macOS for viewer and TUI work).
+4. A PR that depends on another waits for it (the order is in the PR's description).
+
+After each merge the agent merges master into every other open PR and fixes the conflicts. Changelog PRs (`CHANGELOG.md` only, no CI) merge once they're mergeable. The agent still never commits on `master` or pushes to it, never uses `--admin` or bypasses a failing check, and tells the user what it merged.
+
+**Why.** Waiting for the user's merge after every green PR held the queue: each merge made the next PRs conflict in the shared docs, and they waited again. The finished spec's `spec.md`, `plan.md`, `tasks.md` and its decision say what changed, so the user can read them after the merge.
+
+**Rejected.** Merging with only Linux green, or with a failing check but SonarCloud. Squash or rebase merges (the history has merge commits). Merging on `master` by hand.
+
+**Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3448,6 +3466,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
 | Q189 | How can a user tell whether the action reviewer works, and why a review failed? | Review events carry `durationMs`, `inputChars` and `waitedMs`; `/reviewer` shows the reviewer, Laya's state, the settings, this run's counts, times, last failure and a hint when timeouts dominate; the user guide's Failures bullet points at it and at `jharness log last --type review. --type reviewer.` | A local review timed out at 10 s and nothing told a slow model from a busy machine, a queue or a big input | D-178 |
 | Q192 | Do we need a settings section in the browser view, instead of adding everything to the left menu pane? | Yes: a Settings panel from a gear in the header holds what's set once (theme, font, size, line spacing, their reset, the pane widths' reset, later the dictation key); the menu keeps what's used while working | Each new preference made the menu longer and pushed the working controls down | D-181 |
+| Q197 | Can the coding agent merge pull requests itself instead of waiting for the user? | Yes, once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs | The user's merges held the queue, and each one made the next PRs conflict | D-186 |
 
 ---
 
