@@ -20,8 +20,10 @@ updates:
       maven:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  # Spec 156, D-192: every action is pinned to a commit SHA with its release as a comment; Dependabot moves both.
+  # The composite actions under .github/actions are listed too: "/" alone covers only .github/workflows.
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
     groups:

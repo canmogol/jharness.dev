@@ -42,9 +42,9 @@ jobs:
         shell: bash   # -eo pipefail, so a failing probe fails the step despite tee
         working-directory: spike
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.11
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           java-version: "25"
           distribution: graalvm
@@ -82,7 +82,7 @@ jobs:
       - name: JLine in a pseudo-terminal
         run: python3 scripts/jline-pty-check.py ./target/spike | tee results/jline.jsonl
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spike-results-${{ matrix.target }}
           path: spike/results/
@@ -99,9 +99,9 @@ jobs:
         shell: bash
         working-directory: spike
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.11
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           java-version: "25"
           distribution: graalvm
@@ -124,7 +124,7 @@ jobs:
           mvn -B -ntp -Pnative package -DskipTests
           ./target/spike model --gen 8 --prompt-tokens 128 | tee results/model-native-small.jsonl
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: spike-model-linux-amd64

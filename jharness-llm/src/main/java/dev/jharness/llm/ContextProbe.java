@@ -119,7 +119,11 @@ final class ContextProbe {
                     best = f;
                     break;
                 }
-            } catch (Exception e) {
+            } catch (InterruptedException e) {
+                // Spec 156: the caller was interrupted: stop waiting and keep the interrupt for it.
+                Thread.currentThread().interrupt();
+                break;
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | RuntimeException e) {
                 // No answer from this kind of server: try the next.
             }
         }

@@ -190,4 +190,13 @@ class SystemOneReviewerTest {
         assertTrue(f.get("durationMs").asLong() >= 590 && f.get("durationMs").asLong() <= elapsed, f + " in " + elapsed);
         assertTrue(f.get("inputChars").asInt() > 100);
     }
+
+    /** Spec 156: a timeout is known by its type, so a connect timeout (a subclass) is a timeout too. */
+    @Test
+    void timeoutsAreKnownByType() {
+        assertEquals("no answer within 500 ms", SystemOneReviewer.failure(new java.net.http.HttpTimeoutException("request timed out"), 500));
+        assertEquals("no answer within 500 ms", SystemOneReviewer.failure(new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), 500));
+        assertEquals("cannot reach it: refused", SystemOneReviewer.failure(new java.net.ConnectException("refused"), 500));
+        assertEquals("cannot reach it: IOException", SystemOneReviewer.failure(new IOException(), 500));
+    }
 }
