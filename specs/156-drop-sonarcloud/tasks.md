@@ -23,7 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Docs and checks
 - [x] T012 `CLAUDE.md`, `CONTRIBUTING.md`, D-192, Q203, roadmap (AC-09)
-- [ ] T013 CI green (AC-01 to AC-08)
+- [x] T013 CI green (AC-01 to AC-08)
 
 ## Traceability
 
