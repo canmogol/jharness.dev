@@ -10,7 +10,7 @@ This spec sizes Laya's input for about 3 s on the machine it runs on, measured b
 
 ## Roadmap items
 
-- Local reviewer: input sized for about 3 s per review on each machine, a restart instead of a timeout cascade, a helper stop that says how, and a helper sandbox without the project folder (D-189, spec 153)
+- Local reviewer: input sized for about 3 s per review on each machine (calibrated after each load), a restart instead of a timeout cascade, a helper stop that says how, and a helper sandbox without the project folder (D-189, spec 153)
 
 ## User stories
 
