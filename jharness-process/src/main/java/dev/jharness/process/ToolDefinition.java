@@ -141,10 +141,12 @@ public final class ToolDefinition {
     static final int MIN_PORT = 1024;
 
     private static final Set<String> KEYS = Set.of("description", "executable", "wrapper", "proxy", "javaHome", "env", "writable",
-            "loopback", "args", "offline", "operations", "fields", "conflicts", "checks", "disabled");
+            "loopback", "args", "offline", "folder", "operations", "fields", "conflicts", "checks", "disabled");
     private static final Set<String> FIELD_KEYS = Set.of("type", "pattern", "values", "min", "max", "required", "default", "check", "args",
             "description");
     private static final Set<String> RESERVED_FIELDS = Set.of("op", "timeoutMs", PROXY_SETTINGS);
+    /** Spec 150, D-185: the request field that names the folder of the workspace an operation runs in. */
+    public static final String FOLDER = "folder";
 
     private final String name;
     private final Source source;
@@ -169,6 +171,7 @@ public final class ToolDefinition {
     private final Map<String, Field> fields;
     private final List<List<String>> conflicts;
     private final List<String> checks;
+    private final Field folder;
 
     private ToolDefinition(Builder b) {
         this.name = b.name;
@@ -194,6 +197,7 @@ public final class ToolDefinition {
         this.fields = Collections.unmodifiableMap(b.fields);
         this.conflicts = List.copyOf(b.conflicts);
         this.checks = List.copyOf(b.checks);
+        this.folder = b.folder;
     }
 
     private static final class Builder {
@@ -220,6 +224,7 @@ public final class ToolDefinition {
         Map<String, Field> fields = new LinkedHashMap<>();
         List<List<String>> conflicts = new ArrayList<>();
         List<String> checks = new ArrayList<>();
+        Field folder;
     }
 
     /** A problem with a definition file; the message names the file and the key. */
@@ -369,6 +374,21 @@ public final class ToolDefinition {
             }
             b.offlineEnv.putAll(env(off.get("env"), where + ": offline.env"));
         }
+        JsonNode wf = root.get(FOLDER);
+        if (wf != null) {
+            // Spec 150, D-185: every operation may run in a folder of the workspace instead of its root.
+            if (!wf.isObject()) {
+                throw new DefinitionException(where + ": \"folder\" must be an object, such as {\"description\": \"The folder of the Go module\"}");
+            }
+            for (var it = wf.fieldNames(); it.hasNext(); ) {
+                String k = it.next();
+                if (!k.equals("description")) {
+                    throw new DefinitionException(where + ": folder." + k + " is not a known key (known: description)");
+                }
+            }
+            String d = optText(wf, "description", where + ": folder", "The folder of the workspace to run in; default the workspace root");
+            b.folder = new Field(FOLDER, Type.FOLDER, null, Map.of(), null, null, false, null, null, List.of("{}"), d);
+        }
         JsonNode fs = root.get("fields");
         if (fs != null) {
             if (!fs.isObject()) {
@@ -376,6 +396,10 @@ public final class ToolDefinition {
             }
             for (var it = fs.properties().iterator(); it.hasNext(); ) {
                 var e = it.next();
+                if (b.folder != null && e.getKey().equals(FOLDER)) {
+                    throw new DefinitionException(where + ": fields.folder: with a top-level \"folder\", the name folder is the folder to run in;"
+                            + " name this field something else");
+                }
                 b.fields.put(e.getKey(), field(e.getKey(), e.getValue(), where + ": fields." + e.getKey()));
             }
         }
@@ -796,6 +820,9 @@ public final class ToolDefinition {
                 x.put("description", f.description());
             }
         }
+        if (folder != null) {
+            o.putObject(FOLDER).put("type", Type.FOLDER.wire()).put("description", folder.description());
+        }
         if (!conflicts.isEmpty()) {
             var c = o.putArray("conflicts");
             for (List<String> g : conflicts) {
@@ -914,6 +941,11 @@ public final class ToolDefinition {
 
     public List<List<String>> conflicts() {
         return conflicts;
+    }
+
+    /** Spec 150: the working-folder field every operation takes, or null when the tool always runs in the workspace root. */
+    public Field folder() {
+        return folder;
     }
 
     /** Host checks of the project before every run, such as {@code yarn-plugins} (spec 118). */

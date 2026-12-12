@@ -67,6 +67,7 @@ class BackgroundProcessesTest {
     Path root;
     TestProxy net;
     BuildOperations ops;
+    EventBus bus;
     final List<Event> events = new ArrayList<>();
     final List<String> exited = new ArrayList<>();
 
@@ -82,7 +83,7 @@ class BackgroundProcessesTest {
     void setUp() throws Exception {
         port = freePort();
         root = Files.createDirectories(tmp.resolve("ws")).toRealPath();
-        EventBus bus = new EventBus("s-bg");
+        bus = new EventBus("s-bg");
         bus.subscribe(e -> {
             synchronized (events) {
                 events.add(e);
@@ -115,6 +116,37 @@ class BackgroundProcessesTest {
 
     private JsonNode start(String op, String waitFor) {
         return Json.parse(ops.startBackground("ticker", Json.parseObject("{\"op\":\"" + op + "\"}"), "main", waitFor));
+    }
+
+    /** Spec 150 AC-07: with folder, a foreground and a background run start in that folder, and process.started says so. */
+    @Test
+    void bothRunsStartInTheFolder() throws Exception {
+        String def = definition().replace("\"operations\": {", "\"folder\": {},\n\"operations\": {")
+                .replace("\"fail\": {\"args\": [", "\"pwd\": {\"args\": [" + "\"-cp\", " + Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(classes()))
+                        + ", \"dev.jharness.process.Ticker\", \"pwd\"]},\n\"fail\": {\"args\": [");
+        ToolDefinition d = ToolDefinition.parse("ticker", def, Source.USER, "ticker.json", "h");
+        Path java = Path.of(ProcessHandle.current().info().command().orElseThrow());
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("ticker", d)),
+                Map.of("ticker", new Executable("java", java)), Files.createDirectories(tmp.resolve("home2")), null, false);
+        Path app = Files.createDirectories(root.resolve("apps/web"));
+        try {
+            ProcessResult fg = o.run("ticker", Json.parseObject("{\"op\":\"pwd\",\"folder\":\"apps/web\"}"));
+            assertEquals(0, fg.exitCode(), fg.output());
+            assertTrue(fg.output().contains("cwd " + app), fg.output());
+            JsonNode bg = Json.parse(o.startBackground("ticker", Json.parseObject("{\"op\":\"pwd\",\"folder\":\"apps/web\"}"), "main", "cwd"));
+            Await.until("the background run ends", () -> !o.started().getFirst().process().alive());
+            assertTrue(o.processOutput(bg.get("id").asText(), 0L).contains("cwd " + app), bg.toString());
+            ProcessResult top = o.run("ticker", Json.parseObject("{\"op\":\"pwd\"}"));
+            assertTrue(top.output().contains("cwd " + root + "\n"), top.output());
+        } finally {
+            o.close();
+        }
+        List<String> cwds;
+        synchronized (events) {
+            cwds = events.stream().filter(e -> e.type().equals("process.started")).map(e -> e.body().path("cwd").asText()).toList();
+        }
+        assertEquals(List.of("apps/web", "apps/web", "."), cwds);
     }
 
     @Test

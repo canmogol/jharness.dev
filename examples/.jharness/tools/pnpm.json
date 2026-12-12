@@ -22,6 +22,7 @@
   "writable": ["~/.cache/pnpm"],
   "args": ["--config.manage-package-manager-versions=false", "--config.pm-on-fail=ignore", "--config.verify-deps-before-run=false"],
   "offline": { "env": { "npm_config_offline": "true", "pnpm_config_offline": "true" } },
+  "folder": { "description": "The folder of the package (its package.json) to run in, such as web; default the workspace root" },
   "operations": {
     "install": { "args": ["install", "--ignore-scripts", "--ignore-pnpmfile", "{frozen}", "{prod}"] },
     "add":     { "args": ["add", "--ignore-scripts", "--ignore-pnpmfile", "{dev}", "{package}{version}"] },

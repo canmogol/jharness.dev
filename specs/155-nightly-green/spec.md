@@ -8,7 +8,7 @@ The nightly workflow (`nightly.yml`, specs 103 and 108) has failed every night s
 
 ## Roadmap items
 
-- Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's newer code (D-191, spec 155)
+- Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
 
 ## User stories
 
