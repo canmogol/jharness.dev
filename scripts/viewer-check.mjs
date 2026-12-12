@@ -884,7 +884,9 @@ function judgeCards(cards) {
   if (live.pillColor === done.pillColor) fails.push("waiting and done pills have the same color");
   // A reply without code is the agent's answer, not a step: the replayed sub-1 ends after 0 steps, at once.
   // Spec 140: the model first; the replay session has no profile, so its provider's model id, as the header names it.
-  if (!/^replay · 0 steps · \d+(s|m)$/.test(done.meta)) fails.push("sub-1's second row is " + JSON.stringify(done.meta) + ", not \"replay · 0 steps · Ns\"");
+  // Spec 148: an earlier browser may have closed sub-1 already; then it says closed and has no Close.
+  const closed = / · closed · /.test(done.meta);
+  if (!/^replay · 0 steps · (closed · )?\d+(s|m)$/.test(done.meta)) fails.push("sub-1's second row is " + JSON.stringify(done.meta) + ", not \"replay · 0 steps · Ns\"");
   if (!/^replay · \d+ steps? · \d+(s|m)$/.test(live.meta)) fails.push("sub-2's second row is " + JSON.stringify(live.meta));
   for (const c of cards) if (c.modelTitle !== "model: replay") fails.push(c.name + "'s model tooltip is " + JSON.stringify(c.modelTitle));
   if (String(done.clamp) !== "2" || !done.overflows || done.more !== "more") {
@@ -896,7 +898,8 @@ function judgeCards(cards) {
   if (!/^Asks: write c\.txt/.test(live.now)) fails.push("sub-2's current step is " + JSON.stringify(live.now) + ", not its question");
   if (live.reply) fails.push("a waiting agent shows a reply: " + live.reply);
   if (live.buttons.join() !== "Show,Stop") fails.push("sub-2's buttons are " + live.buttons.join() + ", not Show,Stop");
-  if (done.buttons.join() !== "Show") fails.push("sub-1's buttons are " + done.buttons.join() + ", not Show");
+  const want = closed ? "Show" : "Show,Close";
+  if (done.buttons.join() !== want) fails.push("sub-1's buttons are " + done.buttons.join() + ", not " + want);
   return fails;
 }
 
@@ -946,6 +949,19 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     const sub1 = await page.evaluate(() => [...document.querySelectorAll("#log [data-agent]")].filter(n => !n.classList.contains("hidden")).length);
     if (sub1 < 2) fails.push("sub-1's filter shows " + sub1 + " lines");
     await page.selectOption("#agent", "");
+    // Spec 148: Close on the finished sub-1 closes it; its card stays, marked closed, without Close.
+    if (await page.locator("#agents .agent-card[data-agent=sub-1] .card-buttons button", { hasText: "Close" }).count()) {
+      await page.locator("#agents .agent-card[data-agent=sub-1] .card-buttons button", { hasText: "Close" }).click();
+      try {
+        await page.waitForFunction(() => {
+          const c = document.querySelector("#agents .agent-card[data-agent=sub-1]");
+          return c && / · closed · /.test(c.querySelector(".card-meta").textContent)
+            && [...c.querySelectorAll(".card-buttons button")].map(b => b.textContent).join() === "Show";
+        }, null, { timeout: 8000 });
+      } catch {
+        fails.push("Close didn't mark sub-1 closed: " + JSON.stringify(await page.evaluate(cardFacts)));
+      }
+    }
     // Spec 137: the header names the branch, and follows a switch made outside JHarness within a few seconds.
     const where = await page.evaluate(() => document.getElementById("where").textContent);
     if (!/\/ws-agents \([^)]+\) · /.test(where)) fails.push("the header doesn't show the branch: " + JSON.stringify(where));

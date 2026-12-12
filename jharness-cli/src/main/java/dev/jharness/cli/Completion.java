@@ -98,6 +98,21 @@ final class Completion {
             case "/stop" -> {
                 return n == 0 ? plus(subagentNames(s), "all") : List.of();
             }
+            case "/close" -> {
+                // Spec 148: the idle ones, then idle.
+                if (n > 0 || s == null) {
+                    return n > 0 ? List.of() : List.of("idle");
+                }
+                List<Session.Subagent> all = s.subagents();
+                List<String> names = subagentChoices(all);
+                List<String> idle = new java.util.ArrayList<>();
+                for (int i = 0; i < all.size(); i++) {
+                    if (TuiCommands.openLabel(all.get(i)).equals("idle")) {
+                        idle.add(names.get(i));
+                    }
+                }
+                return plus(idle, "idle");
+            }
             case "/copy" -> {
                 return n == 0 ? copyChoices.get() : List.of();
             }

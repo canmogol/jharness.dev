@@ -139,13 +139,14 @@ final class CommandRouter {
             }
             case "/extensions" -> tui.commands.extensions(session, parts.length > 1 ? parts[1].strip() : "");
             case "/mode" -> tui.commands.mode(session, parts.length > 1 ? parts[1].strip() : "");
-            case "/agents", "/stop", "/follow", "/switch", "/answer" -> {
+            case "/agents", "/stop", "/follow", "/switch", "/answer", "/close" -> {
                 // Spec 072: a custom agent's name stands for the subagent running as it, such as /follow jack.
                 String who = tui.subagentFor(session, parts.length > 1 ? parts[1].strip() : "");
                 if (who != null) {
                     switch (parts[0]) {
                         case "/agents" -> tui.commands.agents(session, who);
                         case "/stop" -> tui.commands.stop(session, who);
+                        case "/close" -> tui.commands.close(session, who);
                         case "/follow" -> tui.talk.follow(session, who);
                         case "/switch" -> tui.talk.switchTo(session, who);
                         default -> tui.talk.answer(session, who);

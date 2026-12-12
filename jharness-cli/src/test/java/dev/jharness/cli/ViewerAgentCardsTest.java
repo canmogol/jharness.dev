@@ -128,6 +128,25 @@ class ViewerAgentCardsTest {
         assertTrue(app.contains("(m ? \" on \" + m : \"\")"), "the watch link's started line names the model");
     }
 
+    /**
+     * Spec 148 AC-09: a finished agent that is still open gets Close (not the one the user talks to, not a running one); a closed
+     * one stays listed, marked closed, without Close; the button posts agent.close.
+     */
+    @Test
+    void finishedOpenAgentsCanBeClosed() {
+        Value open = card("{\"name\":\"sub-1\",\"status\":\"done\",\"steps\":2,\"open\":true,\"talkedTo\":false}");
+        assertTrue(open.getMember("closable").asBoolean());
+        assertEquals("2 steps", meta(open));
+        Value closed = card("{\"name\":\"sub-1\",\"status\":\"done\",\"steps\":2,\"open\":false}");
+        assertFalse(closed.getMember("closable").asBoolean());
+        assertEquals("2 steps|closed", meta(closed));
+        assertFalse(card("{\"name\":\"sub-2\",\"status\":\"running\",\"steps\":1,\"open\":true}").getMember("closable").asBoolean());
+        assertFalse(card("{\"name\":\"sub-3\",\"status\":\"done\",\"steps\":1,\"open\":true,\"talkedTo\":true}").getMember("closable").asBoolean());
+        assertEquals("1 step", meta(card("{\"name\":\"sub-4\",\"status\":\"stopped\",\"steps\":1}")), "no open field: nothing said");
+        assertTrue(app.contains("act(\"agent.close\", { name: a.name })"), "Close posts agent.close");
+        assertTrue(app.contains("case \"subagent.closed\":"), "the log shows the close");
+    }
+
     /** AC-01: every status the host sends has a pill with an icon, so color isn't the only sign. */
     @Test
     void everyStatusHasAPill() {
