@@ -4,6 +4,8 @@
 // Spec 126: the routine lines the terminal doesn't show: an allowed decision nobody was asked about, a foreground
 // process's exit 0, or its exit 1 with no output (nothing found: git's config queries, rg), an api call that went fine. The menu's "details" shows them; everything that needs attention stays.
 function jharnessDetail(ev) {
+  // Spec 145: dictation's whisper-cli runs (a live pass every few seconds) are routine too; the strip shows what they do.
+  if (ev.agent === "dictation" && String(ev.type).startsWith("process.")) return true;
   switch (ev.type) {
     case "permission.decided": return !!ev.allowed && !ev.by;
     case "process.completed":
@@ -100,6 +102,75 @@ function jharnessTextStyle(font, size, spacing) {
   const l = pick(spacings, spacing, "normal");
   return { font: f, size: z, spacing: l,
     vars: { "--font": fonts[f], "--size": sizes[z], "--lh": spacings[l][0], "--lh-code": spacings[l][1] } };
+}
+
+// Spec 145: the dictation key. A key event's combination as text, modifiers first in a fixed order: "Ctrl+Shift+Space",
+// "Alt+Space", "Cmd+D". The key comes from the event's code, so it doesn't change with the keyboard layout or with Option
+// on a Mac. Null while only modifiers are down.
+function jharnessKeyCombo(e) {
+  const code = String(e && e.code || "");
+  if (!code || /^(Control|Alt|Shift|Meta|OS)(Left|Right)?$/.test(code) || code === "Fn" || code === "CapsLock") return null;
+  const names = { Escape: "Esc", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" };
+  const key = names[code] || code.replace(/^Key([A-Z])$/, "$1").replace(/^Digit([0-9])$/, "$1");
+  const mods = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (e.metaKey) mods.push("Cmd");
+  return mods.concat([key]).join("+");
+}
+
+// Spec 145: why a combination can't be the dictation key, or "" when it can. Refused on every platform alike: a key without
+// Ctrl, Alt or Cmd (typing), Esc (it cancels dictation), Enter with any modifier (Ctrl/Cmd+Enter send), the message box's
+// moving and deleting keys, Ctrl or Cmd with any letter or digit (editing, the browser's own keys, and on macOS the Emacs
+// line-editing keys Ctrl+A, E, K and the rest in every text field), and other combinations browsers and systems keep.
+function jharnessKeyCheck(combo) {
+  const parts = String(combo || "").split("+");
+  const key = parts.pop();
+  if (!key) return "Press a key with Ctrl, Alt or Cmd.";
+  const ctrl = parts.includes("Ctrl"), alt = parts.includes("Alt"), cmd = parts.includes("Cmd");
+  if (!ctrl && !alt && !cmd) return "Add Ctrl, Alt or Cmd: a key on its own (or with Shift) is typing.";
+  if (key === "Esc") return "Esc cancels dictation.";
+  if (/^(Enter|NumpadEnter|Up|Down|Left|Right|Home|End|PageUp|PageDown|Backspace|Delete|Tab|Insert)$/.test(key)) {
+    return key === "Enter" || key === "NumpadEnter" ? "Ctrl+Enter and Cmd+Enter send the message." : key === "Tab" ? "Tab moves between controls, and the browser keeps Ctrl+Tab and Alt+Tab."
+      : "That key edits or moves in the message box.";
+  }
+  if ((ctrl || cmd) && /^[ACVXZY]$/.test(key)) return "That combination edits the message box (select all, copy, paste, cut, undo, redo).";
+  if (ctrl && !alt && !cmd && /^[A-Z]$/.test(key)) return "Ctrl with a letter edits text on macOS (Ctrl+A, E, K, …) or is the browser's own.";
+  if ((ctrl || cmd) && !alt && /^([BDEFGHIJKLMNOPQRSTUW0-9]|Equal|Minus|Comma|Period|Slash|BracketLeft|BracketRight)$/.test(key)) {
+    return "The browser keeps " + (cmd ? "Cmd" : "Ctrl") + "+" + key + " for itself.";
+  }
+  if (/^F(4|5|11|12)$/.test(key) && (alt || ctrl || cmd || key !== "F4")) return "The browser or the system keeps that key.";
+  if (cmd && key === "Space" && parts.length === 1) return "Cmd+Space opens Spotlight.";
+  if (ctrl && !alt && !cmd && parts.length === 1 && key === "Space") return "Ctrl+Space switches the input source on many systems.";
+  if (alt && key === "Tab") return "Alt+Tab switches windows.";
+  if (ctrl && alt && (key === "Delete" || key === "T")) return "The system keeps that combination.";
+  return "";
+}
+
+// Spec 145: the default dictation key. Ctrl+Shift+Space, but Alt+Space on Linux, where Ctrl+Shift+Space often switches the
+// input method.
+function jharnessDefaultDictationKey(platform) {
+  return /Linux/.test(String(platform || "")) && !/Android/.test(String(platform || "")) ? "Alt+Space" : "Ctrl+Shift+Space";
+}
+
+// Spec 145: the message box's text with the dictated text at the cursor (or over the selection), a space either side where
+// the neighbouring text has none, and where the cursor goes after it.
+function jharnessInsertDictated(value, start, end, text) {
+  const v = String(value || "");
+  const s = Math.max(0, Math.min(v.length, Number(start) || 0));
+  const e = Math.max(s, Math.min(v.length, end == null ? s : Number(end) || 0));
+  const before = v.slice(0, s), after = v.slice(e);
+  const t = String(text || "").trim();
+  if (!t) return { value: v, caret: e };
+  const head = before + (before && !/\s$/.test(before) ? " " : "") + t;
+  return { value: head + (after && !/^\s/.test(after) ? " " : "") + after, caret: head.length };
+}
+
+// Spec 145: the elapsed time on the microphone button and in the strip: "0:04", "1:30", "5:00".
+function jharnessClock(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 
 // Spec 146: what the Settings panel's reset buttons clear. "prefs" is the panel's own settings (theme, font, size, line
@@ -1202,6 +1273,327 @@ function jharnessFollowing(following, y, lastY, gap) {
     sendBtn.onclick = send;
     message.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
     stopBtn.onclick = () => post("stop");
+
+    // Spec 145 (D-180): dictation. The page records the microphone through an AudioWorklet (16 kHz mono 16-bit), posts a
+    // chunk a second to this JHarness, which transcribes with its local whisper.cpp and answers with the live text: final
+    // text, then a dimmed draft that may still change. Stopping inserts the whole text at the cursor; nothing is sent. Esc
+    // cancels. The audio goes to this JHarness only.
+    const linux = /Linux/.test(navigator.platform || "") && !/Android/.test(navigator.userAgent || "");
+    const defaultKey = jharnessDefaultDictationKey(linux ? "Linux" : navigator.platform);
+    const dictKey = () => {
+      const k = stored("jharness.dictationKey");
+      return k && !jharnessKeyCheck(k) ? k : defaultKey;
+    };
+    const micBtn = document.getElementById("micBtn");
+    const micTime = document.getElementById("micTime");
+    const strip = document.getElementById("dictation");
+    const dictState = document.getElementById("dictState");
+    const dictFinal = document.getElementById("dictFinal");
+    const dictDraft = document.getElementById("dictDraft");
+    const HOLD_MS = 400;
+    const CHUNK_MS = 1000;
+    const dict = { phase: "idle", id: null, seq: 0, pending: [], pendingLen: 0, queue: [], sending: null, samples: 0, max: 300,
+      started: 0, tick: null, stream: null, ctx: null, node: null, pressAt: 0, flushTimer: null, gen: 0 };
+    function micLabel() {
+      const k = dictKey();
+      const what = dict.phase === "recording" ? "Stop dictating" : "Dictate";
+      micBtn.title = what + " (" + k + "; click, or hold to talk)";
+      micBtn.ariaLabel = what + " (" + k + ")";
+      micBtn.ariaPressed = String(dict.phase === "recording");
+    }
+    function showStrip(state, cls) {
+      strip.classList.remove("hidden");
+      strip.className = "dictation" + (cls ? " " + cls : "");
+      dictState.textContent = state;
+    }
+    function showText(fin, draft) {
+      dictFinal.textContent = fin || "";
+      dictDraft.textContent = draft || "";
+    }
+    function hideStrip() {
+      strip.className = "dictation hidden";
+      dictState.textContent = "";
+      showText("", "");
+    }
+    function failStrip(message) {
+      showStrip(message, "bad");
+      showText("", "");
+    }
+    function clockTick() {
+      const secs = (Date.now() - dict.started) / 1000;
+      micTime.textContent = jharnessClock(secs);
+      if (dict.phase === "recording") dictState.textContent = "● " + jharnessClock(secs) + " · listening · Esc cancels";
+    }
+    function setPhase(p) {
+      dict.phase = p;
+      micBtn.classList.toggle("recording", p === "recording");
+      micBtn.classList.toggle("busy", p === "starting" || p === "transcribing");
+      micTime.classList.toggle("hidden", p !== "recording");
+      if (dict.tick) { clearInterval(dict.tick); dict.tick = null; }
+      if (p === "recording") { clockTick(); dict.tick = setInterval(clockTick, 250); }
+      micLabel();
+    }
+    function dpost(body) {
+      return fetch("control/dictation", {
+        method: "POST", cache: "no-store", credentials: "omit",
+        headers: { "Content-Type": "application/json", "X-JHarness-Token": token }, body: JSON.stringify(body)
+      }).then(r => r.json().catch(() => ({ ok: false, message: "HTTP " + r.status })))
+        .catch(() => ({ ok: false, message: "the session isn't reachable" }));
+    }
+    function release() {
+      if (dict.flushTimer) { clearInterval(dict.flushTimer); dict.flushTimer = null; }
+      if (dict.node) { try { dict.node.port.onmessage = null; dict.node.disconnect(); } catch (e) { /* gone already */ } dict.node = null; }
+      if (dict.stream) { dict.stream.getTracks().forEach(t => t.stop()); dict.stream = null; }
+      if (dict.ctx) { dict.ctx.close().catch(() => {}); dict.ctx = null; }
+    }
+    // The samples gathered since the last chunk become the next chunk; chunks go one at a time, in order.
+    function flushChunk() {
+      if (!dict.pendingLen) return;
+      const all = new Int16Array(dict.pendingLen);
+      let at = 0;
+      for (const p of dict.pending) { all.set(p, at); at += p.length; }
+      dict.pending = [];
+      dict.pendingLen = 0;
+      dict.queue.push(all);
+      pump();
+    }
+    function pump() {
+      if (dict.sending || !dict.queue.length || !dict.id) return;
+      const chunk = dict.queue.shift();
+      const gen = dict.gen;
+      const seq = dict.seq++;
+      dict.sending = fetch("control/dictation/chunk?id=" + encodeURIComponent(dict.id) + "&seq=" + seq, {
+        method: "POST", cache: "no-store", credentials: "omit",
+        headers: { "Content-Type": "application/octet-stream", "X-JHarness-Token": token }, body: chunk.buffer
+      }).then(r => r.json().catch(() => ({ ok: false, message: "HTTP " + r.status })))
+        .catch(() => ({ ok: false, message: "the session isn't reachable" }))
+        .then(res => {
+          dict.sending = null;
+          if (gen !== dict.gen) return;
+          if (!res.ok) { abandon(res.message || "dictation stopped"); return; }
+          if (dict.phase === "recording" || dict.phase === "transcribing") showText(res.final, res.draft);
+          pump();
+          if (!dict.sending && dict.drained) { const d = dict.drained; dict.drained = null; d(); }
+        });
+    }
+    function drained() {
+      return new Promise(resolve => {
+        if (!dict.sending && !dict.queue.length) resolve();
+        else dict.drained = resolve;
+      });
+    }
+    // Ends the recording here and on the host, showing why.
+    function abandon(message) {
+      const id = dict.id;
+      dict.gen++;
+      release();
+      dict.id = null;
+      dict.queue = [];
+      dict.drained = null;
+      setPhase("idle");
+      failStrip(message);
+      if (id) dpost({ op: "cancel", id });
+    }
+    async function startDictation() {
+      if (dict.phase !== "idle") return;
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        failStrip("Dictation needs a secure page: open the control link through https (Tailscale Serve) or at http://127.0.0.1 on the computer running JHarness. This page is " + location.origin + ".");
+        dpost({ op: "cancel", reason: "insecure" });
+        return;
+      }
+      if (!window.AudioWorkletNode) {
+        failStrip("This browser can't record for dictation (no AudioWorklet).");
+        return;
+      }
+      const gen = ++dict.gen;
+      // Made at the press, while the page has the user's gesture: browsers start audio only then.
+      try { dict.ctx = new AudioContext(); } catch (e) { failStrip("This browser can't record for dictation: " + (e && e.message || e)); return; }
+      setPhase("starting");
+      showStrip("starting…", "");
+      showText("", "");
+      const res = await dpost({ op: "start" });
+      if (gen !== dict.gen) { if (res.ok) dpost({ op: "cancel", id: res.id }); return; }
+      if (!res.ok) { release(); setPhase("idle"); failStrip(res.message); return; }
+      dict.id = res.id;
+      dict.seq = 0;
+      dict.samples = 0;
+      dict.max = Number(res.maxSeconds) || 300;
+      try {
+        dict.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+        if (gen !== dict.gen) { release(); return; }
+        await dict.ctx.audioWorklet.addModule("dictation-worklet.js?t=" + encodeURIComponent(token));
+        if (gen !== dict.gen) { release(); return; }
+        const src = dict.ctx.createMediaStreamSource(dict.stream);
+        dict.node = new AudioWorkletNode(dict.ctx, "jharness-dictation", { numberOfInputs: 1, numberOfOutputs: 1 });
+        // Through a muted gain to the output, so every browser keeps pulling the worklet; nothing is heard.
+        const mute = dict.ctx.createGain();
+        mute.gain.value = 0;
+        dict.node.connect(mute).connect(dict.ctx.destination);
+        dict.node.port.onmessage = e => {
+          // While stopping too: the worklet's last samples come after the stop.
+          if (gen !== dict.gen || (dict.phase !== "recording" && dict.phase !== "transcribing")) return;
+          const part = new Int16Array(e.data);
+          dict.pending.push(part);
+          dict.pendingLen += part.length;
+          dict.samples += part.length;
+          if (dict.phase === "recording" && dict.samples >= (dict.max - 1) * 16000) stopDictation(); // a second short of the host's limit
+        };
+        src.connect(dict.node);
+        // A browser without a sound device (a headless one) never starts the context: say so rather than wait.
+        if (dict.ctx.state !== "running") {
+          await Promise.race([dict.ctx.resume(), new Promise(r => setTimeout(r, 3000))]);
+          if (dict.ctx && dict.ctx.state !== "running") {
+            const err = new Error("the browser's audio didn't start (no sound device?)");
+            err.name = "AudioStartError";
+            throw err;
+          }
+        }
+      } catch (e) {
+        if (gen !== dict.gen) return;
+        const id = dict.id;
+        dict.gen++;
+        release();
+        dict.id = null;
+        setPhase("idle");
+        const name = e && e.name;
+        const reason = name === "NotAllowedError" || name === "SecurityError" ? "no-permission" : "no-device";
+        failStrip(reason === "no-permission" ? "The browser may not use the microphone: allow it for this page (in the address bar or the site settings) and try again."
+          : name === "NotFoundError" || name === "OverconstrainedError" ? "No microphone was found." : "The microphone couldn't start: " + (e && e.message || e));
+        dpost({ op: "cancel", id, reason });
+        return;
+      }
+      dict.started = Date.now();
+      setPhase("recording");
+      showStrip("", "recording");
+      clockTick();
+      dict.flushTimer = setInterval(flushChunk, CHUNK_MS);
+    }
+    async function stopDictation() {
+      if (dict.phase === "starting") { cancelDictation(); return; }
+      if (dict.phase !== "recording") return;
+      const gen = dict.gen;
+      const id = dict.id;
+      setPhase("transcribing");
+      showStrip("transcribing… · Esc cancels", "");
+      // The worklet's last samples, then the last chunk.
+      if (dict.node) dict.node.port.postMessage("flush");
+      await new Promise(r => setTimeout(r, 150));
+      if (gen !== dict.gen) return;
+      flushChunk();
+      release();
+      await drained();
+      if (gen !== dict.gen) return;
+      const res = await dpost({ op: "stop", id });
+      if (gen !== dict.gen) return;
+      dict.id = null;
+      setPhase("idle");
+      if (!res.ok) { failStrip(res.message); return; }
+      const ins = jharnessInsertDictated(message.value, message.selectionStart, message.selectionEnd, res.final);
+      message.value = ins.value;
+      message.focus();
+      message.setSelectionRange(ins.caret, ins.caret);
+      hideStrip();
+    }
+    function cancelDictation() {
+      if (dict.phase === "idle") return false;
+      const id = dict.id;
+      dict.gen++;
+      release();
+      dict.id = null;
+      dict.queue = [];
+      dict.pending = [];
+      dict.pendingLen = 0;
+      dict.drained = null;
+      setPhase("idle");
+      hideStrip();
+      if (id) dpost({ op: "cancel", id });
+      return true;
+    }
+    // Click toggles; press and hold talks (released after HOLD_MS, it stops). The key works the same way.
+    function press() {
+      dict.pressAt = Date.now();
+      if (dict.phase === "idle") { dict.pressStarted = true; startDictation(); }
+      else { dict.pressStarted = false; stopDictation(); }
+    }
+    function unpress() {
+      // Still starting (the browser may be asking about the microphone): a release then is a tap.
+      if (dict.pressStarted && dict.phase === "recording" && Date.now() - dict.pressAt >= HOLD_MS) stopDictation();
+      dict.pressStarted = false;
+    }
+    micBtn.addEventListener("pointerdown", e => { if (e.button === 0) { e.preventDefault(); press(); } });
+    micBtn.addEventListener("pointerup", e => { if (e.button === 0) unpress(); });
+    micBtn.addEventListener("pointercancel", unpress);
+    micBtn.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); press(); } });
+    micBtn.addEventListener("keyup", e => { if (e.key === "Enter" || e.key === " ") unpress(); });
+    let heldCode = null;
+    window.addEventListener("keydown", e => {
+      // The key field takes the next key wherever focus is: Safari and WebKit on macOS don't focus a clicked button.
+      if (dict.capturing) { if (dict.capture) dict.capture(e); return; }
+      if (e.key === "Escape" && dict.phase !== "idle") { e.preventDefault(); e.stopPropagation(); cancelDictation(); return; }
+      if (jharnessKeyCombo(e) !== dictKey()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      heldCode = e.code;
+      press();
+    }, true);
+    window.addEventListener("keyup", e => {
+      if (heldCode && (e.code === heldCode || /^(Control|Alt|Shift|Meta)/.test(e.code))) { heldCode = null; unpress(); }
+    }, true);
+    window.addEventListener("pagehide", () => cancelDictation());
+    micLabel();
+
+    // Spec 145: the dictation key's field: shows the key, takes a new one by pressing it, refuses those it can't use, and
+    // remembers it per browser. Self-contained: spec 146's Settings panel takes it by passing its own container.
+    function dictationKeyField(container) {
+      const box = el("div", "field dict-key");
+      const label = el("span", null, "Dictation key");
+      const keycap = el("button", "keycap", dictKey());
+      keycap.type = "button";
+      keycap.id = "dictKey";
+      keycap.ariaPressed = "false";
+      keycap.title = "Click, then press the keys to use for dictation";
+      const reset = el("button", "dict-key-reset", "Default");
+      reset.type = "button";
+      reset.title = "Back to " + defaultKey;
+      const msg = el("p", "dict-key-msg", "Hold to talk, or tap to start and stop.");
+      msg.id = "dictKeyMsg";
+      msg.role = "status";
+      box.append(label, keycap, reset, msg);
+      const say = (text, bad) => { msg.textContent = text; msg.className = "dict-key-msg" + (bad ? " bad" : ""); };
+      const end = () => { dict.capturing = false; keycap.ariaPressed = "false"; keycap.textContent = dictKey(); };
+      keycap.addEventListener("click", () => {
+        if (dict.capturing) { end(); return; }
+        dict.capturing = true;
+        keycap.focus();
+        keycap.ariaPressed = "true";
+        keycap.textContent = "Press the keys…";
+        say("Press the combination; Esc keeps " + dictKey() + ".", false);
+      });
+      // Clicking elsewhere ends the capture (not blur: a clicked button on macOS never had focus).
+      document.addEventListener("pointerdown", e => { if (dict.capturing && e.target !== keycap) end(); }, true);
+      dict.capture = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const combo = jharnessKeyCombo(e);
+        if (!combo) return;
+        if (combo === "Esc") { end(); say("Kept " + dictKey() + ".", false); return; }
+        const why = jharnessKeyCheck(combo);
+        if (why) { say(combo + " can't be used: " + why, true); return; }
+        store("jharness.dictationKey", combo);
+        end();
+        micLabel();
+        say("Dictation key: " + combo + ".", false);
+      };
+      reset.addEventListener("click", () => {
+        try { window.localStorage.removeItem("jharness.dictationKey"); } catch (e) { /* private windows may refuse */ }
+        end();
+        micLabel();
+        say("Dictation key: " + defaultKey + ".", false);
+      });
+      container.appendChild(box);
+    }
+    dictationKeyField(document.querySelector("#menu section"));
     modeSel.onchange = () => {
       if (modeSel.value === "auto" && !confirm("Turn on auto mode? Every change then runs without asking you.")) {
         modeSel.value = last.mode || "ask";
