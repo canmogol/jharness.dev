@@ -44,8 +44,10 @@ The fix, in `StatusArea`, makes every status update first tell JLine's display w
 | Before (spec 148's binary), 15 runs, 60 checks | 8 | 9, each alpha's row blank right above `bravo · bravo ready` (80x24, 120x40, 50x16); one more failure was tmux's server exiting |
 | After, 30 runs, 120 checks | 2 | 0; one tmux server exited at start, and once the prompt wasn't on the row right above the (correct) plugin rows |
 | After, again, 30 runs, 120 checks | 0 | 0 |
+| After, merged with spec 147 (master), 30 runs, 120 checks | 1 | 0; once the prompt wasn't on any row of its own (`>` nowhere on screen) above the (correct) plugin rows |
+| After, merged, 40 runs, 160 checks | 0 | 0 |
 
-The one prompt-position failure isn't a blank row. Its likely cause is spec 058's start: it asks the terminal where the cursor is and waits at most 200 ms, so a late answer under load leaves the prompt under the banner. The check now says which row the prompt is on, so a repeat shows it.
+In all, 0 blank rows in 130 runs (520 checks) with the fix, against 9 in 15 runs (60 checks) without it. The two prompt-position failures (2 in 520 checks) aren't blank rows and weren't caught again with the whole screen printed (40 more runs). A likely cause, not confirmed, is spec 058's start: it asks the terminal where the cursor is and waits at most 200 ms, so under load a late answer leaves the prompt where it was, and its bytes may reach the prompt as typed keys. The check now says which row the prompt is on.
 
 ## Out of scope
 
@@ -56,7 +58,7 @@ The one prompt-position failure isn't a blank row. Its likely cause is spec 058'
 ## Dependencies and assumptions
 
 - JLine 4.7.1 (`jline-terminal`'s `org.jline.utils.Status` and `Display`).
-- Spec 147 (open) moves `redrawRows()` onto the frames thread; this spec doesn't touch it and adds no lock, so the two merge without changing either's locking.
+- Spec 147 (merged into this branch before the last checks) moves `redrawRows()` onto the frames thread; this spec doesn't touch it and adds no lock.
 
 ## Open questions
 
