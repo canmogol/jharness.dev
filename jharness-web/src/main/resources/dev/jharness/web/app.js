@@ -120,9 +120,10 @@ function jharnessKeyCombo(e) {
   return mods.concat([key]).join("+");
 }
 
-// Spec 145: why a combination can't be the dictation key, or "" when it can. Refused: a key without Ctrl, Alt or Cmd
-// (typing), Esc (it cancels dictation), the message box's editing and sending keys, and combinations browsers and systems
-// keep for themselves (close, new, reload, tabs, find, print, save, zoom, quit, Spotlight).
+// Spec 145: why a combination can't be the dictation key, or "" when it can. Refused on every platform alike: a key without
+// Ctrl, Alt or Cmd (typing), Esc (it cancels dictation), Enter with any modifier (Ctrl/Cmd+Enter send), the message box's
+// moving and deleting keys, Ctrl or Cmd with any letter or digit (editing, the browser's own keys, and on macOS the Emacs
+// line-editing keys Ctrl+A, E, K and the rest in every text field), and other combinations browsers and systems keep.
 function jharnessKeyCheck(combo) {
   const parts = String(combo || "").split("+");
   const key = parts.pop();
@@ -135,6 +136,7 @@ function jharnessKeyCheck(combo) {
       : "That key edits or moves in the message box.";
   }
   if ((ctrl || cmd) && /^[ACVXZY]$/.test(key)) return "That combination edits the message box (select all, copy, paste, cut, undo, redo).";
+  if (ctrl && !alt && !cmd && /^[A-Z]$/.test(key)) return "Ctrl with a letter edits text on macOS (Ctrl+A, E, K, …) or is the browser's own.";
   if ((ctrl || cmd) && !alt && /^([BDEFGHIJKLMNOPQRSTUW0-9]|Equal|Minus|Comma|Period|Slash|BracketLeft|BracketRight)$/.test(key)) {
     return "The browser keeps " + (cmd ? "Cmd" : "Ctrl") + "+" + key + " for itself.";
   }
@@ -1449,7 +1451,8 @@ function jharnessFollowing(following, y, lastY, gap) {
     micBtn.addEventListener("keyup", e => { if (e.key === "Enter" || e.key === " ") unpress(); });
     let heldCode = null;
     window.addEventListener("keydown", e => {
-      if (dict.capturing) return;
+      // The key field takes the next key wherever focus is: Safari and WebKit on macOS don't focus a clicked button.
+      if (dict.capturing) { if (dict.capture) dict.capture(e); return; }
       if (e.key === "Escape" && dict.phase !== "idle") { e.preventDefault(); e.stopPropagation(); cancelDictation(); return; }
       if (jharnessKeyCombo(e) !== dictKey()) return;
       e.preventDefault();
@@ -1486,13 +1489,14 @@ function jharnessFollowing(following, y, lastY, gap) {
       keycap.addEventListener("click", () => {
         if (dict.capturing) { end(); return; }
         dict.capturing = true;
+        keycap.focus();
         keycap.ariaPressed = "true";
         keycap.textContent = "Press the keys…";
         say("Press the combination; Esc keeps " + dictKey() + ".", false);
       });
-      keycap.addEventListener("blur", () => { if (dict.capturing) end(); });
-      keycap.addEventListener("keydown", e => {
-        if (!dict.capturing) return;
+      // Clicking elsewhere ends the capture (not blur: a clicked button on macOS never had focus).
+      document.addEventListener("pointerdown", e => { if (dict.capturing && e.target !== keycap) end(); }, true);
+      dict.capture = e => {
         e.preventDefault();
         e.stopPropagation();
         const combo = jharnessKeyCombo(e);
@@ -1504,7 +1508,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         end();
         micLabel();
         say("Dictation key: " + combo + ".", false);
-      });
+      };
       reset.addEventListener("click", () => {
         try { window.localStorage.removeItem("jharness.dictationKey"); } catch (e) { /* private windows may refuse */ }
         end();
