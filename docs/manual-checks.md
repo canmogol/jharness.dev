@@ -138,7 +138,10 @@ Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `
 ```bash
 scripts/tui-tmux-check.py jharness-cli/target/jharness
 scripts/tui-tmux-check.py jharness-cli/target/jharness --sizes 100x30,60x20
+scripts/tui-tmux-check.py jharness-cli/target/jharness --only plugins --repeat 30
 ```
+
+`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `plugins`, `branch`, `reviewer`, `instructions`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
 ## Results
 
@@ -191,6 +194,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 144) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass | 80x24, 120x40 and 50x16 pass; the instructions check passes: `/context` shows `Instructions: AGENTS.md, JHARNESS.md` in an untrusted workspace |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 145) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the dictation check included: in Chromium (fake audio file with pauses, stand-in `whisper-cli`) the strip shows a dimmed draft, then final text at a pause; a second click inserts `before … after` at the cursor and sends nothing; Esc discards; the held Alt+Shift+K talks and inserts on release; the key field refuses Ctrl+Enter, Ctrl+A, Ctrl+V, Ctrl+E, Ctrl+K, D, Shift+X, Ctrl+Up and Alt+Enter with focus off the field (macOS WebKit had taken Ctrl+Enter, Ctrl+A and Ctrl+V: a clicked button isn't focused there, so the field now takes keys at the window); looked at in Dracula and Solarized Light. The audio part was skipped, as designed, in Firefox (headless on a machine without a sound device, its AudioContext never starts; the strip says so) and WebKit (no fake microphone in Playwright: the strip says the microphone isn't allowed). Not yet with a real microphone and real `whisper-cli` (see the by-hand check) | 80x24, 120x40 and 50x16 pass; Ctrl+G dictation unchanged. Plugins 120x40 failed in two runs under a load of 10 and passed alone and in the next full run |
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 146) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the settings check included: the gear opens a modal Settings dialog with focus on Theme, Tab and Shift+Tab go round inside it, Esc, a backdrop click and Close close it with focus back on the gear; Reset to defaults and Reset widths hold after a reload and leave details alone; at Largest in a 390 px window the panel fits and scrolls; the older theme and font checks pick through the panel; looked at in Dracula, Solarized Light and at 390 px | 80x24, 120x40 and 50x16 pass (no TUI change). Under a load of about 12, one run missed the plugins 120x40 rows and the next the waiting line; the third passed in full |
+| 2026-12-12 | 0.1.0-SNAPSHOT (spec 151) | Linux x86-64 | Not run (no viewer change) | 80x24, 120x40 and 50x16 pass, with every other check. Plugin rows under load (four busy loops beside other builds, load 11–20), `--only plugins --repeat N`: spec 148's binary failed 8 of 15 runs, 9 of them a blank row right above `bravo · bravo ready` (alpha's, at 80x24, 120x40 and 50x16) and one a tmux server that exited; with the fix 0 blank rows in 60 runs (240 checks). Of those, one run had tmux exit at start and one had the prompt not on the row right above the plugin rows, which were right (once in 240 checks; not a blank row; likely the start's 200 ms cursor-position answer coming late under load, so the prompt stayed under the banner) |
 
 Notes:
 

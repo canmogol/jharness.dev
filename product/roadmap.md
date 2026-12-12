@@ -220,3 +220,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Browser view: dictation from the control link with live text, local whisper.cpp, a configurable key (D-180, spec 145)
 - [x] Browser view: a Settings panel from the header's gear holds the theme, font, size and line spacing and their reset; the menu keeps what's used while working (D-181, spec 146)
 - [x] Closing idle subagents: `api.stopAgent` closes an idle one, `api.agents()` gives `idleMs`, `/close sub-N|idle` and a Close button on finished browser cards (D-183, spec 148)
+- [x] TUI: plugin rows (and every status row) are drawn when the area grows under an unchanged row or after the screen was cleared (D-187, spec 151)
