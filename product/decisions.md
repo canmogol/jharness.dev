@@ -201,6 +201,7 @@ Last updated: 2026-12-12
 | D-185 | A tool definition may declare a top-level `"folder": {"description"}`: every operation then takes `folder`, the workspace folder it runs in (default the root), checked like a folder field plus no `.git`/`.jharness` and the deny list; wrappers are found there or above, project files (`package.json`, requirements, `.yarnrc.yml`) read there, folder fields relative to it; the sandbox grants are unchanged. Shipped on every tool but gofmt. The question, the detail and `process.started` (`cwd` relative to the workspace) name it. Extends D-066 and D-092 | Accepted |
 | D-186 | The coding agent merges a pull request to `master` itself, with a merge commit, once every CI check passes except SonarCloud (report-only, D-139), GitHub shows it mergeable with master merged in, its tasks are ticked and the local checks the work needs have passed; the user reads the finished spec docs afterwards. Merge order between dependent PRs holds, and after each merge The coding agent merges master into the other open PRs. Still never a push or commit to `master`. Amends the "user merges" rule in CLAUDE.md | Accepted |
 | D-188 | A subagent that runs as a custom agent goes by that agent's name in the terminal, name first: the prompt `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `▸ [tester] started …` and `▸ [tester] done … (/agents sub-27 …)`; the name loses control and format characters and is cut to 20 characters with `…`; subagents without one keep `sub-N`. After `/switch` to a finished one, the dim line shows the end of its last reply, or its status as `Its last turn ended: done.` | Accepted |
+| D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 
 ---
 
@@ -3406,6 +3407,23 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: "Do you think it is better to see `sub-27(tester)>` instead of `sub-27`?", then agreed to the table above; the `Its last reply ended with: done` line was found in the same session.
 
+## D-191 — Nightly green again
+
+**Decision.** Spec 155.
+
+| Part | Choice |
+| --- | --- |
+| Host setup | The nightly `native future defaults` job uses `./.github/actions/host-setup`, as CI's native smoke job does: GraalVM, the Maven cache, ripgrep, bubblewrap, npm and the image's Maven and Gradle made owner-writable, Go. No smoke check is skipped |
+| Report | `--future-defaults=all` on the two native builds only. The builds, the smoke run and the headless session carry on past a failure; a run step runs when its build succeeded. The summary lists each outcome and the failed smoke checks, and a failed step is a warning on the run. The job stays green (spec 108, AC-02) |
+| Mutation | Thresholds stay (security 70, net 77, process 73). New code in those modules comes with tests that assert its behaviour and kill its mutants; spec 155 adds them for the permission gate's code from specs 120, 122 and 128 and for the proxy's per-caller credentials (spec 128's security review) |
+| Test order | A test that sends through `HttpClients` loads it before building its first request, as a session does (`useProxy` at its start): the JDK reads the tunnel auth setting once, and if it does so before `HttpClients` clears it, later CONNECTs in that JVM go without credentials |
+
+**Why.** The nightly had failed every night since 2026-12-09. The future-defaults job, added on 2026-12-08, had its own setup without CI's step that makes the runner's `/usr/local` npm owner-writable, so JHarness (spec 015) saw no npm. And `jharness-security` fell to 69 % as untested code reached the gate; behind it, a `jharness-net` test that built a request before loading `HttpClients` made another test fail under PIT's order. A nightly that is always red hides the night something new breaks.
+
+**Rejected.** Skipping the npm smoke check in the nightly (the check is what the report is for). Lowering the security threshold to 69. A copy of the host setup steps in `nightly.yml` (it drifted once already). Failing the run on a future-defaults finding (it's a report of a later GraalVM's defaults).
+
+**Source.** User, 2026-12-12: the nightly has failed every night since 2026-12-09; fix the setup to match CI's native smoke job, keep the threshold and test the new code; the future-defaults steps report as spec 108's AC-02 says. Specifying 155-nightly-green. Amends D-143's nightly job (spec 108).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3610,6 +3628,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q196 | How can the agent build an app that lives in a subfolder of the project, such as a Go module in `api/`, and several apps in one project? | A top-level `folder` in a tool definition: every operation takes `folder`, the workspace folder it runs in, checked and shown in the question; wrappers and project files are found there; shipped on every tool but gofmt | Every tool ran in the workspace root, so `go vet` and `go mod tidy` failed for a module in `api/`, and a monorepo's Python and Node.js apps had the same problem | D-185 |
 | Q197 | Can the coding agent merge pull requests itself instead of waiting for the user? | Yes, once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs | The user's merges held the queue, and each one made the next PRs conflict | D-186 |
 | Q199 | Should the terminal show a named subagent's name, such as `sub-27(tester)>`, instead of only `sub-27`? | Yes, name first: `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `[tester]` in its start and done lines; unnamed ones keep `sub-N`. The line after `/switch` shows the end of its last reply, not its status | Only the number showed for an agent the user started by name | D-188 |
+| Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 
 ---
 

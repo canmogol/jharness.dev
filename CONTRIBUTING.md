@@ -67,9 +67,9 @@ NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD AP
 | Property tests (jqwik `@Property`) | every `mvn test` | `*PropertiesTest` |
 | Fuzz seeds (Jazzer `@FuzzTest`) | every `mvn test` replays them | `*FuzzTest`, seeds in `src/test/resources/…/<Test>Inputs/<method>/` |
 | Fuzzing | nightly, 5 minutes per test | `nightly.yml` |
-| Mutation testing (PIT) | nightly; fails below a module's `mutation.threshold` | `jharness-security`, `jharness-net`, part of `jharness-process` |
+| Mutation testing (PIT) | nightly; fails below a module's `mutation.threshold`, so new code there needs tests that kill its mutants (spec 155) | `jharness-security`, `jharness-net`, part of `jharness-process` |
 | Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | report only |
-| Native images with `--future-defaults=all` (spec 108) | nightly: build, smoke binary, a headless session | report only; shows what the next GraalVM would break |
+| Native images with `--future-defaults=all` (spec 108) | nightly: build, smoke binary, a headless session, on CI's native smoke host setup (spec 155) | report only: each outcome in the job summary and as a warning, the job stays green; shows what the next GraalVM would break |
 
 A failed property prints its seed; fix the bug with that seed, don't retry. To fuzz, measure mutations or coverage locally:
 
