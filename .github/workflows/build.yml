@@ -289,17 +289,19 @@ jobs:
           "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type loop.result > "$tmp/rd-log.jsonl"
           grep -q '"status":"ok"' "$tmp/rd-log.jsonl"
           # The Go tool (spec 059): go test and gofmt run in the native binary, in a trusted folder, with auto approvals.
-          mkdir -p "$tmp/gows"
-          printf 'module example.com/calc\n\ngo 1.22\n' > "$tmp/gows/go.mod"
-          printf 'package calc\n\nfunc Add(a, b int) int { return a + b }\n' > "$tmp/gows/calc.go"
-          printf 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) { if Add(2, 2) != 4 { t.Fatal("2+2") } }\n' > "$tmp/gows/calc_test.go"
+          # Spec 150: the module sits in api/, so go test runs there through folder.
+          mkdir -p "$tmp/gows/api"
+          printf 'module example.com/calc\n\ngo 1.22\n' > "$tmp/gows/api/go.mod"
+          printf 'package calc\n\nfunc Add(a, b int) int { return a + b }\n' > "$tmp/gows/api/calc.go"
+          printf 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) { if Add(2, 2) != 4 { t.Fatal("2+2") } }\n' > "$tmp/gows/api/calc_test.go"
           printf '{"projects": {"%s": {"trusted": true}}}\n' "$(cd "$tmp/gows" && pwd -P)" > "$tmp/home/.jharness/trusted.json"
-          printf '%s\n' '{"reply":"```js\nconst t = JSON.parse(api.tool(\"go\", {op: \"test\", run: \"^TestAdd$\", timeoutMs: 300000})); const f = JSON.parse(api.tool(\"gofmt\", {op: \"check\"})); \"go test exit \" + t.exitCode + \": \" + t.output.trim() + \" | gofmt exit \" + f.exitCode\n```"}' '{"reply":"Go checked."}' > "$tmp/go.jsonl"
+          printf '%s\n' '{"reply":"```js\nconst t = JSON.parse(api.tool(\"go\", {op: \"test\", folder: \"api\", run: \"^TestAdd$\", timeoutMs: 300000})); const f = JSON.parse(api.tool(\"gofmt\", {op: \"check\"})); \"go test exit \" + t.exitCode + \": \" + t.output.trim() + \" | gofmt exit \" + f.exitCode\n```"}' '{"reply":"Go checked."}' > "$tmp/go.jsonl"
           "$bin" --home "$tmp/home" --cwd "$tmp/gows" --replay "$tmp/go.jsonl" --mode auto -p "go" | tee "$tmp/go.txt"
           "$bin" log --home "$tmp/home" --cwd "$tmp/gows" last --json --type process.completed > "$tmp/go-log.jsonl"
           cat "$tmp/go-log.jsonl"
           grep '"executable":"go"' "$tmp/go-log.jsonl" | grep '"exitCode":0' | grep 'ok' >/dev/null
           grep '"executable":"gofmt"' "$tmp/go-log.jsonl" | grep '"exitCode":0' >/dev/null
+          "$bin" log --home "$tmp/home" --cwd "$tmp/gows" last --json --type process.started | grep '"executable":"go"' | grep '"cwd":"api"' >/dev/null
           # JS hooks (spec 034): the shipped guard hook blocks a hand edit of a lock file in the native binary.
           mkdir -p "$tmp/home/.jharness/hooks" && cp examples/.jharness/hooks/guard.js "$tmp/home/.jharness/hooks/"
           printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"package-lock.json\", \"{}\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Hook checked."}' > "$tmp/hk.jsonl"

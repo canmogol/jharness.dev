@@ -19,7 +19,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Checks
 - [x] T008 Native session on the VPS and the Mac: switch, commit, and `pr` up to the question and its refusals (AC-01, AC-03, AC-04)
-- [ ] T009 A real pull request, by the user (AC-02)
+- [x] T009 A real pull request, by the user (AC-02)
 
 ## Group 4 — Docs
 - [x] T010 User guide, D-148, Q159, roadmap (AC-07)

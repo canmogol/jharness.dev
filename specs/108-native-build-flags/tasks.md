@@ -14,7 +14,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Check
 - [x] T005 This PR's native steps use `-Ob`; CI green (AC-01, AC-03, AC-04)
-- [ ] T006 The next `master` run builds at `-O2` (AC-01)
+- [x] T006 The next `master` run builds at `-O2` (AC-01)
 - [ ] T007 The first nightly `future-defaults` report (AC-02)
 
 ## Traceability

@@ -1,7 +1,7 @@
 JHarness is a terminal coding agent in one native executable. The model acts only by writing JavaScript that runs in a sandbox and reaches the project through the `api`.
 
 - **Safe changes.** Edits, deletes, commits, builds and network writes ask first: `ask`, `accept-edits`, `plan` or `auto` mode, with saved "always" rules. A deny list keeps secrets out, and `/undo` and `/rewind` restore files.
-- **Build tools.** Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo run in an OS sandbox from JSON definitions in `~/.jharness/tools/`, online only through JHarness's egress proxy and `~/.jharness/network.rules`.
+- **Build tools.** Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo run in an OS sandbox from JSON definitions in `~/.jharness/tools/`, each in the project folder it's given, online only through JHarness's egress proxy and its rules: `~/.jharness/network.rules` and the project's `.jharness/network.rules` (only its `deny` lines while the project is untrusted).
 - **Subagents.** The agent can start helpers, in the foreground or in the background; the user follows, talks to and answers them.
 - **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), plugins that show rows under the input (`.jharness/plugins/`), MCP servers and an optional action reviewer, on your machine (Laya) or hosted (Jev).
 - **Sessions.** Every event goes to a session log. Context is counted, compacted and cached, and sessions can be resumed or forked.
