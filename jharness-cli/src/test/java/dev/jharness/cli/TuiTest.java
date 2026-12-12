@@ -1329,6 +1329,28 @@ class TuiTest {
         assertTrue(sc.contains("Turns up to 1 are kept as a summary."), sc);
     }
 
+    /** Spec 144 AC-02, AC-06: a refused file warns at start; /context names the files; /model to another list prints one line. */
+    @Test
+    void instructionFilesAndTheSwitchLine() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws144"));
+        Files.writeString(ws.resolve("AGENTS.md"), "agents");
+        Files.writeString(ws.resolve("JHARNESS.md"), "jharness");
+        Files.writeString(ws.resolve("CLAUDE.md"), "claude");
+        Settings s = Settings.parse("{\"instructions\":[\"AGENTS.md\",\"GONE.md\",\"../up.md\"],\"models\":{"
+                + "\"opus\":{\"provider\":\"anthropic\",\"model\":\"c\",\"instructions\":[\"CLAUDE.md\"]}}}", "t");
+        Tui tui = new Tui(terminal("/context\n/model opus\n/context\n/exit\n"), null);
+        try (Session session = Session.open(tmp.resolve("home144"), ws, s, Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("instruction file ../up.md isn't read: \"..\" isn't allowed"), sc);
+        assertTrue(sc.contains("Instructions: AGENTS.md, JHARNESS.md (missing: GONE.md) (not read: ../up.md)"), sc);
+        assertTrue(sc.contains("instructions: AGENTS.md, GONE.md, ../up.md → CLAUDE.md"), sc);
+        assertTrue(sc.contains("Model: opus"), sc);
+        assertTrue(sc.contains("Instructions: CLAUDE.md, JHARNESS.md\n") || sc.contains("Instructions: CLAUDE.md, JHARNESS.md\r"), sc);
+    }
+
     /** Spec 040 AC-04, AC-06: @path attaches a file and says so; a missing one is named; Tab completes paths. */
     @Test
     void mentionsAttachAndComplete() throws Exception {

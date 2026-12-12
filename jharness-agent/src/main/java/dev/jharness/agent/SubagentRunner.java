@@ -63,7 +63,8 @@ final class SubagentRunner implements Subagents {
     private final EventBus bus;
     private final TurnCounter parentTurns;
     private volatile String context;
-    private volatile String projectMd;
+    /** Spec 144: a profile name (null for the session's default list) to its instruction files. */
+    private volatile java.util.function.Function<String, java.util.List<InstructionFiles.File>> instructions = p -> java.util.List.of();
     private volatile String userMd;
     private volatile String toolsText = "";
     private final AtomicInteger started = new AtomicInteger();
@@ -86,12 +87,13 @@ final class SubagentRunner implements Subagents {
     }
 
     /** Once the session's services and loop exist: the workspace context and memory go into each subagent's prompt. */
-    void bind(ApiServices services, AgentLoop loop, String context, String projectMd, String userMd, String toolsText) {
+    void bind(ApiServices services, AgentLoop loop, String context, java.util.function.Function<String, java.util.List<InstructionFiles.File>> instructions,
+            String userMd, String toolsText) {
         this.toolsText = toolsText;
         this.parentServices = services;
         this.parentLoop = loop;
         this.context = context;
-        this.projectMd = projectMd;
+        this.instructions = instructions;
         this.userMd = userMd;
     }
 
@@ -602,7 +604,9 @@ final class SubagentRunner implements Subagents {
         ModelProvider provider = provider(model, def, turns, parent);
         FunctionLibrary fl = functions;
         SkillLibrary sl = skills;
-        String system = SystemPrompt.build(context, projectMd, userMd, def) + toolsText + (fl == null ? "" : fl.prompt()) + (sl == null ? "" : sl.prompt()) + NOTE;
+        // Spec 144: the instruction files of the profile it runs on, which may differ from the session's.
+        String runsOn = model != null ? model : def != null && def.model() != null ? def.model() : profile;
+        String system = SystemPrompt.build(context, instructions.apply(runsOn), userMd, def) + toolsText + (fl == null ? "" : fl.prompt()) + (sl == null ? "" : sl.prompt()) + NOTE;
         String modelId = provider.model() == null ? "" : provider.model();
         Run run = new Run(name, task, def == null ? "default" : def.name(), modelName(model, def, modelId), modelId, background, steps);
         run.wake = () -> {
