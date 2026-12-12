@@ -18,7 +18,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Docs and checks
 - [x] T009 `CONTRIBUTING.md`, D-191, Q202, roadmap (AC-05)
-- [ ] T010 CI green
+- [x] T010 CI green
 - [ ] T011 Nightly green (a nightly run after the merge) (AC-01, AC-02, AC-03, AC-05)
 
 ## Traceability
