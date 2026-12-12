@@ -188,6 +188,7 @@ Last updated: 2026-12-11
 | D-175 | Each browser agent card names the model its subagent runs, resolved at its start: the profile first in the second row (`opus · 8 steps · 23s`), `profile (model-id)` in the tooltip as the header names main's; `subagent.started` and the agents state carry `modelId`; main's later `/model` relabels no subagent; the watch link's started line names it | Accepted |
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
+| D-178 | `review.verdict` and `review.failed` carry `durationMs` (from the send to the answer or failure, less any wait), `inputChars` (the request's size as sent) and, for a local review that waited for the model's load or the review before it, `waitedMs`; `/reviewer` in the TUI shows the reviewer, Laya's state, the thresholds, `timeoutMs`, `onError` and this run's counts and times, with a plain hint when timeouts dominate; it reads the session log and sends nothing. Not in the browser view | Accepted |
 | D-181 | The browser view's menu keeps what's used while working (filters, session controls, panels); Theme, Font, Size and Line spacing move to a Settings panel, a modal dialog from a gear in the header, with "Reset to defaults" (those four keys only) and "Reset widths" (the menu's and plugins pane's). The panel is a list of sections where later settings go; behaviour, keys and defaults are unchanged | Accepted |
 
 ---
@@ -3220,6 +3221,27 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "The font and font size should be configurable. Doesn't need to be very detailed. Maybe 3-5 different well-known fonts, and 3-5 levels of font size. Also, the line spacing should be configurable, again not much, but something useful." Specifying 142-web-font-settings. Extends spec 121's theme picker and spec 115's menu.
 
+## D-178 — Reviewer timing and /reviewer
+
+**Decision.** Spec 143. The reviewer's events say how long each review took and how much it was sent, and `/reviewer` sums them up.
+
+| Field | In | Meaning |
+| --- | --- | --- |
+| `durationMs` | `review.verdict`, `review.failed` | From sending the request to its answer or failure, measured by the host, less `waitedMs` |
+| `inputChars` | both | The request's characters as sent: the user's request, the summary, a server's detail (diff), the question |
+| `waitedMs` | both, when above 0 | A local review's wait before the helper got it: the model's load (up to 30 s) or the review before it |
+
+- **`/reviewer`.** The reviewer (`MODEL at URL`, or `Laya on this machine` with not downloaded, can't run, loading, ready with load time and memory, failed or stopped), the thresholds, rule checks, `timeoutMs`, `onError`; reviews since the last start-up by outcome, failures with the last error, rule checks, skipped; median and slowest `durationMs` with the slowest's `inputChars`, the longest `waitedMs`; then `jharness log last --type review. --type reviewer.`.
+- **Hint.** When timeouts are 3 or more or at least half the reviews: "T of N reviews timed out (10 s); the slowest took 14.2 s with 9,800 characters; consider a larger reviewer.timeoutMs." Otherwise 3 or more failures get one line naming the count and what `onError` did.
+- **Read-only.** It reads the session log, as `/usage` does; it never sends a request or emits an event, so it works during a turn. Off, it says how to turn the reviewer on.
+- **Browser view.** Not there: the menu has no reviewer panel and its Session section is for control links only. The data is in `jharness log` and the watch link's raw events.
+
+**Why.** A user saw "reviewer failed on editFile: no answer within 10000 ms; asking you" with Laya and asked how to find out whether the reviewer works. Without times and sizes a slow model, a busy machine, a queue and a large input looked the same.
+
+**Rejected.** A probe request from `/reviewer` (it would spend a review and could ask nothing of the user's request). Counting `durationMs` from before the rule checks and the wait, as before (it hid queueing). A browser panel now (no natural place in the menu).
+
+**Source.** User, 2026-12-11: "How can I find whether the reviewer is working as expected? or if there is a problem." Specifying 143-reviewer-status. Extends D-031, D-108, D-110.
+
 ## D-181 — A Settings panel in the browser view
 
 **Decision.** Spec 146. The browser view's menu keeps what's used while working: the Agent filter, thinking, details and every event; the Session section (mode, model, Last diff, Undo turn, Compact, Clear); Agents, Todos, Commands and Processes; the plugins pane's toggle stays in the header. Theme, Font, Size and Line spacing (D-155's theme picker, D-177) move to a Settings panel: a modal `<dialog>` opened from a gear button named "Settings" in the header. Focus moves into it and returns to the gear; Tab stays inside; Esc, Close and a backdrop click close it. Each setting has a one-line note. "Reset to defaults" removes only those four preferences; "Reset widths" puts the menu's and plugins pane's widths back. The keys, defaults and live effect are unchanged, on the watch and control links. The panel is a list of sections, where later settings go (spec 145's dictation key first).
@@ -3424,6 +3446,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q186 | Can the browser view's agent cards show which model each subagent runs? | Yes: the profile first in the second row, `opus · 8 steps · 23s`, and `profile (model-id)` in the tooltip, resolved at its start so main's later `/model` relabels none; the watch link's started line names it too | The cards didn't say which model a subagent ran | D-175 |
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
+| Q189 | How can a user tell whether the action reviewer works, and why a review failed? | Review events carry `durationMs`, `inputChars` and `waitedMs`; `/reviewer` shows the reviewer, Laya's state, the settings, this run's counts, times, last failure and a hint when timeouts dominate; the user guide's Failures bullet points at it and at `jharness log last --type review. --type reviewer.` | A local review timed out at 10 s and nothing told a slow model from a busy machine, a queue or a big input | D-178 |
 | Q192 | Do we need a settings section in the browser view, instead of adding everything to the left menu pane? | Yes: a Settings panel from a gear in the header holds what's set once (theme, font, size, line spacing, their reset, the pane widths' reset, later the dictation key); the menu keeps what's used while working | Each new preference made the menu longer and pushed the working controls down | D-181 |
 
 ---
