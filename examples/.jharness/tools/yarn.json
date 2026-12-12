@@ -17,6 +17,7 @@
   "writable": ["~/.cache/yarn"],
   "offline": { "env": { "YARN_ENABLE_OFFLINE_MODE": "true" } },
   "checks": ["yarn-plugins"],
+  "folder": { "description": "The folder of the package (its package.json) to run in, such as web; default the workspace root" },
   "operations": {
     "install": { "args": ["install", "--mode=skip-build", "{frozen}"] },
     "add":     { "args": ["add", "--mode=skip-build", "{dev}", "{package}{version}"] },
