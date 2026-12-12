@@ -1062,14 +1062,50 @@ final class Tui {
     /** Text the user was typing when a question took the prompt (spec 067); the next prompt starts with it. */
     private volatile String restoreBuffer;
 
-    /** Spec 154: keys an Esc watcher read and kept, oldest first; the next prompt reads them before any new key. */
+    /** Spec 154: keys an Esc watcher read and kept, oldest first; the next prompt starts with them as text. */
     private final StringBuilder typedAhead = new StringBuilder();
 
-    /** Spec 154 (D-190): keys typed while an Esc watcher read the terminal; they go to the next prompt, as typed. */
+    /** Spec 154 (D-190): keys typed while an Esc watcher read the terminal; the next prompt holds them as text, unsent. */
     void typedAhead(String keys) {
         synchronized (typedAhead) {
             typedAhead.append(keys);
         }
+    }
+
+    /** Spec 154: the line above a prompt that starts with typed-ahead text. */
+    static final String TYPED_AHEAD = "Typed while it ran; Enter sends it.";
+
+    /**
+     * Spec 154 (D-190): typed-ahead keys as text for the prompt, never a line that sends itself. Backspace removes the
+     * character before it; Tab is a space; an Enter joins what comes before and after it with one space, and a last
+     * Enter adds nothing, so all of what was typed stays on one line to edit, and nothing typed ahead starts a turn,
+     * answers a question or runs a command.
+     */
+    static String typedAheadText(String keys) {
+        StringBuilder b = new StringBuilder();
+        boolean enter = false;
+        for (int i = 0; i < keys.length(); i++) {
+            char c = keys.charAt(i);
+            if (c == '\r' || c == '\n') {
+                enter = true;
+            } else if (c == 0x7f || c == 0x08) {
+                if (!b.isEmpty()) {
+                    int cut = b.length() - 1;
+                    if (cut > 0 && Character.isLowSurrogate(b.charAt(cut)) && Character.isHighSurrogate(b.charAt(cut - 1))) {
+                        cut--;
+                    }
+                    b.setLength(cut);
+                }
+                enter = false;
+            } else {
+                if (enter && !b.isEmpty() && b.charAt(b.length() - 1) != ' ' && c != ' ') {
+                    b.append(' ');
+                }
+                enter = false;
+                b.append(c == '\t' ? ' ' : c);
+            }
+        }
+        return b.toString();
     }
 
     private String takeTypedAhead() {
@@ -1123,6 +1159,13 @@ final class Tui {
     private String readPrompt() {
         promptThread = Thread.currentThread();
         boolean keys = live;
+        // Spec 154 (D-190): keys typed while a watcher read the terminal come back as text to edit, never sent.
+        String ahead = typedAheadText(takeTypedAhead());
+        if (!ahead.isEmpty()) {
+            String before = restoreBuffer;
+            restoreBuffer = before == null ? ahead : before + ahead;
+            raw.println(styler.dim(TYPED_AHEAD));
+        }
         out.flush();
         try {
             above.endLine();
@@ -1148,12 +1191,6 @@ final class Tui {
             }
             String typed = restoreBuffer;
             restoreBuffer = null;
-            // Spec 154: keys typed while a watcher read the terminal (a question taking the prompt, a watched subagent's
-            // turn) come after the restored text and before anything typed since, as JLine reads pushed-back keys first.
-            String ahead = takeTypedAhead();
-            if (!ahead.isEmpty()) {
-                reader.runMacro(ahead);
-            }
             return reader.readLine(promptText(), null, typed);
         } finally {
             if (tr != null) {

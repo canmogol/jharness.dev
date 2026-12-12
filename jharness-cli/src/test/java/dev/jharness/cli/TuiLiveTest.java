@@ -90,6 +90,19 @@ class TuiLiveTest {
                 (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(replies), bus, turns));
     }
 
+    /** How many turns {@code agent} started so far; 0 before the log exists. */
+    private static int startedCount(Path log, String agent) {
+        if (log == null || !Files.exists(log)) {
+            return 0;
+        }
+        try {
+            return (int) SessionLog.read(log).stream()
+                    .filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals(agent)).count();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
     private static List<JsonNode> started(Path log) throws Exception {
         return SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals("main")).toList();
     }
@@ -213,17 +226,82 @@ class TuiLiveTest {
         assertEquals(List.of("write it", "draft two"), started(log).stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
     }
 
-    /** Spec 154 (D-190): keys typed right after the answer, before the next prompt reads, go to that prompt. */
+    /**
+     * Spec 154 (D-190): keys typed right after the answer, before the next prompt reads, come to that prompt as text,
+     * after the restored typing; their Enter doesn't send it. The next Enter does.
+     */
     @Test
     void keysTypedRightAfterTheAnswerReachThePrompt() throws Exception {
-        live("write it\r", running(), "draft", shows("[y] once"), Keys.pause(300), "y\r two\r", shows("Second."), settled(), "/exit\r");
-        Path log;
+        Path[] log = new Path[1];
+        int[] startedBeforeEnter = {-1};
+        BooleanSupplier held = () -> {
+            if (!plain().contains(Tui.TYPED_AHEAD) || !plain().contains("> draft two")) {
+                return false;
+            }
+            startedBeforeEnter[0] = startedCount(log[0], "main");
+            return true;
+        };
+        live("write it\r", running(), "draft", shows("[y] once"), Keys.pause(300), "y\r two\r", held, Keys.pause(500),
+                (BooleanSupplier) () -> {
+                    startedBeforeEnter[0] = Math.max(startedBeforeEnter[0], startedCount(log[0], "main"));
+                    return true;
+                }, "\r", shows("Second."), settled(), "/exit\r");
         try (Session s = open("after", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a.txt', 'new')\n```",
                 "Written.", "Second.")) {
-            log = s.logPath();
+            log[0] = s.logPath();
             tui[0].run(s);
         }
-        assertEquals(List.of("write it", "draft two"), started(log).stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
+        assertEquals(1, startedBeforeEnter[0], "the typed-ahead Enter sent nothing");
+        assertEquals(List.of("write it", "draft two"), started(log[0]).stream().map(t -> t.get("prompt").asText()).toList(), "the typing came back");
+    }
+
+    /**
+     * Spec 154 (D-190): a message and its Enter typed while a switched-to subagent's turn runs aren't sent; its prompt
+     * holds the text, under a dim line saying so, and one Enter then sends it once.
+     */
+    @Test
+    void anEnterTypedAheadDuringASwitchedTurnSendsNothing() throws Exception {
+        Path[] log = new Path[1];
+        int[] beforeEnter = {-1};
+        live("go\r", shows("Started it."), settled(), "/switch sub-1\r", shows("[y] once"), Keys.pause(300), "y\r", Keys.pause(300),
+                "now fix the tests\r", shows("Sub done."), (BooleanSupplier) () -> plain().contains(Tui.TYPED_AHEAD)
+                        && plain().contains("> now fix the tests"),
+                Keys.pause(500), (BooleanSupplier) () -> {
+                    beforeEnter[0] = startedCount(log[0], "sub-1");
+                    return true;
+                }, "\r", shows("Fixed."), settled(), "/switch main\r", "/exit\r");
+        Path ws = Files.createDirectories(tmp.resolve("ws-ahead-switch"));
+        try (Session s = Session.open(tmp.resolve("home-ahead-switch"), ws, Settings.parse("{\"agent\": {\"autoTurns\": 0}}", "t"),
+                Session.Access.prompter(tui[0].prompter()).interactive(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of(
+                        "```js\napi.spawnAgent({task: 'save c', background: true});\n"
+                                + "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+                                + "JSON.parse(api.agents())[0].status\n```",
+                        "```js\napi.writeFile('c.txt', 'saved')\n```",
+                        "Started it.",
+                        "```js\nconst t = Date.now(); while (Date.now() - t < 1500) {}\n'slept'\n```",
+                        "Sub done.",
+                        "Fixed."), bus, turns))) {
+            log[0] = s.logPath();
+            tui[0].run(s);
+        }
+        assertEquals(1, beforeEnter[0], "the typed-ahead Enter sent nothing to sub-1: " + plain());
+        var prompts = SessionLog.read(log[0]).stream().filter(e -> e.get("type").asText().equals("turn.started") && e.get("agent").asText().equals("sub-1"))
+                .map(e -> e.get("prompt").asText()).toList();
+        assertEquals(2, prompts.size(), "sent once: " + prompts);
+        assertTrue(prompts.getLast().endsWith("They say:\n\nnow fix the tests"), prompts.toString());
+    }
+
+    /** Spec 154: Enter joins typed-ahead text with a space, Backspace edits it, a last Enter adds nothing. */
+    @Test
+    void typedAheadKeysBecomeOneLineOfText() {
+        assertEquals("now fix the tests", Tui.typedAheadText("now fix the tests\r"));
+        assertEquals("fix it and then the docs", Tui.typedAheadText("fix it\rand then the docs\r\r"));
+        assertEquals("/quit", Tui.typedAheadText("/quit\r"), "a command stays text");
+        assertEquals("abd", Tui.typedAheadText("abc\u007fd"));
+        assertEquals(" two", Tui.typedAheadText(" two\n"));
+        assertEquals("a b", Tui.typedAheadText("a\tb"));
+        assertEquals("", Tui.typedAheadText("\r"));
     }
 
     /**

@@ -10,9 +10,10 @@ import org.jline.utils.NonBlockingReader;
  * the terminal, so the two never compete for keystrokes.
  *
  * <p>Spec 154 (D-190): it reads every key typed while it runs, so it keeps the ones that aren't Esc and hands them, in
- * the order typed, to {@code typed} when it ends; the TUI types them into its next prompt. Before, it dropped them: keys
- * typed as a question took the prompt, or right after its answer, were lost. Pausing first takes what is already typed,
- * so the question reads only keys typed after it started asking.
+ * the order typed, to {@code typed} when it ends, taking the keys still waiting first; the TUI puts them in its next
+ * prompt as text to edit, never sent. Before, it dropped them: keys typed as a question took the prompt, or right after
+ * its answer, were lost. Pausing first takes what is already typed, so the question reads only keys typed after it
+ * started asking.
  */
 final class EscWatcher implements AutoCloseable {
 
@@ -59,6 +60,9 @@ final class EscWatcher implements AutoCloseable {
                 }
                 take(c);
             }
+            // Stopped: keys typed before the prompt comes back are typed ahead too, so none of them reaches the prompt
+            // as a key it acts on (an Enter that would send).
+            drain();
         } catch (IOException e) {
             // The terminal is gone; what was kept still goes to the prompt.
         } finally {
