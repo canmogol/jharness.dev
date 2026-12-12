@@ -194,6 +194,21 @@ final class BrowserControl implements dev.jharness.web.Control {
                 tui.screen.browserNote("/stop " + name);
                 yield "Stopped " + name + ".";
             }
+            case "agent.close" -> {
+                // Spec 148: the card's Close, the same as /close NAME.
+                String name = field(args, "name");
+                if (browserTalks.contains(name)) {
+                    throw new IllegalStateException(name + " is answering the browser; close it once its turn ends.");
+                }
+                String closed;
+                try {
+                    closed = session.closeSubagent(name, "browser");
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalStateException(e.getMessage() + ".");
+                }
+                tui.screen.browserNote("/close " + name);
+                yield closed;
+            }
             case "todo" -> {
                 String agent = field(args, "agent");
                 String what = field(args, "change");

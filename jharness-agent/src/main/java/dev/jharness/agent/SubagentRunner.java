@@ -136,6 +136,8 @@ final class SubagentRunner implements Subagents {
         /** Kept after the task so the user can talk to the subagent (spec 032); closed with the session or when too many are open. */
         volatile AgentIsolate isolate;
         volatile boolean open = true;
+        /** Spec 148: when its last turn ended (System.nanoTime), for api.agents' idleMs; -1 while it hasn't ended. */
+        volatile long endedAt = -1;
         /** The question it is waiting on for the user (spec 033), or null. */
         volatile String waiting;
         /** Spec 099: that question in full, for the browser. */
@@ -191,7 +193,7 @@ final class SubagentRunner implements Subagents {
 
     /** For {@code /agents} and {@code api.agents}: one row per subagent, oldest first. */
     record Info(String name, String task, String customAgent, String model, String modelId, boolean background, String status, int steps, long durationMs,
-            boolean open, String mode, boolean byUser, int contextTokens, String current, String replyLine) {}
+            boolean open, String mode, boolean byUser, int contextTokens, String current, String replyLine, long idleMs) {}
 
     /** Spec 131: how long the card's current step and reply preview may be. */
     static final int CARD_LINE = 200;
@@ -717,6 +719,7 @@ final class SubagentRunner implements Subagents {
         run.replyLine = firstLine(r.reply());
         run.current = null;
         run.reply = reply;
+        run.endedAt = System.nanoTime();
         // Spec 072: the reply and status are set before the event, so a listener (the TUI) can read them.
         run.status = stop;
         bus.publish(turns.get(), "subagent.completed", done);
@@ -775,17 +778,87 @@ final class SubagentRunner implements Subagents {
             if (idle && i.contextTokens() >= 0) {
                 row.put("contextTokens", i.contextTokens());
             }
+            // Spec 148: how long ago it went idle; the provider's prompt cache lasts about 5 minutes.
+            if (idle && i.idleMs() >= 0) {
+                row.put("idleMs", i.idleMs());
+            }
         }
         return Json.write(list);
     }
 
+    /**
+     * {@code api.stopAgent}: stops a running subagent, as before; spec 148: closes an idle one, which frees its isolate.
+     * The one the user talks to and one the user started stay; closing a closed one changes nothing.
+     */
     @Override
     public String stopAgent(String name) throws Exception {
         Run run = find(name);
         if (run.running()) {
             stop(run);
+            return Json.write(Json.object().put("agent", run.name).put("status", run.status));
         }
-        return Json.write(Json.object().put("agent", run.name).put("status", run.status));
+        if (run.byUser && run.open) {
+            throw new IllegalArgumentException(name + " was started by the user (/a-NAME); leave it to them");
+        }
+        if (name.equals(attended) && run.open) {
+            throw new IllegalArgumentException("the user is talking to " + name + " (/switch); leave it to them");
+        }
+        ObjectNode out = Json.object().put("agent", run.name).put("status", run.status).put("open", false);
+        String said = close(run, "agent", "api.stopAgent");
+        if (said != null) {
+            out.put("message", said);
+        }
+        return Json.write(out);
+    }
+
+    /**
+     * Spec 148: {@code /close NAME} and the browser's Close: closes an idle subagent the user isn't talking to.
+     *
+     * @return the line to show the user
+     */
+    String closeByUser(String name, String reason) {
+        Run run = find(name);
+        if (run.running()) {
+            throw new IllegalArgumentException(name + " is running; /stop " + name + " stops it");
+        }
+        if (name.equals(attended) && run.open) {
+            throw new IllegalArgumentException("you're talking to " + name + "; /switch main first");
+        }
+        String said = close(run, "user", reason);
+        return said != null ? said : "Closed " + name + ".";
+    }
+
+    /** Spec 148: {@code /close idle}: closes every idle subagent but the one the user talks to; returns their names. */
+    List<String> closeIdleByUser(String reason) {
+        List<String> out = new ArrayList<>();
+        for (Run r : List.copyOf(runs)) {
+            try {
+                if (r.open && !r.running() && !r.name.equals(attended) && close(r, "user", reason) == null) {
+                    out.add(r.name);
+                }
+            } catch (IllegalArgumentException e) {
+                // It started a follow-up meanwhile; it stays.
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Closes an idle subagent: its isolate is freed, it stays listed with its status, and messageAgent refuses it.
+     *
+     * @return null once closed, or why nothing changed
+     */
+    private synchronized String close(Run run, String by, String reason) {
+        if (run.running()) {
+            throw new IllegalArgumentException(run.name + " is running");
+        }
+        if (!run.open) {
+            return run.name + " was already closed";
+        }
+        close(run);
+        TurnCounter t = run.turns;
+        bus.publish(t != null ? t.get() : parentTurns.get(), "subagent.closed", Json.object().put("by", by).put("reason", reason));
+        return null;
     }
 
     /** The session's subagents, oldest first. */
@@ -801,9 +874,11 @@ final class SubagentRunner implements Subagents {
                     // Unknown.
                 }
             }
+            long ended = r.endedAt;
             out.add(new Info(r.name, r.task, r.customAgent, r.model, r.modelId, r.background, r.waiting != null && r.running() ? "waiting" : r.status,
                     r.stepsSoFar(), r.elapsedMs(), r.open, modeOf(r), r.byUser, tokens,
-                    r.running() ? cardLine(r.waiting != null ? r.waiting : r.current, CARD_LINE) : "", r.replyLine));
+                    r.running() ? cardLine(r.waiting != null ? r.waiting : r.current, CARD_LINE) : "", r.replyLine,
+                    !r.running() && ended >= 0 ? (System.nanoTime() - ended) / 1_000_000 : -1));
         }
         return out;
     }
@@ -849,7 +924,7 @@ final class SubagentRunner implements Subagents {
         AgentLoop parent = parentLoop;
         synchronized (this) {
             if (!run.open || run.loop == null) {
-                throw new IllegalArgumentException(name + " is closed (at most " + MAX_OPEN + " finished subagents stay open); spawn a new one");
+                throw new IllegalArgumentException(name + " is closed (by stopAgent, the user, or when more than " + MAX_OPEN + " finished subagents were open); spawn a new one");
             }
             if (run.running()) {
                 throw new IllegalArgumentException(name + " is still running" + (run.background
@@ -925,13 +1000,15 @@ final class SubagentRunner implements Subagents {
      */
     TurnResult talk(String name, String message, java.util.function.Consumer<String> onDelta) {
         Run run = find(name);
-        if (!run.open || run.loop == null) {
-            throw new IllegalArgumentException(name + " is closed; you can't talk to it any more");
+        synchronized (this) {
+            if (!run.open || run.loop == null) {
+                throw new IllegalArgumentException(name + " is closed; you can't talk to it any more");
+            }
+            if (run.running()) {
+                throw new IllegalArgumentException(name + " is still running its turn");
+            }
+            run.status = "running";
         }
-        if (run.running()) {
-            throw new IllegalArgumentException(name + " is still running its turn");
-        }
-        run.status = "running";
         run.stopped = false;
         run.current = null;
         // The user took the conversation over; the main agent isn't handed this reply.
@@ -944,6 +1021,7 @@ final class SubagentRunner implements Subagents {
         } finally {
             run.status = "done";
         }
+        run.endedAt = System.nanoTime();
         run.status = r.stopReason();
         run.steps.addAndGet(r.steps());
         run.reply = r.reply() == null ? "" : r.reply();
@@ -970,6 +1048,11 @@ final class SubagentRunner implements Subagents {
         }
     }
 
+    /** Tests (spec 148): whether the subagent's isolate is still kept. */
+    boolean keepsIsolate(String name) {
+        return find(name).isolate != null;
+    }
+
     boolean isOpen(String name) {
         return runs.stream().anyMatch(r -> r.name.equals(name) && r.open && r.loop != null);
     }
@@ -978,7 +1061,7 @@ final class SubagentRunner implements Subagents {
     private synchronized void closeExtra() {
         List<Run> idle = runs.stream().filter(r -> r.open && !r.running() && !r.name.equals(attended)).toList();
         for (int i = 0; i < idle.size() - MAX_OPEN; i++) {
-            close(idle.get(i));
+            close(idle.get(i), "host", "more than " + MAX_OPEN + " open");
         }
     }
 
