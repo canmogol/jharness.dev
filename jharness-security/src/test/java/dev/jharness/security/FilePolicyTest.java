@@ -79,6 +79,7 @@ class FilePolicyTest {
     void configurationWritesNameTheCall() {
         assertTrue(FilePolicy.saveHint(".jharness/agents/local-agent/agent.json").contains("api.saveAgent"));
         assertTrue(FilePolicy.saveHint(".jharness/commands/review.md").contains("api.saveCommand"));
+        assertTrue(FilePolicy.saveHint(".jharness/skills/review/SKILL.md").contains("api.saveSkill"), "spec 122");
         assertTrue(FilePolicy.saveHint(".jharness/functions/files.js").contains("api.saveFunction"));
         assertEquals("", FilePolicy.saveHint(".jharness/settings.json"));
     }
