@@ -200,7 +200,11 @@ Last updated: 2026-12-12
 | D-184 | npm, pnpm, Yarn, uv and Cargo get `add` and `remove`: a registry `package` (Cargo `crate`) and an optional `version` matched by per-ecosystem patterns (no URLs, git, `file:`/`link:`/`workspace:`, paths or tarballs), joined into one argument (`zod@^3`), a `dev` flag; no package code runs; still no `npx`, `exec`, `dlx`, `uvx` or `cargo install`. A start replaces an unedited earlier shipped tool file (known by SHA-256) and names an edited one once with `jharness tools update NAME`. Extends D-009 and D-066, amends D-093 | Accepted |
 | D-185 | A tool definition may declare a top-level `"folder": {"description"}`: every operation then takes `folder`, the workspace folder it runs in (default the root), checked like a folder field plus no `.git`/`.jharness` and the deny list; wrappers are found there or above, project files (`package.json`, requirements, `.yarnrc.yml`) read there, folder fields relative to it; the sandbox grants are unchanged. Shipped on every tool but gofmt. The question, the detail and `process.started` (`cwd` relative to the workspace) name it. Extends D-066 and D-092 | Accepted |
 | D-186 | The coding agent merges a pull request to `master` itself, with a merge commit, once every CI check passes except SonarCloud (report-only, D-139), GitHub shows it mergeable with master merged in, its tasks are ticked and the local checks the work needs have passed; the user reads the finished spec docs afterwards. Merge order between dependent PRs holds, and after each merge The coding agent merges master into the other open PRs. Still never a push or commit to `master`. Amends the "user merges" rule in CLAUDE.md | Accepted |
+| D-187 | Every draw of the status area's rows goes through `StatusArea`, which first tells JLine's `Status` display what is really on screen (in one unflushed update) when the area grows or after the screen was cleared, then draws: JLine 4.7.1 compares rows by their place in the list, so a row unchanged at the top was left blank when a row came under it, and every row after a clear. No new lock or wait | Accepted |
+| D-188 | A subagent that runs as a custom agent goes by that agent's name in the terminal, name first: the prompt `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `▸ [tester] started …` and `▸ [tester] done … (/agents sub-27 …)`; the name loses control and format characters and is cut to 20 characters with `…`; subagents without one keep `sub-N`. After `/switch` to a finished one, the dim line shows the end of its last reply, or its status as `Its last turn ended: done.` | Accepted |
+| D-189 | The local reviewer's input is sized per machine for about 3 s per review: two calibration requests after each load give a budget of request text (the user's message, a subagent's task with it) from 200 to 1,000 characters, cut to its start and end; the summary at 300. A review that times out restarts the helper, so no request waits behind an abandoned one; those restarts don't use the one restart for a stop. A stop records its exit code, signal and last stderr lines. Auto turns keep the user's request. The helper's sandbox has no project folder. `timeoutMs` stays 10,000. Extends D-108, D-178 | Accepted |
 | D-190 | No typed key is lost or reordered around a question: the Esc watcher that `/answer`, `/switch`, `/follow` and a subagent's turn start keeps every key but Esc (text, Enter, Tab, Backspace; not other control keys or the rest of an escape sequence) and hands them to the next prompt, which reads them after the restored text and before new keys. Pausing for a question first takes the keys already typed, so a question reads only keys typed after it starts asking; `/switch` starts its watcher before the held question can ask. Every wait stays bounded | Accepted |
+| D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 
 ---
 
@@ -3386,6 +3390,67 @@ After each merge the agent merges master into every other open PR and fixes the 
 
 **Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
 
+## D-187 — Every status row is drawn when the area grows or the screen was cleared
+
+**Decision.** Spec 151. Every draw of the TUI's status area (plugin rows, dictation, the waiting line, the waiting questions, the status line) goes through `StatusArea`, which keeps the rows of the last update. Before an update it first tells JLine's `Status` display what is really on screen, in one update that isn't flushed:
+
+| Before the update | First update | Why |
+| --- | --- | --- |
+| The area grows by `n` rows | The old rows under `n` blank rows | JLine makes room by scrolling the screen above the area up, so the old rows stay where they were and the new top rows are empty; this tells its display that |
+| The screen was cleared (`TuiScreen.clearScreen` calls `StatusArea.cleared()`) | As many blank rows as before | `clear_screen` erased them, but the display still held them |
+
+Then the real update compares with the screen as it is, and writes every row that differs from it. Both updates run under the line reader's lock, as every write to the terminal does (the status widget inside JLine, `whenNotReading`, `toTerminal`), so nothing comes between them. No lock, thread or wait is added; spec 147's move of `redrawRows()` onto the frames thread is untouched.
+
+**Cause.** JLine 4.7.1's `Status.update` writes a row only when its text differs from what its `Display` holds for it, and the display holds rows by their place in the list. When the area grew, JLine scrolled the screen above it up and moved the scroll region, but compared new row `i`, now drawn one row higher per added row, with old row `i`. In spec 128's check alpha's `init` sometimes ended a draw before bravo's: `[alpha, status]` then `[alpha, bravo, status]`. Alpha's row was equal at index 0, so it wasn't written, and its new place, emptied by the scroll, stayed blank until alpha's text changed. Under load the two lines fall into separate draws more often, which is why the check failed more on a busy machine. After a clear, the same rows wrote nothing at all.
+
+**Why.** A row whose text is known must be on screen; waiting longer in the check or ordering the plugins' starts would only make the timing rarer. The fix needs only JLine's public `Status` API and changes no locking, so the main prompt stays live (D-088) and spec 147's deadlock fix holds.
+
+**Rejected.** Redrawing every row in full on every frame (more output each 100 ms for a case that only arises when the area grows or after a clear). `Status.reset()` before a growing update (it resets the scroll region and scrolls the screen again). Reading or replacing JLine's private display by reflection (native image configuration, and breaks on an upgrade). Making the tmux check wait longer.
+
+**Source.** Spec 128's tmux check: a blank plugin row about 1 in 14–36 runs on Linux, more on a loaded macOS machine (notes in specs 143, 145, 146 and 147). Specifying 151-plugin-row-redraw. JLine's behaviour is pinned by `StatusAreaTest`; an upstream report is the user's to send.
+
+## D-188 — Agent names in the terminal
+
+**Decision.** Spec 152. A subagent's name is its custom agent's (`customAgent`), the same one the browser's agent card shows in its second row (spec 140). `default`, `main`, `all` and `sub-N` aren't names: such a subagent goes by `sub-N` as before.
+
+| Where | Unnamed | Named (`tester`, sub-27) |
+| --- | --- | --- |
+| Prompt after `/switch` | `sub-27> ` | `tester (sub-27)> ` |
+| `/switch` line | `Talking to sub-27 (TASK). …` | `Talking to tester (sub-27). …` |
+| Status line | `sub-27` | `tester` |
+| Start line on main | `▸ [sub-27] started: TASK (/follow sub-27 to watch)` | `▸ [tester] started in the background: TASK (/follow sub-27 to watch)` |
+| Done line of a `/a-NAME` run | `▸ [sub-27] done after N steps (/agents sub-27 shows its events)` | `▸ [tester] done after N steps (/agents sub-27 shows its events)` |
+
+The name drops control, format and space characters and is cut to 20 characters with `…`, so the prompt stays narrow at 80 columns. The commands' hints keep `sub-N`, which always finds the one subagent. After `/switch` to a finished subagent the dim line is `Its last reply ended with: LINE`, LINE being the last line of its last reply with text, on one line and cut from the left to fit the terminal; with no reply text, `Its last turn ended: STATUS.`
+
+**Why.** The user starts `/a-tester` and then sees only `sub-27`, a number they never chose. The name says who they talk to; the number stays where a command needs it.
+
+**Rejected.** `sub-27(tester)>` (the number first; the user agreed to name first). Dropping `sub-N` from the prompt (two `tester`s would look the same). Renaming the subagents themselves, which the events, the log and `api.agents()` key on. Names on every line a subagent prints (questions, `/follow` headers): those keep `sub-N` for now.
+
+**Source.** User, 2026-12-12: "Do you think it is better to see `sub-27(tester)>` instead of `sub-27`?", then agreed to the table above; the `Its last reply ended with: done` line was found in the same session.
+
+## D-189 — Local reviews sized for about 3 s, no timeout cascade, a helper sandbox without the project
+
+**Decision.** Spec 153.
+
+| Part | What |
+| --- | --- |
+| Budget | After each load, the helper answers two fixed calibration requests (30 and 400 characters of request text). Through those two times, `t(n) = a + k·n^1.5` gives the request text `n` that takes 3 s; it is kept from 200 (the floor, also before the calibration and where 3 s isn't reached) to 1,000 (the ceiling). A short one over 3 s skips the longer one. They run only while no review waits; `reviewer.helper.calibrated` records them; a restart calibrates again |
+| Cut | Main's `userRequest`, or a subagent's `userRequest` and `agentTask` together (half each, what one doesn't need goes to the other), keep their start and end around ` … (N characters left out) … `. Laya's summary is cut at 300 (was 1,000). The hosted reviewer still gets 8,000 each; the rule checks read the whole request |
+| Timeout | `timeoutMs` stays 10,000 (500–60,000), now the safety net. A timeout restarts the helper (`reviewer.helper.restarted`); the next review waits for the reload and counts it in `waitedMs`. Restarts after timeouts don't count against `MAX_RESTARTS` (1, for a helper that stops by itself) |
+| Stop | `reviewer.helper.failed` has `exitCode`, `signal` and `stderr` (last 5 lines, at most 1,000 characters); `process.completed` records the exit, once |
+| Auto turns | A `turn.started` with `auto: true` doesn't replace the request the reviewer and the rule checks read |
+| `/reviewer` | The input budget, the last stop after a restart, restarts after timeouts; timed-out reviews apart from the times; failures say what `onError` did; the hint names the 60,000 limit |
+| Sandbox | The helper's grants have no workspace: bubblewrap binds none and mounts an empty read-only folder in its place; Seatbelt allows no write and denies reading it. If the helper or its weights are inside the workspace, it stays readable, never writable |
+
+**Measured.** On the Linux VPS (x86-64, 8 vCPUs, loaded by other jobs), a review's helper time against `inputChars` (request text plus about 270 fixed): 301 → 2.7 s, 471 → 4.4 s, 671 → 6–7 s, 871 → 9–11 s, 1,271 → 16–21 s, 2,289 → 39–52 s, with the main thread's CPU-seconds growing about as n^1.5 (2.0, 3.6, 6.0, 8.5, 16, 33–40) and half the work serial. The release test's arm64 machines: 1.1–1.3 s at 270–300, 1.8 s at 500, 2.7 s at 750, 4.6 s at 1,250. So x86-64 gets the floor (even a short review is 2.5–4 s there) and arm64 about 500 characters. The cascade: before, one 1,500-character review that timed out made the next four 200-character reviews time out too, with `waitedMs` 0; after, the next one answered after the reload. Accuracy: `docs/local-reviewer.md`.
+
+**Why.** "reviewer failed on writeFile: no answer within 10000 ms" came even for a 21-byte write: the review carried the user's whole message and a subagent's whole task (up to 8,000 characters each), which take minutes, and the helper kept computing each abandoned request while the next ones timed out behind it. A fixed cap can't fit both a fast and a slow machine, so the machine is measured. Restarting is the only way to stop a request already running in the helper; a deadline the helper honours would only skip queued ones, and with one request at a time there are none. The helper reads its requests on stdin and needs no project folder; leaving it writable gave a compromised model process a way into the project.
+
+**Rejected.** About 1,000 characters each, fixed (8 s per review on x86-64, 20 s for a subagent). A larger default timeout (agents block longer, and it doesn't stop the cascade). A helper-side deadline (the running request still finishes). A helper per agent (memory per subagent). Cancelling inside the model (needs ModelJars changes).
+
+**Source.** User report, 2026-12-12 (many review timeouts with Laya, mostly a subagent's, then a helper stop with only a start-up line); the agreed fix list ("Start working on Spec 153"); "a 3-second target per local review, with per-machine calibration" and "Restrict the helper's sandbox", 2026-12-12; the release test's findings F-05 to F-07. Extends D-108, D-110, D-178.
+
 ## D-190 — No typed key lost around a question
 
 **Decision.** The Esc watcher (`EscWatcher`) that reads the terminal while the prompt doesn't (`/answer`, `/switch` while the subagent's turn runs, a turn with a switched-to subagent, `/follow`) keeps every key it reads except Esc, and hands them, in the order typed, to the TUI when it ends; the next prompt reads them right after any text it restores and before keys typed since (`LineReader.runMacro`). It keeps text, Enter, Tab and Backspace; it drops other control keys (Ctrl-D would end the prompt it is typed into) and the rest of an escape sequence after Esc (an arrow's `[A`), at most 64 KiB. A pause for a question first takes the keys already typed (bounded, 200 ms), so the question reads only keys typed after it starts asking. `/switch` to a running subagent starts its watcher before `attend()` lets a held question ask, so the watcher is paused while the question reads. Every wait stays bounded (pause 700 ms, close 500 ms); no new lock is taken.
@@ -3397,6 +3462,23 @@ After each merge the agent merges master into every other open PR and fixes the 
 **Rejected.** Removing `/answer`'s watcher: keys typed before the question showed would then become its answer (`drafty`). Draining the terminal when the prompt's read ends: keys that arrive between the drain and the question would still be lost to the watcher. Typing kept keys back into the terminal's input: JLine has no way to put them in front of what is already there.
 
 **Source.** CI failures on 2026-12-12 (a pull request's macOS JVM job and master's Linux JVM job). Specifying 154-typing-during-questions. Builds on specs 055, 067 and 084 (D-088, D-100, D-117).
+
+## D-191 — Nightly green again
+
+**Decision.** Spec 155.
+
+| Part | Choice |
+| --- | --- |
+| Host setup | The nightly `native future defaults` job uses `./.github/actions/host-setup`, as CI's native smoke job does: GraalVM, the Maven cache, ripgrep, bubblewrap, npm and the image's Maven and Gradle made owner-writable, Go. No smoke check is skipped |
+| Report | `--future-defaults=all` on the two native builds only. The builds, the smoke run and the headless session carry on past a failure; a run step runs when its build succeeded. The summary lists each outcome and the failed smoke checks, and a failed step is a warning on the run. The job stays green (spec 108, AC-02) |
+| Mutation | Thresholds stay (security 70, net 77, process 73). New code in those modules comes with tests that assert its behaviour and kill its mutants; spec 155 adds them for the permission gate's code from specs 120, 122 and 128 and for the proxy's per-caller credentials (spec 128's security review) |
+| Test order | A test that sends through `HttpClients` loads it before building its first request, as a session does (`useProxy` at its start): the JDK reads the tunnel auth setting once, and if it does so before `HttpClients` clears it, later CONNECTs in that JVM go without credentials |
+
+**Why.** The nightly had failed every night since 2026-12-09. The future-defaults job, added on 2026-12-08, had its own setup without CI's step that makes the runner's `/usr/local` npm owner-writable, so JHarness (spec 015) saw no npm. And `jharness-security` fell to 69 % as untested code reached the gate; behind it, a `jharness-net` test that built a request before loading `HttpClients` made another test fail under PIT's order. A nightly that is always red hides the night something new breaks.
+
+**Rejected.** Skipping the npm smoke check in the nightly (the check is what the report is for). Lowering the security threshold to 69. A copy of the host setup steps in `nightly.yml` (it drifted once already). Failing the run on a future-defaults finding (it's a report of a later GraalVM's defaults).
+
+**Source.** User, 2026-12-12: the nightly has failed every night since 2026-12-09; fix the setup to match CI's native smoke job, keep the threshold and test the new code; the future-defaults steps report as spec 108's AC-02 says. Specifying 155-nightly-green. Amends D-143's nightly job (spec 108).
 
 ## Questions and answers
 
@@ -3601,7 +3683,11 @@ Questions raised during design, the answers given, and why each mattered.
 | Q195 | How should the agent add or remove a package without writing the manifest by hand, and how do existing users get the new operations? | `add` and `remove` in the shipped npm, pnpm, Yarn, uv and Cargo definitions, with checked registry names and versions joined into one argument and no package code run; still no `npx`. A start replaces an unedited earlier shipped file, known by its SHA-256; an edited one is kept and named once with `jharness tools update NAME` | `install` took no package names and `npx` stays out, so subagents edited `package.json` by hand; seeded copies never got new operations | D-184 |
 | Q196 | How can the agent build an app that lives in a subfolder of the project, such as a Go module in `api/`, and several apps in one project? | A top-level `folder` in a tool definition: every operation takes `folder`, the workspace folder it runs in, checked and shown in the question; wrappers and project files are found there; shipped on every tool but gofmt | Every tool ran in the workspace root, so `go vet` and `go mod tidy` failed for a module in `api/`, and a monorepo's Python and Node.js apps had the same problem | D-185 |
 | Q197 | Can the coding agent merge pull requests itself instead of waiting for the user? | Yes, once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs | The user's merges held the queue, and each one made the next PRs conflict | D-186 |
+| Q198 | Why is a TUI plugin row sometimes blank under load, and how is it fixed for good? | JLine's `Status.update` grows the area by scrolling the screen above it up, then compares the new rows with the old ones by their place in the list: alpha's row, unchanged at the top when bravo's came under it, was taken as drawn and its new place stayed blank. A clear left the same rows undrawn. `StatusArea` first updates with what is on screen (old rows under blank ones, or blank rows after a clear), unflushed, then draws | The tmux check failed 1 in 14–36 runs on Linux and more often on a loaded macOS machine; polling and earlier timing changes only made it rarer | D-187 |
+| Q199 | Should the terminal show a named subagent's name, such as `sub-27(tester)>`, instead of only `sub-27`? | Yes, name first: `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `[tester]` in its start and done lines; unnamed ones keep `sub-N`. The line after `/switch` shows the end of its last reply, not its status | Only the number showed for an agent the user started by name | D-188 |
+| Q200 | Why do local reviews time out even for a tiny write, and how should their size and timeouts work? | The review carried the whole request and a subagent's task, and a timed-out request kept the helper busy for the next ones. Size the request text per machine for about 3 s (calibrated after each load, 200–1,000 characters, start and end kept), restart the helper on a timeout, record how it stopped, keep the user's request in auto turns, and give the helper no project folder | Every review of a subagent with a long task timed out, and each timeout made the next ones fail | D-189 |
 | Q201 | Why did `aMainQuestionShowsAtOnceAndTheTypingComesBack` lose "draft " on CI, and can typed keys be lost? | Keys still unread in the terminal when a main question took the prompt (a prompt that started reading late, or keys arriving as its read was woken) were read and dropped by the Esc watcher `/answer` starts, as were keys typed right after the answer; a product bug. The watcher now keeps them for the next prompt, and `/switch`'s watcher starts before its question asks | CI failed twice on 2026-12-12 (macOS and Linux JVM jobs); the TUI rule says nothing swallows keys | D-190 |
+| Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 
 ---
 

@@ -82,6 +82,17 @@ class SystemOneReviewerTest {
         return new SystemOneReviewer(s, key, bus, () -> Origin.main(1), "shop");
     }
 
+    /** Spec 153, AC-02: the hosted reviewer keeps the request up to 8,000 characters each; only Laya's is shortened. */
+    @Test
+    void aHostedReviewKeepsTheLongRequest() {
+        SystemOneReviewer r = reviewer("http://127.0.0.1:1/v1/systemone", null, "ask", 3000);
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "a".repeat(9_000)));
+        bus.publish(new Origin("sub-1", 1), "turn.started", Json.object().put("prompt", "b".repeat(3_000)));
+        JsonNode state = r.request(PUSH, "sub-1").get("state");
+        assertTrue(state.get("userRequest").asText().startsWith("a".repeat(8_000) + "\n…(cut, 1000 more characters)"), "cut at 8,000 as before");
+        assertEquals("b".repeat(3_000), state.get("agentTask").asText());
+    }
+
     static final Operation PUSH = new Operation("git", Operation.Kind.GIT_WRITE, "git push origin main",
             Json.object().put("op", "push").put("diff", "x".repeat(10_000)));
 

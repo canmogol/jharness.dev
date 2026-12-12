@@ -172,7 +172,8 @@ jobs:
 
   # Spec 108, D-143: the native images built with the defaults a later GraalVM will switch on (--future-defaults=all),
   # then the smoke binary and a headless session. A report: it shows early what the next GraalVM would break, and never
-  # fails the run.
+  # fails the run. Spec 155, D-191: the native steps carry on past a failure, so each outcome lands in the summary (and as
+  # a warning) and the job stays green; the host setup is CI's native smoke job's own (build.yml), Node.js included.
   future-defaults:
     name: native future defaults
     runs-on: ubuntu-24.04
@@ -181,52 +182,39 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      NATIVE_IMAGE_OPTIONS: --future-defaults=all
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.11
-        with:
-          java-version: "25"
-          distribution: graalvm
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Maven cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Read the build
-        run: scripts/maven-resolve.sh
-
-      - name: Install ripgrep and bubblewrap
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q ripgrep bubblewrap
-          if ! /usr/bin/bwrap --die-with-parent --unshare-all --ro-bind / / --dev /dev --proc /proc /usr/bin/true; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
+      # GraalVM, the Maven cache, rg, bubblewrap, npm made owner-writable and go: what the smoke binary's checks run.
+      - uses: ./.github/actions/host-setup
 
       - name: Build
         run: mvn -B -ntp install -DskipTests
 
       - name: Native smoke binary
         id: smoke-build
+        continue-on-error: true
+        env:
+          NATIVE_IMAGE_OPTIONS: --future-defaults=all
         run: mvn -B -ntp -Pnative -pl jharness-testkit package -DskipTests
 
       - name: Run native smoke
         id: smoke-run
+        if: steps.smoke-build.outcome == 'success'
+        continue-on-error: true
         run: ./jharness-testkit/target/jharness-smoke | tee smoke-future.jsonl
 
       - name: Native jharness binary
         id: cli-build
-        if: always()
+        continue-on-error: true
+        env:
+          NATIVE_IMAGE_OPTIONS: --future-defaults=all
         run: mvn -B -ntp -Pnative -pl jharness-cli package -DskipTests
 
       - name: Run native jharness
         id: cli-run
+        if: steps.cli-build.outcome == 'success'
+        continue-on-error: true
         run: |
           bin=jharness-cli/target/jharness
           "$bin" --version
@@ -255,4 +243,13 @@ jobs:
             echo "| smoke binary run | $SMOKE_RUN |"
             echo "| jharness build | $CLI_BUILD |"
             echo "| headless session | $CLI_RUN |"
+            if [ -f smoke-future.jsonl ] && grep -q '"status":"fail"' smoke-future.jsonl; then
+              echo
+              echo "Failed smoke checks:"
+              echo
+              grep '"status":"fail"' smoke-future.jsonl | sed 's/^/    /'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+          for o in "smoke binary build=$SMOKE_BUILD" "smoke binary run=$SMOKE_RUN" "jharness build=$CLI_BUILD" "headless session=$CLI_RUN"; do
+            case "$o" in *=failure) echo "::warning title=future defaults::${o%=*} failed with --future-defaults=all" ;; esac
+          done

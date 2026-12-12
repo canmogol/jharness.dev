@@ -2,7 +2,7 @@
 """Manual check of the jharness TUI at several terminal sizes, through tmux (spec 053, D-083).
 
 Usage:
-  scripts/tui-tmux-check.py path/to/jharness [--out DIR] [--sizes 80x24,120x40,50x16]
+  scripts/tui-tmux-check.py path/to/jharness [--out DIR] [--sizes 80x24,120x40,50x16] [--only plugins] [--repeat N]
 
 Not run in CI: it complements scripts/tui-pty-check.py (which CI runs) with real terminal sizes, a resize, and the
 screen as tmux draws it. Run it after any change to the terminal UI and before each release; docs/manual-checks.md
@@ -31,10 +31,17 @@ the status line ends with the workspace and its branch, `ws-branch (master)`, an
 one made outside JHarness (spec 137). Against a fake System One server, one write's review answers and one times out;
 `/reviewer` then shows the server, `timeoutMs`, the counts, the times, the last failure and the timeout hint (spec 143).
 In a workspace with AGENTS.md and JHARNESS.md, `/context` names both, in that order (spec 144).
+A subagent started with `/a-tester Hi` goes by its name: `[tester] started …` and `[tester] done …` on the main view; after
+`/switch tester` the line `Talking to tester (sub-1).`, the end of its last reply, a `tester (sub-1)> ` prompt and `tester` in
+the status line (spec 152).
 
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two plugins' rows sit between the prompt and
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
 redraw, and `/plugins alpha ask` puts the action's text in the input without sending it.
+
+`--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
+branch, reviewer, instructions), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
+151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
 Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
@@ -702,7 +709,8 @@ def check_plugins(args, w, h, tmp):
             if got != want:
                 fails.append("the plugin rows aren't right above the status line: %r" % plain[h - 5:])
             if plain[h - 2 - len(want)] != ">":
-                fails.append("the prompt isn't right above the plugin rows: %r" % plain[h - 5:])
+                at = [i for i, r in enumerate(plain) if r == ">"]
+                fails.append("the prompt isn't right above the plugin rows (it is on row %s of %d): %r" % (at or "none", h, plain[h - 5:]))
         tmux("send-keys", "-t", target, "Say something.", "Enter")
         if not wait("Noted."):
             return fails + ["no reply"]
@@ -916,12 +924,164 @@ def check_instructions(args, w, h, tmp):
     return []
 
 
+def check_named_agent(args, w, h, tmp):
+    """Spec 152: a subagent started with /a-tester goes by its name: its lines, the /switch line, the prompt, the status line."""
+    fails = []
+    home = os.path.join(tmp, "home-named")
+    ws = os.path.join(tmp, "ws-named")
+    os.makedirs(os.path.join(home, ".jharness", "agents", "tester"))
+    os.makedirs(ws)
+    with open(os.path.join(home, ".jharness", "agents", "tester", "agent.json"), "w", encoding="utf-8") as f:
+        f.write('{"description": "tests things"}\n')
+    replay = os.path.join(tmp, "named.jsonl")
+    with open(replay, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": "Both parts build.\n\nTell me what to run: both parts, or only the backend."}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "=t:", "/a-tester Hi", "Enter")
+        if not wait_for("[tester] done after 0 steps (/agents sub-1 shows its events)", 20):
+            save(args.out, "named-nodone", w, h)
+            return ["no done line naming tester"]
+        if "[tester] started in the background: Hi (/follow sub-1 to watch)" not in "\n".join(conversation()):
+            fails.append("no start line naming tester")
+        tmux("send-keys", "-t", "=t:", "/switch tester", "Enter")
+        if not wait_for("Talking to tester (sub-1). Your messages go to it"):
+            save(args.out, "named-noswitch", w, h)
+            return fails + ["no /switch line naming tester"]
+        time.sleep(0.5)
+        save(args.out, "named", w, h)
+        text = "\n".join(conversation())
+        # At 80 columns the line is cut from the left to fit: "Its last reply ended with: …ll me what to run: …".
+        if not re.search(r"Its last reply ended with: …?[a-zA-Z ]*me what to run: both parts, or only the backend\.", text):
+            fails.append("the /switch line doesn't show the end of its last reply")
+        plain = rows(SGR.sub("", capture(True)), h)
+        if not any(r.startswith("tester (sub-1)>") for r in plain):
+            fails.append("no tester (sub-1)> prompt")
+        if not re.match(r"^replay · .*tester · ask", plain[h - 1]):
+            fails.append("the status line doesn't name tester: " + repr(plain[h - 1]))
+        tmux("send-keys", "-t", "=t:", "/switch main", "Enter")
+        if not wait_for("Back to the main agent"):
+            fails.append("/switch main didn't go back")
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
+CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "branch", "reviewer", "instructions", "named-agent"]
+
+
+def run_checks(args, sizes, only, tmp, run):
+    """One run of the checks named in only; true when all pass. A repeated run's checks get their own folders."""
+    tmp = os.path.join(tmp, "run-%d" % run)
+    os.makedirs(tmp)
+    failed = False
+    with open(os.path.join(tmp, "replay.jsonl"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": REPLY}) + "\n")
+    if "tui" in only:
+        for w, h in sizes:
+            try:
+                fails = check_size(args, w, h, tmp)
+            except RuntimeError as e:
+                fails = [str(e)]
+            failed = failed or bool(fails)
+            print("tui %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    w, h = sizes[0]
+    if "waiting" in only:
+        try:
+            fails = check_waiting(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("waiting row %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "subagent" in only:
+        try:
+            fails = check_subagent_main(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("subagent on main %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "waiting-line" in only:
+        try:
+            fails = check_waiting_line(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("waiting line %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "dictation" in only:
+        try:
+            fails = check_dictation(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("dictation %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "dictation-key" in only:
+        try:
+            fails = check_dictation_key(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("dictation key %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "plugins" in only:
+        for pw, ph in ((80, 24), (120, 40), (50, 16), (50, 9)):
+            try:
+                fails = check_plugins(args, pw, ph, tmp)
+            except RuntimeError as e:
+                fails = [str(e)]
+            failed = failed or bool(fails)
+            print("plugins %dx%d %s%s" % (pw, ph, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "branch" in only:
+        try:
+            fails = check_branch(args, w, h, tmp)
+        except (RuntimeError, subprocess.CalledProcessError) as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("branch %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "reviewer" in only:
+        try:
+            fails = check_reviewer(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("reviewer %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "instructions" in only:
+        try:
+            fails = check_instructions(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("instructions %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "named-agent" in only:
+        try:
+            fails = check_named_agent(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("named agent %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    return not failed
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the jharness TUI at several sizes through tmux.")
     ap.add_argument("bin", help="the jharness binary")
     ap.add_argument("--out", default=os.path.join(ROOT, "target", "tui-check"), help="where captures go (default: target/tui-check)")
     ap.add_argument("--sizes", default="80x24,120x40,50x16", help="WIDTHxHEIGHT list (default: 80x24,120x40,50x16)")
+    ap.add_argument("--only", default=",".join(CHECKS), help="checks to run, comma-separated (default: all): " + ", ".join(CHECKS))
+    ap.add_argument("--repeat", type=int, default=1, help="run the checks this many times (default: 1)")
     args = ap.parse_args()
+    only = [c.strip() for c in args.only.split(",") if c.strip()]
+    unknown = [c for c in only if c not in CHECKS]
+    if unknown or not only:
+        ap.error("--only takes names from: " + ", ".join(CHECKS))
+    if args.repeat < 1:
+        ap.error("--repeat must be at least 1")
     if not shutil.which("tmux"):
         print("tui-tmux-check: tmux isn't installed (apt install tmux, brew install tmux)", file=sys.stderr)
         return 2
@@ -936,73 +1096,16 @@ def main():
         ap.error(args.bin + " doesn't exist")
     os.makedirs(args.out, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="jharness-tui-check-")
-    failed = False
+    failed_runs = 0
     try:
-        with open(os.path.join(tmp, "replay.jsonl"), "w", encoding="utf-8") as f:
-            f.write(json.dumps({"reply": REPLY}) + "\n")
-        for w, h in sizes:
-            try:
-                fails = check_size(args, w, h, tmp)
-            except RuntimeError as e:
-                fails = [str(e)]
-            failed = failed or bool(fails)
-            print("tui %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        w, h = sizes[0]
-        try:
-            fails = check_waiting(args, w, h, tmp)
-        except RuntimeError as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("waiting row %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        try:
-            fails = check_subagent_main(args, w, h, tmp)
-        except RuntimeError as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("subagent on main %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        try:
-            fails = check_waiting_line(args, w, h, tmp)
-        except RuntimeError as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("waiting line %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        try:
-            fails = check_dictation(args, w, h, tmp)
-        except RuntimeError as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("dictation %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        try:
-            fails = check_dictation_key(args, w, h, tmp)
-        except RuntimeError as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("dictation key %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        for pw, ph in ((80, 24), (120, 40), (50, 16), (50, 9)):
-            try:
-                fails = check_plugins(args, pw, ph, tmp)
-            except RuntimeError as e:
-                fails = [str(e)]
-            failed = failed or bool(fails)
-            print("plugins %dx%d %s%s" % (pw, ph, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        try:
-            fails = check_branch(args, w, h, tmp)
-        except (RuntimeError, subprocess.CalledProcessError) as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("branch %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        try:
-            fails = check_reviewer(args, w, h, tmp)
-        except RuntimeError as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("reviewer %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
-        try:
-            fails = check_instructions(args, w, h, tmp)
-        except RuntimeError as e:
-            fails = [str(e)]
-        failed = failed or bool(fails)
-        print("instructions %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+        for run in range(1, args.repeat + 1):
+            if args.repeat > 1:
+                print("run %d of %d" % (run, args.repeat), flush=True)
+            if not run_checks(args, sizes, only, tmp, run):
+                failed_runs += 1
+        failed = failed_runs > 0
+        if args.repeat > 1:
+            print("%d of %d runs failed" % (failed_runs, args.repeat), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("captures in " + args.out + " (cat a .ansi file to see it with colours)")

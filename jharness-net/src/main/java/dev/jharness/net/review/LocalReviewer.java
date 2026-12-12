@@ -22,6 +22,11 @@ import dev.jharness.security.Operation;
  * <p>The state carries the action's api, kind and summary, not its {@code detail}. Laya was measured that way (spike
  * 074), and the detail misleads it: deleting a README while asked to write another file scored 0.21 without it and 0.93
  * with it ({@code docs/local-reviewer.md}). Some summaries say more instead, from the detail ({@link ReviewSummary}, spec 119).
+ *
+ * <p>Spec 153: Laya's time grows faster than its input, and much of it runs on one thread, so it gets only as much
+ * request text (the user's message, or for a subagent that message and its task together) as fits about 3 s on this
+ * machine: {@link Link#requestChars()}, which the helper's calibration sets, from {@link #FLOOR_CHARS} to
+ * {@link #CEILING_CHARS}. A longer text keeps its start and its end with a mark between them ({@link #shorten}).
  */
 public final class LocalReviewer extends DecisionReviewer {
 
@@ -40,7 +45,20 @@ public final class LocalReviewer extends DecisionReviewer {
         default String ask(String line, Duration timeout, LongConsumer waitedMs) throws IOException {
             return ask(line, timeout);
         }
+
+        /** Spec 153: the request text that fits about 3 s on this machine, or -1 before the helper is calibrated. */
+        default int requestChars() {
+            return -1;
+        }
     }
+
+    /**
+     * The least request text Laya gets, also before the calibration and on a machine where 3 s isn't reachable: enough
+     * of a request's start and end to judge by. The same as the helper's {@code ReviewBudget.FLOOR}.
+     */
+    public static final int FLOOR_CHARS = 200;
+    /** The most, however fast the machine. The same as the helper's {@code ReviewBudget.CEILING}. */
+    public static final int CEILING_CHARS = 1_000;
 
     private final Link link;
 
@@ -57,6 +75,55 @@ public final class LocalReviewer extends DecisionReviewer {
     @Override
     String summary(Operation op) {
         return ReviewSummary.of(op);
+    }
+
+    /**
+     * Main's request gets the whole budget. A subagent's request and task share it: half each, and what one doesn't
+     * need goes to the other.
+     */
+    @Override
+    String[] requestTexts(String main, String task) {
+        int n = requestChars();
+        if (task == null) {
+            return new String[] {shorten(main, n), null};
+        }
+        int half = n / 2;
+        int forMain = main.length() <= half ? main.length() : Math.max(half, n - task.length());
+        return new String[] {shorten(main, forMain), shorten(task, n - Math.min(forMain, main.length()))};
+    }
+
+    /** The budget now: the link's, kept from the floor to the ceiling; the floor before the calibration. */
+    int requestChars() {
+        int n = link.requestChars();
+        return n < 0 ? FLOOR_CHARS : Math.clamp(n, FLOOR_CHARS, CEILING_CHARS);
+    }
+
+    /**
+     * {@code s} in at most {@code max} characters: whole if it fits, else its start and its end around
+     * {@code " … (N characters left out) … "}. A surrogate pair is never split.
+     */
+    static String shorten(String s, int max) {
+        if (s.length() <= max) {
+            return s;
+        }
+        // The mark for all of s is at least as long as the real one, so the result fits.
+        int keep = max - mark(s.length()).length();
+        if (keep < 2) {
+            return s.substring(0, Character.isHighSurrogate(s.charAt(max - 1)) ? max - 1 : max);
+        }
+        int head = keep - keep / 2;
+        if (Character.isHighSurrogate(s.charAt(head - 1))) {
+            head--;
+        }
+        int tail = s.length() - keep / 2;
+        if (Character.isLowSurrogate(s.charAt(tail))) {
+            tail++;
+        }
+        return s.substring(0, head) + mark(tail - head) + s.substring(tail);
+    }
+
+    private static String mark(int left) {
+        return String.format(java.util.Locale.ROOT, " … (%,d characters left out) … ", left);
     }
 
     @Override

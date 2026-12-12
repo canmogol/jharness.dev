@@ -80,6 +80,8 @@ public final class EventTypes {
         HOST.put("reviewer.ready", List.of("url", "model"));
         HOST.put("reviewer.helper.started", List.of("model", "kernel", "loadMs", "rssMb"));
         HOST.put("reviewer.helper.failed", List.of("error"));
+        HOST.put("reviewer.helper.restarted", List.of("reason"));
+        HOST.put("reviewer.helper.calibrated", List.of("inputBudgetChars", "reached", "targetMs"));
         HOST.put("reviewer.helper.stopped", List.of("reason"));
         HOST.put("model.download.started", List.of("model", "url", "bytes"));
         HOST.put("model.download.completed", List.of("model", "path", "bytes", "sha256", "durationMs"));
