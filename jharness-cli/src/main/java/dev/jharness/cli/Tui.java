@@ -395,18 +395,19 @@ final class Tui {
         session.bus().subscribe(this::onEvent);
         Completion.current = session;
         logPath = session.logPath();
+        String keyWarning = null;
+        if (live) {
+            // Spec 147: the key from ui.dictationKey, checked against the key map; a bad one leaves Ctrl+G, with a warning.
+            // Before the status area starts: between its start and the screen's clearing, plugin rows may already draw.
+            DictationKey.Choice key = keys.useDictationKey(session.settings().ui().dictationKey());
+            dictationKeyName = key.name();
+            keyWarning = key.warning();
+        }
         // Spec 078: the status line starts before the screen is cleared, so its first draw reserves the last row on an
         // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line away.
         screen.startStatus(session);
         // Spec 137: a git switch run outside JHarness shows within BRANCH_CHECK; the agent's own git calls at once.
         session.watchBranch(BRANCH_CHECK);
-        String keyWarning = null;
-        if (live) {
-            // Spec 147: the key from ui.dictationKey, checked against the key map; a bad one leaves Ctrl+G, with a warning.
-            DictationKey.Choice key = keys.useDictationKey(session.settings().ui().dictationKey());
-            dictationKeyName = key.name();
-            keyWarning = key.warning();
-        }
         if (live && screen.status != null) {
             // Spec 111: Ctrl+G dictates; it shows in the status area, so it needs one.
             Dictation d = newDictation.apply(Dictation.forTui(this, session));
