@@ -1054,6 +1054,24 @@ final class Tui {
     /** Text the user was typing when a question took the prompt (spec 067); the next prompt starts with it. */
     private volatile String restoreBuffer;
 
+    /** Spec 154: keys an Esc watcher read and kept, oldest first; the next prompt reads them before any new key. */
+    private final StringBuilder typedAhead = new StringBuilder();
+
+    /** Spec 154 (D-190): keys typed while an Esc watcher read the terminal; they go to the next prompt, as typed. */
+    void typedAhead(String keys) {
+        synchronized (typedAhead) {
+            typedAhead.append(keys);
+        }
+    }
+
+    private String takeTypedAhead() {
+        synchronized (typedAhead) {
+            String k = typedAhead.toString();
+            typedAhead.setLength(0);
+            return k;
+        }
+    }
+
     /** Spec 128: a plugin's "send" action puts its text in the next prompt, which the user edits and sends, or not. */
     void fillInput(String text) {
         restoreBuffer = text;
@@ -1120,6 +1138,12 @@ final class Tui {
             }
             String typed = restoreBuffer;
             restoreBuffer = null;
+            // Spec 154: keys typed while a watcher read the terminal (a question taking the prompt, a watched subagent's
+            // turn) come after the restored text and before anything typed since, as JLine reads pushed-back keys first.
+            String ahead = takeTypedAhead();
+            if (!ahead.isEmpty()) {
+                reader.runMacro(ahead);
+            }
             return reader.readLine(promptText(), null, typed);
         } finally {
             if (tr != null) {
