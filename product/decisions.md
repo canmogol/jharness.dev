@@ -193,6 +193,7 @@ Last updated: 2026-12-12
 | D-180 | Dictation in the browser view: the control link records in the page (an AudioWorklet from its own origin, 16 kHz mono 16-bit) and posts a chunk a second to its own JHarness, which transcribes with the local whisper.cpp; `LiveTranscriber` gives live text (final at pauses, a dimmed draft tail) from passes about every 2 s, one at a time; stop inserts at the cursor, never sent; a microphone button and a per-browser key (default Ctrl+Shift+Space, Alt+Space on Linux); no Web Speech API or cloud service | Accepted |
 | D-181 | The browser view's menu keeps what's used while working (filters, session controls, panels); Theme, Font, Size and Line spacing move to a Settings panel, a modal dialog from a gear in the header, with "Reset to defaults" (those four keys only) and "Reset widths" (the menu's and plugins pane's). The panel is a list of sections where later settings go; behaviour, keys and defaults are unchanged | Accepted |
 | D-182 | The terminal's dictation key is `ui.dictationKey` (default Ctrl+G): Ctrl+letter keys only, minus the terminal's (A, B, C, D, H, I, J, M, Q, S, Z), prefixes of longer keys and other JHarness keys, read from the live key map; a bad value warns at the start and keeps Ctrl+G; no function keys. While recording, the recorder streams into `LiveTranscriber` and rows under dictation's line show the final text and the dimmed draft; stop inserts the whole text at the cursor, unsent; Esc clears | Accepted |
+| D-183 | Closing idle subagents: `api.stopAgent(name)` stops a running subagent as before and closes an idle one (its isolate freed; still listed, `open: false`; `messageAgent` refuses it; `subagent.closed {by, reason}`), never the one the user talks to nor one the user started; closing a closed one is a no-op. `api.agents()` gives idle ones `idleMs`; the prompt says reuse an idle one for related work within about 5 minutes (warm cache), else spawn fresh, and close ones not needed. The user closes with `/close sub-N`, `/close idle` and a Close button on finished browser cards; a closed agent stays in `/agents` (OPEN `closed`) and on its card (marked closed). Closes are quiet on main. Plugins still can't call `stopAgent` (D-167) | Accepted |
 | D-186 | The coding agent merges a pull request to `master` itself, with a merge commit, once every CI check passes except SonarCloud (report-only, D-139), GitHub shows it mergeable with master merged in, its tasks are ticked and the local checks the work needs have passed; the user reads the finished spec docs afterwards. Merge order between dependent PRs holds, and after each merge The coding agent merges master into the other open PRs. Still never a push or commit to `master`. Amends the "user merges" rule in CLAUDE.md | Accepted |
 
 ---
@@ -3313,6 +3314,28 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "I agree with 'The terminal's key could be made configurable too'; we need to implement it. Also, I think the terminal should get the same live text." Specifying 147-terminal-dictation. Extends D-145 (spec 111) and D-180 (spec 145).
 
+## D-183 — Closing idle subagents
+
+**Decision.** Spec 148.
+
+| Who | How | Running | Idle | Talked to / started by the user | Closed |
+| --- | --- | --- | --- | --- | --- |
+| Agent | `api.stopAgent(name)` | Stopped (background), as before | Closed | Refused with a plain error | No-op, `message: "sub-N was already closed"` |
+| User | `/close sub-N`, the card's **Close** | Refused: `/stop sub-N` stops it | Closed | The one they talk to: refused (`/switch main` first) | No-op |
+| User | `/close idle` | Skipped | Closed | The one they talk to stays | Skipped |
+
+- **Closing** frees the subagent's isolate and sets `open: false`; its status stays. `messageAgent` and `/switch` refuse it with the existing "is closed" errors. It stays in `api.agents()`, `/agents` (a new OPEN column: `idle`, `closed`, empty while running) and the browser's cards (meta `closed`, no Close).
+- **Event.** `subagent.closed {by: agent | user | host, reason}` under the subagent's name; `host` is the 16-open limit. The main view prints nothing for it (D-176); the user's own close prints its feedback line; `/agents sub-N`, the log and the watch link show it.
+- **`idleMs`.** `api.agents()` gives each idle subagent the time since its last turn ended, next to `contextTokens`.
+- **Prompt.** Reuse an idle subagent with `messageAgent` when its work is related and `idleMs` is under about 5 minutes (it keeps what it read and the cache is warm); else spawn a fresh one; close ones not needed with `stopAgent`.
+- **Unchanged.** A foreground subagent can't be reached by `stopAgent` while it runs (the main agent waits for it). Plugins can't call `stopAgent` (D-167).
+
+**Why.** "Is there a way for the model, an api method to close idle agents? … The model I'm working now always starts new agents, doesn't use the existing idle ones. Do the idle agents cost anything?" (user, 2026-12-11). Idle subagents cost no model money and no CPU, about 12–25 MB each. A follow-up resends the whole conversation, so after the provider's prompt cache expires (about 5 minutes) reuse can cost more than a fresh agent; `idleMs` lets the model judge.
+
+**Rejected.** A new `api.closeAgent` (one more method; `stopAgent` already means "end this agent"). Removing closed agents from the lists (their status and reply stay useful; the TUI and the browser list them the same way). Letting the agent close the user's subagents (their replies are the user's, as for `messageAgent`).
+
+**Source.** User, 2026-12-11 ("Do the spec 148"). Specifying 148-close-idle-agents. Extends D-065 and D-087 (spec 080's follow-ups).
+
 ## D-186 — The coding agent merges green pull requests
 
 **Decision.** The coding agent that writes the specs merges a pull request to `master` itself (`gh pr merge --merge`, a merge commit as before) when all of these hold:
@@ -3529,6 +3552,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q191 | How should dictation work in the browser view, and can it show the text while the user speaks? | The browser records and streams chunks to its own JHarness, which transcribes with the local whisper.cpp: passes about every 2 s over the not-yet-final tail, final at pauses, a cut near 25 s, one pass at a time; a strip shows final text and a dimmed draft; stop inserts at the cursor, unsent; a button and a per-browser key | The voice must stay with the user; seeing the words while speaking catches mistakes early; a few seconds' delay is fine | D-180 |
 | Q192 | Do we need a settings section in the browser view, instead of adding everything to the left menu pane? | Yes: a Settings panel from a gear in the header holds what's set once (theme, font, size, line spacing, their reset, the pane widths' reset, later the dictation key); the menu keeps what's used while working | Each new preference made the menu longer and pushed the working controls down | D-181 |
 | Q193 | Can the terminal's dictation key be changed, and can the terminal show the text while the user speaks? | Yes: `ui.dictationKey`, a Ctrl+letter that neither the terminal nor JHarness uses (checked against the live key map; a bad value warns and keeps Ctrl+G; no function keys); the recorder streams into `LiveTranscriber`, and rows under dictation's line show final text and a dimmed draft; stop inserts the whole text, unsent | The browser view had both after spec 145; the terminal had a fixed key and text only at the end | D-182 |
+| Q194 | Can the model close idle subagents, and do they cost anything? | Yes: `api.stopAgent` closes an idle one (and stops a running one); `/close` and a Close button for the user. Idle ones cost no money or CPU, some memory; `idleMs` and the prompt steer reuse within about 5 minutes, else a fresh agent | The model kept starting new agents beside idle ones, and nothing could close them before 16 were open | D-183 |
 | Q197 | Can the coding agent merge pull requests itself instead of waiting for the user? | Yes, once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs | The user's merges held the queue, and each one made the next PRs conflict | D-186 |
 
 ---

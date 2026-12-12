@@ -271,8 +271,13 @@ class TuiBrowserControlTest {
                     got.add(act("{\"action\":\"compact\"}"));
                     Await.until("the session to be idle", () -> !stateNow().path("busy").asBoolean());
                     got.add(state());
+                    // Spec 148: the card's Close.
+                    got.add(act("{\"action\":\"agent.close\",\"name\":\"sub-1\"}"));
+                    got.add(act("{\"action\":\"agent.close\",\"name\":\"sub-1\"}"));
+                    got.add(act("{\"action\":\"agent.close\",\"name\":\"sub-9\"}"));
+                    got.add(state().path("agents").get(0));
                 }),
-                (BooleanSupplier) () -> got.size() >= 20, "/exit\r");
+                (BooleanSupplier) () -> got.size() >= 24, "/exit\r");
         Path log;
         try (Session s = open("panels", "Checked everything.")) {
             log = s.logPath();
@@ -306,13 +311,20 @@ class TuiBrowserControlTest {
         assertTrue(got.get(17).path("ok").asBoolean(), got.get(17).toString());
         assertTrue(got.get(18).path("ok").asBoolean(), got.get(18).toString());
         assertFalse(got.get(19).path("busy").asBoolean(), "the compact ended: " + got.get(19));
-        assertEquals(20, got.size());
+        assertEquals("{\"ok\":true,\"message\":\"Closed sub-1.\"}", got.get(20).toString());
+        assertEquals("{\"ok\":true,\"message\":\"sub-1 was already closed\"}", got.get(21).toString());
+        assertFalse(got.get(22).path("ok").asBoolean(), got.get(22).toString());
+        assertFalse(got.get(23).path("open").asBoolean(), "closed, still listed: " + got.get(23));
+        assertEquals("done", got.get(23).path("status").asText());
+        assertEquals(24, got.size());
         String sc = screen();
+        assertTrue(sc.contains("▸ from the browser: /close sub-1"), sc);
         assertTrue(sc.contains("▸ from the browser: /a-jack check the build (sub-1)"), sc);
         assertTrue(sc.contains("▸ from the browser: /todos main add first item"), sc);
         assertTrue(sc.contains("▸ from the browser: /compact") && sc.contains("Compacting…"), sc);
         var acts = SessionLog.read(log).stream().filter(e -> e.get("type").asText().equals("web.control")).map(e -> e.get("action").asText()).toList();
-        assertEquals(List.of("agent.start", "todo", "todo", "todo", "todo", "diff", "undo", "clear", "compact"), acts, "only what was done is logged");
+        assertEquals(List.of("agent.start", "todo", "todo", "todo", "todo", "diff", "undo", "clear", "compact", "agent.close", "agent.close"), acts,
+                "only what was done is logged");
     }
 
     /** Spec 128 AC-08, AC-13: the browser picks a plugin's actions and turns it off; a send action only returns its text. */

@@ -582,14 +582,15 @@ final class TuiCommands {
                 tui.out.println("No subagents in this session.");
                 return;
             }
-            String fmt = "%-8s  %-11s  %5s  %-12s  %-12s  %-12s  %6s  %s%n";
-            tui.out.printf(fmt, "NAME", "STATUS", "STEPS", "MODE", "AGENT", "MODEL", "TIME", "TASK");
+            String fmt = "%-8s  %-11s  %-6s  %5s  %-12s  %-12s  %-12s  %6s  %s%n";
+            tui.out.printf(fmt, "NAME", "STATUS", "OPEN", "STEPS", "MODE", "AGENT", "MODEL", "TIME", "TASK");
             for (Session.Subagent a : all) {
                 String task = a.task().strip().replaceAll("\\s+", " ");
-                tui.out.printf(fmt, a.name(), a.status() + (a.background() ? "" : "*"), a.steps(), a.mode(), LogFormat.cut(a.customAgent(), 12),
+                tui.out.printf(fmt, a.name(), a.status() + (a.background() ? "" : "*"), openLabel(a), a.steps(), a.mode(), LogFormat.cut(a.customAgent(), 12),
                         LogFormat.cut(a.model(), 12), (a.durationMs() / 1000) + "s", LogFormat.cut(task, 60));
             }
-            tui.out.println("* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one.");
+            tui.out.println("* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one,"
+                    + " /close NAME closes an idle one.");
             return;
         }
         if (all.stream().noneMatch(a -> a.name().equals(name))) {
@@ -664,6 +665,31 @@ final class TuiCommands {
         long lines = text.isEmpty() ? 0 : text.chars().filter(c -> c == '\n').count() + (text.endsWith("\n") ? 0 : 1);
         tui.raw.println(tui.styler.dim("▸ copied " + what + " (" + lines + (lines == 1 ? " line)" : " lines)")));
         tui.out.flush();
+    }
+
+    /** Spec 148: {@code idle} for a finished subagent that is still open, {@code closed} once closed, empty while it runs. */
+    static String openLabel(Session.Subagent a) {
+        if (a.status().equals("running") || a.status().equals("waiting")) {
+            return "";
+        }
+        return a.open() ? "idle" : "closed";
+    }
+
+    /** Spec 148: {@code /close NAME} and {@code /close idle}: closes idle subagents, freeing their sandboxes. */
+    void close(Session session, String name) {
+        List<String> idle = session.subagents().stream().filter(a -> openLabel(a).equals("idle")).map(Session.Subagent::name).toList();
+        if (name.isEmpty()) {
+            tui.out.println("Usage: /close NAME|idle. Idle: " + (idle.isEmpty() ? "none" : String.join(", ", idle)));
+        } else if (name.equals("idle")) {
+            List<String> closed = session.closeIdleSubagents("/close idle");
+            tui.out.println(closed.isEmpty() ? "No idle subagents to close." : "Closed " + String.join(", ", closed) + ".");
+        } else {
+            try {
+                tui.out.println(TerminalSafe.escape(session.closeSubagent(name, "/close")));
+            } catch (IllegalArgumentException e) {
+                tui.out.println(TerminalSafe.escape(String.valueOf(e.getMessage())) + ".");
+            }
+        }
     }
 
     /** {@code /stop NAME} and {@code /stop all} (spec 027 AC-08). */
