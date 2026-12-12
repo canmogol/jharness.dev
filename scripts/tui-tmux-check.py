@@ -901,10 +901,11 @@ def check_named_agent(args, w, h, tmp):
         time.sleep(0.5)
         save(args.out, "named", w, h)
         text = "\n".join(conversation())
-        if "Its last reply ended with: Tell me what to run: both parts, or only the backend." not in text:
+        # At 80 columns the line is cut from the left to fit: "Its last reply ended with: …ll me what to run: …".
+        if not re.search(r"Its last reply ended with: …?[a-zA-Z ]*me what to run: both parts, or only the backend\.", text):
             fails.append("the /switch line doesn't show the end of its last reply")
         plain = rows(SGR.sub("", capture(True)), h)
-        if not any(r.startswith("tester (sub-1)> ") for r in plain):
+        if not any(r.startswith("tester (sub-1)>") for r in plain):
             fails.append("no tester (sub-1)> prompt")
         if not re.match(r"^replay · .*tester · ask", plain[h - 1]):
             fails.append("the status line doesn't name tester: " + repr(plain[h - 1]))
