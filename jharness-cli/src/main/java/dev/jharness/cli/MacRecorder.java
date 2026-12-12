@@ -39,6 +39,12 @@ final class MacRecorder implements Recorder {
     private MemorySegment queue = MemorySegment.NULL;
     private volatile boolean stopping;
     private volatile boolean ended;
+    private volatile java.util.function.Consumer<byte[]> blocks = b -> { };
+
+    @Override
+    public void listen(java.util.function.Consumer<byte[]> blocks) {
+        this.blocks = blocks;
+    }
 
     @Override
     // The arena is an automatic one, which the garbage collector frees; nothing closes it.
@@ -112,12 +118,17 @@ final class MacRecorder implements Recorder {
             MemorySegment b = buffer.reinterpret(40);
             int size = b.get(JAVA_INT, DATA_SIZE);
             MemorySegment data = b.get(ADDRESS, DATA).reinterpret(size);
+            byte[] block = null;
             synchronized (pcm) {
                 if (!stopping && pcm.size() < (long) MAX_SECONDS * RATE * 2 * CHANNELS) {
-                    pcm.write(data.toArray(JAVA_BYTE), 0, size);
+                    block = data.toArray(JAVA_BYTE);
+                    pcm.write(block, 0, size);
                 } else {
                     ended = true;
                 }
+            }
+            if (block != null) {
+                Recorder.hand(blocks, block);
             }
             if (!stopping && !ended) {
                 int _ = (int) enqueue.invokeExact(aq, buffer, 0, MemorySegment.NULL);

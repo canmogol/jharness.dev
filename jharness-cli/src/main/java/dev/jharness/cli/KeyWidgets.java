@@ -112,7 +112,10 @@ final class KeyWidgets {
 
     private final java.util.concurrent.atomic.AtomicReference<String> dictated = new java.util.concurrent.atomic.AtomicReference<>();
 
-    /** Spec 111: Ctrl+G starts and stops dictation; the text goes in at the cursor through {@code jharness-dictated}. */
+    /**
+     * Spec 111: Ctrl+G starts and stops dictation; the text goes in at the cursor through {@code jharness-dictated}. Spec
+     * 147: {@link #useDictationKey} moves it to {@code ui.dictationKey}.
+     */
     void dictationKey() {
         tui.reader.getWidgets().put("jharness-dictate", () -> {
             Dictation d = tui.dictation;
@@ -133,7 +136,22 @@ final class KeyWidgets {
             }
             return true;
         });
-        tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-dictate"), KeyMap.ctrl('G'));
+        tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference(DictationKey.WIDGET), KeyMap.ctrl('G'));
+    }
+
+    /**
+     * Spec 147: binds dictation to {@code ui.dictationKey}, checked against the key map as it is now (every other key
+     * bound). Ctrl+G then only beeps: JLine's own binding there, abort, would empty the typed line, and a key that once
+     * dictated shouldn't drop what was typed. A key that can't be used leaves Ctrl+G, and the choice carries the warning.
+     */
+    DictationKey.Choice useDictationKey(String value) {
+        KeyMap<Binding> main = tui.reader.getKeyMaps().get(LineReader.MAIN);
+        DictationKey.Choice c = DictationKey.choose(value, DictationKey.taken(main));
+        if (c.letter() != 'G') {
+            main.bind(new Reference(LineReader.BEEP), KeyMap.ctrl('G'));
+            main.bind(new Reference(DictationKey.WIDGET), c.sequence());
+        }
+        return c;
     }
 
     /**

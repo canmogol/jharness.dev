@@ -12,6 +12,14 @@ interface Recorder {
     /** The longest recording: it stops by itself after this many seconds. */
     int MAX_SECONDS = 300;
 
+    /**
+     * Spec 147: {@code blocks} gets each block of audio as it is recorded (about 100 ms of PCM, a copy), on the recorder's
+     * own thread, for the live text. Set before {@link #start}. A recorder without it leaves the audio to {@link #stop}.
+     */
+    default void listen(java.util.function.Consumer<byte[]> blocks) {
+        // Nothing streams: stop() returns it all.
+    }
+
     /** Starts recording; throws when there is no input device or no permission, with a message for the user. */
     void start() throws DictationException;
 
@@ -23,6 +31,15 @@ interface Recorder {
 
     /** Whether it stopped by itself (the time limit, or the device went away). */
     boolean ended();
+
+    /** Gives a block to the listener; its failure never stops the recording (spec 147). */
+    static void hand(java.util.function.Consumer<byte[]> blocks, byte[] block) {
+        try {
+            blocks.accept(block);
+        } catch (RuntimeException e) {
+            // The live text is a preview: the whole recording still comes from stop().
+        }
+    }
 
     /** The recorder for this operating system, or one that says dictation isn't available here. */
     static Recorder forThisSystem() {
