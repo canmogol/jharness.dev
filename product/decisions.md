@@ -189,6 +189,7 @@ Last updated: 2026-12-11
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
 | D-180 | Dictation in the browser view: the control link records in the page (an AudioWorklet from its own origin, 16 kHz mono 16-bit) and posts a chunk a second to its own JHarness, which transcribes with the local whisper.cpp; `LiveTranscriber` gives live text (final at pauses, a dimmed draft tail) from passes about every 2 s, one at a time; stop inserts at the cursor, never sent; a microphone button and a per-browser key (default Ctrl+Shift+Space, Alt+Space on Linux); no Web Speech API or cloud service | Accepted |
+| D-182 | The terminal's dictation key is `ui.dictationKey` (default Ctrl+G): Ctrl+letter keys only, minus the terminal's (A, B, C, D, H, I, J, M, Q, S, Z), prefixes of longer keys and other JHarness keys, read from the live key map; a bad value warns at the start and keeps Ctrl+G; no function keys. While recording, the recorder streams into `LiveTranscriber` and rows under dictation's line show the final text and the dimmed draft; stop inserts the whole text at the cursor, unsent; Esc clears | Accepted |
 
 ---
 
@@ -3239,6 +3240,25 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: option A, "the browser records, JHarness transcribes with the same local whisper.cpp"; "How can we show the user the text being generated while they speak? A few seconds' delay is ok."; the agreed design (chunks, passes every ~2 s, finalising at pauses, the ~25 s cut, adaptive interval, the strip, insert on stop, Esc); the configurable key with its default and refusals; the microphone button. Specifying 145-web-dictation. Extends D-145 (spec 111), D-130 and D-133.
 
+## D-182 — Terminal dictation: a configurable key and live text
+
+**Decision.** Spec 147. The terminal's dictation key is a setting, and the text shows while the user speaks.
+
+| Part | Choice |
+| --- | --- |
+| Setting | `ui.dictationKey`, text such as `"Ctrl+T"` (`ctrl-t`, `C-t`, `^T`), default Ctrl+G; a non-text value is a settings error, an unusable key a start-up warning naming the allowed keys, with Ctrl+G kept |
+| Allowed | Ctrl+letter keys minus the terminal's and multiplexers' (Ctrl+A screen, B tmux, C, D, H, I, J, M, Q, S, Z), keys that start longer keys in the prompt (Ctrl+X) and keys bound to another `jharness-` widget, the last two read from the live key map at start-up. The chosen key replaces the prompt's editing function there; Ctrl+G then beeps, since JLine's abort would empty the typed line |
+| Not offered | Function keys (macOS's F-row is media keys without Fn; terminals take F1, F10, F11), Alt keys, sequences |
+| Live text | `Recorder.listen` hands each recorded block to spec 145's `LiveTranscriber`; rows under dictation's line show the final text (theme `text`) and the draft (theme `dim`), wrapped, the last 3 rows (1 under 16 rows, none under 8), drawn with the status area |
+| Stop and Esc | Stop: the last pass, then the whole text at the cursor, unsent. Esc: the rows go, nothing is inserted, a running pass is stopped |
+| Events | `dictation.*` as in D-145, without text |
+
+**Why.** The user agreed the terminal's key should be configurable, as the browser's is (D-180), and asked for the same live text. A Ctrl+letter is one byte in every terminal on macOS and Linux; deriving the refused keys from the key map keeps the list right when JHarness binds a new key. Showing the text in the status area reuses its redraw, resize and small-window rules instead of writing into the prompt's buffer, where it would fight the user's typing.
+
+**Rejected.** Function keys (unreliable across macOS and Linux terminals). A hand-kept list of JHarness's keys (it would go stale). Writing the draft into the prompt itself (the cursor and the user's typing would move under it). A new `/settings` command (none exists; the setting is a line in `settings.json`).
+
+**Source.** User, 2026-12-11: "I agree with 'The terminal's key could be made configurable too'; we need to implement it. Also, I think the terminal should get the same live text." Specifying 147-terminal-dictation. Extends D-145 (spec 111) and D-180 (spec 145).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3434,6 +3454,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
 | Q191 | How should dictation work in the browser view, and can it show the text while the user speaks? | The browser records and streams chunks to its own JHarness, which transcribes with the local whisper.cpp: passes about every 2 s over the not-yet-final tail, final at pauses, a cut near 25 s, one pass at a time; a strip shows final text and a dimmed draft; stop inserts at the cursor, unsent; a button and a per-browser key | The voice must stay with the user; seeing the words while speaking catches mistakes early; a few seconds' delay is fine | D-180 |
+| Q193 | Can the terminal's dictation key be changed, and can the terminal show the text while the user speaks? | Yes: `ui.dictationKey`, a Ctrl+letter that neither the terminal nor JHarness uses (checked against the live key map; a bad value warns and keeps Ctrl+G; no function keys); the recorder streams into `LiveTranscriber`, and rows under dictation's line show final text and a dimmed draft; stop inserts the whole text, unsent | The browser view had both after spec 145; the terminal had a fixed key and text only at the end | D-182 |
 
 ---
 

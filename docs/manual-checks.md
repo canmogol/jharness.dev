@@ -102,6 +102,17 @@ The script's microphone is fake and its `whisper-cli` a stand-in. Before a relea
 7. Speak for a minute without pausing: drafts keep coming, and after about 25 seconds part of the text settles.
 8. Through Tailscale Serve (`https://`, D-133), on a phone: the button records; on a plain `http://` address other than `127.0.0.1` the strip says a secure page is needed.
 
+### Terminal dictation with a real microphone (spec 147)
+
+The TUI tests use a fake recorder and canned text, and the build machines have no microphone. Before a release, and after changes to dictation, check by hand in a terminal on macOS (Terminal or iTerm2) and on Linux (GNOME Terminal or similar, and once inside tmux), with whisper.cpp installed and `jharness models pull whisper-base-en` done:
+
+1. Start `jharness`, type a few words, press Ctrl+G and read a few sentences with a pause between them. Under `● recording · …` dimmed words show within about 3 seconds, and the text up to each pause turns to the normal color and stays; the prompt still takes typing.
+2. Press Ctrl+G: `⠹ transcribing` shows briefly, then the whole text lands in the prompt at the cursor, after the typed words, not sent; the rows under the line are gone. Send it yourself.
+3. Start again, speak, resize the window narrower and shorter, then wider: the rows follow the width; one row under 16 rows, none under 8. Press Esc: the rows go and the prompt is as it was.
+4. Speak for a minute without pausing: drafts keep coming, and after about 25 seconds part of the text settles.
+5. Set `{"ui": {"dictationKey": "Ctrl+T"}}` in `~/.jharness/settings.json` and restart: `/help` and the recording line name Ctrl+T, Ctrl+T dictates, Ctrl+G only beeps and keeps the typed text. Set `"Ctrl+C"`: the start says it can't be used, lists the allowed keys, and Ctrl+G dictates.
+6. On macOS, with the terminal's microphone access off (System Settings → Privacy & Security → Microphone): the stop says only silence was recorded and where to allow it.
+
 ## Terminal sizes
 
 `scripts/tui-tmux-check.py` complements `scripts/tui-pty-check.py` (which CI runs). For each size (default `80x24,120x40,50x16`) it starts the TUI in a detached tmux session with a recorded Markdown reply, then:
@@ -116,7 +127,7 @@ At the first size it also checks the branch (spec 137): in a git repository on `
 
 At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply. It also checks that a thin line stays under the sent message once the reply comes (spec 112), and that only the prompt's own line shows under it while the model thinks.
 
-It also presses Ctrl+G for dictation (spec 111): with no `whisper-cli` on `PATH` it must say so; with a stand-in `whisper-cli` and a model file of the right size it must record, or say why it can't (no microphone on a build machine), and the prompt must still take typing. A real dictation needs a microphone, whisper.cpp and `jharness models pull whisper-base-en`: press Ctrl+G, say a sentence, press Ctrl+G, and check the text lands in the prompt unsent.
+It also presses Ctrl+G for dictation (spec 111), with `ui.dictationKey` set to `Ctrl+C`: the start must say that key can't be used and that Ctrl+G is used (spec 147); with no `whisper-cli` on `PATH` Ctrl+G must say so; with a stand-in `whisper-cli` and a model file of the right size it must record, or say why it can't (no microphone on a build machine), and the prompt must still take typing. A real dictation needs a microphone, whisper.cpp and `jharness models pull whisper-base-en`: press Ctrl+G, say a sentence, press Ctrl+G, and check the text lands in the prompt unsent. A second session with `ui.dictationKey` `Ctrl+T` checks that Ctrl+G no longer dictates and keeps the typed text, that Ctrl+T reaches dictation (the `whisper-cli` line), and that `/help` lists `Ctrl+T          dictate`. The live text needs a recorder, so it is covered by `TuiDictationTest` and the by-hand check above.
 
 It also checks the main view (spec 141): a replayed foreground `sub-1` sleeps a step, then writes `a.txt`; the main view shows `▸ [sub-1] started: write a.txt (/follow sub-1 to watch)` and none of its step lines; `/follow sub-1`, typed during the main turn, shows `[sub-1] step 2: ok` and its diff `+from sub-1`. In the next turn an unfollowed `sub-2` writes `b.txt`: its start line shows, its steps, diff and end don't, and `/agents sub-2` lists its `loop.result` and `file.changed`.
 
