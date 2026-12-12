@@ -351,7 +351,7 @@ Top-level keys:
 | `args` | Fixed arguments before every operation's |
 | `offline` | `{"args": [...], "env": {...}}` used in offline mode |
 | `folder` | `{"description": "..."}`: every operation also takes a `folder` field, the workspace folder it runs in (default the root), such as `api.tool("go", {op: "vet", folder: "api"})`. The folder must exist inside the workspace (symlinks are followed and checked), and can't be in `.git/` or `.jharness/` or on the deny list. The wrapper is looked up in that folder, then each folder above it up to the root, and its `checksum` path is relative to where it was found; `check: "npm-script"` reads that folder's `package.json`, `check: "pip-requirements"` resolves the file there, `yarn-plugins` checks each `.yarnrc.yml` from there up to the root, and `folder` fields are relative to it. With it, no field may be named `folder`. The sandbox still lets the tool write the whole workspace and its `writable` folders (D-185) |
-| `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments. `"serves": PORT` (1024–65535; your files only) makes a background run reachable at `http://localhost:PORT` (D-126). `"serves": "FIELD"` names an integer field instead: its `min`–`max` (within 1024–65535) are the ports allowed, it needs a `default` or `required`, and the operation's args must use `{FIELD}` (D-129). `"userTemp": true` (your files only) lets it also write your temp folder on macOS, as `native-image` needs; Linux gives every build a private `/tmp` anyway (D-134) |
+| `operations` | Op name to `{"args": [...]}`, an argument template where `{field}` takes that field's arguments. One argument may join fields, as `"{package}{version}"` with the version field's `"args": ["@{}"]` gives `zod@^3`, or `zod` with no version; a field inside an argument must have exactly one argument, and the question shows the joined argument. `"serves": PORT` (1024–65535; your files only) makes a background run reachable at `http://localhost:PORT` (D-126). `"serves": "FIELD"` names an integer field instead: its `min`–`max` (within 1024–65535) are the ports allowed, it needs a `default` or `required`, and the operation's args must use `{FIELD}` (D-129). `"userTemp": true` (your files only) lets it also write your temp folder on macOS, as `native-image` needs; Linux gives every build a private `/tmp` anyway (D-134) |
 | `fields` | Field name to its type and arguments (below) |
 | `conflicts` | Lists of fields that can't be used together, such as `[["tests", "skipTests"]]` |
 | `checks` | Host checks of the project before each run: `["yarn-plugins"]` refuses a project whose `.yarnrc.yml` loads Yarn plugins |
@@ -367,7 +367,7 @@ Field types; each field's `args` gives its arguments, with `{}` for the value:
 | `integer` | A whole number | `min`, `max` |
 | `folder` | A folder inside the workspace, passed relative to the folder the tool runs in; not in `.git/`, `.jharness/` or on the deny list | |
 
-Every field may also have `required`, `default` and `description`.
+Every field may also have `required`, `default` and `description`. A pattern may use lookaheads, as the shipped `package` fields do to refuse names ending in `.tgz` (`(?!.*\.(?:tgz|tar|gz|zip)$)…`).
 
 A project's definitions add or replace yours, once you trust the project. JHarness asks again when one is new or changed, and `-p` leaves unconfirmed ones out.
 

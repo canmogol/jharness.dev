@@ -49,6 +49,10 @@ class SystemPromptTest {
         String installed = SystemPrompt.tools(dev.jharness.events.Json.write(all));
         assertTrue(installed.contains("- cargo: Cargo for Rust.") && installed.contains("test (package, release, locked, filter)"), installed);
         assertTrue(installed.length() < 9_000, "every shipped tool installed: " + installed.length());
+        // Spec 149 AC-09: one line points at add and remove, only when a tool that has them can run.
+        assertTrue(installed.contains("Add or remove a dependency with the tool's add and remove operations"), installed);
+        assertTrue(installed.contains("add (dev, package, version)"), installed);
+        assertFalse(missing.contains("Add or remove a dependency"), missing);
         String untrusted = SystemPrompt.tools("[{\"name\":\"uv\",\"available\":false,\"reason\":\"this project isn't trusted\","
                 + "\"operations\":{\"sync\":[]}}]");
         assertTrue(untrusted.contains("operations: sync"), "only a missing program shortens the entry: " + untrusted);

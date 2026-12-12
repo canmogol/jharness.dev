@@ -453,6 +453,79 @@ class BuildToolsTest {
         assertFalse(Files.exists(root.resolve("ran-plugin")), "a plugin never runs");
     }
 
+    // --- Spec 149: add and remove, against a small npm registry on the stub --------------------------------------
+
+    /**
+     * Two packages, jh-dep and jh-tool, served by the stub as an npm registry the project's .npmrc names. Each has
+     * preinstall, install and postinstall scripts that would write ran-script in the workspace.
+     */
+    private void npmRegistry() throws Exception {
+        String base = "http://127.0.0.1:" + net.stubPort();
+        String marker = "node -e \\\"require('fs').writeFileSync('" + root.resolve("ran-script") + "','')\\\"";
+        for (String name : java.util.List.of("jh-dep", "jh-tool")) {
+            Path dir = Files.createDirectories(tmp.resolve("pkg-" + name).resolve("package"));
+            String scripts = "\"scripts\":{\"preinstall\":\"" + marker + "\",\"install\":\"" + marker + "\",\"postinstall\":\"" + marker + "\"}";
+            Files.writeString(dir.resolve("package.json"), "{\"name\":\"" + name + "\",\"version\":\"1.0.0\",\"main\":\"index.js\"," + scripts + "}");
+            Files.writeString(dir.resolve("index.js"), "module.exports = 1;\n");
+            Path tgz = tmp.resolve(name + "-1.0.0.tgz");
+            Process p = new ProcessBuilder("tar", "-czf", tgz.toString(), "-C", dir.getParent().toString(), "package").redirectErrorStream(true).start();
+            String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(0, p.waitFor(), out);
+            byte[] bytes = Files.readAllBytes(tgz);
+            String sha1 = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(bytes));
+            String sha512 = java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-512").digest(bytes));
+            String tarball = "/" + name + "/-/" + name + "-1.0.0.tgz";
+            String doc = "{\"name\":\"" + name + "\",\"dist-tags\":{\"latest\":\"1.0.0\"},"
+                    + "\"time\":{\"created\":\"2020-01-01T00:00:00.000Z\",\"modified\":\"2020-01-01T00:00:00.000Z\",\"1.0.0\":\"2020-01-01T00:00:00.000Z\"},"
+                    + "\"modified\":\"2020-01-01T00:00:00.000Z\",\"versions\":{\"1.0.0\":{\"name\":\"" + name + "\",\"version\":\"1.0.0\",\"main\":\"index.js\","
+                    + scripts + ",\"hasInstallScript\":true,\"dist\":{\"tarball\":\"" + base + tarball + "\",\"shasum\":\"" + sha1
+                    + "\",\"integrity\":\"sha512-" + sha512 + "\"}}}}";
+            net.routes.put("/" + name, doc.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            net.routes.put(tarball, bytes);
+        }
+        Files.writeString(root.resolve(".npmrc"), "registry=" + base + "/\n");
+        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\"}\n");
+    }
+
+    /** Spec 149 AC-03, AC-08: add puts a package in dependencies or devDependencies, remove takes it out; no package script runs. */
+    private void addsAndRemoves(String tool) throws Exception {
+        npmRegistry();
+        ProcessResult a = run(tool, "{\"op\":\"add\",\"package\":\"jh-dep\",\"version\":\"^1\",\"timeoutMs\":120000}");
+        assertEquals(0, a.exitCode(), a.output());
+        ProcessResult d = run(tool, "{\"op\":\"add\",\"package\":\"jh-tool\",\"dev\":true,\"timeoutMs\":120000}");
+        assertEquals(0, d.exitCode(), d.output());
+        var pkg = Json.parse(Files.readString(root.resolve("package.json")));
+        assertTrue(pkg.path("dependencies").has("jh-dep"), pkg.toString());
+        assertTrue(pkg.path("devDependencies").has("jh-tool"), pkg.toString());
+        assertTrue(Files.isRegularFile(root.resolve("node_modules/jh-dep/index.js")), a.output());
+        assertFalse(Files.exists(root.resolve("ran-script")), "a package's scripts never run: " + a.output() + d.output());
+        ProcessResult r = run(tool, "{\"op\":\"remove\",\"package\":\"jh-dep\",\"timeoutMs\":120000}");
+        assertEquals(0, r.exitCode(), r.output());
+        pkg = Json.parse(Files.readString(root.resolve("package.json")));
+        assertFalse(pkg.path("dependencies").has("jh-dep"), pkg.toString());
+        assertTrue(pkg.path("devDependencies").has("jh-tool"), pkg.toString());
+        assertFalse(Files.exists(root.resolve("ran-script")), "a package's scripts never run: " + r.output());
+        assertFalse((a.full() + d.full() + r.full()).contains(net.password()));
+    }
+
+    @Test
+    void npmAddsAndRemovesPackagesWithoutRunningTheirScripts() throws Exception {
+        assumeTrue(tools.containsKey("npm"), "npm is not installed");
+        addsAndRemoves("npm");
+    }
+
+    @Test
+    void pnpmAddsAndRemovesPackagesWithoutRunningTheirScripts() throws Exception {
+        nodeBeside("pnpm");
+        addsAndRemoves("pnpm");
+    }
+
+    @Test
+    void yarnAddsAndRemovesPackagesWithoutRunningTheirScripts() throws Exception {
+        nodeBeside("yarn");
+        addsAndRemoves("yarn");
+    }
+
     /** A Python project whose in-tree build backend writes ran-build when anything builds it. */
     private void evilPythonProject(Path dir) throws Exception {
         Files.createDirectories(dir);
@@ -523,6 +596,54 @@ class BuildToolsTest {
         ProcessResult r = run("pip", "{\"op\":\"install\",\"timeoutMs\":120000}");
         assertNotEquals(0, r.exitCode(), r.output());
         assertFalse(Files.exists(root.resolve("ran-build")), "pip.conf no-binary built code: " + r.output());
+    }
+
+    /**
+     * Spec 149 AC-03, AC-08: uv add and remove change pyproject.toml and uv.lock, from a folder of wheels the project names
+     * (the sandbox reaches no index here), and create no .venv; a package with only a source archive is refused, not built.
+     */
+    @Test
+    void uvAddsAndRemovesWithoutBuildingOrInstalling() throws Exception {
+        assumeTrue(tools.containsKey("uv"), "uv is not installed");
+        Path wheels = Files.createDirectories(root.resolve("wheels"));
+        for (String n : java.util.List.of("jh_dep", "jh_tool")) {
+            try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(wheels.resolve(n + "-1.0.0-py3-none-any.whl")))) {
+                for (String[] e : new String[][] {{n + "/__init__.py", ""},
+                        {n + "-1.0.0.dist-info/METADATA", "Metadata-Version: 2.1\nName: " + n.replace('_', '-') + "\nVersion: 1.0.0\n"},
+                        {n + "-1.0.0.dist-info/WHEEL", "Wheel-Version: 1.0\nGenerator: t\nRoot-Is-Purelib: true\nTag: py3-none-any\n"},
+                        {n + "-1.0.0.dist-info/RECORD", ""}}) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(e[0]));
+                    zip.write(e[1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                }
+            }
+        }
+        Path evil = tmp.resolve("sdist/evil-1.0");
+        evilPythonProject(evil);
+        Process p = new ProcessBuilder("tar", "-czf", wheels.resolve("evil-1.0.tar.gz").toString(), "-C", evil.getParent().toString(), "evil-1.0")
+                .redirectErrorStream(true).start();
+        String tarOut = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), tarOut);
+        Files.writeString(root.resolve("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"1\"\nrequires-python = \">=3.8\"\ndependencies = []\n\n"
+                + "[tool.uv]\nno-index = true\nfind-links = [\"wheels\"]\n");
+        ProcessResult a = run("uv", "{\"op\":\"add\",\"package\":\"jh-dep\",\"version\":\">=1\",\"timeoutMs\":120000}");
+        assertEquals(0, a.exitCode(), a.output());
+        ProcessResult d = run("uv", "{\"op\":\"add\",\"package\":\"jh-tool\",\"dev\":true,\"timeoutMs\":120000}");
+        assertEquals(0, d.exitCode(), d.output());
+        String toml = Files.readString(root.resolve("pyproject.toml"));
+        assertTrue(toml.contains("\"jh-dep>=1\"") && toml.contains("dev = [") && toml.contains("\"jh-tool"), toml);
+        assertTrue(Files.readString(root.resolve("uv.lock")).contains("name = \"jh-dep\""));
+        assertFalse(Files.exists(root.resolve(".venv")), "add installs nothing: " + a.output());
+        ProcessResult e = run("uv", "{\"op\":\"add\",\"package\":\"evil\",\"timeoutMs\":120000}");
+        assertNotEquals(0, e.exitCode(), e.output());
+        assertFalse(Files.exists(root.resolve("ran-build")), "a source archive is never built: " + e.output());
+        ProcessResult r = run("uv", "{\"op\":\"remove\",\"package\":\"jh-dep\",\"timeoutMs\":120000}");
+        assertEquals(0, r.exitCode(), r.output());
+        ProcessResult rd = run("uv", "{\"op\":\"remove\",\"package\":\"jh-tool\",\"dev\":true,\"timeoutMs\":120000}");
+        assertEquals(0, rd.exitCode(), rd.output());
+        toml = Files.readString(root.resolve("pyproject.toml"));
+        assertFalse(toml.contains("jh-dep") || toml.contains("jh-tool"), toml);
+        assertFalse(toml.contains("evil"), toml);
     }
 
     /** Spec 118 AC-10: the project's uv.toml can't turn Python downloads back on: the variable wins over project settings. */

@@ -272,6 +272,12 @@ jobs:
           rm "$tmp/home/.jharness/tools/npm.json"
           "$bin" tools reset npm --home "$tmp/home" --cwd "$tmp/ws"
           "$bin" tools check --home "$tmp/home" --cwd "$tmp/ws"
+          # Spec 149: tools update adds a shipped operation an edited file lacks, and keeps the edit.
+          grep -v '"remove":' "$tmp/home/.jharness/tools/npm.json" > "$tmp/npm-edited.json"
+          cp "$tmp/npm-edited.json" "$tmp/home/.jharness/tools/npm.json"
+          "$bin" tools update npm --home "$tmp/home" --cwd "$tmp/ws" | tee "$tmp/tu.txt"
+          grep -q "Added remove to " "$tmp/tu.txt"
+          grep -q '"remove"' "$tmp/home/.jharness/tools/npm.json"
           printf '%s\n' '{"reply":"```js\nJSON.parse(api.tools()).map(t => t.name).join(\",\")\n```"}' '{"reply":"Listed tools."}' > "$tmp/tl.jsonl"
           "$bin" --home "$tmp/home" --cwd "$tmp/ws" --replay "$tmp/tl.jsonl" -p "tools" | tee "$tmp/tl.txt"
           "$bin" log --home "$tmp/home" --cwd "$tmp/ws" last --json --type api.call > "$tmp/tl-log.jsonl"
