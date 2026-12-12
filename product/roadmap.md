@@ -223,3 +223,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Closing idle subagents: `api.stopAgent` closes an idle one, `api.agents()` gives `idleMs`, `/close sub-N|idle` and a Close button on finished browser cards (D-183, spec 148)
 - [ ] Build tools: `add` and `remove` packages in npm, pnpm, Yarn, uv and Cargo with checked names and versions, no package code run and still no `npx`; unedited shipped tool files update at the start, `jharness tools update NAME` for edited ones (D-184, spec 149)
 - [x] Build tools run in a folder of the project: `folder` on every shipped tool but gofmt, so each app of a monorepo builds in its own folder (D-185, spec 150)
+- [x] TUI: plugin rows (and every status row) are drawn when the area grows under an unchanged row or after the screen was cleared (D-187, spec 151)

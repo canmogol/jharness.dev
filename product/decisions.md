@@ -200,6 +200,7 @@ Last updated: 2026-12-12
 | D-184 | npm, pnpm, Yarn, uv and Cargo get `add` and `remove`: a registry `package` (Cargo `crate`) and an optional `version` matched by per-ecosystem patterns (no URLs, git, `file:`/`link:`/`workspace:`, paths or tarballs), joined into one argument (`zod@^3`), a `dev` flag; no package code runs; still no `npx`, `exec`, `dlx`, `uvx` or `cargo install`. A start replaces an unedited earlier shipped tool file (known by SHA-256) and names an edited one once with `jharness tools update NAME`. Extends D-009 and D-066, amends D-093 | Accepted |
 | D-185 | A tool definition may declare a top-level `"folder": {"description"}`: every operation then takes `folder`, the workspace folder it runs in (default the root), checked like a folder field plus no `.git`/`.jharness` and the deny list; wrappers are found there or above, project files (`package.json`, requirements, `.yarnrc.yml`) read there, folder fields relative to it; the sandbox grants are unchanged. Shipped on every tool but gofmt. The question, the detail and `process.started` (`cwd` relative to the workspace) name it. Extends D-066 and D-092 | Accepted |
 | D-186 | The coding agent merges a pull request to `master` itself, with a merge commit, once every CI check passes except SonarCloud (report-only, D-139), GitHub shows it mergeable with master merged in, its tasks are ticked and the local checks the work needs have passed; the user reads the finished spec docs afterwards. Merge order between dependent PRs holds, and after each merge The coding agent merges master into the other open PRs. Still never a push or commit to `master`. Amends the "user merges" rule in CLAUDE.md | Accepted |
+| D-187 | Every draw of the status area's rows goes through `StatusArea`, which first tells JLine's `Status` display what is really on screen (in one unflushed update) when the area grows or after the screen was cleared, then draws: JLine 4.7.1 compares rows by their place in the list, so a row unchanged at the top was left blank when a row came under it, and every row after a clear. No new lock or wait | Accepted |
 
 ---
 
@@ -3385,6 +3386,25 @@ After each merge the agent merges master into every other open PR and fixes the 
 
 **Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
 
+## D-187 — Every status row is drawn when the area grows or the screen was cleared
+
+**Decision.** Spec 151. Every draw of the TUI's status area (plugin rows, dictation, the waiting line, the waiting questions, the status line) goes through `StatusArea`, which keeps the rows of the last update. Before an update it first tells JLine's `Status` display what is really on screen, in one update that isn't flushed:
+
+| Before the update | First update | Why |
+| --- | --- | --- |
+| The area grows by `n` rows | The old rows under `n` blank rows | JLine makes room by scrolling the screen above the area up, so the old rows stay where they were and the new top rows are empty; this tells its display that |
+| The screen was cleared (`TuiScreen.clearScreen` calls `StatusArea.cleared()`) | As many blank rows as before | `clear_screen` erased them, but the display still held them |
+
+Then the real update compares with the screen as it is, and writes every row that differs from it. Both updates run under the line reader's lock, as every write to the terminal does (the status widget inside JLine, `whenNotReading`, `toTerminal`), so nothing comes between them. No lock, thread or wait is added; spec 147's move of `redrawRows()` onto the frames thread is untouched.
+
+**Cause.** JLine 4.7.1's `Status.update` writes a row only when its text differs from what its `Display` holds for it, and the display holds rows by their place in the list. When the area grew, JLine scrolled the screen above it up and moved the scroll region, but compared new row `i`, now drawn one row higher per added row, with old row `i`. In spec 128's check alpha's `init` sometimes ended a draw before bravo's: `[alpha, status]` then `[alpha, bravo, status]`. Alpha's row was equal at index 0, so it wasn't written, and its new place, emptied by the scroll, stayed blank until alpha's text changed. Under load the two lines fall into separate draws more often, which is why the check failed more on a busy machine. After a clear, the same rows wrote nothing at all.
+
+**Why.** A row whose text is known must be on screen; waiting longer in the check or ordering the plugins' starts would only make the timing rarer. The fix needs only JLine's public `Status` API and changes no locking, so the main prompt stays live (D-088) and spec 147's deadlock fix holds.
+
+**Rejected.** Redrawing every row in full on every frame (more output each 100 ms for a case that only arises when the area grows or after a clear). `Status.reset()` before a growing update (it resets the scroll region and scrolls the screen again). Reading or replacing JLine's private display by reflection (native image configuration, and breaks on an upgrade). Making the tmux check wait longer.
+
+**Source.** Spec 128's tmux check: a blank plugin row about 1 in 14–36 runs on Linux, more on a loaded macOS machine (notes in specs 143, 145, 146 and 147). Specifying 151-plugin-row-redraw. JLine's behaviour is pinned by `StatusAreaTest`; an upstream report is the user's to send.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3588,6 +3608,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q195 | How should the agent add or remove a package without writing the manifest by hand, and how do existing users get the new operations? | `add` and `remove` in the shipped npm, pnpm, Yarn, uv and Cargo definitions, with checked registry names and versions joined into one argument and no package code run; still no `npx`. A start replaces an unedited earlier shipped file, known by its SHA-256; an edited one is kept and named once with `jharness tools update NAME` | `install` took no package names and `npx` stays out, so subagents edited `package.json` by hand; seeded copies never got new operations | D-184 |
 | Q196 | How can the agent build an app that lives in a subfolder of the project, such as a Go module in `api/`, and several apps in one project? | A top-level `folder` in a tool definition: every operation takes `folder`, the workspace folder it runs in, checked and shown in the question; wrappers and project files are found there; shipped on every tool but gofmt | Every tool ran in the workspace root, so `go vet` and `go mod tidy` failed for a module in `api/`, and a monorepo's Python and Node.js apps had the same problem | D-185 |
 | Q197 | Can the coding agent merge pull requests itself instead of waiting for the user? | Yes, once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs | The user's merges held the queue, and each one made the next PRs conflict | D-186 |
+| Q198 | Why is a TUI plugin row sometimes blank under load, and how is it fixed for good? | JLine's `Status.update` grows the area by scrolling the screen above it up, then compares the new rows with the old ones by their place in the list: alpha's row, unchanged at the top when bravo's came under it, was taken as drawn and its new place stayed blank. A clear left the same rows undrawn. `StatusArea` first updates with what is on screen (old rows under blank ones, or blank rows after a clear), unflushed, then draws | The tmux check failed 1 in 14–36 runs on Linux and more often on a loaded macOS machine; polling and earlier timing changes only made it rarer | D-187 |
 
 ---
 

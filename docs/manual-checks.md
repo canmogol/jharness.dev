@@ -149,7 +149,10 @@ Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `
 ```bash
 scripts/tui-tmux-check.py jharness-cli/target/jharness
 scripts/tui-tmux-check.py jharness-cli/target/jharness --sizes 100x30,60x20
+scripts/tui-tmux-check.py jharness-cli/target/jharness --only plugins --repeat 30
 ```
+
+`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `branch`, `reviewer`, `instructions`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
 ## Results
 
@@ -204,6 +207,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-11 | 0.1.0-SNAPSHOT (spec 146) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, twice in a row, the settings check included: the gear opens a modal Settings dialog with focus on Theme, Tab and Shift+Tab go round inside it, Esc, a backdrop click and Close close it with focus back on the gear; Reset to defaults and Reset widths hold after a reload and leave details alone; at Largest in a 390 px window the panel fits and scrolls; the older theme and font checks pick through the panel; looked at in Dracula, Solarized Light and at 390 px | 80x24, 120x40 and 50x16 pass (no TUI change). Under a load of about 12, one run missed the plugins 120x40 rows and the next the waiting line; the third passed in full |
 | 2026-12-12 | 0.1.0-SNAPSHOT (spec 147) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass (the viewer didn't change) | 80x24, 120x40 and 50x16 pass, six runs; the dictation check warns for `ui.dictationKey` `Ctrl+C` and keeps Ctrl+G; `Ctrl+T` dictates, `/help` names it and Ctrl+G keeps the typed text. Live text by `TuiDictationTest` only (no microphone). Plugin rows: 1 blank row in 36 checks, 0 in 24 on spec 145's binary; with the key set up after the status area started it was 5 in 28, so it now starts first. Not yet with a real microphone (see the by-hand check) |
 | 2026-12-12 | 0.1.0-SNAPSHOT (master, specs 145 and 147) | The user's machine, by hand | Dictation with a real microphone and `whisper-cli` in the browser view works (spec 145's by-hand check) | Terminal dictation with a real microphone works (spec 147's by-hand check) |
+| 2026-12-12 | 0.1.0-SNAPSHOT (spec 151) | Linux x86-64 | Not run (no viewer change) | 80x24, 120x40 and 50x16 pass, with every other check. Plugin rows under load (four busy loops beside other builds, load 11–20), `--only plugins --repeat N`: spec 148's binary failed 8 of 15 runs, 9 of them a blank row right above `bravo · bravo ready` (alpha's, at 80x24, 120x40 and 50x16) and one a tmux server that exited; with the fix 0 blank rows in 130 runs (520 checks), 70 of them merged with spec 147. Besides, one run had tmux exit at start, and twice the prompt wasn't on the row right above the plugin rows, which were right (2 in 520 checks; not a blank row; possibly the start's 200 ms wait for the cursor position running out under load, not confirmed) |
 
 Notes:
 
