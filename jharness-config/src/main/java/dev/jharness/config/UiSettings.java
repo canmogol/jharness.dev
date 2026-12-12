@@ -14,9 +14,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  * says what the agent waits for shows above the status line (spec 110); {@code theme}, the colors of the TUI and the browser
  * view (spec 121): {@code default}, the terminal's own colors, one of the built-in {@link #THEMES}, or the name of a file in
  * {@code ~/.jharness/themes/} ({@link Themes}; a missing or broken one falls back to {@code default} when the session starts);
- * {@code pluginRows}, the most rows plugins show under the input, 0 to 3 (spec 128).
+ * {@code pluginRows}, the most rows plugins show under the input, 0 to 3 (spec 128); {@code dictationKey}, the terminal's
+ * dictation key (spec 147), such as {@code "Ctrl+G"}: any text here, since the TUI checks it against its key map and falls
+ * back to Ctrl+G with a warning.
  */
-public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme, int pluginRows) {
+public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme, int pluginRows,
+        String dictationKey) {
 
     public static final List<String> EVENT_LEVELS = List.of("none", "steps", "all");
     public static final List<String> THINKING = List.of("hide", "show");
@@ -26,8 +29,16 @@ public record UiSettings(String events, String thinking, List<String> statusLine
     public static final List<String> THEMES = List.of("default", "dracula", "night-owl", "catppuccin-mocha", "catppuccin-latte",
             "ayu-light", "solarized-light");
 
+    /** Spec 147: the default dictation key. */
+    public static final String DICTATION_KEY = "Ctrl+G";
+
     public UiSettings {
         statusLine = List.copyOf(statusLine);
+        dictationKey = dictationKey == null ? DICTATION_KEY : dictationKey;
+    }
+
+    public UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme, int pluginRows) {
+        this(events, thinking, statusLine, waitingLine, theme, pluginRows, DICTATION_KEY);
     }
 
     /** Spec 128: the most rows plugins take under the input. */
@@ -50,7 +61,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
     }
 
     public static UiSettings defaults() {
-        return new UiSettings("steps", "hide", STATUS_ITEMS, true, "default", MAX_PLUGIN_ROWS);
+        return new UiSettings("steps", "hide", STATUS_ITEMS, true, "default", MAX_PLUGIN_ROWS, DICTATION_KEY);
     }
 
     static UiSettings parse(JsonNode section, String source) throws ConfigException {
@@ -66,6 +77,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
         boolean waitingLine = true;
         String theme = "default";
         int pluginRows = MAX_PLUGIN_ROWS;
+        String dictationKey = DICTATION_KEY;
         for (Map.Entry<String, JsonNode> e : section.properties()) {
             JsonNode v = e.getValue();
             if (e.getKey().equals("statusLine")) {
@@ -86,6 +98,13 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                 pluginRows = v.asInt();
                 continue;
             }
+            if (e.getKey().equals("dictationKey")) {
+                if (!v.isTextual() || v.asText().length() > 64) {
+                    throw new ConfigException(source + ": ui.dictationKey=" + v + ": expected a key's name, such as \"Ctrl+G\"");
+                }
+                dictationKey = v.asText();
+                continue;
+            }
             if (e.getKey().equals("theme")) {
                 if (!v.isTextual() || !Theme.NAME.matcher(v.asText()).matches()) {
                     throw new ConfigException(source + ": ui.theme=" + v + ": expected a theme's name (" + String.join(", ", THEMES)
@@ -98,7 +117,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                 case "events" -> EVENT_LEVELS;
                 case "thinking" -> THINKING;
                 default -> throw new ConfigException(source + ": ui." + e.getKey()
-                        + " is not a known setting (known: events, thinking, statusLine, waitingLine, theme, pluginRows)");
+                        + " is not a known setting (known: events, thinking, statusLine, waitingLine, theme, pluginRows, dictationKey)");
             };
             if (!v.isTextual() || !allowed.contains(v.asText())) {
                 throw new ConfigException(source + ": ui." + e.getKey() + "=" + v + ": expected one of " + String.join(", ", allowed));
@@ -109,7 +128,7 @@ public record UiSettings(String events, String thinking, List<String> statusLine
                 thinking = v.asText();
             }
         }
-        return new UiSettings(events, thinking, status, waitingLine, theme, pluginRows);
+        return new UiSettings(events, thinking, status, waitingLine, theme, pluginRows, dictationKey);
     }
 
     private static List<String> statusLine(JsonNode v, String source) throws ConfigException {

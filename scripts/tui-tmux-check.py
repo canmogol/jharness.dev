@@ -36,8 +36,8 @@ Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two 
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
 redraw, and `/plugins alpha ask` puts the action's text in the input without sending it.
 
-`--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, plugins, branch,
-reviewer, instructions), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
+`--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
+branch, reviewer, instructions), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
 151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
@@ -529,8 +529,10 @@ def check_dictation(args, w, h, tmp):
     os.makedirs(ws)
     os.makedirs(bindir)
     with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+        # Spec 147: a key the terminal owns is refused at the start, naming the allowed keys, and Ctrl+G stays.
         json.dump({"model": "local", "models": {"local": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:9/v1",
-                                                          "model": "none", "contextWindow": 32768}}}, f)
+                                                          "model": "none", "contextWindow": 32768}},
+                   "ui": {"dictationKey": "Ctrl+C"}}, f)
     cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws])
     path = bindir + ":/usr/bin:/bin"
     try:
@@ -541,6 +543,9 @@ def check_dictation(args, w, h, tmp):
         tmux("send-keys", "-t", "t", "n", "Enter")
         if not wait_for("/help for commands"):
             return ["no banner"]
+        if not wait_for("can't be used: Ctrl+C is the interrupt key", 5) or not wait_for("Using Ctrl+G.", 2):
+            save(args.out, "dictation-key-warning", w, h)
+            fails.append("ui.dictationKey Ctrl+C gave no start-up warning")
         tmux("send-keys", "-t", "t", "C-g")
         if not wait_for("dictation needs whisper.cpp", 5):
             save(args.out, "dictation-no-whisper", w, h)
@@ -579,6 +584,53 @@ def check_dictation(args, w, h, tmp):
         time.sleep(0.5)
         if "still live" not in capture(False):
             fails.append("the prompt stopped taking typing")
+        tmux("send-keys", "-t", "t", "C-u")
+        tmux("send-keys", "-t", "t", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
+def check_dictation_key(args, w, h, tmp):
+    """Spec 147: ui.dictationKey Ctrl+T dictates, /help names it, and Ctrl+G no longer does."""
+    fails = []
+    home = os.path.join(tmp, "home-dictation-key")
+    ws = os.path.join(tmp, "ws-dictation-key")
+    os.makedirs(os.path.join(home, ".jharness"))
+    os.makedirs(ws)
+    with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+        json.dump({"model": "local", "models": {"local": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:9/v1",
+                                                          "model": "none", "contextWindow": 32768}},
+                   "ui": {"dictationKey": "Ctrl+T"}}, f)
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws])
+    try:
+        # No whisper-cli on PATH: the key's answer is the line saying so, which shows it reached dictation.
+        tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color PATH=/usr/bin:/bin " + cmd)
+        tmux("set-option", "-t", "t", "remain-on-exit", "on")
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "t", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        if "dictationKey" in capture(False):
+            fails.append("Ctrl+T was refused: " + " ".join(l.strip() for l in rows(capture(False), h) if "dictationKey" in l))
+        tmux("send-keys", "-t", "t", "-l", "typed")
+        tmux("send-keys", "-t", "t", "C-g")
+        time.sleep(0.8)
+        if "dictation needs whisper.cpp" in capture(False):
+            fails.append("Ctrl+G still dictates with ui.dictationKey Ctrl+T")
+        if "typed" not in capture(False):
+            fails.append("Ctrl+G dropped the typed text")
+        tmux("send-keys", "-t", "t", "C-u")
+        tmux("send-keys", "-t", "t", "C-t")
+        if not wait_for("dictation needs whisper.cpp", 5):
+            save(args.out, "dictation-key", w, h)
+            fails.append("Ctrl+T didn't reach dictation")
+        tmux("send-keys", "-t", "t", "/help", "Enter")
+        if not wait_for("Ctrl+T          dictate", 5):
+            save(args.out, "dictation-key-help", w, h)
+            fails.append("/help doesn't name Ctrl+T")
+        save(args.out, "dictation-key", w, h)
         tmux("send-keys", "-t", "t", "C-u")
         tmux("send-keys", "-t", "t", "C-d")
     finally:
@@ -869,7 +921,7 @@ def check_instructions(args, w, h, tmp):
     return []
 
 
-CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "plugins", "branch", "reviewer", "instructions"]
+CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "branch", "reviewer", "instructions"]
 
 
 def run_checks(args, sizes, only, tmp, run):
@@ -916,6 +968,13 @@ def run_checks(args, sizes, only, tmp, run):
             fails = [str(e)]
         failed = failed or bool(fails)
         print("dictation %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "dictation-key" in only:
+        try:
+            fails = check_dictation_key(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("dictation key %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     if "plugins" in only:
         for pw, ph in ((80, 24), (120, 40), (50, 16), (50, 9)):
             try:

@@ -160,7 +160,7 @@ final class ModelsCommand implements Callable<Integer>, HelpLayout.Actions {
                 progress.done();
                 out.println("Downloaded " + m.name() + " to " + p + ".");
                 out.println(m.equals(LocalModels.WHISPER_BASE_EN)
-                        ? "Press Ctrl+G on the prompt to dictate; it needs whisper.cpp's whisper-cli on PATH (brew install whisper-cpp on macOS)."
+                        ? "Press Ctrl+G (or the key in ui.dictationKey) on the prompt to dictate; it needs whisper.cpp's whisper-cli on PATH (brew install whisper-cpp on macOS)."
                         : "Turn on the local reviewer in ~/.jharness/settings.json: \"reviewer\": {\"enabled\": true, \"model\": \"local\"}");
                 return 0;
             } finally {
