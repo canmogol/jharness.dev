@@ -50,11 +50,16 @@ public final class SessionViewer implements AutoCloseable {
             "/app.js", new String[] {"app.js", "text/javascript; charset=utf-8"},
             "/markdown.js", new String[] {"markdown.js", "text/javascript; charset=utf-8"},
             "/highlight.js", new String[] {"highlight.js", "text/javascript; charset=utf-8"},
-            "/app.css", new String[] {"app.css", "text/css; charset=utf-8"});
+            "/app.css", new String[] {"app.css", "text/css; charset=utf-8"},
+            "/dictation-worklet.js", new String[] {"dictation-worklet.js", "text/javascript; charset=utf-8"});
 
     /** Spec 097: what the control link may post. */
     static final java.util.Set<String> CONTROL_POSTS = java.util.Set.of("/control/send", "/control/stop", "/control/answer", "/control/mode",
-            "/control/act");
+            "/control/act", "/control/dictation", "/control/dictation/chunk");
+    /** Spec 145: where the page posts recorded audio, as {@code application/octet-stream} with {@code ?id=&seq=}. */
+    static final String DICTATION_CHUNK = "/control/dictation/chunk";
+    /** Spec 145: the largest audio chunk: 3 seconds of 16 kHz mono 16-bit (the page sends one a second). */
+    public static final int MAX_CHUNK = 96 * 1024;
     static final String CONTROL_STATE = "/control/state";
     /** The header that carries the control token on control requests. */
     static final String TOKEN_HEADER = "X-JHarness-Token";
@@ -63,6 +68,8 @@ public final class SessionViewer implements AutoCloseable {
 
     static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
             + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    /** Spec 145: the microphone for this origin only (browser dictation); nothing else the page doesn't use. */
+    static final String PERMISSIONS = "camera=(), geolocation=(), microphone=(self), payment=(), usb=()";
 
     private final HttpServer server;
     private final EventFeed feed;
@@ -331,6 +338,7 @@ public final class SessionViewer implements AutoCloseable {
         try (x) {
             var h = x.getResponseHeaders();
             h.set("Content-Security-Policy", CSP);
+            h.set("Permissions-Policy", PERMISSIONS);
             h.set("X-Content-Type-Options", "nosniff");
             h.set("Referrer-Policy", "no-referrer");
             h.set("X-Frame-Options", "DENY");
@@ -418,8 +426,9 @@ public final class SessionViewer implements AutoCloseable {
             if (post && origin == null) {
                 return "403 missing Origin";
             }
-            if (post && (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json"))) {
-                return "415 send JSON";
+            String type = contentType == null ? "" : contentType.toLowerCase(java.util.Locale.ROOT);
+            if (post && path.equals(DICTATION_CHUNK) ? !type.startsWith("application/octet-stream") : post && !type.startsWith("application/json")) {
+                return path.equals(DICTATION_CHUNK) ? "415 send the audio as application/octet-stream" : "415 send JSON";
             }
             return null;
         }
@@ -460,6 +469,10 @@ public final class SessionViewer implements AutoCloseable {
             send(x, 200, "application/json; charset=utf-8", control.state().getBytes(StandardCharsets.UTF_8));
             return;
         }
+        if (path.equals(DICTATION_CHUNK)) {
+            dictationChunk(x);
+            return;
+        }
         byte[] in = x.getRequestBody().readNBytes(MAX_BODY + 1);
         if (in.length > MAX_BODY) {
             reply(x, 413, "The request is larger than " + MAX_BODY / 1024 + " KiB.");
@@ -483,9 +496,44 @@ public final class SessionViewer implements AutoCloseable {
                     yield control.answer(req.path("id").asLong(), text(req, "choice"));
                 }
                 case "/control/act" -> control.act(text(req, "action"), req);
+                case "/control/dictation" -> {
+                    String said2 = control.dictation(text(req, "op"), req.path("id").isTextual() ? req.path("id").asText() : null,
+                            req.path("reason").isTextual() ? req.path("reason").asText() : null);
+                    send(x, 200, "application/json; charset=utf-8", said2.getBytes(StandardCharsets.UTF_8));
+                    yield null;
+                }
                 default -> control.mode(text(req, "mode"));
             };
-            reply(x, 200, said);
+            if (said != null) {
+                reply(x, 200, said);
+            }
+        } catch (Control.Refused e) {
+            reply(x, e.status(), e.getMessage());
+        } catch (IllegalArgumentException e) {
+            reply(x, 400, e.getMessage());
+        } catch (IllegalStateException e) {
+            reply(x, 409, e.getMessage());
+        }
+    }
+
+    /** Spec 145: {@code POST /control/dictation/chunk?id=ID&seq=N} with the raw audio, at most {@link #MAX_CHUNK} bytes. */
+    private void dictationChunk(HttpExchange x) throws IOException {
+        String raw = x.getRequestURI().getRawQuery();
+        String id = query(raw, "id");
+        String seq = query(raw, "seq");
+        if (id == null || !id.matches("[A-Za-z0-9_-]{1,64}") || seq == null || !seq.matches("\\d{1,6}")) {
+            reply(x, 400, "A chunk needs its recording's id and a sequence number.");
+            return;
+        }
+        byte[] in = x.getRequestBody().readNBytes(MAX_CHUNK + 1);
+        if (in.length > MAX_CHUNK) {
+            reply(x, 413, "An audio chunk is larger than " + MAX_CHUNK / 1024 + " KiB.");
+            return;
+        }
+        try {
+            send(x, 200, "application/json; charset=utf-8", control.dictationChunk(id, Long.parseLong(seq), in).getBytes(StandardCharsets.UTF_8));
+        } catch (Control.Refused e) {
+            reply(x, e.status(), e.getMessage());
         } catch (IllegalArgumentException e) {
             reply(x, 400, e.getMessage());
         } catch (IllegalStateException e) {
