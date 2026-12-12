@@ -49,7 +49,7 @@ final class TuiScreen {
     WaitingLine waiting;
     /** Spec 128: the plugins' rows under the input; null without a status area. */
     PluginRows plugins;
-    private java.util.concurrent.ScheduledExecutorService frames;
+    private volatile java.util.concurrent.ScheduledExecutorService frames;
     private volatile String statusText = "";
     private final Object rowsLock = new Object();
     private long frame;
@@ -314,6 +314,24 @@ final class TuiScreen {
             } else {
                 lines.add(new AttributedString(r));
             }
+            // Spec 147: the live text under it, final text in the text color, the draft tail dimmed.
+            LiveTranscriber.Update u = d.preview();
+            if (u != null) {
+                int room = Dictation.previewRoom(tui.terminal.getRows());
+                for (Dictation.PreviewRow row : Dictation.previewRows(TerminalSafe.escape(u.finalText()), TerminalSafe.escape(u.draft()),
+                        tui.terminal.getColumns(), room, unicode())) {
+                    var b = new org.jline.utils.AttributedStringBuilder();
+                    String fin = row.text().substring(0, row.split());
+                    String draft = row.text().substring(row.split());
+                    if (tui.styler.color()) {
+                        b.styled(tui.styler.rowStyle("text", AttributedStyle.DEFAULT), fin);
+                        b.styled(tui.styler.rowStyle("dim", AttributedStyle.DEFAULT.faint()), draft);
+                    } else {
+                        b.append(fin).append(draft);
+                    }
+                    lines.add(b.toAttributedString());
+                }
+            }
         }
         // Spec 110: the waiting line goes above the row of waiting questions, which stays next to the status line.
         WaitingLine w = waiting;
@@ -373,12 +391,30 @@ final class TuiScreen {
         }
     }
 
-    /** Spec 111: redraws the status area now, when dictation starts or ends, rather than at the next frame. */
+    /**
+     * Spec 111: redraws the status area now, when dictation starts or ends, rather than at the next frame. Spec 147: on the
+     * frames thread, never the caller's. A key's widget (Esc, the dictation key) calls this holding JLine's lock, and a
+     * draw holds {@link #rowsLock} while it waits for JLine's lock; drawing here would wait for the rows lock under JLine's,
+     * and a live pass or a frame drawing at that moment would deadlock the prompt.
+     */
     void redrawRows() {
-        if (statusLine != null) {
-            frame++;
-            paintRows();
+        var f = frames;
+        if (statusLine == null || f == null) {
+            return;
         }
+        try {
+            f.execute(() -> {
+                frame++;
+                paintRows();
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // The status area is closing; nothing to draw.
+        }
+    }
+
+    /** For tests: the lock every draw of the rows holds. */
+    Object rowsLock() {
+        return rowsLock;
     }
 
     /** Spec 111: a dictation notice above the prompt, from the dictation thread. */
