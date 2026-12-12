@@ -87,7 +87,8 @@ public final class SystemPrompt {
     public static String tools(String listJson) {
         com.fasterxml.jackson.databind.JsonNode list = dev.jharness.events.Json.parse(listJson);
         StringBuilder b = new StringBuilder("\n# Tools\n\nRun these with api.tool(name, {op, ...fields}); api.tools() returns the same list as JSON. "
-                + "Each run needs a trusted project and the user's approval.\n");
+                + "Each run needs a trusted project and the user's approval. "
+                + "A tool with folder runs in that folder of the workspace (default: the root), for an app in a subfolder: api.tool(\"go\", {op: \"vet\", folder: \"api\"}).\n");
         if (list.isEmpty()) {
             return b.append("\nNo tools are defined.\n").toString();
         }
@@ -143,6 +144,10 @@ public final class SystemPrompt {
                     parts.add(e.getKey() + " (" + type + (f.path("required").asBoolean() ? ", required" : "") + ")" + (d.isEmpty() ? "" : ": " + d));
                 });
                 b.append("  fields: ").append(String.join("; ", parts)).append('\n');
+            }
+            if (t.has("folder")) {
+                // Spec 150: every operation takes it, so one short line instead of a field on each operation.
+                b.append("  folder: all ops\n");
             }
         }
         return b.toString();

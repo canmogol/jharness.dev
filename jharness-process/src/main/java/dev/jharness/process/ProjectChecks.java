@@ -106,21 +106,27 @@ final class ProjectChecks {
 
     /** Refuses a project whose {@code .yarnrc.yml} loads Yarn plugins: Yarn runs them as soon as it starts, before any flag applies. */
     static void yarnPlugins(Workspace workspace) {
-        Path rc = workspace.root().resolve(".yarnrc.yml");
+        yarnPlugins(workspace, workspace.root());
+    }
+
+    /** As above, for the {@code .yarnrc.yml} in folder {@code dir} of the workspace (spec 150). */
+    static void yarnPlugins(Workspace workspace, Path dir) {
+        Path rc = dir.resolve(".yarnrc.yml");
         if (!Files.exists(rc)) {
             return;
         }
+        String name = workspace.relative(dir).equals(".") ? ".yarnrc.yml" : workspace.relative(dir) + "/.yarnrc.yml";
         String text;
         try {
             if (Files.size(rc) > MAX_REQUIREMENTS) {
-                throw new OperationException(".yarnrc.yml is larger than 1 MB");
+                throw new OperationException(name + " is larger than 1 MB");
             }
             text = Files.readString(rc, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new OperationException("cannot read .yarnrc.yml: " + e.getMessage());
+            throw new OperationException("cannot read " + name + ": " + e.getMessage());
         }
         if (YARN_PLUGINS.matcher(text).find()) {
-            throw new OperationException("the project's .yarnrc.yml loads Yarn plugins, which run as soon as yarn starts; JHarness doesn't run them."
+            throw new OperationException("the project's " + name + " loads Yarn plugins, which run as soon as yarn starts; JHarness doesn't run them."
                     + " Run yarn yourself, or remove the plugins");
         }
     }
