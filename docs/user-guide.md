@@ -5,7 +5,7 @@ JHarness is a terminal coding agent in one native executable. The model never ru
 ## Contents
 
 1. [Install](#install)
-2. [Models and keys](#models-and-keys)
+2. [Models and keys](#models-and-keys) and [instruction files](#instruction-files)
 3. [The terminal UI](#the-terminal-ui) and [themes](#themes)
 4. [Permissions and trust](#permissions-and-trust)
 5. [Files, undo and clear](#files-undo-and-clear)
@@ -79,6 +79,32 @@ Model profiles go in `~/.jharness/settings.json`. `model` names the default; `--
 - **Context.** `contextWindow` is the model's window in tokens. Without it, an `openai-compatible` profile asks the server at start: vLLM, llama.cpp, LM Studio and Ollama report the context they loaded the model with. A line says what was found; if nothing answers, JHarness assumes 32,768 and says so. When the server loaded less than `contextWindow`, the server's number wins. `anthropic` profiles ask Anthropic's model list (`max_input_tokens`, 1,000,000 for Claude Opus 5.5 and Sonnet 5.5) and use 200,000 if it doesn't answer. A larger window means fewer compactions but longer, costlier requests late in a session; `"contextWindow": 300000` caps it. When the conversation reaches 80% of the window minus `maxTokens`, the model first summarizes the older messages, which then replace them: `▸ context compacted: about 27,000 → 3,100 tokens`. `/context` shows how full it is and `/compact` compacts now. `"agent": {"compactAt": 0.7}` compacts earlier and `"autoCompact": false` turns it off. Turns inside a summary can't be rewound. The summary is about `summaryTokens` long (default 4,096); the request asks for the larger of that and `maxTokens`, so a thinking model has room to reason first, and once more with twice the room if it runs out before writing.
 - **Prompt cache.** Claude profiles mark the system prompt and the conversation so the next request reads them from Anthropic's cache, which is faster and costs less. `"promptCache": false` turns it off. Local servers cache on their own.
 - **Cost.** Give a profile a `price` in US dollars per million tokens, from your provider's price list: `"price": {"input": 3, "output": 15}`, with `cacheRead` and `cacheWrite` if they differ (for Claude, a tenth and 1.25 times the input price). JHarness ships no prices, since they change.
+
+### Instruction files
+
+The model reads your project's instruction files at the start of the session, in this order:
+
+1. The files in `instructions`, by default `["AGENTS.md"]`.
+2. The workspace's `JHARNESS.md`, always, last, so JHarness-specific notes win.
+3. Your own `~/.jharness/JHARNESS.md`.
+
+Each file is optional and goes in under a heading that names it, cut at 32 KB; the listed files take at most 64 KB together. `CLAUDE.md` and `README.md` aren't loaded unless you list them: the model reads the README when it needs to know what the project is, and follows links in the instruction files when they matter for the task. The project's files come from the repository, so the model is told they don't outrank you: your own file and your messages do. `.jharness/settings.json` is never shown to the model.
+
+Give a profile its own list; it replaces the top-level list for that profile, and profiles without one use the top-level list:
+
+```json
+{
+  "instructions": ["AGENTS.md"],
+  "models": {
+    "opus": { "provider": "anthropic", "model": "claude-opus-5-5", "instructions": ["CLAUDE.md"] },
+    "local": { "provider": "openai-compatible", "baseUrl": "http://localhost:11434/v1", "model": "qwen2.5-coder:7b", "instructions": ["docs/LOCAL-MODEL.md"] }
+  }
+}
+```
+
+- **Paths.** Relative to the workspace and inside it, symlinks included; no `..`, no absolute paths, nothing under `.jharness/` or on the deny list; regular files up to 1 MiB. A refused entry is a warning at start (`instruction file ../x.md isn't read: …`), never a stop; a missing file is skipped. `/context` lists the files read, the missing and the refused.
+- **Trust.** Your settings always set the lists; a project's `.jharness/settings.json` only when the project is trusted, also just a profile's list: `"models": {"opus": {"instructions": ["docs/OPUS.md"]}}`. The files themselves are read in untrusted projects too, as `JHARNESS.md` always was.
+- **Switching.** `/model NAME` or the browser's model select to a profile with another list builds the system prompt again with its files and prints `instructions: AGENTS.md → CLAUDE.md`. The conversation is kept, but the next request misses the prompt cache once. A subagent on another profile (a custom agent's `model`, or `spawnAgent({model})`) gets that profile's files.
 
 ## The terminal UI
 
@@ -497,7 +523,8 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | Key | What it holds | Defaults and ranges |
 | --- | --- | --- |
 | `model` | The default profile's name | — |
-| `models` | Named profiles: `provider`, `model`, `baseUrl`, `apiKeyEnv`, `maxTokens`, `contextWindow`, `summaryTokens`, `retries`, `retryMaxWait`, `responseTimeout`, `promptCache`, `price`, `notes` | `maxTokens` 8192, `summaryTokens` 4096 (512–32,768); `contextWindow` from the server, else 32,768; see [Models and keys](#models-and-keys) |
+| `instructions` | Instruction files read before `JHARNESS.md`, relative to the workspace; a profile's own `instructions` replaces it ([instruction files](#instruction-files)) | `["AGENTS.md"]`; at most 16; 32 KB each, 64 KB together |
+| `models` | Named profiles: `provider`, `model`, `baseUrl`, `apiKeyEnv`, `maxTokens`, `contextWindow`, `summaryTokens`, `retries`, `retryMaxWait`, `responseTimeout`, `promptCache`, `price`, `notes`, `instructions` | `maxTokens` 8192, `summaryTokens` 4096 (512–32,768); `contextWindow` from the server, else 32,768; see [Models and keys](#models-and-keys) |
 | `permissions` | `mode`: `ask`, `accept-edits`, `plan` or `auto` | `ask` |
 | `agent` | `maxSteps`; `subagentsPerTurn`, `subagentMaxSteps`, `subagentsRunning`; `backgroundQuestions` (`wait`, `deny`) and `backgroundQuestionWait`; `autoCompact`, `compactAt`; `autoTurns` | 100 (1–500); 10, 100, 4 (1–16); `wait`, `10m`; true, 0.8; 10 (0–100) |
 | `files` | `mounts` (absolute read-only folders), `deny` (globs), `checkpointDays` | none, none, 30 (0–3650) |

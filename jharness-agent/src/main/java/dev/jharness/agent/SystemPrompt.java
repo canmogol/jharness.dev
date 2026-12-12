@@ -25,17 +25,27 @@ public final class SystemPrompt {
      * @param userMd {@code ~/.jharness/JHARNESS.md}, or null
      */
     public static String build(String contextJson, String projectMd, String userMd) {
-        return build(contextJson, projectMd, userMd, null);
+        return build(contextJson, projectMd == null ? List.of() : List.of(new InstructionFiles.File(InstructionFiles.JHARNESS_MD, cut(projectMd))),
+                userMd, null);
     }
 
-    /** @param agent the custom agent (spec 025): its description, prompt, tools, plan mode and helpers go last */
-    public static String build(String contextJson, String projectMd, String userMd, AgentDefinition agent) {
+    /**
+     * Spec 144: the project's instruction files go in the order given (the listed ones, then {@code JHARNESS.md}), each under a
+     * heading that names it; the user's own file goes after them.
+     *
+     * @param project the project's instruction files, already cut ({@link InstructionFiles#read})
+     * @param userMd {@code ~/.jharness/JHARNESS.md}, or null
+     * @param agent the custom agent (spec 025): its description, prompt, tools, plan mode and helpers go last
+     */
+    public static String build(String contextJson, List<InstructionFiles.File> project, String userMd, AgentDefinition agent) {
         StringBuilder memory = new StringBuilder();
+        for (InstructionFiles.File f : project) {
+            if (!f.text().isBlank()) {
+                memory.append("\n# Project instructions (").append(f.name()).append(")\n\n").append(f.text().strip()).append('\n');
+            }
+        }
         if (userMd != null && !userMd.isBlank()) {
             memory.append("\n# Your user's instructions (~/.jharness/JHARNESS.md)\n\n").append(cut(userMd)).append('\n');
-        }
-        if (projectMd != null && !projectMd.isBlank()) {
-            memory.append("\n# Project instructions (JHARNESS.md)\n\n").append(cut(projectMd)).append('\n');
         }
         return resource("system-prompt.md")
                 // Spec 086: the rarely used types and the user's guide are behind api.help.

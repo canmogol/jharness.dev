@@ -64,6 +64,7 @@ final class CommandRouter {
                 if (c.compactedThrough() > 0) {
                     tui.out.println("Turns up to " + c.compactedThrough() + " are kept as a summary.");
                 }
+                tui.out.println(TerminalSafe.escape(instructionsInfo(session.instructions())));
             }
             case "/clear" -> {
                 int n = session.clear();
@@ -346,5 +347,17 @@ final class CommandRouter {
             }
         }
         t.interrupt();
+    }
+
+    /** Spec 144: {@code /context}'s line on the instruction files, such as {@code Instructions: AGENTS.md, JHARNESS.md (missing: CLAUDE.md)}. */
+    static String instructionsInfo(dev.jharness.agent.InstructionFiles.Loaded l) {
+        StringBuilder b = new StringBuilder("Instructions: ").append(l.files().isEmpty() ? "none" : String.join(", ", l.names()));
+        if (!l.missing().isEmpty()) {
+            b.append(" (missing: ").append(String.join(", ", l.missing())).append(')');
+        }
+        if (!l.refused().isEmpty()) {
+            b.append(" (not read: ").append(String.join(", ", l.refused().stream().map(dev.jharness.agent.InstructionFiles.Refused::path).toList())).append(')');
+        }
+        return b.toString();
     }
 }

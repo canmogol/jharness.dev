@@ -92,6 +92,8 @@ public final class Session implements AutoCloseable {
     private SubagentRunner subagents;
     private Path home;
     private boolean trusted;
+    private volatile InstructionFiles.Loaded instructions;
+    private PromptParts promptParts;
     private FilePolicy files;
     private PermissionEngine engine;
     private SessionState.Resume resumed;
@@ -163,7 +165,7 @@ public final class Session implements AutoCloseable {
             throws ConfigException, IOException {
         ModelProfile p = settings.models().resolve(profileName);
         Secrets secrets = Secrets.load(home, Environment::get);
-        Session s = open(home, workspace, settings, access, (bus, turns) -> ModelProviders.create(p, bus, turns, secrets));
+        Session s = open(home, workspace, settings, access, (bus, turns) -> ModelProviders.create(p, bus, turns, secrets), p.name());
         s.secrets = secrets;
         s.profile = p.name();
         s.subagents.profile(p.name());
@@ -176,6 +178,12 @@ public final class Session implements AutoCloseable {
     }
 
     public static Session open(Path home, Path workspacePath, Settings settings, Access access, ProviderFactory providers)
+            throws IOException, ConfigException {
+        return open(home, workspacePath, settings, access, providers, null);
+    }
+
+    /** @param profileName the profile the session starts on, for its instruction files (spec 144); null for the top-level list */
+    private static Session open(Path home, Path workspacePath, Settings settings, Access access, ProviderFactory providers, String profileName)
             throws IOException, ConfigException {
         Workspace ws = new Workspace(workspacePath);
         // Before anything starts, so a missing secret leaves nothing running (spec 017).
@@ -354,10 +362,13 @@ public final class Session implements AutoCloseable {
         subagents.useSkills(skills);
         RunResult ctx = isolate.run("api.readContext()", services);
         String contextJson = ctx.ok() ? ctx.value() : null;
-        String projectMd = SystemPrompt.readMemory(ws.root().resolve("JHARNESS.md"));
+        // Spec 144 (D-179): the profile's instruction files (AGENTS.md unless set), then JHARNESS.md; the user's own file last.
+        InstructionFiles.Loaded instructions = InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(profileName));
+        bus.publish(turns.get(), "instructions.loaded", instructionsEvent(instructions).put("profile", profileName));
         String userMd = SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md"));
         String toolsText = SystemPrompt.tools(builds.list()) + (mcp == null ? "" : SystemPrompt.mcp(dev.jharness.events.Json.write(mcp.list(null))));
-        String system = SystemPrompt.build(contextJson, projectMd, userMd, agent) + toolsText + functions.prompt() + skills.prompt();
+        String promptTail = toolsText + functions.prompt() + skills.prompt();
+        String system = SystemPrompt.build(contextJson, instructions.files(), userMd, agent) + promptTail;
         if (agent != null && agent.helpers() != null) {
             isolate.useHelpers(agent.helpers());
         }
@@ -369,7 +380,8 @@ public final class Session implements AutoCloseable {
         if (hooks.any()) {
             loop.useStopHook(hooks);
         }
-        subagents.bind(services, loop, contextJson, projectMd, userMd, toolsText);
+        subagents.bind(services, loop, contextJson,
+                p -> InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);
         loop.useNotes(() -> {
             String plan = plans.note();
             String done = subagents.drainFinished();
@@ -415,6 +427,8 @@ public final class Session implements AutoCloseable {
             loop.saveState();
         }
         s.agent = agent;
+        s.instructions = instructions;
+        s.promptParts = new PromptParts(contextJson, userMd, promptTail);
         s.tools = tools;
         s.hooks = hooks;
         s.services = services;
@@ -670,6 +684,52 @@ public final class Session implements AutoCloseable {
         // Spec 085: the new model's context window, so the status line shows it at once rather than after the next turn.
         bus.publish(turns.get(), "session.model_changed", Json.object().put("profile", p.name())
                 .put("provider", provider.provider()).put("model", provider.model()).put("contextWindow", loop.context().window()));
+        switchInstructions(p.name());
+    }
+
+    /** Spec 144: what the system prompt is built from besides the instruction files, kept to build it again on a switch. */
+    private record PromptParts(String contextJson, String userMd, String tail) {}
+
+    /**
+     * Spec 144: a profile with another instruction list gets a system prompt built again with its files, and an
+     * {@code instructions.changed} event; the next request misses the prompt cache once.
+     */
+    private void switchInstructions(String name) {
+        List<String> next = settings.models().instructions(name);
+        InstructionFiles.Loaded before = instructions;
+        if (promptParts == null || before == null || next.equals(before.listed())) {
+            return;
+        }
+        InstructionFiles.Loaded now = InstructionFiles.read(workspace, settings.files().deny(), next);
+        instructions = now;
+        loop.useSystem(SystemPrompt.build(promptParts.contextJson(), now.files(), promptParts.userMd(), agent) + promptParts.tail());
+        var ev = instructionsEvent(now).put("profile", name);
+        var was = ev.putArray("before");
+        before.listed().forEach(was::add);
+        bus.publish(turns.get(), "instructions.changed", ev);
+    }
+
+    static com.fasterxml.jackson.databind.node.ObjectNode instructionsEvent(InstructionFiles.Loaded l) {
+        var ev = Json.object();
+        var listed = ev.putArray("listed");
+        l.listed().forEach(listed::add);
+        var files = ev.putArray("files");
+        l.names().forEach(files::add);
+        var missing = ev.putArray("missing");
+        l.missing().forEach(missing::add);
+        var refused = ev.putArray("refused");
+        l.refused().forEach(r -> refused.addObject().put("path", r.path()).put("reason", r.reason()));
+        return ev;
+    }
+
+    /** Spec 144: the instruction files in the system prompt now, those missing and those refused. */
+    public InstructionFiles.Loaded instructions() {
+        return instructions == null ? InstructionFiles.Loaded.NONE : instructions;
+    }
+
+    /** Spec 144: the one line a switch prints, {@code instructions: CLAUDE.md → docs/LOCAL-MODEL.md}. */
+    public static String instructionsLine(List<String> before, List<String> after) {
+        return "instructions: " + (before.isEmpty() ? "none" : String.join(", ", before)) + " \u2192 " + (after.isEmpty() ? "none" : String.join(", ", after));
     }
 
     /** The slash commands (spec 035), loaded on first use; the user types them as {@code /c-NAME} (spec 069). */
