@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T007 User guide, manual checks run log, D-190, Q201, roadmap (AC-05)
 - [x] T008 The old test 200 times, also under CPU load; full `mvn -q -pl jharness-cli -am test`; `tui-tmux-check.py` on the native binary (AC-05)
-- [ ] T009 CI green
+- [x] T009 CI green
 
 ## Traceability
 
