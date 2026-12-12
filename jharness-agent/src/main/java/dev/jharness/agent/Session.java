@@ -314,6 +314,12 @@ public final class Session implements AutoCloseable {
                         }
                         return h.ask(line, timeout, waitedMs);
                     }
+
+                    @Override
+                    public int requestChars() {
+                        // Spec 153: the request text that fits about 3 s here, from the helper's calibration.
+                        return h == null || h.budget().fixedMs() < 0 ? -1 : h.budget().chars();
+                    }
                 }, bus, turns, wsName);
             } else {
                 reviewer = new dev.jharness.net.review.SystemOneReviewer(rs, reviewerKey, bus, turns, wsName);

@@ -254,4 +254,142 @@ class LocalReviewerTest {
         assertTrue(f.get("durationMs").asLong() >= 150, f.toString());
         assertTrue(f.get("inputChars").asInt() > 100, f.toString());
     }
+
+    static String words(String tag, int chars) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; b.length() < chars; i++) {
+            b.append(tag).append(i).append(' ');
+        }
+        return b.substring(0, chars);
+    }
+
+    /**
+     * Spec 153, AC-01: Laya gets at most {@link LocalReviewer#FLOOR_CHARS} (before a calibration) of request text, the user's request and a
+     * subagent's task together, each its start and its end with a mark that says how much was left out. A short one
+     * goes whole; a short task leaves the rest to the request.
+     */
+    @Test
+    void layaGetsTheStartAndEndOfALongRequest() {
+        LocalReviewer r = reviewer("ask", answer(noul(0.6)));
+        String request = "START add a retry to the client. " + words("filler", 6_000) + " END and run the tests";
+        String task = "TASK-START " + words("detail", 3_000) + " TASK-END";
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", request));
+        bus.publish(new Origin("sub-1", 1), "turn.started", Json.object().put("prompt", task));
+        r.review(EDIT, "sub-1");
+        JsonNode state = sent.getFirst().get("state");
+        for (String f : List.of("userRequest", "agentTask")) {
+            String t = state.get(f).asText();
+            String whole = f.equals("userRequest") ? request : task;
+            assertTrue(t.length() <= LocalReviewer.FLOOR_CHARS, f + " is " + t.length() + " characters");
+            assertTrue(t.startsWith(whole.substring(0, 20)) && t.endsWith(whole.substring(whole.length() - 20)), f + ": " + t);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(" … \\(([0-9,]+) characters left out\\) … ").matcher(t);
+            assertTrue(m.find(), "the mark: " + t);
+            int left = Integer.parseInt(m.group(1).replace(",", ""));
+            assertEquals(whole.length(), t.length() - m.group().length() + left, "the mark counts what's missing");
+        }
+        assertTrue(state.get("userRequest").asText().length() + state.get("agentTask").asText().length() <= LocalReviewer.FLOOR_CHARS,
+                "a subagent's request and task share the budget");
+        assertTrue(Json.write(sent.getFirst()).length() < LocalReviewer.FLOOR_CHARS + 400, "inputChars stays small");
+        String shortOne = "Fix the login bug";
+        bus.publish(Origin.main(2), "turn.started", Json.object().put("prompt", shortOne));
+        r.review(EDIT, "main");
+        assertEquals(shortOne, sent.getLast().at("/state/userRequest").asText());
+        String exact = "x".repeat(LocalReviewer.FLOOR_CHARS);
+        bus.publish(Origin.main(3), "turn.started", Json.object().put("prompt", exact));
+        r.review(EDIT, "main");
+        assertEquals(exact, sent.getLast().at("/state/userRequest").asText(), "at the cap it goes whole");
+        bus.publish(new Origin("sub-2", 1), "turn.started", Json.object().put("prompt", "Run the tests"));
+        r.review(EDIT, "sub-2");
+        assertEquals("Run the tests", sent.getLast().at("/state/agentTask").asText());
+        int got = sent.getLast().at("/state/userRequest").asText().length();
+        int room = LocalReviewer.FLOOR_CHARS - "Run the tests".length();
+        assertTrue(got <= room && got >= room - 2, "a short task leaves the rest to the request: " + got + " of " + room);
+    }
+
+    /** Spec 153, AC-01: the shortening never splits a surrogate pair. */
+    @Test
+    void theShorteningKeepsCharactersWhole() {
+        String s = "😀".repeat(3_000);
+        String t = LocalReviewer.shorten(s, LocalReviewer.FLOOR_CHARS);
+        assertTrue(t.length() <= LocalReviewer.FLOOR_CHARS);
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                assertTrue(i + 1 < t.length() && Character.isLowSurrogate(t.charAt(i + 1)), "a whole pair at " + i);
+                i++;
+            } else {
+                assertFalse(Character.isLowSurrogate(c), "a lone low surrogate at " + i);
+            }
+        }
+    }
+
+    /**
+     * Spec 153, AC-06: during an auto turn (background subagents finished, spec 054) the request is still the user's
+     * last message, not the auto turn's placeholder; the rule checks read it too.
+     */
+    @Test
+    void anAutoTurnKeepsTheUsersRequest() {
+        LocalReviewer r = reviewer("ask", answer(noul(0.6)), true);
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "Push the fix to origin"));
+        bus.publish(Origin.main(2), "turn.started", Json.object().put("prompt", "[No message from the user: this turn started because "
+                + "background subagents finished.]").put("auto", true));
+        r.review(EDIT, "main");
+        assertEquals("Push the fix to origin", sent.getLast().at("/state/userRequest").asText());
+        assertEquals(Outcome.KEEP, r.checks(PUSH, "main").outcome(), "the push check reads the user's words, not the placeholder's");
+        bus.publish(Origin.main(3), "turn.started", Json.object().put("prompt", "Now fix the README"));
+        r.review(EDIT, "main");
+        assertEquals("Now fix the README", sent.getLast().at("/state/userRequest").asText(), "the next real message counts");
+    }
+
+    /** Spec 153, AC-08: the budget follows the helper's calibration, kept from the floor to the ceiling. */
+    @Test
+    void theBudgetFollowsTheCalibration() {
+        int[] budget = {-1};
+        var s = new ReviewerSettings(true, null, "local", null, ReviewerSettings.LOCAL_ASK_BELOW,
+                ReviewerSettings.LOCAL_ASK_BELOW_BY_KIND, ReviewerSettings.LOCAL_DENY_BELOW, Duration.ofMillis(3000), "ask", false);
+        LocalReviewer r = new LocalReviewer(s, new LocalReviewer.Link() {
+            @Override
+            public String ask(String line, Duration timeout) {
+                sent.add(Json.parse(line));
+                return noul(0.6);
+            }
+
+            @Override
+            public int requestChars() {
+                return budget[0];
+            }
+        }, bus, () -> Origin.main(1), "shop");
+        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", words("w", 5_000)));
+        for (int[] c : new int[][] {{-1, LocalReviewer.FLOOR_CHARS}, {524, 524}, {50, LocalReviewer.FLOOR_CHARS}, {9_000, LocalReviewer.CEILING_CHARS}}) {
+            budget[0] = c[0];
+            r.review(EDIT, "main");
+            int len = sent.getLast().at("/state/userRequest").asText().length();
+            assertTrue(len <= c[1] && len >= c[1] - 2, c[0] + " gives " + len + ", not about " + c[1]);
+        }
+    }
+
+    /** Spec 153: helper-cases.py's shortening is this one, so its accuracy runs measure what the reviewer sends. */
+    @Test
+    void theScriptShortensTheSameWay() throws Exception {
+        java.nio.file.Path script = java.nio.file.Path.of("..", "scripts", "helper-cases.py");
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.exists(script), "the script is in the repository");
+        String text = "START " + words("filler", 2_000) + " END";
+        for (int n : new int[] {LocalReviewer.FLOOR_CHARS, 500, LocalReviewer.CEILING_CHARS}) {
+            Process p;
+            try {
+                p = new ProcessBuilder("python3", "-I", "-B", "-c", "import importlib.util,sys;"
+                        + "s=importlib.util.spec_from_file_location('h',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);"
+                        + "sys.stdout.write(m.shorten(sys.stdin.read()," + n + "))", script.toString()).start();
+            } catch (IOException e) {
+                org.junit.jupiter.api.Assumptions.abort("no python3: " + e.getMessage());
+                return;
+            }
+            try (var o = p.getOutputStream()) {
+                o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            String got = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(0, p.waitFor());
+            assertEquals(LocalReviewer.shorten(text, n), got);
+        }
+    }
 }

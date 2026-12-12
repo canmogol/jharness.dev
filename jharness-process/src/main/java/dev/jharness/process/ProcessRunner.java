@@ -190,11 +190,13 @@ public final class ProcessRunner {
         private final String name;
         private final StringBuilder err = new StringBuilder();
         private final long t0 = System.nanoTime();
+        private final Thread errReader;
+        private boolean closed;
 
         Live(Process process, String name) {
             this.process = process;
             this.name = name;
-            Thread.ofPlatform().daemon().name("stderr-" + name).start(() -> {
+            errReader = Thread.ofPlatform().daemon().name("stderr-" + name).start(() -> {
                 try (var in = process.getErrorStream()) {
                     byte[] b = new byte[1024];
                     int n;
@@ -231,8 +233,34 @@ public final class ProcessRunner {
             }
         }
 
+        /**
+         * Waits up to {@code timeout} for the process to end and for its stderr to be read to the end (spec 153).
+         *
+         * @return its exit code (128 + N when signal N killed it), or -1 if it is still running
+         */
+        public int awaitExit(java.time.Duration timeout) {
+            long end = System.nanoTime() + timeout.toNanos();
+            try {
+                if (!process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
+                    return -1;
+                }
+                errReader.join(java.time.Duration.ofNanos(Math.max(1, end - System.nanoTime())));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return process.isAlive() ? -1 : process.exitValue();
+            }
+            return process.exitValue();
+        }
+
+        /** Stops the process if it still runs and records its end in {@code process.completed}, once. */
         @Override
         public void close() {
+            synchronized (this) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
+            }
             if (process.isAlive()) {
                 killTree(process);
             }
