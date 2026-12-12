@@ -36,6 +36,12 @@ final class AlsaRecorder implements Recorder {
     private volatile boolean stopping;
     private volatile boolean ended;
     private volatile DictationException failure;
+    private volatile java.util.function.Consumer<byte[]> blocks = b -> { };
+
+    @Override
+    public void listen(java.util.function.Consumer<byte[]> blocks) {
+        this.blocks = blocks;
+    }
 
     @Override
     // The arena is an automatic one, which the garbage collector frees; nothing closes it.
@@ -102,7 +108,9 @@ final class AlsaRecorder implements Recorder {
                     }
                     continue;
                 }
-                pcm.write(buf.asSlice(0, n * 2 * CHANNELS).toArray(JAVA_BYTE));
+                byte[] block = buf.asSlice(0, n * 2 * CHANNELS).toArray(JAVA_BYTE);
+                pcm.write(block);
+                Recorder.hand(blocks, block);
                 if (pcm.size() >= max) {
                     break;
                 }
