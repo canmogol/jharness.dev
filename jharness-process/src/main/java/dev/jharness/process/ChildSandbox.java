@@ -599,10 +599,12 @@ public final class ChildSandbox {
         if (hideWorkspace) {
             // Spec 153: an empty folder in its place, so the child (the model helper) can't read the project either.
             a.addAll(List.of("--tmpfs", ws, "--remount-ro", ws));
-        } else if (!g.noWorkspace()) {
+        } else if (g.noWorkspace()) {
+            // Something it needs is inside: read-only, bound again because a workspace under /tmp would be gone.
+            a.addAll(List.of("--ro-bind", ws, ws));
+        } else {
             a.addAll(List.of("--bind", ws, ws, "--ro-bind", jh, jh));
         }
-        // Without the workspace and not hidden, it stays read-only under the root's read-only bind.
         a.addAll(List.of("--bind", p.tmp().toString(), p.tmp().toString()));
         for (Path w : g.writable()) {
             a.addAll(List.of("--bind", w.toString(), w.toString()));

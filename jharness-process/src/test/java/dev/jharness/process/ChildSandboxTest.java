@@ -307,7 +307,8 @@ class ChildSandboxTest {
         List<String> inside = List.of(ws.resolve("target/jharness-model-helper").toString(), "serve");
         assertFalse(ChildSandbox.hidesWorkspace(policy(), g, inside, base));
         String kept = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), base, g, null, List.of(), false));
-        assertFalse(kept.contains(" " + ws + " "), "no bind of the workspace at all: " + kept);
+        assertTrue(kept.contains("--ro-bind " + ws + " " + ws) && !kept.contains("--bind " + ws + " "),
+                "read-only, bound again so a workspace under /tmp is still there: " + kept);
         // Every other child still gets the workspace.
         assertFalse(ChildSandbox.hidesWorkspace(policy(), new ChildSandbox.Grants(List.of(kernels), false), argv, base));
         assertTrue(String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws)).contains("--bind " + ws + " " + ws));
