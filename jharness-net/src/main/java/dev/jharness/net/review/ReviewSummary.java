@@ -28,8 +28,11 @@ import dev.jharness.security.Operation;
  */
 final class ReviewSummary {
 
-    /** At most this many characters of the richer summary; the rest is cut. */
-    static final int MAX_CHARS = 1_000;
+    /**
+     * At most this many characters of the richer summary; the rest is cut. Spec 153: 300, down from 1,000, so a long
+     * summary doesn't slow the review (Laya barely reads past an MCP tool name, spec 119).
+     */
+    static final int MAX_CHARS = 300;
     static final int MAX_PATHS = 10;
     static final int MAX_MESSAGE_CHARS = 120;
     static final String REDACTED = "[redacted]";

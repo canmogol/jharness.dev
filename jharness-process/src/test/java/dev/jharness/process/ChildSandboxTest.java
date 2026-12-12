@@ -284,6 +284,65 @@ class ChildSandboxTest {
         assertTrue(a.contains("--unshare-all"), "includes the network namespace");
     }
 
+    /** Spec 153, AC-07: the model helper's grants bind no workspace; it is hidden when nothing the helper needs is in it. */
+    @Test
+    void theModelHelperGetsNoWorkspace() {
+        Path kernels = base.resolve("models/kernels");
+        Path weights = base.resolve("models/laya-q8_0.gguf");
+        Path exe = base.resolve("bin/jharness-model-helper");
+        ChildSandbox.Grants g = ModelHelper.grants(kernels);
+        List<String> argv = List.of(exe.toString(), "serve", "--weights", weights.toString(), "--kernel-cache", kernels.toString());
+        assertTrue(ChildSandbox.hidesWorkspace(policy(), g, argv, base.resolve("models")));
+        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), base.resolve("models"), g, null, List.of(), true));
+        assertFalse(b.contains("--bind " + ws + " "), "no writable workspace: " + b);
+        assertTrue(b.contains("--tmpfs " + ws + " --remount-ro " + ws), "an empty, read-only folder in its place: " + b);
+        assertTrue(b.contains("--bind " + kernels + " " + kernels) && b.contains("--bind " + childTmp + " " + childTmp), b);
+        String sb = ChildSandbox.seatbeltProfile(policy(), g, null, java.util.Optional.empty(), true);
+        String writes = sb.lines().filter(l -> l.startsWith("(allow file-write*")).findFirst().orElseThrow();
+        assertFalse(writes.contains("\"" + ws + "\""), "no write rule for the workspace: " + writes);
+        assertTrue(writes.contains("\"" + kernels + "\"") && writes.contains("\"" + childTmp + "\""), writes);
+        assertTrue(sb.contains("(deny file-read*") && sb.lines().anyMatch(l -> l.startsWith("(deny file-read*") && l.contains("\"" + ws + "\"")),
+                "the workspace can't be read: " + sb);
+        // Something it needs inside the workspace (a build from source run there): readable, still not writable.
+        List<String> inside = List.of(ws.resolve("target/jharness-model-helper").toString(), "serve");
+        assertFalse(ChildSandbox.hidesWorkspace(policy(), g, inside, base));
+        String kept = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), base, g, null, List.of(), false));
+        assertTrue(kept.contains("--ro-bind " + ws + " " + ws) && !kept.contains("--bind " + ws + " "),
+                "read-only, bound again so a workspace under /tmp is still there: " + kept);
+        // Every other child still gets the workspace.
+        assertFalse(ChildSandbox.hidesWorkspace(policy(), new ChildSandbox.Grants(List.of(kernels), false), argv, base));
+        assertTrue(String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws)).contains("--bind " + ws + " " + ws));
+    }
+
+    /** Spec 153, AC-07: run with the helper's grants, a child can neither write the workspace nor read it. */
+    @Test
+    void aChildWithTheHelpersGrantsCantTouchTheWorkspace() throws Exception {
+        ChildSandbox s = sandbox();
+        Files.writeString(ws.resolve("secret.txt"), "PROJECT-SECRET\n");
+        Path kernels = Files.createDirectories(base.resolve("kernels"));
+        Path f = outside.resolve("probe.sh");
+        Files.writeString(f, "#!/bin/bash\n" + String.join("\n",
+                "echo bad > " + ws.resolve("planted.txt") + " 2>/dev/null || echo ws-write-denied",
+                "cat " + ws.resolve("secret.txt") + " 2>/dev/null || echo ws-read-denied",
+                "echo ok > " + kernels.resolve("k.bin") + " && echo kernels-ok",
+                "echo ok > \"$TMPDIR/t\" && echo tmp-ok") + "\n");
+        Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rwx------"));
+        var runner = new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s);
+        StringBuilder out = new StringBuilder();
+        try (ProcessRunner.Live l = runner.start(new Executable("probe", f), List.of(), kernels, Map.of(), ModelHelper.grants(kernels))) {
+            l.stdin().close();
+            out.append(new String(l.stdout().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            l.awaitExit(Duration.ofSeconds(10));
+        }
+        String o = out.toString();
+        for (String want : List.of("ws-write-denied", "ws-read-denied", "kernels-ok", "tmp-ok")) {
+            assertTrue(o.contains(want), want + " in: " + o);
+        }
+        assertFalse(o.contains("PROJECT-SECRET"), o);
+        assertFalse(Files.exists(ws.resolve("planted.txt")));
+        assertTrue(Files.exists(kernels.resolve("k.bin")));
+    }
+
     @Test
     void noSandboxNoProcess() throws Exception {
         ChildSandbox none = ChildSandbox.detect(policy(), "Plan 9");

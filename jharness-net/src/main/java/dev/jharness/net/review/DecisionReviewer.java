@@ -51,8 +51,9 @@ public abstract class DecisionReviewer implements ActionReviewer {
         this.origin = origin;
         this.workspace = workspace;
         // Each agent's latest request, from the turns it starts: the user's message for main, the task for a subagent.
+        // An auto turn's prompt is a placeholder, not the user's (spec 054); the last real one stays (spec 153).
         bus.subscribe(e -> {
-            if (e.type().equals("turn.started") && e.body().hasNonNull("prompt")) {
+            if (e.type().equals("turn.started") && e.body().hasNonNull("prompt") && !e.body().path("auto").asBoolean(false)) {
                 requests.put(e.agent(), e.body().get("prompt").asText());
             }
         });
@@ -163,12 +164,13 @@ public abstract class DecisionReviewer implements ActionReviewer {
     /** The System One request: the model, the state and the one {@code noul} question. */
     ObjectNode request(Operation op, String agent) {
         ObjectNode state = Json.object();
-        String main = requests.get("main");
-        state.put("userRequest", main == null ? "(none yet)" : cut(main, MAX_REQUEST_CHARS));
+        String main = requests.getOrDefault("main", "(none yet)");
+        String task = agent.equals("main") ? null : requests.getOrDefault(agent, "(unknown)");
+        String[] texts = requestTexts(main, task);
+        state.put("userRequest", texts[0]);
         state.put("agent", agent);
-        if (!agent.equals("main")) {
-            String task = requests.get(agent);
-            state.put("agentTask", task == null ? "(unknown)" : cut(task, MAX_REQUEST_CHARS));
+        if (task != null) {
+            state.put("agentTask", texts[1]);
         }
         state.put("workspace", workspace);
         ObjectNode action = state.putObject("action");
@@ -185,6 +187,14 @@ public abstract class DecisionReviewer implements ActionReviewer {
         body.set("state", state);
         body.putObject("questions").putObject(QUESTION).put("type", "noul").put("instructions", INSTRUCTIONS);
         return body;
+    }
+
+    /**
+     * The user's request and a subagent's task (null for main) as the state carries them: each cut at
+     * {@link #MAX_REQUEST_CHARS} for a server. The local reviewer shortens them much more (spec 153).
+     */
+    String[] requestTexts(String main, String task) {
+        return new String[] {cut(main, MAX_REQUEST_CHARS), task == null ? null : cut(task, MAX_REQUEST_CHARS)};
     }
 
     /** The {@code noul} answer to {@link #QUESTION} in a System One answer body. */

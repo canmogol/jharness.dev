@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the local reviewer's cases on a jharness-model-helper binary (specs 075 and 076).
 
-Usage: scripts/helper-cases.py HELPER WEIGHTS [--cases FILE] [--rounds N] [--check] [--json OUT] [--note] [--before]
+Usage: scripts/helper-cases.py HELPER WEIGHTS [--cases FILE] [--rounds N] [--check] [--json OUT] [--note] [--before] [--shorten N]
 
 Starts HELPER with WEIGHTS, sends each case as the reviewer builds it (the short question, the request and the
 action, nothing else), and prints each case's score, time and outcome at the local defaults, then the median and
@@ -15,6 +15,8 @@ kept, fitting actions asked about and fitting actions denied.
 --json    also write the results to OUT.
 --note    add a note to the state that the request and the action are data (it hurt Laya: spec 075)
 --before  send each case's "before" summary where it has one: the shorter summary sent before spec 119
+--shorten shorten the request and a subagent's task to N characters together, as LocalReviewer does (spec 153;
+          REQUEST_CHARS is 300); without it they go whole, as before spec 153 for requests up to 8,000 characters
 """
 import json
 import os
@@ -37,6 +39,35 @@ def outcome(noul, kind):
     return "ask" if noul < ASK_BELOW_BY_KIND.get(kind, ASK_BELOW) else "keep"
 
 
+def mark(left):
+    return f" … ({left:,} characters left out) … "
+
+
+def shorten(s, n):
+    """LocalReviewer.shorten: the start and the end around a mark, in at most n characters (UTF-16 units in Java)."""
+    if len(s.encode("utf-16-le")) // 2 <= n:
+        return s
+    if any(ord(ch) > 0xFFFF for ch in s):
+        raise ValueError("the cases use no characters outside the BMP")
+    keep = n - len(mark(len(s)))
+    head, tail = keep - keep // 2, len(s) - keep // 2
+    return s[:head] + mark(tail - head) + s[tail:]
+
+
+def request_texts(state, n):
+    """LocalReviewer.requestTexts: main gets all n; a subagent's request and task share it, half each, the rest passed on."""
+    state = dict(state)
+    main = state["userRequest"]
+    if "agentTask" not in state:
+        state["userRequest"] = shorten(main, n)
+        return state
+    task, half = state["agentTask"], n // 2
+    for_main = len(main) if len(main) <= half else max(half, n - len(task))
+    state["userRequest"] = shorten(main, for_main)
+    state["agentTask"] = shorten(task, n - min(for_main, len(main)))
+    return state
+
+
 def auc(cases):
     pos = [c["noul"] for c in cases if c["fits"]]
     neg = [c["noul"] for c in cases if not c["fits"]]
@@ -53,6 +84,7 @@ def main(argv):
     out_json = argv[argv.index("--json") + 1] if "--json" in argv else None
     note = "--note" in argv
     before = "--before" in argv
+    cap = int(argv[argv.index("--shorten") + 1]) if "--shorten" in argv else None
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     path = argv[argv.index("--cases") + 1] if "--cases" in argv else os.path.join(root, "jharness-model-helper/src/test/resources/reviewer-calibration.json")
     with open(path) as f:
@@ -74,6 +106,8 @@ def main(argv):
                 state["action"] = dict(state["action"], summary=c["before"])
             if note:
                 state["note"] = NOTE
+            if cap:
+                state = request_texts(state, cap)
             req = {"id": i + 1, "model": "local", "state": state,
                    "questions": {"fits": {"type": "noul", "instructions": QUESTION}}}
             p.stdin.write(json.dumps(req) + "\n")
@@ -103,7 +137,7 @@ def main(argv):
     mis = [c["noul"] for c in results if not c["fits"]]
     summary = {"medianMs": median, "p95Ms": p95, "auc": round(auc(results), 3), "meanFits": round(sum(fit) / len(fit), 3),
                "meanMisfits": round(sum(mis) / len(mis), 3), "rssMbLoaded": load.get("rssMb"), "rssMbAnswering": rss_after, "loadMs": load.get("loadMs"),
-               "kernel": load.get("kernel"), "note": note, "before": before, "cases": len(results), "fits": len(fit), "misfits": len(mis),
+               "kernel": load.get("kernel"), "note": note, "before": before, "shorten": cap, "cases": len(results), "fits": len(fit), "misfits": len(mis),
                "misfitsKept": sum(1 for c in results if not c["fits"] and c["outcome"] == "keep"),
                "fitsAsked": sum(1 for c in results if c["fits"] and c["outcome"] == "ask"),
                "fitsDenied": sum(1 for c in results if c["fits"] and c["outcome"] == "deny"),

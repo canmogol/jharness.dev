@@ -108,7 +108,9 @@ class ReviewSummaryTest {
         }
         assertTrue(s.contains("\"key\":\"PROJ-12\""), "an issue key is not a secret: " + s);
         assertTrue(s.contains("\"user\":\"ann\""), s);
-        assertTrue(s.contains("git.example.com"), s);
+        // Spec 153 cuts the summary at 300 characters, before this part; the redaction keeps the host.
+        String url = ReviewSummary.redact("see https://ann:hunter2@git.example.com/x.git");
+        assertTrue(url.contains("git.example.com") && !url.contains("hunter2"), url);
 
         ObjectNode c = Json.object().put("op", "commit").put("message", "Rotate the token to ghp_" + "z".repeat(36));
         assertEquals("git commit \"Rotate the token to [redacted]\"", ReviewSummary.of(git(c, "git commit")));

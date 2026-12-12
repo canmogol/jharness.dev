@@ -93,11 +93,19 @@ public final class ChildSandbox {
      * @param userTemp whether the child may write the user's own temp folder on macOS ({@code /var/folders/…/T}), which
      *     native-image and the C compiler it runs use whatever {@code TMPDIR} says (spec 101, D-134). Linux ignores it:
      *     there every child has a private {@code /tmp}
+     * @param noWorkspace the child gets no workspace (spec 153, D-189): it can't write it, and can't read it either
+     *     unless something it runs or opens lies inside it ({@link #hidesWorkspace}). For the model helper, which reads its
+     *     requests on stdin and needs only its weights, its kernel cache and its temp folder
      */
     public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
-            boolean userTemp) {
+            boolean userTemp, boolean noWorkspace) {
 
         public static final Grants NONE = new Grants(List.of(), false, false);
+
+        public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
+                boolean userTemp) {
+            this(writable, network, loopback, semaphores, serves, serveSocket, userTemp, false);
+        }
 
         public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket) {
             this(writable, network, loopback, semaphores, serves, serveSocket, false);
@@ -123,12 +131,17 @@ public final class ChildSandbox {
 
         /** The same grants, serving {@code port} through {@code socket}. */
         public Grants serving(int port, Path socket) {
-            return new Grants(writable, network, loopback, semaphores, port, socket, userTemp);
+            return new Grants(writable, network, loopback, semaphores, port, socket, userTemp, noWorkspace);
+        }
+
+        /** The same grants, without the workspace (spec 153). */
+        public Grants withoutWorkspace() {
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, true);
         }
 
         /** The same grants, with the user's temp folder writable on macOS (spec 101, D-134). */
         public Grants withUserTemp() {
-            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, true);
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, true, noWorkspace);
         }
 
         public Grants(List<Path> writable, boolean network) {
@@ -350,19 +363,20 @@ public final class ChildSandbox {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
         }
         Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback(), g.semaphores(),
-                g.serves(), g.serveSocket(), g.userTemp());
+                g.serves(), g.serveSocket(), g.userTemp(), g.noWorkspace());
+        boolean hide = hidesWorkspace(policy, real, argv, cwd);
         List<String> out = new ArrayList<>();
         switch (mechanism) {
             case SEATBELT -> {
                 out.add(SANDBOX_EXEC.toString());
                 out.add("-p");
-                out.add(seatbeltProfile(policy, real, route));
+                out.add(seatbeltProfile(policy, real, route, real.userTemp() ? userTemp(policy) : java.util.Optional.empty(), hide));
                 out.add("--");
             }
             case BUBBLEWRAP -> {
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
-                        real.serveSocket(), real.userTemp());
-                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv)));
+                        real.serveSocket(), real.userTemp(), real.noWorkspace());
+                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv), hide));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
@@ -391,6 +405,36 @@ public final class ChildSandbox {
     }
 
     static String seatbeltProfile(Policy p, Grants g, ProxyRoute route, java.util.Optional<Path> userTemp) {
+        return seatbeltProfile(p, g, route, userTemp, false);
+    }
+
+    /**
+     * Spec 153: whether a child with {@link Grants#noWorkspace} can't even read the workspace. It can unless nothing it
+     * needs lies inside: its working folder, an absolute path among its arguments (the executable, the weights), the
+     * session's temp folder or a writable folder. Otherwise the workspace stays readable, and still not writable.
+     */
+    static boolean hidesWorkspace(Policy p, Grants g, List<String> argv, Path cwd) {
+        if (!g.noWorkspace()) {
+            return false;
+        }
+        Path ws = p.workspace();
+        List<Path> needed = new ArrayList<>(List.of(cwd, p.tmp()));
+        needed.addAll(g.writable());
+        for (String a : argv) {
+            if (a.startsWith("/")) {
+                needed.add(Path.of(a));
+            }
+        }
+        for (Path n : needed) {
+            Path abs = n.toAbsolutePath().normalize();
+            if (abs.startsWith(ws) || realOrAbsolute(n).startsWith(ws)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static String seatbeltProfile(Policy p, Grants g, ProxyRoute route, java.util.Optional<Path> userTemp, boolean hideWorkspace) {
         StringBuilder sb = new StringBuilder("""
                 (version 1)
                 (deny default)
@@ -402,14 +446,22 @@ public final class ChildSandbox {
                 (allow ipc-posix-shm-read-data)
                 (allow file-read*)
                 """);
-        if (!p.hidden().isEmpty()) {
+        if (!p.hidden().isEmpty() || hideWorkspace) {
             sb.append("(deny file-read*");
             for (Path h : p.hidden()) {
                 sb.append(" (subpath ").append(quote(h)).append(')');
             }
+            if (hideWorkspace) {
+                sb.append(" (subpath ").append(quote(p.workspace())).append(')');
+            }
             sb.append(")\n");
         }
-        sb.append("(allow file-write* (subpath ").append(quote(p.workspace())).append(") (subpath ").append(quote(p.tmp())).append(')');
+        // Spec 153: a child without the workspace (the model helper) writes only its temp and its own folders.
+        sb.append("(allow file-write*");
+        if (!g.noWorkspace()) {
+            sb.append(" (subpath ").append(quote(p.workspace())).append(')');
+        }
+        sb.append(" (subpath ").append(quote(p.tmp())).append(')');
         for (Path w : g.writable()) {
             sb.append(" (subpath ").append(quote(w)).append(')');
         }
@@ -530,6 +582,10 @@ public final class ChildSandbox {
     }
 
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named) {
+        return bubblewrapArgs(p, cwd, g, route, named, false);
+    }
+
+    static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
         // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and no
@@ -540,7 +596,16 @@ public final class ChildSandbox {
             // Before the workspace's bind, so a path inside the workspace leaves it writable.
             a.addAll(List.of("--ro-bind", n.toString(), n.toString()));
         }
-        a.addAll(List.of("--bind", ws, ws, "--ro-bind", jh, jh, "--bind", p.tmp().toString(), p.tmp().toString()));
+        if (hideWorkspace) {
+            // Spec 153: an empty folder in its place, so the child (the model helper) can't read the project either.
+            a.addAll(List.of("--tmpfs", ws, "--remount-ro", ws));
+        } else if (g.noWorkspace()) {
+            // Something it needs is inside: read-only, bound again because a workspace under /tmp would be gone.
+            a.addAll(List.of("--ro-bind", ws, ws));
+        } else {
+            a.addAll(List.of("--bind", ws, ws, "--ro-bind", jh, jh));
+        }
+        a.addAll(List.of("--bind", p.tmp().toString(), p.tmp().toString()));
         for (Path w : g.writable()) {
             a.addAll(List.of("--bind", w.toString(), w.toString()));
         }

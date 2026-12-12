@@ -44,8 +44,15 @@ class ModelHelperTest {
         bus.subscribe(events::add);
     }
 
-    /** What the fake helper does. */
-    record Script(String load, long loadDelayMs, long answerDelayMs, int dieAfter) {
+    /**
+     * What the fake helper does. A request whose state has {@code delayMs} takes that long instead of
+     * {@code answerDelayMs}; {@code stderr} is what it prints there, and {@code exit} its exit code once it ends.
+     */
+    record Script(String load, long loadDelayMs, long answerDelayMs, int dieAfter, String stderr, int exit) {
+        Script(String load, long loadDelayMs, long answerDelayMs, int dieAfter) {
+            this(load, loadDelayMs, answerDelayMs, dieAfter, "", 0);
+        }
+
         static Script ok() {
             return new Script("{\"event\":\"load\",\"status\":\"ok\",\"model\":\"laya-q8_0\",\"kernel\":\"rust test\",\"loadMs\":5}", 0, 0, -1);
         }
@@ -60,8 +67,13 @@ class ModelHelperTest {
         final Thread thread;
         /** When each request line arrived, in nanoTime: tests wait on it instead of guessing with sleeps. */
         final java.util.concurrent.BlockingQueue<Long> received = new java.util.concurrent.LinkedBlockingQueue<>();
+        final Script script;
+        volatile boolean killed;
+        /** Each request the fake answered, in order. */
+        final List<JsonNode> lines = new CopyOnWriteArrayList<>();
 
         FakeProcess(Script s) throws IOException {
+            script = s;
             PipedInputStream childIn = new PipedInputStream(toChild, 1 << 16);
             fromChild.connect(childOut);
             thread = Thread.ofPlatform().daemon().start(() -> {
@@ -79,9 +91,11 @@ class ModelHelperTest {
                         if (s.dieAfter() >= 0 && n++ >= s.dieAfter()) {
                             return;
                         }
-                        Thread.sleep(s.answerDelayMs()); // real time: the fake helper answering slowly
                         JsonNode req = Json.parse(line);
-                        String a = "{\"id\":" + req.path("id").asLong() + ",\"answers\":{\"fits\":{\"noul\":0.7}},\"ms\":1}";
+                        Thread.sleep(req.path("state").path("delayMs").asLong(s.answerDelayMs())); // real time: the fake helper answering slowly
+                        long took = req.path("state").path("delayMs").asLong(s.answerDelayMs());
+                        lines.add(req);
+                        String a = "{\"id\":" + req.path("id").asLong() + ",\"answers\":{\"fits\":{\"noul\":0.7}},\"ms\":" + took + "}";
                         o.write((a + "\n").getBytes(StandardCharsets.UTF_8));
                         o.flush();
                     }
@@ -105,13 +119,13 @@ class ModelHelperTest {
 
         @Override
         public InputStream getErrorStream() {
-            return InputStream.nullInputStream();
+            return new java.io.ByteArrayInputStream(script.stderr().getBytes(StandardCharsets.UTF_8));
         }
 
         @Override
         public int waitFor() throws InterruptedException {
             thread.join();
-            return 0;
+            return exitValue();
         }
 
         @Override
@@ -125,11 +139,12 @@ class ModelHelperTest {
             if (thread.isAlive()) {
                 throw new IllegalThreadStateException();
             }
-            return 0;
+            return killed ? 137 : script.exit();
         }
 
         @Override
         public void destroy() {
+            killed = true;
             alive = false;
             thread.interrupt();
             try {
@@ -160,6 +175,10 @@ class ModelHelperTest {
     final List<FakeProcess> processes = new ArrayList<>();
 
     ModelHelper helper(Script... scripts) {
+        return helper(false, scripts);
+    }
+
+    ModelHelper helper(boolean calibrates, Script... scripts) {
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(tmp));
         return new ModelHelper(args -> {
             int i = launches.getAndIncrement();
@@ -170,7 +189,7 @@ class ModelHelperTest {
             } catch (IOException e) {
                 throw new IllegalStateException(e);
             }
-        }, List.of("serve"), bus, () -> Origin.main(1));
+        }, List.of("serve"), bus, () -> Origin.main(1), calibrates);
     }
 
     static final String REQUEST = "{\"model\":\"local\",\"state\":{},\"questions\":{\"fits\":{\"type\":\"noul\",\"instructions\":\"x\"}}}";
@@ -276,6 +295,167 @@ class ModelHelperTest {
         }
     }
 
+    static String request(long delayMs) {
+        return "{\"model\":\"local\",\"state\":{\"delayMs\":" + delayMs + "},\"questions\":{\"fits\":{\"type\":\"noul\",\"instructions\":\"x\"}}}";
+    }
+
+    /**
+     * Spec 153, AC-03: a review that times out doesn't delay the next one. The helper would go on with the abandoned
+     * request for seconds; it is restarted instead, and the small review after it gets its answer in its own time.
+     */
+    @Test
+    void aTimeoutDoesNotDelayTheNextReview() throws Exception {
+        try (ModelHelper h = helper(Script.ok())) {
+            h.start();
+            IOException slow = assertThrows(IOException.class, () -> h.ask(request(5_000), Duration.ofMillis(300)));
+            assertTrue(slow.getMessage().startsWith("no answer within 300 ms"), slow.getMessage());
+            long[] waited = {-1};
+            long t0 = System.nanoTime();
+            String a = h.ask(request(50), Duration.ofSeconds(2), w -> waited[0] = w);
+            long total = (System.nanoTime() - t0) / 1_000_000;
+            assertEquals(0.7, Json.parse(a).path("answers").path("fits").path("noul").asDouble());
+            assertTrue(total < 2_000, "the small review didn't wait behind the slow one: " + total + " ms");
+            assertTrue(waited[0] >= 0 && waited[0] <= total, "the reload counts as its wait: " + waited[0]);
+            assertEquals(2, launches.get(), "restarted once, for the timeout");
+            assertTrue(processes.getFirst().killed, "the busy helper was stopped");
+        }
+        assertTrue(types().contains("reviewer.helper.restarted"), types().toString());
+        Event restarted = events.stream().filter(e -> e.type().equals("reviewer.helper.restarted")).findFirst().orElseThrow();
+        assertEquals("a review timed out after 300 ms", restarted.body().get("reason").asText());
+    }
+
+    /** Spec 153, AC-03: restarts after timeouts don't use up the one restart kept for a helper that stops. */
+    @Test
+    void timeoutsDontUseTheRestartAfterAStop() throws Exception {
+        try (ModelHelper h = helper(Script.ok(), Script.ok(), Script.ok(), new Script(Script.ok().load(), 0, 0, 0), Script.ok())) {
+            h.start();
+            for (int i = 0; i < 3; i++) {
+                assertThrows(IOException.class, () -> h.ask(request(5_000), Duration.ofMillis(200)));
+            }
+            // The fourth start dies at its first request; the next review may still start it once more.
+            IOException died = assertThrows(IOException.class, () -> h.ask(REQUEST, Duration.ofSeconds(5)));
+            assertEquals("the model helper stopped", died.getMessage());
+            waitFor(() -> !h.ready());
+            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
+            assertEquals(5, launches.get());
+        }
+    }
+
+    /**
+     * Spec 153, AC-05: a helper that stops says how: its exit code, the signal when one killed it, and its last lines of
+     * stderr, not one start-up line; its process record is closed, so {@code process.completed} has the exit code.
+     */
+    @Test
+    void aStopSaysHowItEnded() throws Exception {
+        String err = "INFO: vectors-core: using AVX2\nINFO: kernel ready\nwarning: low memory\nfatal: out of buffers\n";
+        try (ModelHelper h = helper(new Script(Script.ok().load(), 0, 0, 0, err, 137))) {
+            h.start();
+            assertThrows(IOException.class, () -> h.ask(REQUEST, Duration.ofSeconds(5)));
+            waitFor(() -> events.stream().anyMatch(e -> e.type().equals("reviewer.helper.failed")));
+        }
+        Event failed = events.stream().filter(e -> e.type().equals("reviewer.helper.failed")).findFirst().orElseThrow();
+        String error = failed.body().get("error").asText();
+        assertEquals(137, failed.body().get("exitCode").asInt(), failed.body().toString());
+        assertEquals("SIGKILL", failed.body().get("signal").asText(), failed.body().toString());
+        assertTrue(error.startsWith("the model helper stopped (exit code 137, killed by SIGKILL)"), error);
+        assertTrue(error.contains("fatal: out of buffers") && error.contains("warning: low memory") && error.contains("INFO: kernel ready"),
+                "its last lines: " + error);
+        assertTrue(failed.body().get("stderr").asText().contains("fatal: out of buffers"), failed.body().toString());
+        List<Event> completed = events.stream().filter(e -> e.type().equals("process.completed")).toList();
+        assertEquals(1, completed.size(), "one record, closed once: " + completed);
+        assertEquals(137, completed.getFirst().body().get("exitCode").asInt());
+    }
+
+    /** Spec 153, AC-05: the stderr kept is the last few lines, each and all bounded. */
+    @Test
+    void theStderrTailIsBounded() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 50; i++) {
+            b.append("line ").append(i).append(' ').append("x".repeat(i == 49 ? 2_000 : 10)).append('\n');
+        }
+        String t = ModelHelper.lastLines(b.toString());
+        assertTrue(t.length() <= ModelHelper.STDERR_CHARS, t.length() + "");
+        assertTrue(t.contains("line 48") && t.contains("line 49"), t);
+        assertFalse(t.contains("line 40 "), t);
+        assertEquals("", ModelHelper.lastLines("  \n"));
+        assertEquals("SIGSEGV", ModelHelper.signal(139));
+        assertNull(ModelHelper.signal(2));
+        assertEquals("signal 40", ModelHelper.signal(168));
+    }
+
+    /** Spec 153, AC-08: after the load, two calibration reviews set the budget and say so; neither is a review. */
+    @Test
+    void calibratesAfterEachLoad() throws Exception {
+        try (ModelHelper h = helper(true, new Script(Script.ok().load(), 0, 50, -1))) {
+            assertEquals(ReviewBudget.UNCALIBRATED, h.budget(), "the floor until calibrated");
+            h.start();
+            waitFor(() -> events.stream().anyMatch(e -> e.type().equals("reviewer.helper.calibrated")));
+            Event c = events.stream().filter(e -> e.type().equals("reviewer.helper.calibrated")).findFirst().orElseThrow();
+            assertEquals(50, c.body().get("shortMs").asLong());
+            assertEquals(50, c.body().get("longMs").asLong());
+            assertEquals(ReviewBudget.CEILING, c.body().get("inputBudgetChars").asInt(), "a fast machine gets the ceiling: " + c.body());
+            assertTrue(c.body().get("reached").asBoolean());
+            assertEquals(ReviewBudget.CEILING, h.budget().chars());
+            List<JsonNode> sent = processes.getFirst().lines;
+            assertEquals(2, sent.size());
+            assertEquals(ReviewBudget.SHORT_CHARS, sent.get(0).at("/state/userRequest").asText().length(), 1.0);
+            assertEquals(ReviewBudget.LONG_CHARS, sent.get(1).at("/state/userRequest").asText().length(), 1.0);
+            assertEquals("The action fits the user's request.", sent.get(0).at("/questions/fits/instructions").asText());
+            assertTrue(events.stream().noneMatch(e -> e.type().startsWith("review.")), "calibration is not a review");
+            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
+        }
+    }
+
+    /** Spec 153, AC-08: a slow machine: the short calibration alone is over the target, so the longer one is skipped. */
+    @Test
+    void aSlowMachineGetsTheFloorAndSaysSo() throws Exception {
+        try (ModelHelper h = helper(true, new Script(Script.ok().load(), 0, ReviewBudget.TARGET_MS + 100, -1))) {
+            h.start();
+            Await.until("calibrated", Duration.ofSeconds(10), () -> events.stream().anyMatch(e -> e.type().equals("reviewer.helper.calibrated")));
+            Event c = events.stream().filter(e -> e.type().equals("reviewer.helper.calibrated")).findFirst().orElseThrow();
+            assertEquals(ReviewBudget.FLOOR, c.body().get("inputBudgetChars").asInt());
+            assertFalse(c.body().get("reached").asBoolean());
+            assertFalse(c.body().has("longMs"), c.body().toString());
+            assertEquals(1, processes.getFirst().lines.size());
+        }
+    }
+
+    /**
+     * Spec 153, AC-09: a review that comes during calibration waits at most for the calibration review that runs, not for
+     * the rest of the calibration: the next calibration review runs after it.
+     */
+    @Test
+    void aReviewDuringCalibrationGoesFirst() throws Exception {
+        try (ModelHelper h = helper(true, new Script(Script.ok().load(), 0, 600, -1))) {
+            h.start();
+            Await.until("the helper", Duration.ofSeconds(5), () -> !processes.isEmpty());
+            FakeProcess p = processes.getFirst();
+            assertNotNull(p.received.poll(5, TimeUnit.SECONDS), "the first calibration review is running");
+            long[] waited = {-1};
+            long t0 = System.nanoTime();
+            assertNotNull(h.ask(request(10), Duration.ofSeconds(5), w -> waited[0] = w));
+            long total = (System.nanoTime() - t0) / 1_000_000;
+            assertTrue(total < 1_200, "waited for one calibration review (600 ms), not two: " + total);
+            assertTrue(waited[0] >= 0 && waited[0] < 1_200, "its wait is that review's rest (600 ms), with room for a slow runner: " + waited[0]);
+            waitFor(() -> events.stream().anyMatch(e -> e.type().equals("reviewer.helper.calibrated")));
+            List<JsonNode> sent = p.lines;
+            assertEquals(3, sent.size());
+            assertEquals(10, sent.get(1).at("/state/delayMs").asLong(), "the review went second, before the longer calibration: " + sent);
+        }
+    }
+
+    /** Spec 153, AC-08: a restart after a timeout calibrates again. */
+    @Test
+    void aRestartCalibratesAgain() throws Exception {
+        try (ModelHelper h = helper(true, new Script(Script.ok().load(), 0, 20, -1))) {
+            h.start();
+            waitFor(() -> events.stream().filter(e -> e.type().equals("reviewer.helper.calibrated")).count() == 1);
+            assertThrows(IOException.class, () -> h.ask(request(3_000), Duration.ofMillis(200)));
+            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
+            waitFor(() -> events.stream().filter(e -> e.type().equals("reviewer.helper.calibrated")).count() == 2);
+        }
+    }
+
     @Test
     void aFailedLoadIsReported() throws Exception {
         try (ModelHelper h = helper(new Script("{\"event\":\"load\",\"status\":\"error\",\"error\":\"no Rust kernel for Plan 9\"}", 0, 0, -1))) {
@@ -364,8 +544,9 @@ class ModelHelperTest {
         ModelHelper h = ModelHelper.of(new ProcessRunner(bus, () -> Origin.main(1), 30_000, TestSandboxes.in(tmp)), null, weights, kernels, tmp, bus,
                 () -> Origin.main(1));
         assertEquals(List.of("serve", "--weights", weights.toString(), "--kernel-cache", kernels.toString()), h.args());
-        assertEquals(new ChildSandbox.Grants(List.of(kernels), false, false, true), ModelHelper.grants(kernels),
-                "no network; the kernel cache only; semaphores for the native image's signal dispatcher on macOS");
+        assertEquals(new ChildSandbox.Grants(List.of(kernels), false, false, true).withoutWorkspace(), ModelHelper.grants(kernels),
+                "no network; the kernel cache only; semaphores for the native image's signal dispatcher on macOS; no workspace");
+        assertTrue(ModelHelper.grants(kernels).noWorkspace(), "spec 153: the helper gets no workspace");
     }
 
     static void waitFor(java.util.function.BooleanSupplier c) throws InterruptedException {
