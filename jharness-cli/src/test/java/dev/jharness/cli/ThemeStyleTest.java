@@ -75,7 +75,7 @@ class ThemeStyleTest {
         assertEquals(ESC + "36mx" + ESC + "0m", back.step("x"));
     }
 
-    /** AC-06: the stylesheet's rule for each built-in theme has the theme's colors, and the menu lists the built-in themes. */
+    /** AC-06: the stylesheet's rule for each built-in theme has the theme's colors, and the Settings panel (spec 146) lists the built-in themes. */
     @Test
     void stylesheetMatchesThePalettes() throws Exception {
         String css = resource("/dev/jharness/web/app.css");

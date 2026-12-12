@@ -216,4 +216,5 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] The terminal's main view shows only the main agent, as the browser's "main" filter: a subagent's start line and questions, its steps and diffs in `/follow sub-N` (foreground ones too) and `/agents sub-N` (D-176, spec 141)
 - [x] Browser view: the menu picks the font, size and line spacing, remembered per browser (D-177, spec 142)
 - [x] Reviewer timing in `review.verdict` and `review.failed` (`durationMs`, `waitedMs`, `inputChars`) and a read-only `/reviewer` status (D-178, spec 143)
+- [x] Browser view: a Settings panel from the header's gear holds the theme, font, size and line spacing and their reset; the menu keeps what's used while working (D-181, spec 146)
 - [x] Closing idle subagents: `api.stopAgent` closes an idle one, `api.agents()` gives `idleMs`, `/close sub-N|idle` and a Close button on finished browser cards (D-183, spec 148)
