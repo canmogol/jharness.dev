@@ -58,6 +58,8 @@ class ModelHelperTest {
         final PipedOutputStream childOut = new PipedOutputStream();
         volatile boolean alive = true;
         final Thread thread;
+        /** When each request line arrived, in nanoTime: tests wait on it instead of guessing with sleeps. */
+        final java.util.concurrent.BlockingQueue<Long> received = new java.util.concurrent.LinkedBlockingQueue<>();
 
         FakeProcess(Script s) throws IOException {
             PipedInputStream childIn = new PipedInputStream(toChild, 1 << 16);
@@ -73,6 +75,7 @@ class ModelHelperTest {
                     int n = 0;
                     String line;
                     while (alive && (line = r.readLine()) != null) {
+                        received.add(System.nanoTime());
                         if (s.dieAfter() >= 0 && n++ >= s.dieAfter()) {
                             return;
                         }
@@ -202,6 +205,64 @@ class ModelHelperTest {
             assertNotNull(h.ask(REQUEST, Duration.ofMillis(500)));
             assertTrue((System.nanoTime() - t0) / 1_000_000 >= 1000, "waited for the load, then the answer");
         }
+    }
+
+    /** Spec 143, AC-02: the load's wait is told apart from the model's time. */
+    @Test
+    void tellsHowLongAReviewWaitedForTheLoad() throws Exception {
+        try (ModelHelper h = helper(new Script(Script.ok().load(), 800, 300, -1))) {
+            long started = System.nanoTime();
+            h.start();
+            long[] waited = {-1};
+            long t0 = System.nanoTime();
+            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(10), w -> waited[0] = w));
+            long total = (System.nanoTime() - t0) / 1_000_000;
+            // The load ends 800 ms after the launch, which comes after start(); the answer 300 ms after the request.
+            long atLeast = 800 - (t0 - started) / 1_000_000 - 5;
+            assertTrue(waited[0] >= atLeast, "waited for the load: " + waited[0] + " < " + atLeast);
+            assertTrue(total - waited[0] >= 295, "the answer's own time is apart: " + (total - waited[0]));
+        }
+    }
+
+    /** Spec 143, AC-02: a request waits for the one before it, and says so. */
+    @Test
+    void tellsHowLongAReviewWaitedForTheOneBefore() throws Exception {
+        try (ModelHelper h = helper(new Script(Script.ok().load(), 0, 400, -1))) {
+            h.start();
+            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
+            FakeProcess p = processes.getFirst();
+            assertNotNull(p.received.poll(5, TimeUnit.SECONDS), "the first request");
+            long[] first = {-1};
+            long[] second = {-1};
+            Thread a = Thread.ofPlatform().start(() -> {
+                try {
+                    h.ask(REQUEST, Duration.ofSeconds(10), w -> first[0] = w);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            Long got = p.received.poll(10, TimeUnit.SECONDS);
+            assertNotNull(got, "the helper got the first request");
+            long t1 = System.nanoTime();
+            h.ask(REQUEST, Duration.ofSeconds(10), w -> second[0] = w);
+            a.join();
+            // The second is written only after the first's answer, 400 ms after the helper got the first.
+            long atLeast = 400 - (t1 - got) / 1_000_000 - 5;
+            assertTrue(second[0] >= atLeast, "the second waited for the first: " + second[0] + " < " + atLeast);
+            assertTrue(first[0] >= 0, "the first was told too");
+        }
+    }
+
+    /** Spec 143: a review that fails still says how long it waited. */
+    @Test
+    void aFailureStillTellsTheWait() throws Exception {
+        ModelHelper h = helper(Script.ok());
+        h.start();
+        assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
+        long[] waited = {-1};
+        h.close();
+        assertThrows(IOException.class, () -> h.ask(REQUEST, Duration.ofSeconds(1), w -> waited[0] = w));
+        assertTrue(waited[0] >= 0 && waited[0] < 1000, "told once, even on failure: " + waited[0]);
     }
 
     @Test

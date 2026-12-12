@@ -292,11 +292,19 @@ public final class Session implements AutoCloseable {
                 }
                 dev.jharness.process.ModelHelper h = modelHelper;
                 String missing = reviewerMissing;
-                reviewer = new dev.jharness.net.review.LocalReviewer(rs, (line, timeout) -> {
-                    if (h == null) {
-                        throw new IOException(missing);
+                reviewer = new dev.jharness.net.review.LocalReviewer(rs, new dev.jharness.net.review.LocalReviewer.Link() {
+                    @Override
+                    public String ask(String line, java.time.Duration timeout) throws IOException {
+                        return ask(line, timeout, w -> { });
                     }
-                    return h.ask(line, timeout);
+
+                    @Override
+                    public String ask(String line, java.time.Duration timeout, java.util.function.LongConsumer waitedMs) throws IOException {
+                        if (h == null) {
+                            throw new IOException(missing);
+                        }
+                        return h.ask(line, timeout, waitedMs);
+                    }
                 }, bus, turns, wsName);
             } else {
                 reviewer = new dev.jharness.net.review.SystemOneReviewer(rs, reviewerKey, bus, turns, wsName);

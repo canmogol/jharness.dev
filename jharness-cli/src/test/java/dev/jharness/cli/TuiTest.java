@@ -1289,7 +1289,7 @@ class TuiTest {
     @Test
     void commandsComeFromTheHelp() {
         assertEquals(List.of("/agents", "/answer", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
-                "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/rewind", "/stop", "/switch",
+                "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/reviewer", "/rewind", "/stop", "/switch",
                 "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
         assertEquals(Tui.COMMANDS.keySet().stream().sorted().toList(), List.copyOf(Tui.COMMANDS.keySet()));
@@ -1611,6 +1611,38 @@ class TuiTest {
         assertTrue(sc.contains("AGENT  REQUESTS  INPUT      OUTPUT   CACHE-READ  CACHE-WRITE  COST"), sc);
         assertTrue(sc.contains("main   1         1,000,000  100,000  400,000     0            $3.42"), sc);
         assertTrue(sc.contains("INPUT is the whole prompt, cached tokens included."), sc);
+    }
+
+    /** Spec 143, AC-05: /reviewer with the reviewer off says so and how to turn it on. */
+    @Test
+    void reviewerOffSaysHowToTurnItOn() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-rev-off"));
+        Tui tui = new Tui(terminal("/reviewer\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home-rev-off"), ws, "{}", tui)) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("The action reviewer is off. Turn it on in ~/.jharness/settings.json"), sc);
+    }
+
+    /** Spec 143, AC-04 and AC-05: /reviewer names the local reviewer, its state, its settings and this run's failure. */
+    @Test
+    void reviewerShowsItsStateAndReviews() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-rev"));
+        Tui tui = new Tui(terminal("/reviewer\nwrite a\ny\n/reviewer\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home-rev"), ws, "{\"reviewer\": {\"enabled\": true, \"model\": \"local\"}}", tui,
+                "```js\napi.writeFile('a.txt', 'new')\n```", "Done.")) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Action reviewer: Laya on this machine, not downloaded (run jharness models pull laya)"), sc);
+        assertTrue(sc.contains("asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on"), sc);
+        assertTrue(sc.contains("  timeoutMs 10000 · onError ask"), sc);
+        assertTrue(sc.contains("Reviews: none yet"), sc);
+        assertTrue(sc.contains("Reviews: 1 (0 allowed, 0 asked, 0 refused) · 1 failed"), sc);
+        assertTrue(sc.contains("Last failure: writeFile: Laya is not downloaded (run jharness models pull laya)"), sc);
+        assertTrue(sc.contains("Details: jharness log last --type review. --type reviewer."), sc);
+        assertTrue(Files.readString(ws.resolve("a.txt")).equals("new"), "the user said yes");
     }
 
     /** Spec 024 AC-01, AC-02: "/" then Tab prints the help; "/mo" then Tab completes /model; other text keeps its Tab behavior. */
