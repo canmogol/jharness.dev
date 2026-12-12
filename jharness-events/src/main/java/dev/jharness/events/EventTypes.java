@@ -70,12 +70,12 @@ public final class EventTypes {
         HOST.put("context.compacted", List.of("by", "tokensBefore", "tokensAfter", "messagesBefore", "messagesAfter"));
         HOST.put("context.compact_failed", List.of("by", "error"));
         HOST.put("prompt.attached", List.of("files", "skipped", "chars"));
-        HOST.put("review.verdict", List.of("api", "kind", "confidence", "outcome"));
-        HOST.put("review.failed", List.of("api", "kind", "error", "outcome"));
+        HOST.put("review.verdict", List.of("api", "kind", "confidence", "outcome", "durationMs", "inputChars"));
+        HOST.put("review.failed", List.of("api", "kind", "error", "outcome", "durationMs", "inputChars"));
         HOST.put("review.check", List.of("api", "kind", "check", "outcome"));
         HOST.put("review.skipped", List.of("api", "kind", "reason"));
         HOST.put("reviewer.ready", List.of("url", "model"));
-        HOST.put("reviewer.helper.started", List.of("model", "kernel", "loadMs"));
+        HOST.put("reviewer.helper.started", List.of("model", "kernel", "loadMs", "rssMb"));
         HOST.put("reviewer.helper.failed", List.of("error"));
         HOST.put("reviewer.helper.stopped", List.of("reason"));
         HOST.put("model.download.started", List.of("model", "url", "bytes"));
