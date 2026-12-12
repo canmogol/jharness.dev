@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T009 `product/tech-stack.md`, `CONTRIBUTING.md`, `plan.md`, a note in spec 103, D-193, Q204, roadmap (AC-04)
 - [x] T010 `mvn test` on the changed modules
-- [ ] T011 CI green
+- [x] T011 CI green
 
 ## Traceability
 

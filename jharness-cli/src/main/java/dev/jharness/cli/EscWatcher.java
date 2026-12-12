@@ -1,46 +1,141 @@
 package dev.jharness.cli;
 
 import java.io.IOException;
+import java.util.function.Consumer;
 
 import org.jline.utils.NonBlockingReader;
 
 /**
  * Watches the terminal for Esc while a turn runs (US-2.5). Paused while an approval question reads
  * the terminal, so the two never compete for keystrokes.
+ *
+ * <p>Spec 154 (D-190): it reads every key typed while it runs, so it keeps the ones that aren't Esc and hands them, in
+ * the order typed, to {@code typed} when it ends, taking the keys still waiting first; the TUI puts them in its next
+ * prompt as text to edit, never sent. Before, it dropped them: keys typed as a question took the prompt, or right after
+ * its answer, were lost. Pausing first takes what is already typed, so the question reads only keys typed after it
+ * started asking.
  */
 final class EscWatcher implements AutoCloseable {
 
+    /** The most keys kept (a paste into a watched turn); more are dropped. */
+    static final int KEEP_MAX = 64 * 1024;
+    /** How long a pause or an escape sequence waits for keys already on their way. */
+    private static final long DRAIN_MS = 10;
+    /** How long a pause takes keys at most, so a key held down can't hold the question back. */
+    private static final long DRAIN_MAX_NS = 200_000_000L;
+
     private final NonBlockingReader reader;
     private final Runnable onEsc;
+    private final Consumer<String> typed;
+    /** The keys read and kept; guarded by itself. */
+    private final StringBuilder kept = new StringBuilder();
     private final Thread thread;
     private volatile boolean running = true;
     private volatile boolean paused;
     private volatile boolean idle;
 
-    EscWatcher(NonBlockingReader reader, Runnable onEsc) {
+    EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed) {
         this.reader = reader;
         this.onEsc = onEsc;
+        this.typed = typed;
         this.thread = Thread.ofPlatform().daemon().name("esc-watcher").start(this::loop);
     }
 
     private void loop() {
-        while (running) {
-            if (paused) {
-                idle = true;
-                sleep();
-                continue;
-            }
-            idle = false;
-            try {
+        try {
+            while (running) {
+                if (paused) {
+                    if (!idle) {
+                        // What was typed before the pause belongs to the prompt, not to the question that reads next.
+                        drain();
+                        idle = true;
+                    }
+                    sleep();
+                    continue;
+                }
+                idle = false;
                 int c = reader.read(100);
-                if (c == 27 && running && !paused) {
-                    onEsc.run();
-                } else if (c == NonBlockingReader.EOF) {
+                if (c == NonBlockingReader.EOF) {
                     return;
                 }
-            } catch (IOException e) {
+                take(c);
+            }
+            // Stopped: keys typed before the prompt comes back are typed ahead too, so none of them reaches the prompt
+            // as a key it acts on (an Enter that would send).
+            drain();
+        } catch (IOException e) {
+            // The terminal is gone; what was kept still goes to the prompt.
+        } finally {
+            idle = true;
+            String k = takeKept();
+            if (!k.isEmpty()) {
+                typed.accept(k);
+            }
+        }
+    }
+
+    /** Reads the keys already typed, bounded in time. */
+    private void drain() throws IOException {
+        long end = System.nanoTime() + DRAIN_MAX_NS;
+        while (System.nanoTime() < end) {
+            int c = reader.read(DRAIN_MS);
+            if (c < 0) {
                 return;
             }
+            take(c);
+        }
+    }
+
+    private void take(int c) throws IOException {
+        if (c < 0) {
+            return;
+        }
+        if (c == 27) {
+            if (running && !paused) {
+                onEsc.run();
+            }
+            skipSequence();
+            return;
+        }
+        if (keep(c)) {
+            synchronized (kept) {
+                if (kept.length() < KEEP_MAX) {
+                    kept.append((char) c);
+                }
+            }
+        }
+    }
+
+    /**
+     * The rest of a key sequence that starts with Esc (an arrow, a function key), so its letters don't end up in the
+     * prompt as text: {@code ESC [} up to its final byte, or {@code ESC O} and one more.
+     */
+    private void skipSequence() throws IOException {
+        int n = reader.peek(DRAIN_MS);
+        if (n == '[') {
+            reader.read(DRAIN_MS);
+            for (int i = 0; i < 32; i++) {
+                int c = reader.read(DRAIN_MS);
+                if (c < 0 || (c >= 0x40 && c <= 0x7e)) {
+                    return;
+                }
+            }
+        } else if (n == 'O') {
+            reader.read(DRAIN_MS);
+            reader.read(DRAIN_MS);
+        }
+    }
+
+    /** Text, Enter, Tab and Backspace are kept; other control keys (Ctrl-D among them) are not typed into a prompt later. */
+    static boolean keep(int c) {
+        return c >= 0x20 || c == '\r' || c == '\n' || c == '\t' || c == 0x08;
+    }
+
+    private String takeKept() {
+        synchronized (kept) {
+            String k = kept.toString();
+            kept.setLength(0);
+            return k;
         }
     }
 
@@ -52,19 +147,22 @@ final class EscWatcher implements AutoCloseable {
         }
     }
 
-    /** Stops reading and waits until the watcher is not inside a read. */
+    /** Stops reading once it took the keys already typed, and waits (bounded) until it is not inside a read. */
     void pause() {
         paused = true;
-        long end = System.nanoTime() + 500_000_000L;
+        long end = System.nanoTime() + 500_000_000L + DRAIN_MAX_NS;
         while (!idle && thread.isAlive() && System.nanoTime() < end) {
             sleep();
         }
     }
 
     void resume() {
+        // Not idle until it pauses again, so a quick second pause waits for it.
+        idle = false;
         paused = false;
     }
 
+    /** Stops it; the keys it kept go to {@code typed} as its thread ends, which this waits for (bounded). */
     @Override
     public void close() {
         running = false;

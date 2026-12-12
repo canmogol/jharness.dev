@@ -303,6 +303,25 @@ class EgressProxyTest {
         assertEquals("denied by the user", b.body().get("reason").asText());
     }
 
+    /** Spec 156: a Unix socket that can't be bound leaves no open channel behind, and a later serveUnix still works. */
+    @Test
+    void aUnixSocketThatCannotBeBoundIsClosed() throws Exception {
+        start("", true, op -> Prompter.Answer.DENY);
+        if (!(java.lang.management.ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.UnixOperatingSystemMXBean os)) {
+            return;
+        }
+        Path missing = tmp.resolve("no-such-folder/proxy.sock");
+        long before = os.getOpenFileDescriptorCount();
+        for (int i = 0; i < 200; i++) {
+            assertThrows(IOException.class, () -> proxy.serveUnix(missing));
+        }
+        long grew = os.getOpenFileDescriptorCount() - before;
+        assertTrue(grew < 50, "200 failed binds left " + grew + " descriptors open");
+        Path sock = tmp.resolve("proxy.sock");
+        proxy.serveUnix(sock);
+        assertTrue(Files.exists(sock));
+    }
+
     @Test
     void hostPortParsing() {
         assertEquals(new EgressProxy.HostPort("example.com", 443), EgressProxy.HostPort.parse("example.com:443", -1));

@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -62,9 +63,7 @@ public final class SystemOneReviewer extends DecisionReviewer {
             Thread.currentThread().interrupt();
             throw new Failure("interrupted");
         } catch (ExecutionException e) {
-            Throwable c = e.getCause() == null ? e : e.getCause();
-            throw new Failure(c.getClass().getSimpleName().equals("HttpTimeoutException") ? "no answer within " + settings.timeout().toMillis() + " ms"
-                    : "cannot reach it: " + (c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage()));
+            throw new Failure(failure(e.getCause() == null ? e : e.getCause(), settings.timeout().toMillis()));
         }
         if (r.statusCode() != 200) {
             throw new Failure("HTTP " + r.statusCode() + detail(r.body()));
@@ -74,6 +73,12 @@ public final class SystemOneReviewer extends DecisionReviewer {
         } catch (IllegalArgumentException e) {
             throw new Failure("its answer is not JSON");
         }
+    }
+
+    /** Why a request failed: a timeout (a connect timeout too) says so; anything else names the cause. */
+    static String failure(Throwable c, long timeoutMs) {
+        return c instanceof HttpTimeoutException ? "no answer within " + timeoutMs + " ms"
+                : "cannot reach it: " + (c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage());
     }
 
     /** The error's {@code detail}, when the body has a short one (TypeSafe documents 400 and 422 that way). */

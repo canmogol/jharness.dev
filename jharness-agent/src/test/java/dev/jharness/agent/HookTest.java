@@ -130,6 +130,38 @@ class HookTest {
         assertTrue(resultOf(1).contains("blocked by hook deny-all (project): project rule"), resultOf(1));
     }
 
+    /** Spec 156: a hook whose check fails after its isolate started gets that isolate (its engine and thread) closed. */
+    @Test
+    void aHookThatFailsItsCheckLeavesNoIsolateBehind() throws Exception {
+        Files.writeString(hooks().resolve("odd.js"), "Array.prototype.join = function () { return undefined; };\nfunction preTool() {}");
+        Files.writeString(hooks().resolve("short.js"), "Array.prototype.join = function () { return 'function'; };\nfunction preTool() {}");
+        Files.writeString(hooks().resolve("empty.js"), "const x = 1;");
+        Files.writeString(hooks().resolve("syntax.js"), "function preTool( {");
+        Files.writeString(hooks().resolve("good.js"), "function preTool() {}");
+        var bus = new dev.jharness.events.EventBus("s-hooks");
+        var made = new java.util.TreeMap<String, dev.jharness.sandbox.AgentIsolate>();
+        var services = new dev.jharness.sandbox.ApiServices(null, null, bus, () -> dev.jharness.events.Origin.main(0), null, null, null, null,
+                null, null);
+        Settings settings = Settings.defaults();
+        HookRunner r = HookRunner.load(tmp.resolve("home"), tmp.resolve("ws"), false, bus, new TurnCounter("main"), services,
+                (agent, turns) -> {
+                    var iso = new dev.jharness.sandbox.IsolateManager(settings.sandbox(), bus, turns).create(agent, "subagent");
+                    made.put(agent, iso);
+                    return iso;
+                });
+        try {
+            assertEquals(java.util.Set.of("hook-odd", "hook-short", "hook-empty", "hook-syntax", "hook-good"), made.keySet());
+            for (String bad : List.of("hook-odd", "hook-short", "hook-empty", "hook-syntax")) {
+                assertTrue(made.get(bad).isDead(), bad + "'s isolate was never closed");
+            }
+            assertFalse(made.get("hook-good").isDead(), "a loaded hook keeps its isolate");
+            assertEquals(List.of("good"), r.hooks().stream().map(HookRunner.Hook::name).toList());
+        } finally {
+            r.close();
+        }
+        assertTrue(made.get("hook-good").isDead(), "closing the runner closes it");
+    }
+
     @Test
     void subagentsRunHooksToo() throws Exception {
         Files.writeString(hooks().resolve("who.js"), "function preTool(call) { if (call.agent === 'sub-1' && call.api === 'readFile') return {block: 'not for subagents'}; }");
