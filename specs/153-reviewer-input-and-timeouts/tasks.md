@@ -29,7 +29,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 5 — Check
 - [x] T016 JVM tests of the modules touched and jharness-cli (AC-01 to AC-10)
-- [ ] T017 CI green
+- [x] T017 CI green
 
 ## Traceability
 
