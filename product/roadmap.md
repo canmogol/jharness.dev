@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ---
 
@@ -222,3 +222,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Terminal dictation: a configurable key (`ui.dictationKey`) and live text while recording (D-182, spec 147)
 - [x] Closing idle subagents: `api.stopAgent` closes an idle one, `api.agents()` gives `idleMs`, `/close sub-N|idle` and a Close button on finished browser cards (D-183, spec 148)
 - [ ] Build tools: `add` and `remove` packages in npm, pnpm, Yarn, uv and Cargo with checked names and versions, no package code run and still no `npx`; unedited shipped tool files update at the start, `jharness tools update NAME` for edited ones (D-184, spec 149)
+- [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's newer code (D-191, spec 155)
