@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ---
 
@@ -189,8 +189,10 @@ Last updated: 2026-12-11
 | D-176 | The terminal's main view shows only the main agent's own output, as the browser's "main" filter does: a subagent there gets one start (or follow-up) line, `▸ [sub-1] started: TASK (/follow sub-1 to watch)`, plus its questions, a question's timeout and a missing git token; its steps, diffs and end show in `/follow sub-N` (now also for a foreground subagent, during the main turn) and `/agents sub-N`. The end of a subagent you started with `/a-NAME` still shows with its reply. The browser's "main" shows the same start lines and questions. Amends D-065 and D-069 | Accepted |
 | D-177 | The browser view's menu picks the font (System, Helvetica / Arial, Georgia, Verdana, Monospace; system stacks, no web fonts), the size (Small to Largest, 13–21 px, everything in rem) and the line spacing (Compact, Normal, Relaxed); code stays monospace and follows size and spacing. The defaults are the earlier look; choices are per browser in localStorage | Accepted |
 | D-178 | `review.verdict` and `review.failed` carry `durationMs` (from the send to the answer or failure, less any wait), `inputChars` (the request's size as sent) and, for a local review that waited for the model's load or the review before it, `waitedMs`; `/reviewer` in the TUI shows the reviewer, Laya's state, the thresholds, `timeoutMs`, `onError` and this run's counts and times, with a plain hint when timeouts dominate; it reads the session log and sends nothing. Not in the browser view | Accepted |
+| D-179 | Instruction files: the `instructions` list (default `["AGENTS.md"]`, per profile replaceable) is read before the workspace's `JHARNESS.md`, which stays last, then the user's own file; paths stay in the workspace; a profile switch to another list rebuilds the system prompt. Extends D-019 | Accepted |
 | D-181 | The browser view's menu keeps what's used while working (filters, session controls, panels); Theme, Font, Size and Line spacing move to a Settings panel, a modal dialog from a gear in the header, with "Reset to defaults" (those four keys only) and "Reset widths" (the menu's and plugins pane's). The panel is a list of sections where later settings go; behaviour, keys and defaults are unchanged | Accepted |
 | D-185 | A tool definition may declare a top-level `"folder": {"description"}`: every operation then takes `folder`, the workspace folder it runs in (default the root), checked like a folder field plus no `.git`/`.jharness` and the deny list; wrappers are found there or above, project files (`package.json`, requirements, `.yarnrc.yml`) read there, folder fields relative to it; the sandbox grants are unchanged. Shipped on every tool but gofmt. The question, the detail and `process.started` (`cwd` relative to the workspace) name it. Extends D-066 and D-092 | Accepted |
+| D-186 | The coding agent merges a pull request to `master` itself, with a merge commit, once every CI check passes except SonarCloud (report-only, D-139), GitHub shows it mergeable with master merged in, its tasks are ticked and the local checks the work needs have passed; the user reads the finished spec docs afterwards. Merge order between dependent PRs holds, and after each merge The coding agent merges master into the other open PRs. Still never a push or commit to `master`. Amends the "user merges" rule in CLAUDE.md | Accepted |
 
 ---
 
@@ -357,6 +359,8 @@ Last updated: 2026-12-11
 ## D-019 — Naming
 
 **Decision.** Project name JHarness. Instructions file `JHARNESS.md`. Config folders `.jharness/` (project) and `~/.jharness/` (user). CLI `jharness`.
+
+**Extended by D-179** (spec 144): the files in `instructions` (default `AGENTS.md`, per profile) are read before `JHARNESS.md`, which stays last.
 
 ## D-020 — Oracle GraalVM (GFTC); free open-source product
 
@@ -3243,6 +3247,23 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 
 **Source.** User, 2026-12-11: "How can I find whether the reviewer is working as expected? or if there is a problem." Specifying 143-reviewer-status. Extends D-031, D-108, D-110.
 
+## D-179 — AGENTS.md and instruction files per profile
+
+**Decision.** Spec 144. Extends D-019 ("instructions file `JHARNESS.md`"), which stays accepted: `JHARNESS.md` is still JHarness's own file, now read after others.
+
+1. The system prompt holds the files in the `instructions` setting, in order, then the workspace's `JHARNESS.md` (always, last), then `~/.jharness/JHARNESS.md`. Each under `# Project instructions (NAME)`; each optional.
+2. `instructions` is a top-level list, default `["AGENTS.md"]`; a profile in `models` may set its own, which replaces it for that profile (keyed by profile name, not model id). At most 16 entries; the shape is checked with the other settings.
+3. Each path is relative and inside the workspace after symlinks, a regular file of at most 1 MiB, not on the deny list and not under `.jharness/`. A refused entry is a start-up warning, never a stop; a missing file is skipped; `/context` lists both. 32 KB per file; the listed files 64 KB together (`JHARNESS.md` keeps its own 32 KB).
+4. A project's `.jharness/settings.json` sets the lists only when trusted (a profile's list alone is allowed); the files themselves are read in untrusted projects, as `JHARNESS.md` was.
+5. `/model`, or the browser's model select, to a profile with another list builds the system prompt again, prints `instructions: A → B` and emits `instructions.changed`; the next request misses the prompt cache once. A subagent on another profile gets that profile's files. `instructions.loaded` records the files at start.
+6. The built-in prompt says, in one line, to read `README.md` when the model needs to know what the project is and to follow pointers in the instruction files when they matter; and that those files come from the repository and don't outrank the user, whose own file and messages do. `README.md`, `CLAUDE.md` (unless listed) and linked files aren't loaded; `.jharness/settings.json` is never shown to the model.
+
+**Why.** Many repositories already keep agent notes in `AGENTS.md`; reading it by default makes JHarness useful there without a copy. Different models need different notes (a small local model needs more spelled out), so the list is per profile. `JHARNESS.md` last lets JHarness-specific notes win; the user's file last of all, since repository text must not outrank the user.
+
+**Rejected.** Loading `CLAUDE.md` by default (another tool's file, often with tool-specific advice). Following links or loading the README (prompt size; the model reads them when needed). Keying lists by model id (profiles are what the user names and switches). Absolute paths or files outside the workspace (a project setting could pull in the user's files). Keeping the old prompt after a switch (the new model would get the other model's notes).
+
+**Source.** User, 2026-12-11: "Do the Spec 144: the AGENTS.md proposal", after reading the proposal (AGENTS.md then JHARNESS.md; per-profile `instructions`; rebuild on switch; README pointer; repository files don't outrank the user). Specifying 144-agents-md.
+
 ## D-181 — A Settings panel in the browser view
 
 **Decision.** Spec 146. The browser view's menu keeps what's used while working: the Agent filter, thinking, details and every event; the Session section (mode, model, Last diff, Undo turn, Compact, Clear); Agents, Todos, Commands and Processes; the plugins pane's toggle stays in the header. Theme, Font, Size and Line spacing (D-155's theme picker, D-177) move to a Settings panel: a modal `<dialog>` opened from a gear button named "Settings" in the header. Focus moves into it and returns to the gear; Tab stays inside; Esc, Close and a backdrop click close it. Each setting has a one-line note. "Reset to defaults" removes only those four preferences; "Reset widths" puts the menu's and plugins pane's widths back. The keys, defaults and live effect are unchanged, on the watch and control links. The panel is a list of sections, where later settings go (spec 145's dictation key first).
@@ -3262,6 +3283,23 @@ Content that grows never moves the page up, and the page's own scrolls only go d
 **Rejected.** A `-C`/`--prefix` argument per tool (each tool spells it differently, some have none, and Go's `-C` must come first). A project-wide default folder (one folder per session doesn't fit a monorepo). Narrowing the write grant to the folder (builds write to sibling modules and the root's caches; the workspace is already the boundary). Unifying gofmt's argument with the working folder (`gofmt -l` needs no project file, and its output would become relative to the folder).
 
 **Source.** User, 2026-12-11: "The agent should be able to build a go application inside a folder in a project." Then: "this is not just for Go. The agent should be able to build any application inside a folder in a project. A project can have a go app in a folder, a python app in another folder, a nodejs app in a third folder." Specifying 150-tool-folder. Extends D-066 and D-092.
+
+## D-186 — The coding agent merges green pull requests
+
+**Decision.** The coding agent that writes the specs merges a pull request to `master` itself (`gh pr merge --merge`, a merge commit as before) when all of these hold:
+
+1. Every CI check passes except SonarCloud, which is report-only until its comparison (D-139). A macOS job that never got a runner follows D-149: a local macOS run of the same commit passes instead.
+2. GitHub shows it `MERGEABLE`, and master is merged into it: conflicts are fixed on the branch first, never on `master`.
+3. Its `tasks.md` is ticked, "CI green" included, and the local checks the work needs have passed (the browser and terminal checks on Linux and macOS for viewer and TUI work).
+4. A PR that depends on another waits for it (the order is in the PR's description).
+
+After each merge the agent merges master into every other open PR and fixes the conflicts. Changelog PRs (`CHANGELOG.md` only, no CI) merge once they're mergeable. The agent still never commits on `master` or pushes to it, never uses `--admin` or bypasses a failing check, and tells the user what it merged.
+
+**Why.** Waiting for the user's merge after every green PR held the queue: each merge made the next PRs conflict in the shared docs, and they waited again. The finished spec's `spec.md`, `plan.md`, `tasks.md` and its decision say what changed, so the user can read them after the merge.
+
+**Rejected.** Merging with only Linux green, or with a failing check but SonarCloud. Squash or rebase merges (the history has merge commits). Merging on `master` by hand.
+
+**Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
 
 ## Questions and answers
 
@@ -3458,8 +3496,10 @@ Questions raised during design, the answers given, and why each mattered.
 | Q187 | Should the TUI's main view show subagents' output as the browser's main filter doesn't? | No, the browser's rule: the terminal's main view shows only main's own output, and you follow a subagent (`/follow sub-N`) to see its steps; a start line and its questions stay on main in both | The terminal showed a foreground subagent's steps and unlabelled diffs on main, which looked like the main agent's | D-176 |
 | Q188 | Which fonts, sizes and line spacings should the browser view offer? | Five system font stacks (System, Helvetica / Arial, Georgia, Verdana, Monospace), five sizes (13–21 px, Medium 15 px as before) and three spacings (Compact, Normal, Relaxed); code stays monospace; per browser, defaults unchanged | The user wanted a readable page without a long settings list, and the strict CSP rules out web fonts | D-177 |
 | Q189 | How can a user tell whether the action reviewer works, and why a review failed? | Review events carry `durationMs`, `inputChars` and `waitedMs`; `/reviewer` shows the reviewer, Laya's state, the settings, this run's counts, times, last failure and a hint when timeouts dominate; the user guide's Failures bullet points at it and at `jharness log last --type review. --type reviewer.` | A local review timed out at 10 s and nothing told a slow model from a busy machine, a queue or a big input | D-178 |
+| Q190 | Should JHarness read `AGENTS.md`, and can each model profile have its own instruction files? | Yes: `instructions` (default `["AGENTS.md"]`) is read before `JHARNESS.md`, which stays last; a profile's own list replaces it; paths stay in the workspace; a switch rebuilds the prompt with one line; README is read on demand | Repositories already carry `AGENTS.md`, and local and hosted models need different notes | D-179 |
 | Q192 | Do we need a settings section in the browser view, instead of adding everything to the left menu pane? | Yes: a Settings panel from a gear in the header holds what's set once (theme, font, size, line spacing, their reset, the pane widths' reset, later the dictation key); the menu keeps what's used while working | Each new preference made the menu longer and pushed the working controls down | D-181 |
 | Q196 | How can the agent build an app that lives in a subfolder of the project, such as a Go module in `api/`, and several apps in one project? | A top-level `folder` in a tool definition: every operation takes `folder`, the workspace folder it runs in, checked and shown in the question; wrappers and project files are found there; shipped on every tool but gofmt | Every tool ran in the workspace root, so `go vet` and `go mod tidy` failed for a module in `api/`, and a monorepo's Python and Node.js apps had the same problem | D-185 |
+| Q197 | Can the coding agent merge pull requests itself instead of waiting for the user? | Yes, once every CI check but SonarCloud passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs | The user's merges held the queue, and each one made the next PRs conflict | D-186 |
 
 ---
 
