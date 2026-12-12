@@ -48,7 +48,7 @@ final class TuiScreen {
     /** The status line (spec 042); null on dumb terminals, when {@code ui.statusLine} is off, and in {@code -p}. */
     StatusLine statusLine;
     Status status;
-    /** Spec 151 (D-187): every update of {@link #status} goes through it, under the line reader's lock. */
+    /** Spec 151 (D-187): every draw of the rows goes through it, under the line reader's lock. */
     private volatile StatusArea area;
     private volatile List<AttributedString> statusLines = List.of();
 
@@ -442,13 +442,13 @@ final class TuiScreen {
         }
         synchronized (tui) {
             Status s = status;
-            StatusArea a = area;
             status = null;
             if (s != null) {
                 try {
                     // Empty first, so the rows it used are cleared and the shell gets a clean screen (release test F-02).
                     tui.toTerminal(() -> {
-                        a.update(List.of());
+                        // Shrinking needs no StatusArea: JLine clears the rows given back.
+                        s.update(java.util.Collections.emptyList());
                         s.close();
                         tui.terminal.flush();
                     });
