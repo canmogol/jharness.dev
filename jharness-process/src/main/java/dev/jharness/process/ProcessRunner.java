@@ -53,6 +53,25 @@ public final class ProcessRunner {
         return sandbox;
     }
 
+    /** Spec 150: the folder a process runs in, relative to the workspace ("." for its root), or absolute outside it. */
+    String cwdShown(Path cwd) {
+        Path ws = sandbox.policy() == null ? null : sandbox.policy().workspace();
+        if (ws != null) {
+            Path c = cwd.toAbsolutePath().normalize();
+            Path w = ws.toAbsolutePath().normalize();
+            try {
+                w = ws.toRealPath();
+            } catch (IOException e) {
+                // Keep the normalised path.
+            }
+            if (c.startsWith(w)) {
+                String r = w.relativize(c).toString().replace('\\', '/');
+                return r.isEmpty() ? "." : r;
+            }
+        }
+        return cwd.toString();
+    }
+
     /** Result of {@link #probe}. */
     record Probe(int exitCode, String output) {}
 
@@ -131,7 +150,7 @@ public final class ProcessRunner {
         e.putAll(sandbox.env());
 
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
-                .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
+                .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback());
         if (grants.userTemp()) {
             started.put("userTemp", true);
@@ -266,7 +285,7 @@ public final class ProcessRunner {
         e.putAll(env);
         e.putAll(sandbox.env());
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
-                .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
+                .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback());
         if (grants.userTemp()) {
             started.put("userTemp", true);
@@ -491,7 +510,7 @@ public final class ProcessRunner {
         e.putAll(env);
         e.putAll(sandbox.env());
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
-                .put("cwd", cwd.toString()).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
+                .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback()).put("process", id).put("background", true);
         if (grants.userTemp()) {
             started.put("userTemp", true);

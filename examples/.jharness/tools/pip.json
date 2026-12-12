@@ -14,6 +14,7 @@
   },
   "writable": ["~/.cache/pip"],
   "offline": { "env": { "PIP_NO_INDEX": "1" } },
+  "folder": { "description": "The folder of the Python app to run in, such as py; its .venv and requirements file are found there; default the workspace root" },
   "operations": {
     "install": { "args": ["install", "--only-binary=:all:", "-r", "{requirements}"] },
     "list":    { "args": ["list"] },

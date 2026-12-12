@@ -5,6 +5,7 @@
   "proxy": "none",
   "env": { "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1" },
   "args": ["-p", "no:cacheprovider"],
+  "folder": { "description": "The folder of the Python app to run in, such as py; its .venv is found there; default the workspace root" },
   "operations": {
     "test":    { "args": ["{keyword}", "{exitFirst}", "{tests}"] },
     "version": { "args": ["--version"] }

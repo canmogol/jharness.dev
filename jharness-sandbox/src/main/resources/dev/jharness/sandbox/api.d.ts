@@ -168,8 +168,8 @@ type ToolRequest = Timed & { op: string; [field: string]: string | number | bool
 /** @help [{"name": string, "description": string, "source": "user" | "project", "available": boolean, "reason"?: string,
  *    "operations": {[op: string]: string[]}, "fields": {[name: string]: {"type": "flag" | "string" | "enum" | "integer" | "folder",
  *    "pattern"?: string, "values"?: string[], "min"?: number, "max"?: number, "required"?: boolean, "default"?: unknown,
- *    "description"?: string}}, "conflicts"?: string[][]}]
- *   — operations maps each op to the fields it takes */
+ *    "description"?: string}}, "folder"?: {"type": "folder", "description": string}, "conflicts"?: string[][]}]
+ *   — operations maps each op to the fields it takes; folder: any op may run in it */
 type ToolsJson = string;
 
 /**
@@ -410,8 +410,8 @@ declare const api: {
   git(request: GitRequest | string): GitResultJson;
   /**
    * Runs an operation of a defined tool, such as api.tool("maven", {op: "package", skipTests: true}).
-   * Tools (Maven, Gradle, npm and any the user or the project defines) run the project's own code, so
-   * they need a trusted project and approval. They run in an OS sandbox: they can write only to the
+   * Tools run the project's own code, so they need a trusted project and approval. For an app in a
+   * subfolder, pass folder (api.tools() lists it). They run in an OS sandbox: they can write only to the
    * workspace and their own folders, and reach the network only through the user's network rules. A
    * non-zero exitCode is a normal result (for example failing tests), not an error. With background: true an
    * operation keeps running, such as a watch mode: api.tool("npm", {op: "run", script: "watch", background: true,

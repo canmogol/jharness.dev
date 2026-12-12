@@ -9,6 +9,7 @@
     "~/.gradle/notifications", "~/.gradle/workers", "~/.gradle/.tmp"],
   "args": ["--console=plain", "--no-daemon"],
   "offline": { "args": ["--offline"] },
+  "folder": { "description": "The folder of the Gradle build to run in, such as backend; gradlew is found there or above; default the workspace root" },
   "operations": {
     "build":    { "args": ["{project}build", "{skipTests}", "{parallel}", "{continue}"] },
     "test":     { "args": ["{project}test", "{tests}", "{parallel}", "{continue}"] },
