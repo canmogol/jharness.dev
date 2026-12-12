@@ -45,7 +45,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-12
 | --- | --- | --- | --- | --- |
 | `jharness-security` | 70 | 160 / 230 (70 %) | 180 / 260 (69 %) | 198 / 260 (76 %) |
 | `jharness-net` | 77 | 627 / 819 (77 %) | stops: a test fails under PIT; then 710 / 933 (76 %) | 733 / 933 (79 %) |
-| `jharness-process` | 73 | 474 / 645 (73 %) | 540 / 738 (73 %) | 540 / 738 (73 %), unchanged |
+| `jharness-process` | 73 | 474 / 645 (73 %) | 540 / 738 (73 %) | 540 / 738 (73 %), unchanged; 561 / 771 (72.8 %, shown as 73) with spec 150 merged |
 
 - [ ] CI green
 - [ ] Nightly green
