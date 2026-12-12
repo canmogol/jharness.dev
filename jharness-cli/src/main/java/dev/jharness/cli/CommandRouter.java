@@ -173,6 +173,7 @@ final class CommandRouter {
             case "/theme" -> tui.commands.theme(session, parts.length > 1 ? parts[1].strip() : "");
             case "/view" -> view(session);
             case "/usage" -> tui.commands.usage(session);
+            case "/reviewer" -> tui.commands.reviewer(session);
             default -> {
                 if (parts[0].startsWith("/a-")) {
                     startAgent(session, parts[0].substring(3), parts.length > 1 ? parts[1].strip() : "");

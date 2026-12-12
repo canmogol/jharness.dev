@@ -9,10 +9,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import dev.jharness.config.ReviewerSettings;
 import dev.jharness.events.EventBus;
@@ -41,12 +41,12 @@ public final class SystemOneReviewer extends DecisionReviewer {
     }
 
     @Override
-    double send(ObjectNode body) throws Failure {
+    double send(String body, LongConsumer waitedMs) throws Failure {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(settings.url()))
                 .timeout(settings.timeout())
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8));
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         if (apiKey != null) {
             b.header("Authorization", "Bearer " + apiKey);
         }
