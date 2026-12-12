@@ -27,6 +27,18 @@ final class PluginRows {
         this.max = max;
     }
 
+    /**
+     * The lines the plugins already showed before these rows followed the events: a plugin's {@code init} can publish its
+     * line while the session opens, before the TUI draws. A line that an event set since stays.
+     */
+    synchronized void seed(Map<String, String> shown) {
+        shown.forEach((plugin, line) -> {
+            if (line != null && !line.isEmpty()) {
+                lines.putIfAbsent(plugin, new Row(plugin, line, "normal"));
+            }
+        });
+    }
+
     /** Applies one event; true when what the rows show changed. */
     synchronized boolean onEvent(Event e) {
         String plugin = e.body().path("plugin").asText("");
