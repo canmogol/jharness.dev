@@ -45,7 +45,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-12
 
 ## Checks
 
-- [x] JVM tests of jharness-events, -net, -process, -agent, -cli
+- [x] JVM tests of jharness-events, -net, -process, -agent, -cli, again after merging master
 - [x] The cascade with the real helper, ProcessRunner and bubblewrap (a scratch harness), before and after
 - [x] `helper-cases.py` on the native helper: the long cases whole, at 200, 500 and 1,000; the three sets at 200
 - [ ] CI green
