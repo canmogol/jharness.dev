@@ -288,22 +288,41 @@ public final class ToolDefinitions {
         }
     }
 
-    /** The shipped tools this version has that the user lacks, and those whose file differs (spec 060). */
-    public record Updates(List<String> missing, List<String> differ) {
+    /**
+     * The shipped tools this version has that the user lacks, those whose file differs (spec 060), those whose file was
+     * an unedited earlier shipped one and was replaced (spec 149), and per tool the shipped operations its file lacks.
+     */
+    public record Updates(List<String> missing, List<String> differ, List<String> updated, Map<String, List<String>> newOps) {
+
+        public Updates(List<String> missing, List<String> differ) {
+            this(missing, differ, List.of(), Map.of());
+        }
 
         public boolean isEmpty() {
-            return missing.isEmpty() && differ.isEmpty();
+            return missing.isEmpty() && differ.isEmpty() && updated.isEmpty();
         }
 
         /** The lines to show the user: what changed and the command that takes the shipped file. */
         public List<String> lines() {
             List<String> out = new ArrayList<>();
+            for (String n : updated) {
+                List<String> ops = newOps.getOrDefault(n, List.of());
+                out.add("Updated ~/.jharness/tools/" + n + ".json to the one this JHarness ships" + (ops.isEmpty() ? "" : " (new: "
+                        + String.join(", ", ops) + ")") + "; you hadn't changed it");
+            }
             if (!missing.isEmpty()) {
                 out.add("This JHarness ships " + (missing.size() == 1 ? "a tool" : "tools") + " you don't have in ~/.jharness/tools/: "
                         + String.join(", ", missing) + ". Add " + (missing.size() == 1 ? "it" : "one") + " with: jharness tools reset "
                         + (missing.size() == 1 ? missing.getFirst() : "NAME"));
             }
             for (String n : differ) {
+                List<String> ops = newOps.getOrDefault(n, List.of());
+                if (!ops.isEmpty()) {
+                    out.add("Your ~/.jharness/tools/" + n + ".json has your changes, so it was kept; it lacks the shipped operation"
+                            + (ops.size() == 1 ? " " : "s ") + String.join(", ", ops) + ": jharness tools update " + n + " adds "
+                            + (ops.size() == 1 ? "it" : "them") + " (jharness tools reset " + n + " writes the shipped file instead)");
+                    continue;
+                }
                 out.add("Your ~/.jharness/tools/" + n + ".json differs from the one this JHarness ships (jharness tools show " + n
                         + "); jharness tools reset " + n + " writes the shipped one in its place");
             }
@@ -311,10 +330,63 @@ public final class ToolDefinitions {
         }
     }
 
+    private static volatile Map<String, java.util.Set<String>> shipped;
+
+    /** Spec 149: the SHA-256 of every file a JHarness shipped for each tool, from {@code tools-shipped.txt}. */
+    static Map<String, java.util.Set<String>> shippedHashes() {
+        Map<String, java.util.Set<String>> m = shipped;
+        if (m != null) {
+            return m;
+        }
+        Map<String, java.util.Set<String>> out = new TreeMap<>();
+        try (InputStream in = ToolDefinitions.class.getResourceAsStream("tools-shipped.txt")) {
+            if (in != null) {
+                for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                    String[] p = line.strip().split(" ");
+                    if (p.length == 2 && !line.startsWith("#")) {
+                        out.computeIfAbsent(p[0], k -> new java.util.HashSet<>()).add(p[1]);
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        shipped = Collections.unmodifiableMap(out);
+        return shipped;
+    }
+
+    /** Spec 149: whether a file with this hash is one a JHarness shipped for the tool, never edited. */
+    static boolean unedited(String name, String hash) {
+        return hash.equals(sha256(defaultText(name).getBytes(StandardCharsets.UTF_8)))
+                || shippedHashes().getOrDefault(name, java.util.Set.of()).contains(hash);
+    }
+
+    /** The shipped tool's operations that the JSON text lacks, in shipped order; empty when the text isn't a definition. */
+    static List<String> lackingOps(String name, String text) {
+        com.fasterxml.jackson.databind.JsonNode user;
+        try {
+            user = Json.parse(text);
+        } catch (IllegalArgumentException e) {
+            return List.of();
+        }
+        if (!user.isObject() || user.path("disabled").asBoolean(false)) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        Json.parse(defaultText(name)).path("operations").fieldNames().forEachRemaining(op -> {
+            if (!user.path("operations").has(op)) {
+                out.add(op);
+            }
+        });
+        return out;
+    }
+
     /**
-     * Spec 060: the shipped tools that are missing from {@code ~/.jharness/tools/} or differ from the shipped file, each
-     * reported once per shipped version. What was reported is kept in {@code ~/.jharness/tools-notified.json}, as the
-     * shipped file's SHA-256 per tool; a folder that doesn't exist yet reports nothing (the first start writes it).
+     * Spec 060, 149: at the start, each shipped tool whose file in {@code ~/.jharness/tools/} is an earlier shipped file,
+     * never edited, is replaced with this version's (D-184); the shipped tools that are missing or differ are reported once
+     * per shipped version. What was reported is kept in {@code ~/.jharness/tools-notified.json}, as the shipped file's
+     * SHA-256 per tool; a folder that doesn't exist yet reports nothing (the first start writes it). A file the user
+     * edited is never rewritten here.
      */
     public static Updates updates(Path home) {
         Path dir = userFolder(home);
@@ -330,16 +402,43 @@ public final class ToolDefinitions {
         }
         List<String> missing = new ArrayList<>();
         List<String> differ = new ArrayList<>();
+        List<String> updated = new ArrayList<>();
+        Map<String, List<String>> newOps = new TreeMap<>();
         boolean changed = false;
         for (String n : DEFAULTS) {
-            String shipped = sha256(defaultText(n).getBytes(StandardCharsets.UTF_8));
+            String text = defaultText(n);
+            String shipped = sha256(text.getBytes(StandardCharsets.UTF_8));
             Path f = dir.resolve(n + ".json");
             boolean has = Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS);
-            boolean same = has && hashOf(f).equals(shipped);
+            String hash = has ? hashOf(f) : null;
+            if (has && !hash.equals(shipped) && unedited(n, hash)) {
+                try {
+                    List<String> ops = lackingOps(n, Files.readString(f, StandardCharsets.UTF_8));
+                    write(dir, n, text);
+                    updated.add(n);
+                    if (!ops.isEmpty()) {
+                        newOps.put(n, ops);
+                    }
+                    continue;
+                } catch (IOException e) {
+                    // Left as it is; reported below like an edited file.
+                }
+            }
+            boolean same = has && hash.equals(shipped);
             if (same || shipped.equals(seen.path(n).asText(null))) {
                 continue;
             }
             (has ? differ : missing).add(n);
+            if (has) {
+                try {
+                    List<String> ops = lackingOps(n, Files.readString(f, StandardCharsets.UTF_8));
+                    if (!ops.isEmpty()) {
+                        newOps.put(n, ops);
+                    }
+                } catch (IOException e) {
+                    // Named without its operations.
+                }
+            }
             seen.put(n, shipped);
             changed = true;
         }
@@ -353,7 +452,99 @@ public final class ToolDefinitions {
                 // Reported again next time.
             }
         }
-        return new Updates(List.copyOf(missing), List.copyOf(differ));
+        return new Updates(List.copyOf(missing), List.copyOf(differ), List.copyOf(updated), Collections.unmodifiableMap(newOps));
+    }
+
+    /** What {@code jharness tools update NAME} did: the file, the operations it added, or why it changed nothing. */
+    public record Update(Path file, List<String> added, boolean replaced, String error) {}
+
+    /**
+     * Spec 149: {@code jharness tools update NAME}. A missing or unedited file gets the shipped one; an edited file keeps
+     * every key and gains the shipped operations it lacks, with the fields they use that it doesn't have (a field it has
+     * stays the user's, unless its type differs, which refuses). The result must load before it is written.
+     */
+    public static Update update(Path home, String name) {
+        String text = defaultText(name);
+        Path dir = userFolder(home);
+        Path f = dir.resolve(name + ".json");
+        if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && hashOf(f).equals(sha256(text.getBytes(StandardCharsets.UTF_8)))) {
+            return new Update(f, List.of(), false, null);
+        }
+        if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) || unedited(name, hashOf(f))) {
+            List<String> ops = List.of();
+            if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    ops = lackingOps(name, Files.readString(f, StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    ops = List.of();
+                }
+            }
+            return new Update(reset(home, name), ops, true, null);
+        }
+        String userText;
+        try {
+            userText = Files.readString(f, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return new Update(f, List.of(), false, "cannot read it: " + e.getMessage());
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode user;
+        try {
+            user = Json.parseObject(userText);
+        } catch (IllegalArgumentException e) {
+            return new Update(f, List.of(), false, "it is not a JSON object; fix it or run jharness tools reset " + name);
+        }
+        if (user.path("disabled").asBoolean(false)) {
+            return new Update(f, List.of(), false, "it turns the tool off (\"disabled\": true); jharness tools reset " + name + " writes the shipped one");
+        }
+        if (!user.path("operations").isObject() || user.has("fields") && !user.get("fields").isObject()) {
+            return new Update(f, List.of(), false, "its operations or fields are not objects; fix it or run jharness tools reset " + name);
+        }
+        com.fasterxml.jackson.databind.JsonNode ship = Json.parse(text);
+        var ops = (com.fasterxml.jackson.databind.node.ObjectNode) user.get("operations");
+        var fields = user.has("fields") ? (com.fasterxml.jackson.databind.node.ObjectNode) user.get("fields") : user.putObject("fields");
+        List<String> added = new ArrayList<>();
+        for (var it = ship.path("operations").properties().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (ops.has(e.getKey())) {
+                continue;
+            }
+            for (var a : e.getValue().path("args")) {
+                var m = ToolDefinition.PLACEHOLDER.matcher(a.asText());
+                while (m.find()) {
+                    String fn = m.group(1);
+                    var mine = fields.get(fn);
+                    var theirs = ship.path("fields").get(fn);
+                    if (mine == null) {
+                        fields.set(fn, theirs.deepCopy());
+                    } else if (!mine.path("type").equals(theirs.path("type"))) {
+                        return new Update(f, List.of(), false, "your field \"" + fn + "\" has another type than the shipped one, which "
+                                + e.getKey() + " uses; jharness tools reset " + name + " writes the shipped file");
+                    }
+                }
+            }
+            ops.set(e.getKey(), e.getValue().deepCopy());
+            added.add(e.getKey());
+        }
+        if (added.isEmpty()) {
+            return new Update(f, List.of(), false, null);
+        }
+        String out;
+        try {
+            out = Json.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(user) + "\n";
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+        try {
+            ToolDefinition.parse(name, out, Source.USER, "~/.jharness/tools/" + name + ".json", sha256(out.getBytes(StandardCharsets.UTF_8)));
+        } catch (DefinitionException e) {
+            return new Update(f, List.of(), false, "with the shipped operations it would not load: " + e.getMessage()
+                    + "; jharness tools reset " + name + " writes the shipped file");
+        }
+        try {
+            return new Update(write(dir, name, out), List.copyOf(added), false, null);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot write " + f, e);
+        }
     }
 
     /** Whether the user's file for a shipped tool differs from the shipped default. */
