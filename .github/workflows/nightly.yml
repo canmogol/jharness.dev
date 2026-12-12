@@ -30,9 +30,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.11
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           java-version: "25"
           distribution: graalvm
@@ -41,7 +41,7 @@ jobs:
       # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
       # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
       - name: Maven cache
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
@@ -62,7 +62,7 @@ jobs:
       # A finding is saved as a new input next to the seeds; copying it there makes it a regression test.
       - name: Findings
         if: failure()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-${{ matrix.test }}
           path: |
@@ -78,9 +78,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.11
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           java-version: "25"
           distribution: graalvm
@@ -89,7 +89,7 @@ jobs:
       # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
       # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
       - name: Maven cache
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
@@ -117,7 +117,7 @@ jobs:
 
       - name: Mutation reports
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation
           path: "*/target/pit-reports/"
@@ -132,9 +132,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@v1.6.11
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           java-version: "25"
           distribution: graalvm
@@ -143,7 +143,7 @@ jobs:
       # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
       # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
       - name: Maven cache
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
@@ -164,7 +164,7 @@ jobs:
 
       - name: SpotBugs reports
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spotbugs
           path: "*/target/spotbugsXml.xml"
@@ -183,7 +183,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # GraalVM, the Maven cache, rg, bubblewrap, npm made owner-writable and go: what the smoke binary's checks run.
       - uses: ./.github/actions/host-setup

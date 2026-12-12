@@ -70,6 +70,7 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
     private final Map<Hook, ApiServices> hookServices = new ConcurrentHashMap<>();
     private final Map<String, ArrayNode> calls = new ConcurrentHashMap<>();
     private volatile ApiServices services;
+    private IsolateMaker maker;
 
     private HookRunner(EventBus bus, TurnCounter turns) {
         this.bus = bus;
@@ -96,11 +97,23 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
      */
     static HookRunner load(Path home, Path workspace, boolean trusted, Settings settings, EventBus bus, TurnCounter parent,
             ApiServices services) {
+        return load(home, workspace, trusted, bus, parent, services,
+                (agent, turns) -> new IsolateManager(settings.sandbox(), bus, turns).create(agent, "subagent"));
+    }
+
+    /** Makes a hook's isolate; tests wrap it to see every isolate a load made. */
+    interface IsolateMaker {
+        AgentIsolate make(String agent, TurnCounter turns);
+    }
+
+    static HookRunner load(Path home, Path workspace, boolean trusted, EventBus bus, TurnCounter parent, ApiServices services,
+            IsolateMaker maker) {
         HookRunner r = new HookRunner(bus, parent);
         r.services = services;
-        r.read(userFolder(home), "user", settings, parent);
+        r.maker = maker;
+        r.read(userFolder(home), "user", parent);
         if (trusted) {
-            r.read(projectFolder(workspace), "project", settings, parent);
+            r.read(projectFolder(workspace), "project", parent);
         }
         var loaded = Json.object();
         var names = loaded.putArray("hooks");
@@ -117,7 +130,7 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
         return r;
     }
 
-    private void read(Path dir, String source, Settings settings, TurnCounter parent) {
+    private void read(Path dir, String source, TurnCounter parent) {
         for (Path f : files(dir)) {
             String fn = f.getFileName().toString();
             String name = fn.substring(0, fn.length() - 3);
@@ -139,25 +152,40 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
                 TurnCounter ht = TurnCounter.following("hook-" + name, parent);
                 ApiServices hs = new ApiServices(services.files(), services.gate(), bus, ht, services.search(), services.git(),
                         services.checkpoints(), services.builds(), services.http(), null, null);
-                AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, ht).create("hook-" + name, "subagent");
-                RunResult probe = iso.run(code + "\n;[typeof preTool, typeof postTool, typeof stop].join(',')", hs);
-                if (!probe.ok()) {
-                    iso.close();
-                    throw new IOException("doesn't run: " + (probe.error() != null ? probe.error() : probe.status()));
+                AgentIsolate iso = maker.make("hook-" + name, ht);
+                boolean kept = false;
+                try {
+                    Hook h = check(name, source, f, code, iso.run(code + "\n;[typeof preTool, typeof postTool, typeof stop].join(',')", hs));
+                    hooks.add(h);
+                    isolates.put(h, iso);
+                    hookServices.put(h, hs);
+                    kept = true;
+                } finally {
+                    // Spec 156: an isolate (its engine and thread) that isn't kept is closed on every path, a throw included.
+                    if (!kept) {
+                        iso.close();
+                    }
                 }
-                String[] t = probe.value().replace("\"", "").split(",");
-                Hook h = new Hook(name, source, f, code, t[0].equals("function"), t[1].equals("function"), t[2].equals("function"));
-                if (h.functions().isEmpty()) {
-                    iso.close();
-                    throw new IOException("defines none of preTool, postTool or stop");
-                }
-                hooks.add(h);
-                isolates.put(h, iso);
-                hookServices.put(h, hs);
             } catch (IOException | RuntimeException e) {
-                errors.put(shown, e.getMessage());
+                errors.put(shown, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
             }
         }
+    }
+
+    /** The hook the probe describes; an IOException when it didn't run or defines none of the three functions. */
+    private static Hook check(String name, String source, Path f, String code, RunResult probe) throws IOException {
+        if (!probe.ok()) {
+            throw new IOException("doesn't run: " + (probe.error() != null ? probe.error() : probe.status()));
+        }
+        String[] t = probe.value() == null ? new String[0] : probe.value().replace("\"", "").split(",");
+        if (t.length != 3) {
+            throw new IOException("doesn't say which functions it defines (is Array.prototype.join replaced?)");
+        }
+        Hook h = new Hook(name, source, f, code, t[0].equals("function"), t[1].equals("function"), t[2].equals("function"));
+        if (h.functions().isEmpty()) {
+            throw new IOException("defines none of preTool, postTool or stop");
+        }
+        return h;
     }
 
     private static List<Path> files(Path dir) {

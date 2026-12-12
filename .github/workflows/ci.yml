@@ -41,7 +41,7 @@ jobs:
       RUFF_VERSION: 0.17.6
       RUFF_SHA256: 94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the linters
         run: |
@@ -67,6 +67,13 @@ jobs:
       - name: ruff
         run: ruff check scripts/*.py
 
+      # Spec 156, D-192: every uses: outside this repository is pinned to a full commit SHA with its release as a
+      # comment; the checker's own cases run first.
+      - name: action pins
+        run: |
+          python3 -I scripts/action-pins-test.py
+          python3 -I scripts/action-pins.py .
+
       # Spec 138: the macOS watchdog and rerun scripts against a stand-in gh.
       - name: macOS watchdog check
         run: scripts/macos-watchdog-check.sh
@@ -85,4 +92,3 @@ jobs:
     with:
       target: ${{ matrix.target }}
       runner: ${{ matrix.runner }}
-    secrets: inherit
