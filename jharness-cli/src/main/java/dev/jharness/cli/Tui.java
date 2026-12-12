@@ -70,6 +70,7 @@ final class Tui {
               Shift+Enter, Alt+Enter, Ctrl-J  new line; Enter sends
               Esc             stop the running turn (messages sent while it runs wait for it to end)
               Shift+Tab       cycle the permission mode: ask, accept-edits, plan
+              Ctrl+G          dictate: start and stop recording; the text goes in at the cursor, Esc cancels (ui.dictationKey)
             """;
 
     /**
@@ -163,7 +164,8 @@ final class Tui {
 
     /** {@link #HELP} for this terminal's width. */
     String help() {
-        return wrapHelp(HELP, terminal.getColumns());
+        // Spec 147: the dictation key as ui.dictationKey set it; every allowed key's name is as long as Ctrl+G.
+        return wrapHelp(HELP.replace("  Ctrl+G  ", "  " + dictationKeyName + "  "), terminal.getColumns());
     }
 
     /** Each command in {@link #HELP} and its first description line, for Tab completion (spec 024). */
@@ -217,6 +219,10 @@ final class Tui {
     final TrustQuestions trust = new TrustQuestions(this);
     /** Spec 111: Ctrl+G dictation; null on dumb terminals and without a status area. */
     volatile Dictation dictation;
+    /** Spec 147: the dictation key's name ({@code ui.dictationKey}, else Ctrl+G), for /help and the hints. */
+    volatile String dictationKeyName = DictationKey.DEFAULT;
+    /** Spec 147: makes the session's dictation; tests give a fake recorder and canned text. */
+    java.util.function.Function<Dictation.Host, Dictation> newDictation = h -> new Dictation(h, Recorder::forThisSystem);
     private final StringBuilder pending = new StringBuilder();
     TerminalPrompter prompter;
     String events = UiSettings.defaults().events();
@@ -391,6 +397,14 @@ final class Tui {
         session.bus().subscribe(this::onEvent);
         Completion.current = session;
         logPath = session.logPath();
+        String keyWarning = null;
+        if (live) {
+            // Spec 147: the key from ui.dictationKey, checked against the key map; a bad one leaves Ctrl+G, with a warning.
+            // Before the status area starts: between its start and the screen's clearing, plugin rows may already draw.
+            DictationKey.Choice key = keys.useDictationKey(session.settings().ui().dictationKey());
+            dictationKeyName = key.name();
+            keyWarning = key.warning();
+        }
         // Spec 078: the status line starts before the screen is cleared, so its first draw reserves the last row on an
         // empty screen; JLine reserves it with a line feed on the last row, which would scroll the banner's top line away.
         screen.startStatus(session);
@@ -398,7 +412,9 @@ final class Tui {
         session.watchBranch(BRANCH_CHECK);
         if (live && screen.status != null) {
             // Spec 111: Ctrl+G dictates; it shows in the status area, so it needs one.
-            dictation = new Dictation(Dictation.forTui(this, session), Recorder::forThisSystem);
+            Dictation d = newDictation.apply(Dictation.forTui(this, session));
+            d.keyName = dictationKeyName;
+            dictation = d;
         }
         screen.clearScreen();
         out.println("JHarness in " + session.workspace().root() + " · model " + CommandRouter.modelName(session)
@@ -443,6 +459,9 @@ final class Tui {
         } else if (theme.theme().textContrast() < dev.jharness.config.Theme.AA) {
             raw.println(styler.error(String.format("Theme %s: text on its background is %.1f:1, under WCAG AA's 4.5:1.",
                     theme.theme().name(), theme.theme().textContrast())));
+        }
+        if (keyWarning != null) {
+            raw.println(styler.error(wrap(TerminalSafe.escape(keyWarning))));
         }
         if (screen.statusProblem != null) {
             raw.println(styler.error(screen.statusProblem));

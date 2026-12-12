@@ -15,6 +15,7 @@
   },
   "writable": ["~/go/pkg", "~/.cache/go-build"],
   "offline": { "env": { "GOPROXY": "off" } },
+  "folder": { "description": "The folder of the Go module (its go.mod) to run in, such as api; default the workspace root" },
   "operations": {
     "build":        { "args": ["build", "{packages}"] },
     "test":         { "args": ["test", "{run}", "{packages}"] },
