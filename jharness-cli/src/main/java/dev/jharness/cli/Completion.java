@@ -224,7 +224,7 @@ final class Completion {
         return names.stream().map(n -> byName.getOrDefault(n, n)).toList();
     }
 
-    private static boolean ownName(String agent) {
+    static boolean ownName(String agent) {
         return !agent.equals("default") && !agent.equals("main") && !agent.equals("all") && !agent.matches("sub-\\d+");
     }
 

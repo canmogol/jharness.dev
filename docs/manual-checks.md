@@ -123,6 +123,8 @@ At the first size it also checks the branch (spec 137): in a git repository on `
 
 At the first size it also checks the instruction files (spec 144): in an untrusted workspace with `AGENTS.md` and `JHARNESS.md`, `/context` shows `Instructions: AGENTS.md, JHARNESS.md`.
 
+At the first size it also checks a named subagent (spec 152): with a custom agent `tester` in a temporary home, `/a-tester Hi` shows `▸ [tester] started in the background: Hi (/follow sub-1 to watch)` and `▸ [tester] done after 0 steps (/agents sub-1 shows its events)`; `/switch tester` shows `Talking to tester (sub-1).`, `Its last reply ended with: Tell me what to run: both parts, or only the backend.`, the prompt `tester (sub-1)> ` and `tester` in the status line.
+
 At the first size it also checks the row of waiting questions (spec 068) and the waiting line (spec 110): against `jharness-cli/src/test/resources/slow_model_server.py`, a fake model server that waits 6 seconds, the line `⠹ sonnet is thinking · 2s · Esc stops` shows above the status line and animates, the prompt takes typing meanwhile, and the line is gone after the reply. It also checks that a thin line stays under the sent message once the reply comes (spec 112), and that only the prompt's own line shows under it while the model thinks.
 
 It also presses Ctrl+G for dictation (spec 111): with no `whisper-cli` on `PATH` it must say so; with a stand-in `whisper-cli` and a model file of the right size it must record, or say why it can't (no microphone on a build machine), and the prompt must still take typing. A real dictation needs a microphone, whisper.cpp and `jharness models pull whisper-base-en`: press Ctrl+G, say a sentence, press Ctrl+G, and check the text lands in the prompt unsent.

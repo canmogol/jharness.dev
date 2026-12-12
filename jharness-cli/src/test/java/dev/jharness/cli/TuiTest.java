@@ -255,7 +255,7 @@ class TuiTest {
         tui.onEvent(new dev.jharness.events.Event("e3", java.time.Instant.now(), "s", "sub-1", 1, "host", "subagent.completed",
                 Json.object().put("stopReason", "done").put("steps", 1).put("durationMs", 5)));
         String sc = screen();
-        assertTrue(sc.contains("▸ [sub-1] started as reviewer: Find the bug (/follow sub-1 to watch)"), sc);
+        assertTrue(sc.contains("▸ [reviewer] started: Find the bug (/follow sub-1 to watch)"), "spec 152: a named one goes by its name: " + sc);
         // Spec 141: the main view shows only main's own output; a foreground subagent's steps and end show when followed.
         assertFalse(sc.contains("step 1: running"), sc);
         assertFalse(sc.contains("done after"), sc);
@@ -1083,12 +1083,60 @@ class TuiTest {
         String sc = screen();
         assertTrue(sc.contains("Usage: /a-jack TASK"), sc);
         assertTrue(sc.contains("nobody"), "an unknown agent is named: " + sc);
-        assertTrue(sc.contains("▸ [sub-1] started in the background as jack: check the build"), sc);
+        assertTrue(sc.contains("▸ [jack] started in the background: check the build (/follow sub-1 to watch)"), "spec 152: " + sc);
         assertTrue(sc.contains("/follow jack watches it, /switch jack talks to it, /stop jack stops it (or use sub-1)"), sc);
         assertTrue(sc.contains("events of sub-1"), "/agents jack meant sub-1: " + sc);
-        assertTrue(sc.matches("(?s).*▸ \\[sub-1\\] done after \\d+ steps.*Jack checked .*everything.*"), "the reply shows here: " + sc);
+        assertTrue(sc.matches("(?s).*▸ \\[jack\\] done after \\d+ steps \\(/agents sub-1 shows its events\\).*Jack checked .*everything.*"), "the reply shows here: " + sc);
         assertEquals(1, replay[0].requests().size(), "the main agent took no turn with it");
         assertTrue(sc.contains("Your agents (/a-NAME TASK starts one in the background):") && sc.matches("(?s).*/a-jack +checks things.*"), sc);
+    }
+
+    /** Spec 152 AC-06: after /switch, the line about its last reply shows the end of the reply, not the subagent's status. */
+    @Test
+    void switchShowsTheEndOfTheLastReply() throws Exception {
+        Path home = tmp.resolve("home152r");
+        Path a = Files.createDirectories(home.resolve(".jharness/agents/tester"));
+        Files.writeString(a.resolve("agent.json"), "{\"description\":\"tests things\"}");
+        Path ws = Files.createDirectories(tmp.resolve("ws152r"));
+        java.util.function.BooleanSupplier one = () -> screen().contains("done after");
+        java.util.function.BooleanSupplier two = () -> screen().split("done after", -1).length > 2;
+        Tui tui = new Tui(xterm(new Keys("/a-tester Hi\r", one, "/switch tester\r/switch main\r/a-tester again\r", two,
+                "/switch sub-2\r/exit\r")), null, java.util.Map.of());
+        try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).interactive(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(
+                        "Both parts build.\n\nTell me what to run: both parts, or only the backend.\n\n",
+                        "```js\n'no reply text'\n```", " "), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen().replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>])", "");
+        assertTrue(sc.contains("Its last reply ended with: Tell me what to run: both parts, or only the backend."), sc);
+        assertFalse(sc.contains("Its last reply ended with: done"), "its status isn't its reply: " + sc);
+        assertTrue(sc.contains("Its last turn ended: done."), "no reply text: its status in words: " + sc);
+        // AC-01 to AC-05: the named subagent goes by its name, name first.
+        assertTrue(sc.contains("▸ [tester] started in the background: Hi (/follow sub-1 to watch)"), sc);
+        assertTrue(sc.contains("▸ [tester] done after 0 steps (/agents sub-1 shows its events)"), sc);
+        assertTrue(sc.contains("Talking to tester (sub-1). Your messages go to it and its questions come to you; /switch main goes back."), sc);
+        assertFalse(sc.contains("Talking to sub-1 (Hi)"), "no task text for a named one: " + sc);
+        assertTrue(sc.contains("tester (sub-1)> /switch main"), "the prompt: " + sc);
+        assertTrue(sc.contains("tester · ask · ws152r"), "the status line: " + sc);
+    }
+
+    /** Spec 152 AC-04, AC-06: names are cleaned and capped; the last reply's line keeps its end and fits the terminal. */
+    @Test
+    void agentNamesAndLastReplyLines() {
+        assertEquals("tester", Talking.nameOf("tester"));
+        assertNull(Talking.nameOf("default"), "the model's own subagents have no name");
+        assertNull(Talking.nameOf(null));
+        assertNull(Talking.nameOf("sub-3"), "a name that is another subagent's");
+        assertEquals("evil[2Jname", Talking.nameOf("evil\u001b[2J\nname\u202e"), "controls and bidi gone");
+        assertEquals("a-very-long-agent-n…", Talking.nameOf("a-very-long-agent-name-for-tests"));
+        assertEquals(Talking.NAME_CAP, Talking.nameOf("a-very-long-agent-name-for-tests").length());
+        assertEquals("Its last reply ended with: Tell me what to run.", Talking.lastReplyLine("Done.\n\nTell me what to run.\n```\n", "done", 80));
+        assertEquals("Its last turn ended: max steps.", Talking.lastReplyLine("  \n", "max_steps", 80));
+        assertEquals("Its last turn ended: done.", Talking.lastReplyLine(null, "done", 80));
+        String cut = Talking.lastReplyLine("x".repeat(300) + " the end\u001b[0m", "done", 80);
+        assertEquals(79, cut.length(), cut);
+        assertTrue(cut.startsWith("Its last reply ended with: …") && cut.endsWith("the end [0m"), cut);
     }
 
     /** Spec 094: Tab offers one name per subagent: its custom agent's when no other subagent ran as it, else sub-N. */
