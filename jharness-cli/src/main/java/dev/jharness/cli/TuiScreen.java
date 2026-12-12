@@ -49,7 +49,7 @@ final class TuiScreen {
     WaitingLine waiting;
     /** Spec 128: the plugins' rows under the input; null without a status area. */
     PluginRows plugins;
-    private java.util.concurrent.ScheduledExecutorService frames;
+    private volatile java.util.concurrent.ScheduledExecutorService frames;
     private volatile String statusText = "";
     private final Object rowsLock = new Object();
     private long frame;
@@ -386,12 +386,30 @@ final class TuiScreen {
         }
     }
 
-    /** Spec 111: redraws the status area now, when dictation starts or ends, rather than at the next frame. */
+    /**
+     * Spec 111: redraws the status area now, when dictation starts or ends, rather than at the next frame. Spec 147: on the
+     * frames thread, never the caller's. A key's widget (Esc, the dictation key) calls this holding JLine's lock, and a
+     * draw holds {@link #rowsLock} while it waits for JLine's lock; drawing here would wait for the rows lock under JLine's,
+     * and a live pass or a frame drawing at that moment would deadlock the prompt.
+     */
     void redrawRows() {
-        if (statusLine != null) {
-            frame++;
-            paintRows();
+        var f = frames;
+        if (statusLine == null || f == null) {
+            return;
         }
+        try {
+            f.execute(() -> {
+                frame++;
+                paintRows();
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // The status area is closing; nothing to draw.
+        }
+    }
+
+    /** For tests: the lock every draw of the rows holds. */
+    Object rowsLock() {
+        return rowsLock;
     }
 
     /** Spec 111: a dictation notice above the prompt, from the dictation thread. */

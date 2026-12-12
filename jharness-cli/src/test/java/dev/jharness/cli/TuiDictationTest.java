@@ -242,6 +242,52 @@ class TuiDictationTest {
         assertEquals("cancelled", ofType(log, "dictation.failed").getLast().get("reason").asText());
     }
 
+    /**
+     * Esc's widget runs under JLine's lock, while a live pass or a frame may be drawing the rows, which holds the rows lock
+     * and waits for JLine's. Here a draw holds the rows lock while Esc comes: the cancel must not wait for it, so the prompt
+     * takes the next key while the lock is still held. Before the fix the prompt hung until the draw let go (in CI, forever).
+     */
+    @Test
+    void escWhileTheRowsAreBeingDrawnNeverBlocksThePrompt() throws Exception {
+        java.util.concurrent.CountDownLatch holding = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean held = new java.util.concurrent.atomic.AtomicBoolean();
+        boolean[] typedWhileHeld = {false};
+        BooleanSupplier holdRows = () -> {
+            Thread.ofPlatform().daemon().start(() -> {
+                synchronized (tui[0].screen.rowsLock()) {
+                    held.set(true);
+                    holding.countDown();
+                    try {
+                        // Bounded, so a regression fails the assertion below instead of hanging the build.
+                        boolean _ = release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    held.set(false);
+                }
+            });
+            try {
+                return holding.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        };
+        BooleanSupplier note = () -> {
+            typedWhileHeld[0] = held.get();
+            release.countDown();
+            return true;
+        };
+        live(120, 30, ready(), "\u0007", recording(), feed(DictationLiveTest.tone(0.6, 8000)), preview("hello"), holdRows, "\u001b", idle(),
+                "x", typed("x"), note, "\u0015", Keys.pause(300), "/exit\r");
+        try (Session s = open("esc-drawing", "{}")) {
+            tui[0].run(s);
+        }
+        assertTrue(typedWhileHeld[0], "the prompt took a key after Esc while a draw held the rows lock");
+        assertNull(tui[0].dictation.preview());
+    }
+
     @Test
     void aResizeWhileRecordingKeepsTheLiveText() throws Exception {
         byte[] loud = DictationLiveTest.tone(0.6, 8000);
