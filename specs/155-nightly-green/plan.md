@@ -40,6 +40,13 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-12
 
 - [x] `mvn -pl jharness-security -am test`
 - [x] PIT for `jharness-security`, `jharness-net`, `jharness-process` at or above their thresholds
+
+| Module | Threshold | 2026-12-08 nightly | Before (master) | After |
+| --- | --- | --- | --- | --- |
+| `jharness-security` | 70 | 160 / 230 (70 %) | 180 / 260 (69 %) | 198 / 260 (76 %) |
+| `jharness-net` | 77 | 627 / 819 (77 %) | stops: a test fails under PIT; then 710 / 933 (76 %) | 733 / 933 (79 %) |
+| `jharness-process` | 73 | 474 / 645 (73 %) | 540 / 738 (73 %) | 540 / 738 (73 %), unchanged |
+
 - [ ] CI green
 - [ ] Nightly green
 
