@@ -165,6 +165,30 @@ final class TuiCommands {
         Usage.notes(u.total).forEach(tui.out::println);
     }
 
+    /**
+     * {@code /reviewer} (spec 143): the reviewer, its state and this run's reviews, from the session log. It sends nothing,
+     * so it runs during a turn too.
+     */
+    void reviewer(Session session) {
+        if (session.describeReviewer() == null) {
+            tui.out.println("The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as \"reviewer\": {\"enabled\": true,"
+                    + " \"model\": \"local\"} (user guide: MCP servers and the reviewer).");
+            return;
+        }
+        List<com.fasterxml.jackson.databind.JsonNode> events = new java.util.ArrayList<>();
+        try {
+            for (LogCommand.Line l : LogCommand.read(session.logPath())) {
+                if (l.event() != null) {
+                    events.add(l.event());
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            tui.raw.println(tui.styler.error("Can't read the session log: " + TerminalSafe.escape(String.valueOf(e.getMessage()))));
+            return;
+        }
+        ReviewerStatus.of(events).lines().forEach(l -> tui.out.println(TerminalSafe.escape(l)));
+    }
+
     /** Undo would race a running background subagent's writes (spec 027 AC-06). */
     boolean busy(Session session, String what) {
         List<String> running = session.runningSubagents();
