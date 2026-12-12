@@ -4,23 +4,25 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
-import net.jqwik.api.Arbitraries;
-import net.jqwik.api.Arbitrary;
-import net.jqwik.api.ForAll;
-import net.jqwik.api.Property;
-import net.jqwik.api.Provide;
-import net.jqwik.api.lifecycle.AfterContainer;
-import net.jqwik.api.lifecycle.BeforeContainer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import dev.jharness.testing.Tries;
+import dev.jharness.testing.Tries.Gen;
 
 /**
  * Spec 103, AC-01: whatever path the agent writes, {@link Workspace#resolve} lands inside the workspace or refuses, and
  * {@link FilePolicy} never hands out a denied file, {@code .jharness/} for writing, or {@code .git} or the root for
  * deleting. The paths are built from segments that make the hard cases: {@code ..}, {@code .}, empty segments, links
  * into and out of the workspace, a dangling link, the workspace's own absolute path, and other spellings of the denied
- * names (upper case finds the same file on a case-insensitive file system such as macOS's).
+ * names (upper case finds the same file on a case-insensitive file system such as macOS's). Plain JUnit with seeded
+ * tries (spec 157): each segment alone in each form first, then random paths.
  */
 class PathPropertiesTest {
 
@@ -31,7 +33,7 @@ class PathPropertiesTest {
     /** The files the deny list covers, as real paths. */
     static List<Path> denied;
 
-    @BeforeContainer
+    @BeforeAll
     static void tree() throws IOException {
         Path target = Path.of("target").toAbsolutePath();
         Files.createDirectories(target);
@@ -59,7 +61,7 @@ class PathPropertiesTest {
                 root.resolve(".git/config"));
     }
 
-    @AfterContainer
+    @AfterAll
     static void clean() throws IOException {
         try (Stream<Path> all = Files.walk(base)) {
             for (Path p : all.sorted((x, y) -> y.getNameCount() - x.getNameCount()).toList()) {
@@ -68,18 +70,39 @@ class PathPropertiesTest {
         }
     }
 
-    @Provide
-    Arbitrary<String> paths() {
-        Arbitrary<String> segment = Arbitraries.of("..", ".", "", "a", "b", "f.txt", "out", "in", "dangling", "envlink", "x", "secret.txt",
-                ".env", ".ENV", ".Env", "server.pem", "SERVER.PEM", "keys", "id_rsa", "ID_RSA", ".env.local", ".git", ".GIT", "config",
-                ".jharness", ".JHARNESS", "settings.json", "a b", "\u00e9");
-        Arbitrary<String> relative = segment.list().ofMinSize(1).ofMaxSize(6).map(s -> String.join("/", s));
-        return Arbitraries.oneOf(relative, relative.map(r -> root + "/" + r), relative.map(r -> outside + "/" + r),
-                relative.map(r -> "./" + r), relative.map(r -> r + "/"));
+    static final List<String> SEGMENTS = List.of("..", ".", "", "a", "b", "f.txt", "out", "in", "dangling", "envlink", "x", "secret.txt",
+            ".env", ".ENV", ".Env", "server.pem", "SERVER.PEM", "keys", "id_rsa", "ID_RSA", ".env.local", ".git", ".GIT", "config",
+            ".jharness", ".JHARNESS", "settings.json", "a b", "\u00e9");
+
+    /** The five forms a relative path is given in: as it is, under the workspace's or the outside folder's absolute path, after {@code ./}, with a trailing slash. */
+    static List<UnaryOperator<String>> forms() {
+        return List.of(r -> r, r -> root + "/" + r, r -> outside + "/" + r, r -> "./" + r, r -> r + "/");
     }
 
-    @Property(tries = 3000)
-    void resolveStaysInsideOrRefuses(@ForAll("paths") String path) throws IOException {
+    /** Each segment alone in each form, and a few paths through links, {@code ..} and other spellings. */
+    static List<String> edges() {
+        List<String> out = new ArrayList<>();
+        for (UnaryOperator<String> form : forms()) {
+            for (String s : SEGMENTS) {
+                out.add(form.apply(s));
+            }
+        }
+        out.addAll(List.of("../outside/secret.txt", "out/secret.txt", "in/../.env", "a/../../ws/.env", "./a/./../.git/config", "envlink",
+                "in/../in/../.ENV", "a//b/../../keys/ID_RSA", ".jharness/../.jharness/settings.json", "../ws", "..", "/", root.toString()));
+        return out;
+    }
+
+    /** One to six segments joined by slashes, in one of the five forms. */
+    static String path(Gen g) {
+        return g.of(forms()).apply(String.join("/", g.list(1, 6, () -> g.of(SEGMENTS))));
+    }
+
+    @Test
+    void resolveStaysInsideOrRefuses() {
+        Tries.forAll("resolveStaysInsideOrRefuses", 3000, edges(), PathPropertiesTest::path, PathPropertiesTest::resolveStaysInsideOrRefuses);
+    }
+
+    static void resolveStaysInsideOrRefuses(String path) throws IOException {
         Path p;
         try {
             p = new Workspace(root).resolve(path);
@@ -92,8 +115,12 @@ class PathPropertiesTest {
         }
     }
 
-    @Property(tries = 3000)
-    void aDeniedFileIsNeverReadOrWritten(@ForAll("paths") String path) throws IOException {
+    @Test
+    void aDeniedFileIsNeverReadOrWritten() {
+        Tries.forAll("aDeniedFileIsNeverReadOrWritten", 3000, edges(), PathPropertiesTest::path, PathPropertiesTest::aDeniedFileIsNeverReadOrWritten);
+    }
+
+    static void aDeniedFileIsNeverReadOrWritten(String path) throws IOException {
         for (boolean write : new boolean[] {false, true}) {
             FilePolicy.Target t;
             try {
@@ -114,8 +141,12 @@ class PathPropertiesTest {
         }
     }
 
-    @Property(tries = 2000)
-    void deleteNeverTakesTheRootOrGit(@ForAll("paths") String path) throws IOException {
+    @Test
+    void deleteNeverTakesTheRootOrGit() {
+        Tries.forAll("deleteNeverTakesTheRootOrGit", 2000, edges(), PathPropertiesTest::path, PathPropertiesTest::deleteNeverTakesTheRootOrGit);
+    }
+
+    static void deleteNeverTakesTheRootOrGit(String path) throws IOException {
         FilePolicy.Target t;
         try {
             t = policy.delete(path);

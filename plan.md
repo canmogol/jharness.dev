@@ -121,7 +121,7 @@ Compaction, prompt caching, resume and fork, headless JSON output, usage trackin
 | Layer | What | Where |
 | --- | --- | --- |
 | Unit | Rule matching, argv builders, event validation, path checks | JVM, every PR |
-| Property-based | Argv builders and network rule parser fuzzed with jqwik | JVM, every PR |
+| Property-based | Argv builders, paths, ranges, units and terminal escaping checked on seeded generated inputs (plain JUnit, D-193) | JVM, every PR |
 | Replay | The full loop against recorded model responses (no model cost) | JVM, every PR |
 | Security suites | Injection strings, malicious repos (git hooks, `core.fsmonitor`, tampered `mvnw`, npm install scripts), sandbox escapes, environment leaks, approval bypass | JVM and native, every PR |
 | Native | The same suites against the native binary | CI, Linux and macOS |

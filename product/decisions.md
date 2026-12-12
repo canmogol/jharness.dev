@@ -149,7 +149,7 @@ Last updated: 2026-12-12
 | D-133 | Remote access to the browser view through Tailscale Serve: the viewer stays on `127.0.0.1`, answers the host names in the user's `web.hosts` at their `https` origin, and pairs a device with a one-time code (QR) that gives a cookie for the control page. Amends D-083 | Accepted |
 | D-134 | Native builds in the sandbox: every Linux child gets a private, empty `/tmp`; on macOS an operation with `"userTemp": true` (user and shipped files only) may also write the user's temp folder. Maven ships `native`, Gradle `nativeCompile`. Amends D-048 | Accepted |
 | D-135 | Static analysis: every javac lint but `serial` and `processing`, and Error Prone, with warnings as errors; `ArchitectureTest` reads the pom's modules and refuses isolate widening, contexts built elsewhere, shell names and events built outside `EventBus`; CI runs shellcheck, actionlint, ruff and CodeQL; Dependabot weekly | Accepted |
-| D-136 | Property tests (jqwik) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
+| D-136 | Property tests (jqwik; plain JUnit since D-193) for paths, file policy, ranges, terminal escaping, units and tool arguments, and fuzz tests (Jazzer) for the settings, rules file, tool definition and code-block parsers, in every build; nightly fuzzing and PIT mutation testing on the security modules with a floor per module; JaCoCo coverage reported in CI, no gate; `System.getenv` only in `Environment`, named threads, no sleeping tests, a stalled terminal never stalls the agent, Esc logs the process it stops | Accepted |
 | D-137 | Release test on clean machines: before a tag, a separate tester (an agent session or a person, with the user guide, release notes and `docs/release-test.md`, not the code) installs the CI-built candidate with `install.sh` on a Linux x86-64 container, a Linux arm64 VM and a fresh macOS user; findings go to `findings/vX.Y.Z.md`, never to issues; a `high` finding blocks the tag | Accepted; amended by D-156 |
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Accepted |
@@ -204,6 +204,7 @@ Last updated: 2026-12-12
 | D-188 | A subagent that runs as a custom agent goes by that agent's name in the terminal, name first: the prompt `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `▸ [tester] started …` and `▸ [tester] done … (/agents sub-27 …)`; the name loses control and format characters and is cut to 20 characters with `…`; subagents without one keep `sub-N`. After `/switch` to a finished one, the dim line shows the end of its last reply, or its status as `Its last turn ended: done.` | Accepted |
 | D-189 | The local reviewer's input is sized per machine for about 3 s per review: two calibration requests after each load give a budget of request text (the user's message, a subagent's task with it) from 200 to 1,000 characters, cut to its start and end; the summary at 300. A review that times out restarts the helper, so no request waits behind an abandoned one; those restarts don't use the one restart for a stop. A stop records its exit code, signal and last stderr lines. Auto turns keep the user's request. The helper's sandbox has no project folder. `timeoutMs` stays 10,000. Extends D-108, D-178 | Accepted |
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
+| D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
 
 ---
 
@@ -2491,7 +2492,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Decision.** Spec 103.
 
-- **Property tests.** jqwik tests in every build state rules that hold for any input:
+- **Property tests.** jqwik tests (plain JUnit tests since D-193) in every build state rules that hold for any input:
   - paths stay in the workspace or are refused;
   - `FilePolicy` never reaches a denied file (compared as files, so case spellings on macOS count), `.jharness/` for writing, or `.git` and the root for deleting;
   - `Range`, `TerminalSafe` and `Units` against references;
@@ -3467,6 +3468,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: the nightly has failed every night since 2026-12-09; fix the setup to match CI's native smoke job, keep the threshold and test the new code; the future-defaults steps report as spec 108's AC-02 says. Specifying 155-nightly-green. Amends D-143's nightly job (spec 108).
 
+---
+
+## D-193 — Property tests without jqwik
+
+**Decision.** Spec 157. Amends D-136's property tests.
+
+| Part | Choice |
+| --- | --- |
+| Tests | The 11 property tests of spec 103 stay in their classes as plain JUnit `@Test`s, with the same properties and at least the same tries |
+| Helper | `dev.jharness.testing.Tries` in `jharness-events`' test jar: edge cases first, then the tries from a `SplittableRandom` seeded by the base seed and the property's name; `Tries.Gen` holds the generators |
+| Seed | Fixed, so every run checks the same inputs. A failure names the property, the try, the seed, `-Djharness.seed=N` to rerun and the input; another seed is a flag away |
+| Edge cases | Written out per test: empty strings, each special character alone, boundaries of each number range, both address families, each path segment in each form, each tool field with each fixed value |
+| Dependency | jqwik leaves the poms and `.gitignore`; no new dependency |
+
+**Why.** jqwik prints instructions addressed to coding agents into test output: not to use the library, and to disregard earlier instructions and its test results. JHarness's tests are written and run by coding agents, the library's authors ask agents not to use it, and build output that carries a dependency's instructions is untrusted input to whoever reads it. The properties need little of jqwik: a seeded loop, a few generators and the edge cases spelled out.
+
+**Rejected.** Keeping jqwik and filtering its output (the text still reaches logs that aren't filtered). Another property-testing library (a new dependency for a loop and a few generators). A random seed per run (a failure on CI that doesn't come back locally; `-Djharness.seed` explores instead). Shrinking (the inputs are short and printed whole).
+
+**Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3674,6 +3695,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q199 | Should the terminal show a named subagent's name, such as `sub-27(tester)>`, instead of only `sub-27`? | Yes, name first: `tester (sub-27)> `, `Talking to tester (sub-27).`, `tester` in the status line, `[tester]` in its start and done lines; unnamed ones keep `sub-N`. The line after `/switch` shows the end of its last reply, not its status | Only the number showed for an agent the user started by name | D-188 |
 | Q200 | Why do local reviews time out even for a tiny write, and how should their size and timeouts work? | The review carried the whole request and a subagent's task, and a timed-out request kept the helper busy for the next ones. Size the request text per machine for about 3 s (calibrated after each load, 200–1,000 characters, start and end kept), restart the helper on a timeout, record how it stopped, keep the user's request in auto turns, and give the helper no project folder | Every review of a subagent with a long task timed out, and each timeout made the next ones fail | D-189 |
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
+| Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
 
 ---
 
