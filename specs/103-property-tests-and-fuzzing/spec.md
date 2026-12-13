@@ -53,7 +53,7 @@ The second of four testing specs.
 
 ## Dependencies and assumptions
 
-- jqwik 1.10.2 and Jazzer 0.30.0 are test dependencies; PIT 1.30.2 and JaCoCo 0.8.16 are build plugins under profiles. None of them is in the binary, so Native Image (Article IX) doesn't apply.
+- jqwik 1.10.2 and Jazzer 0.30.0 are test dependencies (note, 2026-12-12: spec 157 and D-193 replaced jqwik with plain JUnit tests over a seeded helper; the text here is kept as written); PIT 1.30.2 and JaCoCo 0.8.16 are build plugins under profiles. None of them is in the binary, so Native Image (Article IX) doesn't apply.
 - Jazzer's replay mode runs on linux-amd64, linux-aarch64 and macos-aarch64; fuzzing runs nightly on linux-amd64.
 
 ## Open questions

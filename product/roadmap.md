@@ -226,5 +226,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] TUI: plugin rows (and every status row) are drawn when the area grows under an unchanged row or after the screen was cleared (D-187, spec 151)
 - [x] Terminal: a subagent that runs as a custom agent goes by its name, name first: the `tester (sub-27)> ` prompt, the `/switch` line, the status line, its start and done lines; the line after `/switch` shows the end of its last reply (D-188, spec 152)
 - [x] Local reviewer: input sized for about 3 s per review on each machine (calibrated after each load), a restart instead of a timeout cascade, a helper stop that says how, and a helper sandbox without the project folder (D-189, spec 153)
+- [x] No typed key lost when a question takes the prompt or after its answer, nor while a watched subagent's turn runs: the Esc watcher keeps the keys for the next prompt (D-190, spec 154)
 - [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
 - [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)
+- [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)

@@ -34,7 +34,6 @@
     <native.maven.plugin.version>1.1.21</native.maven.plugin.version>
     <jackson.version>2.23.0</jackson.version>
     <junit.version>6.1.3</junit.version>
-    <jqwik.version>1.10.2</jqwik.version>
     <jazzer.version>0.30.0</jazzer.version>
     <jacoco.version>0.8.16</jacoco.version>
     <!-- Spec 107, D-141: dependency and code checks. -->
@@ -110,13 +109,7 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- Spec 103: property tests and fuzz tests. Test scope only; neither is in the binary. -->
-    <dependency>
-      <groupId>net.jqwik</groupId>
-      <artifactId>jqwik</artifactId>
-      <version>${jqwik.version}</version>
-      <scope>test</scope>
-    </dependency>
+    <!-- Spec 103: fuzz tests. Test scope only; not in the binary. Property tests are plain JUnit (spec 157, D-193). -->
     <dependency>
       <groupId>com.code-intelligence</groupId>
       <artifactId>jazzer-junit</artifactId>
