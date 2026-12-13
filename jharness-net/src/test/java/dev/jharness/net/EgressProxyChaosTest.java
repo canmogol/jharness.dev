@@ -212,7 +212,7 @@ class EgressProxyChaosTest {
     void aBadGatewayNamesTheFailureOnOneLine() throws Exception {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         EgressProxy.badGateway(out, "h.test:1", new java.net.SocketException());
-        assertTrue(out.toString(StandardCharsets.UTF_8).endsWith("\r\n\r\njharness egress proxy: cannot reach h.test:1: SocketException\n"), out.toString());
+        assertTrue(out.toString(StandardCharsets.UTF_8).endsWith("\r\n\r\njharness egress proxy: cannot reach h.test:1: SocketException\n"), out.toString(StandardCharsets.UTF_8));
         out.reset();
         EgressProxy.badGateway(out, "h.test:1", new IOException("two\r\nlines\nhere"));
         String r = out.toString(StandardCharsets.UTF_8);
