@@ -889,7 +889,9 @@ function jharnessFollowing(following, y, lastY, gap) {
         step(ev, "model error: " + ev.message, "bad");
         break;
       case "model.retry":
-        step(ev, "retrying: " + ev.reason + " (attempt " + ev.attempt + " of " + ev.attempts + ")", "ask");
+        // Spec 171: names the profile and the server; the terminal words the cause.
+        step(ev, (ev.profile || ev.provider) + (ev.server ? " at " + ev.server : "") + " failed (" + ev.reason + "); trying again in "
+          + Math.ceil(ev.waitMs / 1000) + " s (attempt " + ev.attempt + " of " + ev.attempts + ")", "ask");
         break;
       case "loop.code":
         replies.delete(ev.agent);
@@ -946,7 +948,9 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "turn.completed":
         replies.delete(ev.agent);
-        step(ev, "turn " + ev.turn + " " + ev.stopReason + " after " + count(ev.steps, "step") + (ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
+        // Spec 171: a stopped or failed turn says where it stood or what failed, and what is left.
+        if (ev.notice) step(ev, "turn " + ev.turn + ": " + ev.notice, ev.stopReason === "interrupted" ? "ask" : "bad");
+        else step(ev, "turn " + ev.turn + " " + ev.stopReason + " after " + count(ev.steps, "step") + (ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
         break;
       case "result":
         step(ev, "result: " + ev.stopReason + ", exit " + ev.exitCode, ev.exitCode === 0 ? "" : "bad");

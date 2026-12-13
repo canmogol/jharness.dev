@@ -295,11 +295,9 @@ final class EventPrinter {
             case "review.failed" -> tui.raw.println(tui.styler.error("▸ reviewer failed on " + e.body().get("api").asText() + ": "
                     + e.body().get("error").asText() + (e.body().get("outcome").asText().equals("deny") ? "; refused" : "; asking you")));
             case "model.retry" -> {
-                if (steps) {
-                    long s = (e.body().get("waitMs").asLong() + 999) / 1000;
-                    tui.raw.println(tui.styler.dim("▸ " + e.body().get("reason").asText() + " from " + e.body().get("provider").asText()
-                            + ", retrying in " + s + " s (attempt " + e.body().get("attempt").asInt() + " of "
-                            + e.body().get("attempts").asInt() + ")"));
+                // Spec 171 (D-207): the waiting line shows a retry in place; without it, one line per retry, the first with the keys.
+                if (!(wl != null && wl.follows(e.agent()))) {
+                    tui.raw.println(tui.styler.dim(TerminalSafe.escape(retryLine(e.body()))));
                 }
             }
             default -> {
@@ -453,6 +451,11 @@ final class EventPrinter {
             tui.raw.println(text);
             tui.out.flush();
         }
+    }
+
+    /** Spec 171: a retry as a line of its own; the first of a request also names the keys. */
+    static String retryLine(com.fasterxml.jackson.databind.JsonNode body) {
+        return "▸ " + dev.jharness.agent.ModelTrouble.retryLine(body) + (body.path("attempt").asInt() == 2 ? " · Esc stops, /model NAME switches" : "");
     }
 
     /** Spec 128: the lines a plugin's events print. */
