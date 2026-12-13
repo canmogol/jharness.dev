@@ -16,8 +16,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T005 `nightly.yml` job `soak` on linux-amd64 and macos-aarch64, `soak-minutes`, summary and artifact; `actionlint`, action pins (AC-05)
 
 ## Group 4 — Runs and docs
-- [ ] T006 Short and longer runs of this branch's native binary on Linux; findings in `spec.md` (AC-06)
-- [ ] T007 `docs/soak-test.md`, `CONTRIBUTING.md`, D-195, Q206, roadmap (AC-07)
+- [x] T006 Short and longer runs of this branch's native binary on Linux; findings in `spec.md` (AC-06)
+- [x] T007 `docs/soak-test.md`, `CONTRIBUTING.md`, D-195, Q206, roadmap (AC-07)
 - [ ] T008 CI green
 
 ## Traceability

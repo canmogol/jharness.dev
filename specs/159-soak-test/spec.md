@@ -45,7 +45,21 @@ JHarness is a long-running process: one TUI session runs many turns, each with a
 
 ## Findings
 
-Filled in from the runs in `plan.md`'s checks.
+Runs on the Linux VPS (8 cores, 22 GB) with the native binary of `master` at `7218134a` (this branch changes no product code):
+
+| Run | Turns | RSS in the window (slope per 100 turns) | fds | threads | children | log per turn | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3 minutes | 560 | 755–769 MB (5.8 MB, under the 32 MB floor) | 24–26 | 56–64 | 4 | 7.0 KB | pass |
+| 30 minutes | 5,426 | 769–805 MB (1.8 MB) | 24 | 56–58 | 4 | 7.0 KB | pass |
+
+| Finding | What | Done |
+| --- | --- | --- |
+| No leak | Memory reaches its plateau within about 100 turns and stays there; fds, threads and the MCP server's 4 processes (bwrap, the proxy bridge, python) are flat; the temporary folder holds only the session folder and is empty at exit; nothing is left running | — |
+| Large `rg` events | `process.completed` for `rg` carries `rg --json`'s whole output, up to 1 MiB (`ProcessRunner.FULL_OUTPUT_CHARS`), whatever `max` `api.grep` was given: the first runs, with 20 files of 200 matching lines, wrote about 70 KB to the session log per grep. A long session grepping a large repository writes up to 1 MB per call | Listed for a later spec |
+| Session folder left after a failed start | A start that fails after `Session.open` made `jharness-NNN/` (seen: `Unix domain path too long` with a long `java.io.tmpdir`) leaves the folder behind; the proxy and log aren't closed on that path either | Listed for a later spec |
+| Binary under `/tmp` | On Linux a `jharness` binary inside `/tmp` can't start MCP servers or build tools: the sandbox's private `/tmp` hides the binary, which is the proxy bridge. `docs/soak-test.md` says to keep it outside | Documented |
+| Typed-ahead keys | A line typed before the prompt is back is held and its Enter only joins it (D-190, by design); a driver that sent the next turn on `turn.completed` stalled after 2,940 turns. The driver waits for a quiet screen and sends one more Enter when no turn starts | Driver |
+| Replay keeps every request | `ReplayProvider` keeps each `ChatRequest` for tests (`requests()`); with `--replay` that grows per call, but it didn't show in 5,426 turns | None (test-only) |
 
 ## Out of scope
 

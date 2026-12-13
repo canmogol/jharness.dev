@@ -8,7 +8,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - The recording is generated per run for at most 10 turns a second (it's read once, at start, so its size is constant memory). Each turn's replies are fixed: a code reply, then a text reply (four for a subagent turn), so a failed step doesn't shift the next turn's replies; failed steps are counted from `loop.result`.
 - JHarness's `java.io.tmpdir` (and `TMPDIR`) is a new short folder from `tempfile.mkdtemp`: anything left there is JHarness's, and the session folder's Unix proxy socket stays under the 104-byte limit.
 - The MCP test server is copied into the workspace, which the OS sandbox mounts.
-- Bounds are set from runs on this machine: the noise of a healthy run stays well under them, and a leak of about 40 KB a turn, one fd or thread per 100 turns, or a child per 200 turns fails a 5-minute run.
+- Bounds are set from runs on this machine: a healthy run's slopes stay under them or under the floor, and on a 5-minute run (about 900 turns at 3 turns a second, a 450-turn window) a leak of about 75 KB a turn, one fd or thread per 100 turns, or a child per 200 turns fails it; a 30-minute run catches about 12 KB a turn.
 - Children are matched by pid and start time, so a reused pid isn't a leftover.
 
 ## Constitution check
@@ -38,8 +38,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 
 ## Checks
 
-- [ ] `python3 -I scripts/soak-test.py`, `ruff check scripts/*.py`, `actionlint`, `python3 -I scripts/action-pins.py .`
-- [ ] A short run (3 minutes) and a longer run (15 minutes) on Linux
+- [x] `python3 -I scripts/soak-test.py`, `ruff check scripts/*.py`, `actionlint`, `python3 -I scripts/action-pins.py .`
+- [x] A short run (3 minutes, 560 turns) and a longer run (30 minutes, 5,426 turns) on Linux: both pass (spec, Findings)
 - [ ] CI green
 
 ## Risks
