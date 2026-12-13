@@ -1,6 +1,6 @@
 # Spec 163 — Chaos tests
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-13
+Status: Done · Phase: After v0.1 · Created: 2026-12-13
 
 ## Summary
 

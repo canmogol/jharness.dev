@@ -48,8 +48,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - [x] `mvn -pl jharness-cli,jharness-testkit -am test` with the chaos tests
 - [x] `scripts/chaos-check.py` against the binary built before this spec (2026-12-08): `stalled-stream`, `endless-line`, `refused` and `dropped-before-text` fail, the other five pass, so the pass detects the bugs
 - [x] `ProcessChaosTest` on macOS (sandbox-exec, no PID namespace): see below
-- [ ] `mvn verify` on all modules
-- [ ] CI green, with `Chaos check` on linux-amd64, linux-aarch64 and macos-aarch64
+- [x] `mvn verify` on all modules
+- [x] CI green, with `Chaos check` on linux-amd64, linux-aarch64 and macos-aarch64
 
 macOS run of `ProcessChaosTest` (`mvn -pl jharness-process -am test -Dtest=ProcessChaosTest`, macOS on Apple Silicon, 2026-12-13): the first run failed the two orphan checks (a background grandchild's file appeared after its run ended); they are now Linux-only, and the second run passed 10 of 12 with those 2 skipped. A grandchild that holds the output open holds the run at most the reader's 5 s there too.
 

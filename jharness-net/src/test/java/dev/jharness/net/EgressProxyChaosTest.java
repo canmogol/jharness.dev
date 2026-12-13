@@ -143,7 +143,8 @@ class EgressProxyChaosTest {
         assertTrue(r.startsWith("HTTP/1.1 502 Bad Gateway\r\n"), r);
         assertTrue(r.contains("\r\nX-JHarness-Proxy: upstream\r\n"), r);
         assertTrue(r.endsWith("jharness egress proxy: cannot reach upstream.test:" + port + ": Connection refused\n"), r);
-        int length = Integer.parseInt(r.replaceAll("(?s).*Content-Length: ([0-9]+).*", "$1"));
+        int at = r.indexOf("Content-Length: ") + "Content-Length: ".length();
+        int length = Integer.parseInt(r.substring(at, r.indexOf("\r\n", at)));
         assertEquals(r.length() - r.indexOf("\r\n\r\n") - 4, length, "the length matches the body");
     }
 
