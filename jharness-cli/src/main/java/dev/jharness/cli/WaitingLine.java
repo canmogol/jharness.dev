@@ -79,7 +79,9 @@ final class WaitingLine {
                 phase = null;
             }
             case "process.started" -> {
-                if (!e.body().path("background").asBoolean(false)) {
+                // Spec 175: only inside the agent's own code run. A plugin's git call goes through the session's git, so
+                // its process events carry main too; outside a run they aren't the agent's.
+                if (inRun && !e.body().path("background").asBoolean(false)) {
                     show("running " + executable(e.body().path("executable").asText("a tool")), now);
                 }
             }

@@ -70,6 +70,13 @@ class WaitingLineTest {
         assertFalse(line.active());
     }
 
+    /** Spec 175: a process outside the agent's code run (a plugin's git, which carries main) shows nothing. */
+    @Test
+    void aProcessOutsideACodeRunChangesNothing() {
+        assertFalse(line.onEvent(event("main", "process.started", Json.object().put("executable", "git"))));
+        assertFalse(line.active());
+    }
+
     @Test
     void aBackgroundProcessChangesNothing() {
         on("sandbox.run_started");
