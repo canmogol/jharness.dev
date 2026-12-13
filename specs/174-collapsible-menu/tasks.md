@@ -9,10 +9,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T002 `jharnessSections`, `section()`, the plugins pane's sections, `closeSections()` on Reset to defaults; the waiting count on Agents (AC-02, AC-03)
 - [x] T003 The dictation key's field in Settings' Dictation section; its key and `jharness.sections` in `jharnessResetKeys('prefs')` (AC-05)
 - [x] T004 [P] The cog icon (AC-06)
+- [x] T011 The Todos panel: `jharnessTodoGroups`, a collapsible list per running agent, the Agent filter, icon buttons (AC-09)
 
 ## Group 2 — Tests
-- [x] T005 `ViewerMenuSectionsTest`; `ViewerSettingsTest` and `ViewerDictationTest` updated (AC-01–AC-06)
+- [x] T005 `ViewerMenuSectionsTest`; `ViewerSettingsTest`, `ViewerDictationTest` and `ViewerTodoListTest` updated (AC-01–AC-06, AC-09)
 - [x] T006 viewer-check: sections opened before use; the `menu` check; the dictation and plugins checks for the moves (AC-01–AC-07)
+- [x] T012 viewer-check: the Todos panel in the agents check, with screenshots in both themes (AC-09)
 - [x] T007 viewer-check on Linux in Chromium, Firefox and WebKit; screenshots closed and open in Dracula and Solarized Light (AC-07)
 
 ## Group 3 — Docs and checks
@@ -32,3 +34,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-06 | T004, T005, T007 |
 | AC-07 | T006, T007 |
 | AC-08 | T008, T010 |
+| AC-09 | T011, T005, T012, T007 |

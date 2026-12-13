@@ -980,6 +980,10 @@ async function checkCards(pw, name, url, out, timeout, ws) {
         fails.push("Close didn't mark sub-1 closed: " + JSON.stringify(await page.evaluate(cardFacts)));
       }
     }
+    // Spec 174: the Todos panel: a list per running agent, main's open, the others closed and remembered; the Agent filter;
+    // icon buttons found by their names. Items added here are removed after the screenshots (the browsers share the session).
+    const todos = await checkTodoPanel(page, name, timeout);
+    fails.push(...todos.fails);
     // Spec 137: the header names the branch, and follows a switch made outside JHarness within a few seconds.
     const where = await page.evaluate(() => document.getElementById("where").textContent);
     if (!/\/ws-agents \([^)]+\) · /.test(where)) fails.push("the header doesn't show the branch: " + JSON.stringify(where));
@@ -999,12 +1003,100 @@ async function checkCards(pw, name, url, out, timeout, ws) {
       const shot = path.join(out, "agents-" + name + "-" + theme + "-" + os.platform() + ".png");
       await page.locator("#menu").screenshot({ path: shot });
       shots.push(shot);
+      const todoShot = path.join(out, "todo-panel-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#pTodos").screenshot({ path: todoShot });
+      shots.push(todoShot);
     }
     await pickSetting(page, "#theme", "");
+    // Remove this browser's items: Remove item 2, then item 1 (judged from the page's state, not the console).
+    judged.push(...await todos.cleanUp());
     return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
   }
+}
+
+// Spec 174: runs in the page: each todo list's agent, title and state, and its icon buttons' names and looks.
+function todoPanelFacts() {
+  return {
+    lists: [...document.querySelectorAll("#todos > details")].map(d => ({ agent: d.dataset.agent, title: d.querySelector("summary").textContent, open: d.open })),
+    buttons: [...document.querySelectorAll("#todos .icon-btn")].map(b => {
+      const r = b.getBoundingClientRect();
+      const text = b.closest(".item").querySelector(".todo-text");
+      return { name: b.ariaLabel, title: b.title, color: getComputedStyle(b).color, h: r.height,
+        font: parseFloat(getComputedStyle(text).fontSize), deny: b.classList.contains("deny") };
+    }),
+    del: getComputedStyle(document.body).getPropertyValue("--del").trim(),
+    stored: localStorage.getItem("jharness.sections"),
+  };
+}
+
+async function checkTodoPanel(page, name, timeout) {
+  const fails = [];
+  const facts = () => page.evaluate(todoPanelFacts);
+  const titles = async want => {
+    try {
+      await page.waitForFunction(w => [...document.querySelectorAll("#todos > details > summary")].map(s => s.textContent).join("|") === w, want, { timeout: 8000 });
+    } catch {
+      fails.push("todo lists " + JSON.stringify((await facts()).lists.map(l => l.title)) + ", want " + want);
+    }
+  };
+  const main = "#todos > details[data-agent=main]";
+  await openSection(page, "pTodos");
+  // main's list (open) and the waiting sub-2's (closed, empty); the finished sub-1 has none.
+  await titles("main · no todo items|sub-2 · no todo items");
+  let f = await facts();
+  if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:true,sub-2:false") fails.push("lists at first: " + JSON.stringify(f.lists));
+  for (const text of ["todo check " + name + " one", "todo check " + name + " two"]) {
+    await page.selectOption("#todoAgent", "main");
+    await page.fill("#todoText", text);
+    await page.getByRole("button", { name: "Add the item", exact: true }).click();
+    await page.waitForFunction(() => document.getElementById("todoText").value === "", null, { timeout: 8000 }).catch(() => {});
+  }
+  await titles("main · 0/2|sub-2 · no todo items");
+  await page.locator(main).getByRole("button", { name: "Mark item 1 done", exact: true }).click();
+  await titles("main · 1/2|sub-2 · no todo items");
+  f = await facts();
+  const names = f.buttons.map(b => b.name).join();
+  if (names !== "Remove item 1,Mark item 2 done,Remove item 2") fails.push("icon buttons " + names);
+  for (const b of f.buttons) {
+    if (b.title !== b.name) fails.push(b.name + ": title " + JSON.stringify(b.title));
+    if (b.h > b.font * 2.2 || b.h < b.font * 1.4) fails.push(b.name + ": " + b.h + " px high for " + b.font + " px text");
+  }
+  const remove = f.buttons.find(b => b.deny);
+  const mark = f.buttons.find(b => !b.deny);
+  if (!remove || !mark || remove.color === mark.color) fails.push("Remove isn't in its own color: " + JSON.stringify([remove, mark]));
+  // Collapse: main closed, sub-2 opened, both remembered after a reload.
+  await page.click(main + " > summary");
+  await page.click("#todos > details[data-agent=sub-2] > summary");
+  await page.waitForTimeout(100);
+  f = await facts();
+  const stored = JSON.parse(f.stored || "[]");
+  if (!stored.includes("-todo:main") || !stored.includes("todo:sub-2")) fails.push("stored " + f.stored);
+  // The Agent filter: sub-2 shows only sub-2's list; all shows every list.
+  await openSection(page, "pView");
+  await page.selectOption("#agent", "sub-2");
+  await titles("sub-2 · no todo items");
+  await page.selectOption("#agent", "");
+  await titles("main · 1/2|sub-2 · no todo items");
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+  await titles("main · 1/2|sub-2 · no todo items");
+  f = await facts();
+  if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:false,sub-2:true") fails.push("after a reload: " + JSON.stringify(f.lists));
+  await page.click(main + " > summary"); // open again, for the screenshots
+  const cleanUp = async () => {
+    const out = [];
+    for (const n of ["2", "1"]) await page.locator(main).getByRole("button", { name: "Remove item " + n, exact: true }).click();
+    try {
+      await page.waitForFunction(() => (document.querySelector("#todos > details[data-agent=main] > summary") || {}).textContent === "main · no todo items",
+        null, { timeout: 8000 });
+    } catch {
+      out.push("Remove left " + JSON.stringify((await page.evaluate(todoPanelFacts)).lists));
+    }
+    return out;
+  };
+  return { fails, cleanUp };
 }
 
 // Spec 133: runs in the page once the frame being drawn is done (a rendered chunk and the scroll that follows it): where the

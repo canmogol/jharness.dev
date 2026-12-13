@@ -52,6 +52,19 @@ summary { cursor: pointer; color: var(--dim); font-size: calc(13rem / 15); }
 .item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; overflow-wrap: anywhere; }
 .item.done { color: var(--dim); }
 .todo-list { margin: 6px 0; }
+/* Spec 174: the Todos panel's lists and icon buttons: sized by the text (em), the theme's colors, a focus ring. */
+aside #todos details.todo-list { border-top: 0; padding-top: 0; margin: 4px 0 6px; }
+aside #todos summary.who { font-weight: normal; font-size: calc(12rem / 15); color: var(--accent); }
+aside button.icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.9em; height: 1.9em;
+  padding: 0; background: transparent; border-color: transparent; }
+aside button.icon-btn svg { width: 1.2em; height: 1.2em; }
+aside button.icon-btn:hover:not(:disabled) { background: var(--card); border-color: var(--line); }
+aside button.icon-btn:active:not(:disabled) { background: var(--line); }
+aside button.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+aside .item.todo .icon-btn { align-self: flex-start; }
+aside .row.todo-add { flex-wrap: nowrap; }
+aside .row.todo-add select { flex: none; }
+aside .row.todo-add input { flex: 1 1 auto; width: 0; }
 .proc pre { max-height: 30vh; overflow: auto; }
 .proc a { color: var(--accent); }
 

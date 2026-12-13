@@ -51,7 +51,7 @@
     </details>
     <details id="pTodos" class="ctl hidden" data-section="todos"><summary>Todos <span id="nTodos" class="status"></span></summary>
       <div id="todos"></div>
-      <div class="row"><select id="todoAgent"></select><input id="todoText" placeholder="A new item"><button id="todoBtn" type="button">Add</button></div>
+      <div class="row todo-add"><select id="todoAgent" aria-label="Agent"></select><input id="todoText" placeholder="A new item" aria-label="A new item"><button id="todoBtn" type="button" class="icon-btn" aria-label="Add the item" title="Add the item"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     </details>
     <details id="pCmds" class="ctl hidden" data-section="commands"><summary>Commands <span id="nCmds" class="status"></span></summary>
       <div id="cmdRow" class="row"><select id="cmdName"></select><input id="cmdArgs" placeholder="Arguments"><button id="cmdBtn" type="button">Run</button></div>
@@ -178,6 +178,9 @@
     </div>
   </div>
 </dialog>
+<!-- Spec 174: the Todos panel's row icons, cloned by app.js (no markup or attributes from script). -->
+<template id="iconCheck"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
+<template id="iconTrash"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5.5 5.5l.9 11h7.2l.9-11M8.5 8.5v5.5M11.5 8.5v5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
 <script src="highlight.js?t=__TOKEN__"></script>
 <script src="markdown.js?t=__TOKEN__"></script>
 <script src="app.js?t=__TOKEN__" id="js"></script>

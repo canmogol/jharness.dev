@@ -86,6 +86,23 @@ function jharnessTodoRows(items) {
   return { header: "todos (" + rows.filter(r => r.cls === "done").length + "/" + rows.length + " done)", rows };
 }
 
+// Spec 174: the Todos panel's lists: main's, then each running or waiting subagent's, and any other with items (the host
+// sends only non-empty lists), named as the terminal names them, "tester (sub-1)". Each has a title with its done count,
+// "tester (sub-1) · 2/5", or "no todo items". `only` is the View's Agent filter: one agent's list, or every one for "".
+function jharnessTodoGroups(agents, todos, only) {
+  const lists = todos && typeof todos === "object" ? todos : {};
+  const items = name => Object.prototype.hasOwnProperty.call(lists, name) && Array.isArray(lists[name]) ? lists[name] : [];
+  const label = a => a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : a.name;
+  const who = [{ name: "main", label: "main" }].concat((Array.isArray(agents) ? agents : [])
+    .filter(a => a && typeof a.name === "string" && a.name !== "main" && (jharnessAgentLive(a) || items(a.name).length || a.name === only))
+    .map(a => ({ name: a.name, label: label(a) })));
+  return who.filter(w => !only || w.name === only).map(w => {
+    const t = jharnessTodoRows(items(w.name));
+    const done = t.rows.filter(r => r.cls === "done").length;
+    return { agent: w.name, label: w.label, title: w.label + " · " + (t.rows.length ? done + "/" + t.rows.length : "no todo items"), rows: t.rows };
+  });
+}
+
 // Spec 142: the menu's Font, Size and Line spacing. Each choice names one of a few fixed values, set as the page's custom
 // properties; a stored or picked name that isn't one of them gets the default, which is the page's look before the choice.
 // Fonts are system stacks (nothing is downloaded); code keeps its own monospace stack and follows the size and spacing.
@@ -189,14 +206,15 @@ function jharnessResetKeys(what) {
     values: { theme: "", font: "system", size: "medium", spacing: "normal" } };
 }
 
-// Spec 174: the open sections of the menu and the plugins pane, as stored in jharness.sections: a JSON list of names
-// ("view", "session", "agents", "todos", "commands", "processes", "plugin:NAME"). Anything else, a name over 80 characters
-// or a repeat is dropped, and at most 64 are kept; nothing stored, or text that isn't such a list, means none is open.
+// Spec 174: the sections of the menu and the plugins pane not in their default state, as stored in jharness.sections: a
+// JSON list of names ("view", "session", "agents", "todos", "commands", "processes", "plugin:NAME" and "todo:AGENT" when
+// open; "-todo:main" when main's todo list, open by default, is closed). Anything else, a name over 80 characters or a
+// repeat is dropped, and at most 64 are kept; nothing stored, or text that isn't such a list, means all at their defaults.
 function jharnessSections(stored) {
   let list;
   try { list = JSON.parse(typeof stored === "string" ? stored : "[]"); } catch (e) { return []; }
   if (!Array.isArray(list)) return [];
-  const known = /^(view|session|agents|todos|commands|processes|plugin:[^\u0000-\u001f\u007f]{1,73})$/;
+  const known = /^(view|session|agents|todos|commands|processes|plugin:[^\u0000-\u001f\u007f]{1,73}|-?todo:[^\u0000-\u001f\u007f]{1,74})$/;
   const out = [];
   for (const n of list) {
     if (typeof n === "string" && n.length <= 80 && known.test(n) && !out.includes(n)) out.push(n);
@@ -548,19 +566,25 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Spec 174: each section of the menu, and each plugin's in the plugins pane, is a <details> that opens and closes on its
   // title (a real button for the keyboard and screen readers). All are closed until opened; the browser remembers the open
   // ones, and Settings' Reset to defaults closes them. Nothing opens one by itself: a title's count says what's inside.
+  // A section open by default (main's todo list) is stored as "-NAME" while closed.
   const openSections = new Set(jharnessSections(stored("jharness.sections")));
-  function section(d, name) {
-    d.open = openSections.has(name);
+  function section(d, name, openByDefault) {
+    const key = openByDefault ? "-" + name : name;
+    const atDefault = () => !openSections.has(key);
+    const byDefault = !!openByDefault;
+    if (byDefault) d.dataset.openDefault = "1";
+    d.open = atDefault() ? byDefault : !byDefault;
     d.addEventListener("toggle", () => {
-      if (d.open === openSections.has(name)) return;
-      if (d.open) openSections.add(name); else openSections.delete(name);
+      if ((d.open === byDefault) === atDefault()) return;
+      if (d.open === byDefault) openSections.delete(key); else openSections.add(key);
       store("jharness.sections", JSON.stringify([...openSections]));
     });
   }
   document.querySelectorAll("#menu > details[data-section]").forEach(d => section(d, d.dataset.section));
   function closeSections() {
     openSections.clear();
-    document.querySelectorAll("#menu > details[data-section], #plugins details.plugin").forEach(d => { d.open = false; });
+    document.querySelectorAll("#menu > details[data-section], #todos > details, #plugins details.plugin")
+      .forEach(d => { d.open = d.dataset.openDefault === "1"; });
   }
   // Spec 130: a pane can be made wider or narrower by dragging its inner edge, or with the arrow keys on that edge; this
   // browser remembers the width, and a double-click on the edge goes back to the default. The edge is the pane's "right"
@@ -1136,7 +1160,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         card.appendChild(line);
       }
       const row = el("div", "card-buttons");
-      row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
+      row.appendChild(button("Show", () => { agentSel.value = a.name; agentSel.dispatchEvent(new Event("change")); }));
       if (c.live) row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
       if (c.closable) {
         const close = button("Close", () => act("agent.close", { name: a.name }));
@@ -1217,24 +1241,8 @@ function jharnessFollowing(following, y, lastY, gap) {
         options(document.getElementById("startAgent"), st.customAgents.map(c => c.name));
         document.getElementById("startRow").classList.toggle("hidden", !st.customAgents.length);
       }
-      if (changed("todos", st.todos)) {
-        let n = 0;
-        document.getElementById("todos").replaceChildren(...Object.entries(st.todos).map(([agent, items]) => {
-          const box = el("div", "todo-list");
-          box.appendChild(el("div", "who", agent));
-          jharnessTodoRows(items).rows.forEach((r, i) => {
-            n++;
-            const row = todoRow(r, "div", (i + 1) + ". " + r.text);
-            row.classList.add("item");
-            if (r.cls !== "done") row.appendChild(button("Done", () => act("todo", { agent, change: "done", value: String(i + 1) })));
-            row.appendChild(button("Remove", () => act("todo", { agent, change: "remove", value: String(i + 1) }), "deny"));
-            box.appendChild(row);
-          });
-          return box;
-        }));
-        document.getElementById("nTodos").textContent = n ? String(n) : "";
-        if (!n) document.getElementById("todos").replaceChildren(el("div", "dim", "No todo items."));
-      }
+      lastTodos = { agents: st.agents, todos: st.todos };
+      drawTodos();
       if (changed("procs", st.processes)) {
         const alive = st.processes.filter(p => p.status === "running").length;
         document.getElementById("nProcs").textContent = st.processes.length ? st.processes.length + (alive ? ", " + alive + " running" : "") : "";
@@ -1261,6 +1269,43 @@ function jharnessFollowing(following, y, lastY, gap) {
         }));
       }
     }
+    // Spec 174: the Todos panel: a collapsible list per agent (main's open by default, remembered as the sections are), each
+    // row with icon buttons, following the View's Agent filter.
+    let lastTodos = null;
+    function iconButton(icon, name, onclick, cls) {
+      const b = el("button", "icon-btn" + (cls ? " " + cls : ""));
+      b.type = "button";
+      b.ariaLabel = name;
+      b.title = name;
+      b.appendChild(document.getElementById(icon).content.firstElementChild.cloneNode(true));
+      b.onclick = onclick;
+      return b;
+    }
+    function drawTodos() {
+      if (!lastTodos) return;
+      const st = lastTodos;
+      if (!changed("todos", [st.todos, st.agents.map(a => [a.name, a.customAgent, jharnessAgentLive(a)]), agentSel.value])) return;
+      const n = Object.values(st.todos).reduce((sum, l) => sum + (Array.isArray(l) ? l.length : 0), 0);
+      document.getElementById("nTodos").textContent = n ? String(n) : "";
+      document.getElementById("todos").replaceChildren(...jharnessTodoGroups(st.agents, st.todos, agentSel.value).map(g => {
+        const box = el("details", "todo-list");
+        box.dataset.agent = g.agent;
+        box.appendChild(el("summary", "who", g.title));
+        section(box, "todo:" + g.agent, g.agent === "main");
+        if (!g.rows.length) box.appendChild(el("div", "dim", "No todo items."));
+        const agent = g.agent;
+        g.rows.forEach((r, i) => {
+          const row = todoRow(r, "div", (i + 1) + ". " + r.text);
+          row.classList.add("item");
+          const at = String(i + 1);
+          if (r.cls !== "done") row.appendChild(iconButton("iconCheck", "Mark item " + at + " done", () => act("todo", { agent, change: "done", value: at })));
+          row.appendChild(iconButton("iconTrash", "Remove item " + at, () => act("todo", { agent, change: "remove", value: at }), "deny"));
+          box.appendChild(row);
+        });
+        return box;
+      }));
+    }
+    agentSel.addEventListener("change", drawTodos);
     modelSel.onchange = () => act("model", { name: modelSel.value });
     toSel.onchange = hint;
     hint();

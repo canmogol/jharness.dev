@@ -8,7 +8,7 @@ The browser view's menu has View and Session always open above the collapsible A
 
 ## Roadmap items
 
-- Browser view: every menu section collapses the same way, closed until opened and remembered per browser; the dictation key in Settings; a cog for the gear (D-210, spec 174)
+- Browser view: every menu section collapses the same way, closed until opened and remembered per browser; the dictation key in Settings; a cog for the gear; a Todos list per running agent with icon buttons (D-210, spec 174)
 
 ## User stories
 
@@ -32,6 +32,7 @@ The browser view's menu has View and Session always open above the collapsible A
 | Nothing opens itself | No event opens a section. Questions (the main agent's and subagents') show above the message box as before; the jump button and the dictation strip are outside the menu; a waiting subagent, todos and processes show as counts on the closed title, a waiting plugin as its pill |
 | Reset to defaults | Also removes `jharness.sections` and `jharness.dictationKey`: every section closes at once and the dictation key goes back to the platform's default. Reset widths, details, the menu's and the plugins pane's shown state stay |
 | Dictation key | Its field (the key, **Default**, its help line) moves to a **Dictation** section of the Settings panel, before Reset, on the control link only (the watch link has no dictation). Same storage key, same refusals, the field still takes keys at the window (macOS WebKit); Esc while it takes keys keeps the key and the panel open |
+| Todos panel | A list per agent: main's, each running or waiting subagent's, and any other with items; titled as the terminal names the agent with its done count, `tester (sub-1) · 2/5`, or `no todo items`. Each list is a `<details>`, main's open by default and the others closed, remembered as `todo:AGENT` (`-todo:main` when main's is closed). The View's Agent filter shows one agent's list. Done and Remove are icon buttons (✓, a trash can; inline SVG templates in `currentColor`), named and titled `Mark item N done` and `Remove item N`, sized in em, Remove in the error color; Add is a **+** icon button on the form's row |
 | Gear | An inline SVG cog with eight teeth and a hole, `fill="currentColor"`, in the same 20 px box; same name, title and focus ring. Nothing loaded (the CSP allows no other source anyway) |
 
 ## Acceptance criteria
@@ -45,6 +46,7 @@ The browser view's menu has View and Session always open above the collapsible A
 | AC-05 | The dictation key's field is in the Settings panel's Dictation section on the control link, with its behaviour unchanged (refusals, held key, keys taken at the window, Default, storage); Esc in it keeps the panel open; Reset to defaults puts the key back. |
 | AC-06 | The gear is an inline cog in the text color, named Settings, crisp at every size and at 390 px. |
 | AC-07 | Everything open fits a 390 px window at Largest; the watch link and the control link work in Chromium, Firefox and WebKit; screenshots of the menu closed and open in Dracula and Solarized Light. |
+| AC-09 | The Todos panel shows a list for main and each running subagent (an empty one says `no todo items`), titled with the agent's name and done count; main's list is open and the others closed by default, remembered after a reload; the Agent filter shows one agent's list; ✓ and trash icon buttons, found by their names, mark an item done and remove it. |
 | AC-08 | The user guide, `docs/manual-checks.md`, D-210, Q221 and the roadmap say so. |
 
 ## Out of scope
