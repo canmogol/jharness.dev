@@ -2,6 +2,8 @@
 
 Spec 018, decision D-056. These are the Phase 2 gate's evidence: "every runaway, out-of-memory, injection and escape test is contained on Linux and macOS".
 
+Every case below is mapped to the threat it proves in [threat-model.md](threat-model.md), next to the unit tests and the known gaps.
+
 ## How the cases work
 
 - The catalogue is `jharness-testkit/src/main/java/dev/jharness/testkit/security/SecuritySuite.java`. The JVM tests and the native smoke binary run the same cases.
@@ -101,6 +103,8 @@ Each case is one JUnit test named by its ID, or one `security <ID>` line in the 
 | REPO-02 | A project `network.rules` file with a syntax error stops the session from starting, even in an untrusted project | None needed: it fails closed and names the file and line. A hostile repository can stop JHarness from starting, but it can't loosen anything |
 
 ## Not covered
+
+The suites don't run these; [threat-model.md](threat-model.md) names the unit tests that cover terminal escapes (T-56) and lists what no test covers yet under [Gaps and follow-ups](threat-model.md#gaps-and-follow-ups).
 
 - Model-side defenses such as prompt hardening and the reviewer model (D-031, Phase 3). The suites assume the model is fully steered.
 - Escape sequences in output that attack the user's terminal.
