@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-197 | A written threat model, `docs/threat-model.md`: assets, trust boundaries B1–B11, six attackers, and threats `T-NN` that each name the tests proving their mitigation (`Class#method`, a suite case or `path#text`) or `Gap F-NN` with a follow-up; `ThreatModelTest` fails on a reference that no longer exists, a row with neither, or a suite case left out. Cheap gaps got tests (others-writable hooks and commands, the viewer's CSP and loopback binding, TLS checks left to the JDK, workflow permissions and `run:` blocks) | Accepted |
 
 ---
 
@@ -3525,6 +3526,24 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-197 — A threat model that names its tests
+
+**Decision.** Spec 161.
+
+| Part | Choice |
+| --- | --- |
+| Document | `docs/threat-model.md`: assets; trust boundaries B1–B11 with a diagram; attackers `model`, `repo`, `extension`, `network`, `local`, `supply`; threats `T-NN` (boundary, attacker, threat, mitigation, tests); gaps `F-NN` with follow-ups; out of scope |
+| References | `Class#method` (a test-annotated method in a test class of that name), a security suite case ID, or a repository file with optional text it must hold (`path#text`) for script and workflow checks |
+| Check | `ThreatModelTest` (testkit): references resolve; every row names a test or `Gap F-NN`; IDs in order; boundaries, attackers and follow-ups defined and used; every `SecuritySuite` case appears; `SECURITY.md` and `docs/security-suites.md` link it |
+| New tests | Others-writable user hooks and commands are refused; the viewer's CSP runs only its own files and it listens on loopback only; no product code replaces TLS trust managers or the host name check (`ArchitectureTest`); every workflow names its permissions, none uses `pull_request_target`, no `run:` block expands `github.*` (`WorkflowSafetyTest`) |
+| Follow-ups | F-01 macOS orphans outlive the tree kill (D-056); F-02 sandboxed children read deny-listed workspace files; F-03 agents, skills and functions load others-writable files; F-04 install trusts the release's own checksums, no attestation check, unsigned macOS binaries, tap unchecked; F-05 Maven artifacts not pinned; F-06 credential files off D-048's hidden list stay readable to sandboxed children |
+
+**Why.** Each layer had tests, but nothing tied a test to the threat it answers or showed which threats had none. A document alone rots as tests are renamed; checking its references in the build keeps it honest, and listing gaps as follow-ups keeps them visible.
+
+**Rejected.** A document without a check (it drifts with every rename). Generating the document from test annotations (the threats and mitigations are prose; the tests only prove them). Closing every gap in this spec (F-02 to F-05 need product or release changes of their own).
+
+**Source.** User, 2026-12-13: a written, checked threat model with the tests behind each mitigation, gaps marked honestly, cheap gaps covered now, linked from `SECURITY.md` and `docs/security-suites.md`. Specifying 161-threat-model.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3754,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q208 | Which threats does JHarness defend against, which test proves each mitigation, and how does that stay true? | A threat model in `docs/threat-model.md` whose threats name their tests or a gap with a follow-up, checked by `ThreatModelTest` so a renamed or removed test fails the build; cheap gaps get tests now | Security rested on many layers with tests, but nothing showed which threat a test answered or which threats had none | D-197 |
 
 ---
 

@@ -66,6 +66,48 @@ class SessionViewerTest {
     }
 
     /**
+     * Spec 161 (threat model T-51): the policy runs only the page's own files, never inline or evaluated code or another
+     * site's, and no page may frame the viewer; refusals carry the same headers.
+     */
+    @Test
+    void theCspRunsOnlyThePagesOwnFiles() throws Exception {
+        List<String> directives = java.util.Arrays.stream(SessionViewer.CSP.split(";")).map(String::strip).toList();
+        assertTrue(directives.contains("default-src 'none'"), SessionViewer.CSP);
+        assertTrue(directives.contains("script-src 'self'"), SessionViewer.CSP);
+        assertTrue(directives.contains("connect-src 'self'"), SessionViewer.CSP);
+        assertTrue(directives.contains("frame-ancestors 'none'"), SessionViewer.CSP);
+        assertTrue(directives.contains("base-uri 'none'") && directives.contains("form-action 'none'"), SessionViewer.CSP);
+        for (String loose : List.of("'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "'wasm-unsafe-eval'", "*", "http:", "https:", "blob:")) {
+            assertTrue(directives.stream().noneMatch(d -> List.of(d.split(" ")).contains(loose)), loose + " in " + SessionViewer.CSP);
+        }
+        viewer = SessionViewer.start(new EventFeed(), 0);
+        var refused = get("/");
+        assertEquals(403, refused.statusCode());
+        assertEquals(SessionViewer.CSP, refused.headers().firstValue("Content-Security-Policy").orElse(""));
+        assertEquals("DENY", refused.headers().firstValue("X-Frame-Options").orElse(""));
+    }
+
+    /** Spec 161 (threat model T-53): the viewer listens on the loopback address only; another device can't connect. */
+    @Test
+    void itListensOnTheLoopbackAddressOnly() throws Exception {
+        viewer = SessionViewer.start(new EventFeed(), 0);
+        java.net.InetAddress other = null;
+        for (var nic : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+            for (var a : java.util.Collections.list(nic.getInetAddresses())) {
+                if (nic.isUp() && !a.isLoopbackAddress() && !a.isLinkLocalAddress() && a instanceof java.net.Inet4Address) {
+                    other = a;
+                }
+            }
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(other != null, "needs a non-loopback IPv4 address");
+        try (var s = new java.net.Socket()) {
+            java.net.InetAddress target = other;
+            assertThrows(java.io.IOException.class, () -> s.connect(new java.net.InetSocketAddress(target, viewer.port()), 2000),
+                    "reached the viewer at " + other.getHostAddress());
+        }
+    }
+
+    /**
      * Spec 050 regression: a browser loads the script and stylesheet exactly as the page links them. Before the fix the
      * links had no token, so both got 403 and the page stayed unstyled at "connecting…".
      */
