@@ -419,4 +419,30 @@ class MainTest {
         assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "--replay", r.toString(), "-p", "/c-bad"));
         assertTrue(err.toString(java.nio.charset.StandardCharsets.UTF_8).contains("broken"), err.toString(java.nio.charset.StandardCharsets.UTF_8));
     }
+
+    /** Spec 171 (D-207): -p writes each retry and the failure to stderr in words. */
+    @Test
+    void printModeSaysRetriesAndTheFailureInWords() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", x -> {
+            x.getRequestBody().readAllBytes();
+            x.sendResponseHeaders(x.getRequestURI().getPath().endsWith("/chat/completions") ? 503 : 404, -1);
+            x.close();
+        });
+        server.start();
+        try {
+            String at = "127.0.0.1:" + server.getAddress().getPort();
+            Files.createDirectories(home.resolve(".jharness"));
+            Files.writeString(home.resolve(".jharness/settings.json"), "{\"model\":\"local\",\"models\":{\"local\":{\"provider\":\"openai-compatible\","
+                    + "\"baseUrl\":\"http://" + at + "/v1\",\"model\":\"q\",\"contextWindow\":32768,\"retries\":1,\"retryMaxWait\":\"1s\"}}}");
+            assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "-p", "hi"));
+            String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(e.contains("jharness: local at " + at + " isn't answering properly (HTTP 503); trying again in 1 s (attempt 2 of 2)"), e);
+            assertTrue(e.contains("jharness: local at " + at + " isn't answering properly (HTTP 503), after 2 attempts. Check the server, or run again with --model NAME."), e);
+            assertFalse(e.contains("/model"), "-p has no /model: " + e);
+            assertFalse(e.contains("returned HTTP"), "the raw message stays in the log: " + e);
+        } finally {
+            server.stop(0);
+        }
+    }
 }

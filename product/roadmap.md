@@ -232,3 +232,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
 - [x] Performance benchmarks in CI: start-up, isolate creation and run, a replayed turn's time and peak RSS against a baseline per target; fails on a clear regression or a product limit (D-194, spec 158)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
+- [ ] Model errors in plain words: one retry line in place, `/model` during a failing request's retries switches at once, a queued `/model` after a turn, a stop notice for every state Esc stops, the unanswered message kept (D-207, spec 171)

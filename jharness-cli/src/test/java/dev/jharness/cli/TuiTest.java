@@ -995,14 +995,21 @@ class TuiTest {
         assertTrue(sc.contains("▸ plugin p reached plugins.apiCallsPerRun"), sc);
     }
 
-    /** Spec 020 AC-06. */
+    /** Spec 020 AC-06; spec 171: without the waiting line, a line per retry, in words, the first naming the keys. */
     @Test
     void modelRetriesShowAsSteps() throws Exception {
         Tui tui = new Tui(terminal(""), null);
         tui.onEvent(new dev.jharness.events.Event("e1", java.time.Instant.now(), "s", "main", 1, "host", "model.retry",
-                Json.object().put("provider", "anthropic").put("model", "m").put("attempt", 2).put("attempts", 5)
-                        .put("waitMs", 6500).put("reason", "HTTP 429")));
-        assertTrue(screen().contains("▸ HTTP 429 from anthropic, retrying in 7 s (attempt 2 of 5)"), screen());
+                Json.object().put("provider", "anthropic").put("model", "m").put("profile", "sonnet").put("server", "api.anthropic.com")
+                        .put("attempt", 2).put("attempts", 5).put("waitMs", 6500).put("reason", "HTTP 429").put("fromServer", true)));
+        tui.onEvent(new dev.jharness.events.Event("e2", java.time.Instant.now(), "s", "main", 1, "host", "model.retry",
+                Json.object().put("provider", "anthropic").put("model", "m").put("profile", "sonnet").put("server", "api.anthropic.com")
+                        .put("attempt", 3).put("attempts", 5).put("waitMs", 1200).put("reason", "HTTP 503")));
+        assertTrue(screen().contains("▸ sonnet at api.anthropic.com is rate limiting requests (HTTP 429); trying again in 7 s, as it asks"
+                + " (attempt 2 of 5) · Esc stops, /model NAME switches"), screen());
+        assertTrue(screen().contains("▸ sonnet at api.anthropic.com isn't answering properly (HTTP 503); trying again in 2 s (attempt 3 of 5)\n")
+                || screen().contains("(attempt 3 of 5)\r\n") || screen().contains("(attempt 3 of 5)\u001b"), screen());
+        assertFalse(screen().contains("from anthropic"), screen());
     }
 
     @Test
