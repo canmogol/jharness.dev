@@ -177,7 +177,7 @@ class TuiBrowserControlTest {
                 browser(() -> {
                     replies.add(post("send", "{\"text\":\"and then this\"}").body());
                     // Spec 171: what can't run during a turn says what to do.
-                    replies.add(post("clear", "{}").body());
+                    replies.add(act("{\"action\":\"clear\"}").toString());
                     replies.add(post("stop", "{}").body());
                 }),
                 shows("Stopped step 1 while its code ran."), Keys.settled(() -> tui[0]),

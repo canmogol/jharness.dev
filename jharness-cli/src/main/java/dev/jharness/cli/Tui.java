@@ -1014,16 +1014,16 @@ final class Tui {
             }
             case "interrupted" -> {
                 String notice = r.notice() != null ? r.notice() : "Stopped.";
-                raw.println(styler.step(TerminalSafe.escape(notice + (now != null ? " " + now : ""))));
+                raw.println(styler.step(wrap(TerminalSafe.text(notice + (now != null ? " " + now : "")))));
                 if (after != null && !after.isEmpty()) {
-                    raw.println(styler.dim(TerminalSafe.escape(after)));
+                    raw.println(styler.dim(wrap(TerminalSafe.text(after))));
                 }
             }
             default -> {
                 if (r.notice() != null) {
                     raw.println(styler.error(wrap(TerminalSafe.text("✗ " + r.notice()))));
                     if (after != null && !after.isEmpty()) {
-                        raw.println(styler.dim(TerminalSafe.escape(after)));
+                        raw.println(styler.dim(wrap(TerminalSafe.text(after))));
                     }
                 } else {
                     raw.println(styler.error("[" + r.stopReason() + (r.error() == null ? "" : ": " + r.error()) + "]"));

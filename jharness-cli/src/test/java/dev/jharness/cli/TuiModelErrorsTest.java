@@ -70,7 +70,7 @@ class TuiModelErrorsTest {
         failed.incrementAndGet();
         if (failing.equals("slow")) {
             try {
-                Thread.sleep(30_000);
+                Thread.sleep(30_000); // real time: a server that never answers in time, so the turn waits for the model
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

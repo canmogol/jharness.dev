@@ -980,6 +980,18 @@ def check_named_agent(args, w, h, tmp):
     return fails
 
 
+def flat_wait(text, seconds):
+    """Waits for text on the screen or in the scrollback, ignoring every space and line break: the TUI wraps notices at word
+    boundaries for the window, so a long one may span rows at any width."""
+    want = re.sub(r"\s+", "", text)
+    end = time.time() + seconds
+    while time.time() < end:
+        if want in re.sub(r"\s+", "", tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:")):
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def check_model_errors(args, w, h, tmp):
     """Spec 171: against a server that answers HTTP 502, one retry line in place, the prompt live, /model during the
     retry wait switches at once, a queued /model applies after Esc with a notice of where the turn stood, and running out
@@ -1017,7 +1029,7 @@ def check_model_errors(args, w, h, tmp):
             return ["no banner"]
         # 1. Retries: one line in place above the status line, counting down; the prompt takes typing meanwhile.
         tmux("send-keys", "-t", "=t:", "What is the status of Group 4?", "Enter")
-        if not wait_for("of 5 in", 10):
+        if not flat_wait("5 in ", 10):
             save(args.out, name + "-noretry", w, h)
             return ["no retry line"]
         tmux("send-keys", "-t", "=t:", "typed meanwhile")
@@ -1035,38 +1047,38 @@ def check_model_errors(args, w, h, tmp):
         # 2. /model during the retry wait switches at once; the good model answers.
         tmux("send-keys", "-t", "=t:", "C-u")
         tmux("send-keys", "-t", "=t:", "/model good", "Enter")
-        if not scroll_wait("Switched to good; trying again with it.", 6):
+        if not flat_wait("Switched to good; trying again with it.", 6):
             save(args.out, name + "-noswitch", w, h)
             return fails + ["/model during the retry wait didn't switch at once"]
-        if not scroll_wait("From the good model.", 10):
+        if not flat_wait("From the good model.", 10):
             save(args.out, name + "-noreply", w, h)
             return fails + ["no reply from the switched-to model"]
         time.sleep(0.8)
         # 3. A /model during another part of a turn is queued; Esc says where the turn stood and applies it.
         tmux("send-keys", "-t", "=t:", "/model slow", "Enter")
-        if not scroll_wait("Model: slow", 5):
+        if not flat_wait("Model: slow", 5):
             tmux("send-keys", "-t", "=t:", "Enter")
-            if not scroll_wait("Model: slow", 5):
+            if not flat_wait("Model: slow", 5):
                 return fails + ["/model slow didn't switch"]
         tmux("send-keys", "-t", "=t:", "Wait for me.", "Enter")
         if not wait_for("slow is thinking", 10):
             save(args.out, name + "-nothinking", w, h)
             return fails + ["no waiting line for the slow model"]
         tmux("send-keys", "-t", "=t:", "/model down", "Enter")
-        if not scroll_wait("/model down will apply when this turn ends; Esc stops the turn now.", 5):
+        if not flat_wait("/model down will apply when this turn ends; Esc stops the turn now.", 5):
             fails.append("/model during the turn wasn't queued")
         tmux("send-keys", "-t", "=t:", "Escape")
-        if not scroll_wait("Stopped while waiting for slow to answer. Now using down.", 8):
+        if not flat_wait("Stopped while waiting for slow to answer. Now using down.", 8):
             save(args.out, name + "-nostop", w, h)
             return fails + ["Esc didn't say where the turn stood and apply the queued /model"]
-        if not scroll_wait("Your message is kept: \u2191 brings it back, Enter sends it again.", 3):
+        if not flat_wait("Your message is kept: \u2191 brings it back, Enter sends it again.", 3):
             fails.append("Esc before an answer didn't say the message is kept")
         if "[interrupted]" in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:"):
             fails.append("Esc printed [interrupted]")
         time.sleep(0.8)
         # 4. Out of retries: what failed, what to do, the message kept for the up arrow.
         tmux("send-keys", "-t", "=t:", "Fail now.", "Enter")
-        if not scroll_wait("\u2717 down at 127.0.0.1:%s isn't answering properly (HTTP 502), after 3 attempts. Check the server, or switch with"
+        if not flat_wait("\u2717 down at 127.0.0.1:%s isn't answering properly (HTTP 502), after 3 attempts. Check the server, or switch with"
                            " /model NAME." % port, 20):
             save(args.out, name + "-nofail", w, h)
             return fails + ["no final failure in words"]
