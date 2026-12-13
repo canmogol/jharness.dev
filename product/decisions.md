@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -154,7 +154,7 @@ Last updated: 2026-12-12
 | D-138 | `Tui.java` split by concern with no behaviour change: completion, key widgets, trust questions, screen, command router, built-in commands, browser control, subagents and event printing in their own package-private classes; `Tui` keeps the loop, turns and shared state; no file in `jharness-cli` over 1,000 lines | Accepted |
 | D-139 | SonarQube Cloud analysis in CI as a report only, for one week: the linux-amd64 job after the tests, with bytecode and JaCoCo coverage; no quality gate; Automatic Analysis off; compared with Error Prone and CodeQL on 2026-12-14 (2026-12-15 at the latest), then a gate or dropped | Superseded by D-192 (dropped after the comparison) |
 | D-140 | GraalVM release track: the long-term 25.0.x line for the JDK, Native Image and the polyglot libraries; Innovation releases (25.1 and later) are skipped, and Dependabot ignores them; the next long-term line is a planned upgrade | Accepted |
-| D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted |
+| D-141 | Dependency and code checks: OWASP dependency-check nightly and on pom changes, failing at CVSS 7 (suppressions need notes and an end date); SpotBugs with FindSecBugs nightly as a report; a minimal Checkstyle configuration of our own as a gate in every module (code lines up to 210 characters) | Accepted; amended by D-196 (SpotBugs a gate on every pull request) |
 | D-142 | Anthropic profiles take their context window from Anthropic's Models API (`max_input_tokens`), capped by the profile's `contextWindow`; 200,000 when it doesn't answer | Accepted |
 | D-143 | CI: pull requests build the smoke and `jharness` native images with `-Ob`; a nightly report with `--future-defaults=all`; every Maven job restores the last cache after a pom change and reads the build with retries for Maven Central's 429s; `-march` stays at the defaults | Accepted; amended by D-173 (the model helper builds with `-Ob` on macOS pull requests too) |
 | D-144 | The TUI's waiting line: an animated row in the status area, above the status line, saying what the agent on the prompt waits for (`⠹ sonnet is thinking · 14s · Esc stops`); `ui.waitingLine` turns it off | Accepted |
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-196 | SpotBugs with FindSecBugs is a gate: every finding is fixed or named in `config/spotbugs-exclude.xml` by class, members and pattern with its reason (never a package or a whole pattern), `failOnError` is on, and a `spotbugs` job in `ci.yml` runs `spotbugs:check` on every pull request (about 2.5 minutes beside 10-minute build jobs); the nightly job goes. Its first triage fixed a requirements check that backtracked and split lines unlike pip, and a code-line check that backtracked. Amends D-141 | Accepted |
 
 ---
 
@@ -2595,6 +2596,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Rejected.** sb-contrib: more noise than signal here. LineLength at 130: 1,722 lines over it, most only a little; 210 for code catches only the runaway ones. A SpotBugs gate now: 293 findings nobody has triaged.
 
+**Amended by D-196** (2026-12-13): the findings are triaged and SpotBugs is a gate on every pull request.
+
 **Source.** User, 2026-12-07 (the spring-boot-test pom's dependency-check, Checkstyle and SpotBugs; "write our own … to loosen the restrictions at the beginning"; the NVD_API_KEY secret; line length 210 for Java code only, 2026-12-08; the recommendations accepted). Specifying 107-dependency-and-code-checks.
 
 ## D-142 — Anthropic context window from the Models API
@@ -3525,6 +3528,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-196 — SpotBugs as a gate
+
+**Decision.** Spec 160. Amends D-141's SpotBugs report.
+
+| Part | Choice |
+| --- | --- |
+| Findings | Each one is fixed or excluded. An exclusion is a `<Match>` in `config/spotbugs-exclude.xml` naming the class, the methods or fields (a lambda as `lambda$name$N`) and the pattern, under a comment with the reason. No package, class-wide or project-wide pattern |
+| Gate | `failOnError` true; `mvn -DskipTests package spotbugs:check` fails on any finding the filter doesn't name. Settings unchanged: `effort=Max`, `threshold=Medium`, FindSecBugs 1.14.0 |
+| Where | A `spotbugs` job in `ci.yml` (Linux) on every pull request and push to master, beside the build jobs; the nightly job is removed. `scripts/spotbugs-summary.py` writes what's left to the job summary |
+| Time | 2 min 17 s for the nightly job on GitHub (install and SpotBugs); 44 s over `package` on an 8-core machine (140 s against 96 s). A pull request's longest job takes about 10.5 minutes, so the run ends no later |
+| First triage | 366 findings on master: 25 fixed (two backtracking regular expressions on untrusted input, nine fields read without their lock, seven stale writes, a per-instance lock on a per-process probe, an unread field, five double `getFileName` calls), 341 excluded with reasons, 0 left |
+
+**Why.** A report of 350 findings wasn't read: the two backtracking patterns had been in it since spec 107. Untrusted input reaches both: a project's requirements file (a name and 2,000 spaces took minutes; 4,000 specifiers overflowed the stack) and the model's reply. While testing the first, the requirements check turned out to split lines only at `\n` while pip splits them as Python's `str.splitlines` does, so an option after a form feed in a comment reached pip unchecked; it splits as pip does now. A gate keeps the next one from landing, and an exclusion that sits next to its reason is checked once.
+
+**Trade-off.** About 2.5 runner minutes per pull request. A false positive in new code needs a filter entry with its reason in the same pull request.
+
+**Rejected.** Nightly only (a finding lands first and is found a day later, by whoever reads the summary). Excluding whole patterns such as `EI_EXPOSE_REP` (it would hide the one that matters). `@SuppressFBWarnings` in the code (a new annotation dependency in every module, and the reasons spread over the code). Copying every record's lists in compact constructors (callers already pass immutable values, and the copies would throw on the nulls some records hold). Lowering to `threshold=Low` or adding sb-contrib (D-141).
+
+**Source.** User, 2026-12-13: make SpotBugs a real gate: triage every finding, fix the real bugs, exclude the rest narrowly with a reason, turn on failure, measure whether it fits in PR CI. Specifying 160-spotbugs-triage. Amends D-141 (spec 107).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3758,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q207 | Should SpotBugs stay a nightly report, and what about its 366 findings? | A gate on every pull request: 25 fixed, 341 excluded in a filter where each entry names the class, members and pattern with its reason, `failOnError` on; it adds about 2.5 minutes beside 10-minute jobs, so it runs in CI and leaves the nightly | Nobody read the report; two backtracking patterns on untrusted input were in it, and testing one found a requirements line split unlike pip's | D-196 |
 
 ---
 
