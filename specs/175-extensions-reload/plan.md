@@ -38,7 +38,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 | MCP | `jharness-mcp/.../McpServers.java`, `jharness-config/.../Settings.java` (`userMcp`) |
 | Tools | `jharness-process/.../BuildOperations.java` (`useTools`) |
 | Events | `jharness-events/.../EventTypes.java` |
-| TUI | `TuiCommands`, `Tui` (`/help`, `reloadTrouble`), `Completion`, `EventPrinter`, `PluginRows`, `TuiScreen`, `StatusLine`, `StatusScript`, `BrowserControl` |
+| TUI | `WaitingLine` (process only in a code run), `TuiCommands`, `Tui` (`/help`, `reloadTrouble`), `Completion`, `EventPrinter`, `PluginRows`, `TuiScreen`, `StatusLine`, `StatusScript`, `BrowserControl` |
 | Browser | `jharness-web/.../app.js`, `app.css` |
 | Checks | `scripts/tui-tmux-check.py` (`plugin-reload`), `scripts/viewer-check.mjs` (Reload plugins) |
 | Docs | `docs/extensions.md`, `docs/user-guide.md`, `docs/manual-checks.md`, `README.md`, `product/decisions.md`, `product/roadmap.md` |
@@ -46,9 +46,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 ## Checks
 
 - [ ] `mvn -pl jharness-cli,jharness-testkit -am test`
-- [ ] `ruff check scripts/`
-- [ ] `scripts/tui-tmux-check.py --only plugin-reload` at 80x24, 120x40, 50x16 (Linux)
-- [ ] `node scripts/viewer-check.mjs … --only plugins` (Linux)
+- [x] `ruff check scripts/`
+- [x] `scripts/tui-tmux-check.py --only plugin-reload` at 80x24, 120x40, 50x16 (Linux)
+- [x] `node scripts/viewer-check.mjs … --only plugins` (Linux)
 - [ ] CI green
 
 ## Risks

@@ -46,6 +46,7 @@ Plugins load only at the start (spec 128). A user copied `examples/.jharness/plu
 | MCP | Reads only `mcp` from `~/.jharness/settings.json` (D-076). A server whose settings are the same keeps running; `mcp.stopped` for a stopped one, `mcp.connected` for a started one. The session always has its server list now, empty when none is set up |
 | Tools | `~/.jharness/tools/` always; the project's when they counted at start and none is new or changed since the user confirmed them (`trusted.json`); otherwise nothing is reloaded and each such tool is named (`… restart jharness here to review it`). Executables are found on `PATH` outside the workspace again; a running background process keeps its own |
 | Browser | The control link's plugins pane ends with **Reload plugins**, the same as `/plugins reload`; the terminal notes it. Only the user's click does it, and nothing reaches an agent (P-03); the pane takes no plugin markup |
+| Waiting line | Shows a process only inside the agent's own code run: a plugin's `git` goes through the session's git, so its process events carry `main`, and a reloaded plugin's `init` showed `the model is running git` (found by the tmux check) |
 | Events | `plugins.unloaded`, `plugins.reloaded`, `extensions.reloaded`, `mcp.stopped`, `statusline.reloaded`; `instructions.changed` when the files changed |
 
 ## Acceptance criteria
