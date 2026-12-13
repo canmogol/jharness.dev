@@ -231,3 +231,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
 - [x] Performance benchmarks in CI: start-up, isolate creation and run, a replayed turn's time and peak RSS against a baseline per target; fails on a clear regression or a product limit (D-194, spec 158)
+- [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
