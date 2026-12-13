@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T007 `FolderInstructionsTest`, `FolderInstructionsSessionTest`, `InstructionsSettingsTest`, `TuiTest` (AC-08)
 - [x] T008 User guide, D-201, Q212, roadmap (AC-08)
 - [x] T009 `mvn test` on the changed modules
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Traceability
 
