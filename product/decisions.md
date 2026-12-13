@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-210 | The browser view's menu sections (View and Session too) and the plugins pane's are all `<details>`, closed until opened, their open state remembered per browser (`jharness.sections`) and closed by Reset to defaults; nothing opens one by itself, counts on the titles say what's inside. Working or idle moves to the header, the dictation key to the Settings panel, and the gear becomes a cog | Accepted |
 
 ---
 
@@ -3525,6 +3526,28 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-210 — Collapsible menu sections in the browser view
+
+**Decision.** Spec 174.
+
+| Part | Choice |
+| --- | --- |
+| Sections | View, Session, Agents, Todos, Commands, Processes: each a `<details>` with a `<summary>` title, the same disclosure (`▸ Title`) |
+| Default | All closed: on first open the menu shows only the titles |
+| Remembered | Per browser, in `jharness.sections` (a JSON list of open names, checked on read: known names only, at most 64 of 80 characters) |
+| Plugins pane | Each plugin's section is closed until opened and remembered the same way (`plugin:NAME`); its badge and pill stay on the title |
+| Working or idle | In the header after the status items (it was on Session's title); the watch link shows none |
+| Events | Nothing opens a section by itself. Questions stay above the message box; the jump button and the dictation strip are outside the menu; the Agents title counts waiting subagents in the warning color, Todos and Processes keep their counts, a waiting plugin shows `asking` on its title |
+| Reset to defaults | Also closes every section and removes `jharness.dictationKey` (the key goes back to the platform's default). Amends D-181: the open sections and the dictation key are now set-once preferences |
+| Dictation key | In the Settings panel's Dictation section (control link only), with spec 145's behaviour unchanged; Esc while it takes keys keeps the key and the panel open |
+| Gear | An inline SVG cog with eight teeth, `currentColor`, same name and focus ring |
+
+**Why.** The menu was long before the user had chosen anything: two always-open sections, status text and controls. Titles alone show what is there, one click opens a section and it stays open. A section that opened itself on an event would move the menu under the pointer and undo the user's choice; the counts already say when something arrives, and everything that needs an answer is outside the menu. Working or idle is a status, so it goes where the other status items are. The dictation key is set once, which is what the Settings panel is for (D-181 named it as the panel's next setting).
+
+**Rejected.** Keeping View open by default (the user asked for titles only). Opening Agents when a subagent waits, or Todos when the list changes (moves the menu; the question is answered above the message box). A dot on Session while working (the header says it in words). Leaving the plugins pane open by default (the user listed Plugins among the closed sections; its title shows the pill). Keeping the dictation key out of Reset to defaults (it is now one of the panel's settings, and spec 146's note says each stored one is reset).
+
+**Source.** User, 2026-12-13: View and Session collapsible like the others, all closed by default with only titles shown, remembered per browser, Reset to defaults closing them, keyboard and accessibility, auto-opening events still reachable; the dictation key into the Settings panel; a clearer gear icon. Specifying 174-collapsible-menu. Amends D-181 (spec 146) and D-180 (spec 145's place for the key).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3758,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q221 | Should every browser menu section collapse, start closed and be remembered, and where do the session's status, the dictation key and events that point into a section go? | Yes: all `<details>`, closed until opened, remembered per browser and closed by Reset to defaults; working or idle in the header; the dictation key in Settings; nothing opens itself, counts on titles (waiting subagents in the warning color) | The menu was long before the user chose anything, and two sections looked unlike the rest | D-210 |
 
 ---
 

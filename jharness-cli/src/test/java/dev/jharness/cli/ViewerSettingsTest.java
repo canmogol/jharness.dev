@@ -123,7 +123,8 @@ class ViewerSettingsTest {
     /** AC-04: the reset clears only the panel's preferences, back to the same defaults; widths only on their own button. */
     @Test
     void resetKeysArePure() {
-        assertEquals("jharness.theme,jharness.font,jharness.size,jharness.spacing", eval("jharnessResetKeys('prefs').remove.join()"));
+        assertEquals("jharness.theme,jharness.font,jharness.size,jharness.spacing,jharness.dictationKey,jharness.sections",
+                eval("jharnessResetKeys('prefs').remove.join()"), "spec 174 adds the dictation key and the open sections");
         assertEquals("jharness.menuWidth,jharness.pluginsWidth", eval("jharnessResetKeys('widths').remove.join()"));
         assertEquals("", eval("jharnessResetKeys('everything').remove.join()"));
         assertEquals("", eval("jharnessResetKeys().remove.join()"));

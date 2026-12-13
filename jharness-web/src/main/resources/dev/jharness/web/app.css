@@ -63,6 +63,8 @@ header { position: sticky; top: 0; background: var(--bg); border-bottom: 1px sol
 h1 { font-size: calc(16rem / 15); margin: 0; overflow-wrap: anywhere; }
 #meta { color: var(--dim); font-size: calc(13rem / 15); overflow-wrap: anywhere; }
 #where:not(:empty) + #statusLine:not(:empty)::before { content: " · "; }
+/* Spec 174: the control link's working or idle, after the status items (it was on the menu's Session title). */
+#busy:not(:empty)::before { content: " · "; }
 button.icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
   color: var(--fg); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
 button.icon:hover:not(:disabled) { background: var(--card); border-color: var(--line); }
@@ -90,6 +92,11 @@ aside .check { display: block; margin: 4px 0; }
 aside .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 aside details { border-top: 1px solid var(--line); padding-top: 8px; margin: 10px 0 0; }
 aside summary { font-size: calc(13rem / 15); color: var(--fg); font-weight: 600; }
+/* Spec 174: every menu section is a <details>, closed by default; only the first has no rule above it. A title's count is
+   dim, in the warning color while something waits for the user. */
+#menu > details:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+aside summary .status { font-weight: normal; }
+aside summary .status.warn { color: var(--warn); }
 aside .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 aside .dim { color: var(--dim); margin: 4px 0; }
 aside button, aside select, footer select { font: inherit; font-size: calc(13rem / 15); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
@@ -128,11 +135,12 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 .control .composer-buttons button.mic.recording { color: var(--del); border-color: var(--del); }
 .control .composer-buttons button.mic.busy { color: var(--dim); }
 .mic-time { font-size: calc(12rem / 15); font-variant-numeric: tabular-nums; padding-right: 4px; }
-aside .dict-key { flex-wrap: wrap; }
-aside .dict-key .keycap { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 120px; }
-aside .dict-key .keycap[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-aside .dict-key-msg { flex-basis: 100%; color: var(--dim); font-size: calc(12rem / 15); margin: 0; }
-aside .dict-key-msg.bad { color: var(--del); }
+/* Spec 174: the dictation key's field (spec 145), in the Settings panel. */
+.dict-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0 10px; font-size: calc(14rem / 15); }
+.dict-key .keycap { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 120px; }
+.dict-key .keycap[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.dict-key-msg { flex-basis: 100%; color: var(--dim); font-size: calc(12rem / 15); margin: 0; }
+.dict-key-msg.bad { color: var(--del); }
 @media (max-width: 860px) {
   aside { position: fixed; left: 0; z-index: 2; width: 280px; box-shadow: 2px 0 12px rgba(0, 0, 0, 0.15); }
   .resizer { display: none; }
