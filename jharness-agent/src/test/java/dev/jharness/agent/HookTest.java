@@ -207,8 +207,9 @@ class HookTest {
             assertEquals(0, p.waitFor());
         }
         session(false, js(TRY.formatted("() => api.writeFile('package-lock.json', '{}'), () => api.git({op: 'push', remote: 'origin', ref: 'main'}), "
-                + "() => api.writeFile('a.txt', 'new')")), "Done.", "I can't run tests here.");
+                + "() => api.writeFile('a.txt', 'new'), () => api.writeFile('web/package.json', '{}')")), "Done.", "I can't run tests here.");
         String r = resultOf(1);
+        assertTrue(r.contains("Hook notes:\n[guard] package.json was edited by hand"), "the post-tool hook (spec 164): " + r);
         assertTrue(r.contains("blocked by hook guard: package-lock.json is written by the build tool"), r);
         assertTrue(r.contains("blocked by hook guard: pushing to main is not allowed"), r);
         assertFalse(Files.exists(ws.resolve("package-lock.json")));

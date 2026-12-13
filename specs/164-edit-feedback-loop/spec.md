@@ -51,7 +51,7 @@ An entry is one `api.tool` call: `tool` (a tool's name), then the request's fiel
 | Point | Rule |
 | --- | --- |
 | After a step | The step changed files: a `file.changed` or `folder.deleted` of that agent (writeFile, editFile, moveFile, deleteFile, deleteFolder). Each matching `afterEdit` check runs once, in order, after the step and before its result goes back. A tool run that rewrites files doesn't count |
-| Before done | The reply has no code, and the turn changed files (or an earlier `beforeDone` in it failed). All `beforeDone` checks run; if one failed, the agent goes on with their output, at most `maxContinues` times a turn; then the turn ends and JHarness says which still fail (`checks.still_failing`). They run before stop hooks |
+| Before done | The reply has no code, and files changed since the `beforeDone` checks last ran (or they failed earlier in this turn). All `beforeDone` checks run; if one failed, the agent goes on with their output, at most `maxContinues` times a turn; then the turn ends and JHarness says which still fail (`checks.still_failing`). They run before stop hooks |
 | Agents | The main agent; subagents only with `subagents: true` |
 | Off | `/checks off` stops them for the session; `/checks on` starts them again (`checks.toggled`) |
 

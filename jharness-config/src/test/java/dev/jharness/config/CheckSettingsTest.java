@@ -107,6 +107,30 @@ class CheckSettingsTest {
         assertTrue(trusted.ignored().isEmpty(), trusted.ignored().toString());
     }
 
+    /** AC-11: the example settings parse, and each check names a shipped tool, one of its operations and its fields. */
+    @Test
+    void theExamplesParseAndNameShippedToolsAndFields() throws Exception {
+        Path dir = Path.of("..", "examples", "checks");
+        List<String> files;
+        try (var l = Files.list(dir)) {
+            files = l.map(f -> f.getFileName().toString()).sorted().toList();
+        }
+        assertEquals(List.of("go.json", "maven.json", "node.json", "python.json"), files);
+        for (String f : files) {
+            CheckSettings c = Settings.parse(Files.readString(dir.resolve(f)), f).checks();
+            assertTrue(c.any(), f);
+            for (var check : java.util.stream.Stream.concat(c.afterEdit().stream(), c.beforeDone().stream()).toList()) {
+                var tool = dev.jharness.events.Json.parse(Files.readString(Path.of("..", "examples", ".jharness", "tools", check.tool() + ".json")));
+                String op = check.request().get("op").asText();
+                assertTrue(tool.path("operations").has(op), f + ": " + check.tool() + " has no " + op);
+                for (var field : check.request().properties()) {
+                    String k = field.getKey();
+                    assertTrue(k.equals("op") || k.equals("folder") && tool.has("folder") || tool.path("fields").has(k), f + ": " + check.tool() + " has no field " + k);
+                }
+            }
+        }
+    }
+
     @Test
     void theLabelNamesTheCall() {
         var r = dev.jharness.events.Json.parseObject("{\"op\": \"test\", \"packages\": \"./...\", \"skipTests\": true, \"folder\": \"api/\"}");

@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-200 | A `checks` setting runs tool calls by itself: `afterEdit` after a step that changed files (matching `paths` globs), `beforeDone` when a turn would end, going on at most `maxContinues` (2) times; each is a normal `api.tool` call in the agent's isolate; only a trusted project sets them. `postTool` hooks may return `{message}` for the step's result. `/checks [on|off]` | Accepted |
 
 ---
 
@@ -3525,6 +3526,29 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-200 — Checks after edits and before done
+
+**Decision.** Spec 164.
+
+| Part | Choice |
+| --- | --- |
+| Setting | `checks`: `afterEdit` and `beforeDone`, lists of at most 10 checks; `subagents` (false), `maxContinues` (2, 0–5), `outputChars` (4,000, 500–30,000) |
+| A check | One `api.tool` call: `tool`, then the request's fields as the agent writes them (`op`, `folder`, the tool's fields). `label` and `paths` are the check's own; `background` and `waitFor` are refused |
+| After a step | When the agent's `file.changed` or `folder.deleted` events in that step match a check's `paths` (none: any change), the check runs once, before the step's result goes back; tools that rewrite files don't count |
+| Before done | When a reply has no code and files changed since the `beforeDone` checks last ran (or they failed earlier in the turn). A failure makes the agent go on with the output, at most `maxContinues` times a turn, before stop hooks; then the turn ends and `checks.still_failing` names them. A check that couldn't run never makes it go on |
+| Running | In the agent's own isolate with its services, so the gate, saved rules, the reviewer, hooks, the OS sandbox, the proxy and `timeouts.process` apply; `check.started` and `check.finished` (`outcome`, `exitCode`, `durationMs`, `summary`) around it. Exit 0 passes |
+| To the model | Each outcome; a failure's output whole when it fits `outputChars`, else failing-looking lines first (up to half), then the last lines |
+| Subagents | Their changes count for main unless `subagents` is true; then each runs the checks on its own changes |
+| Trust | `Settings.untrusted` already keeps nothing of an untrusted project but deny globs, plan mode and offline, so its `checks` are ignored and listed; a trusted project's lists replace the user's |
+| Hooks | `postTool` may return `{message}`; added to the step's result under `Hook notes:` (2,000 characters a message, 8,000 a step); `hook.ran` outcome `message` |
+| Commands | `/checks` lists the checks and last results; `/checks off` and `on` for the session, at once during a turn |
+
+**Why.** The cheap static analysis layer (lint, type checks, compile, tests) steers the agent best when its result arrives without the model having to remember it. A check as a tool call keeps Article IV whole (no command strings) and reuses every limit and question a tool call already has. Running checks only after steps that changed files, and before done only after changes, keeps questions and build time away from turns that only read. Subagents leave checks to main by default because parallel subagents running the same build in one workspace would race on its output folders.
+
+**Rejected.** A nested `request` object per check (more typing, while only three keys need to be the check's own). Running checks after every step, or on every tool's file writes (noise, and formatters would trigger them). Checks for subagents by default (concurrent builds in one workspace). A message appended to the `api` call's own return value (it is JSON the agent's code parses).
+
+**Source.** User, 2026-12-13: the cheap static analysis layer should steer the agent automatically; afterEdit and beforeDone checks as calls to existing tools, a `postTool` message, `/checks`, docs with examples for Maven, Node, Go and Python. Specifying 164-edit-feedback-loop. Extends D-066, D-073 and D-185.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3759,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q211 | How do lint, type checks and tests steer the agent without the model remembering to run them? | A `checks` setting: tool calls run after a step that changed matching files and before the turn ends, their failing lines handed back; a failing `beforeDone` makes the agent go on at most twice. Each is a normal `api.tool` call; only trusted projects set them. `postTool` hooks may return a message for the step's result; `/checks` lists and toggles them | Nothing ran after edits, `postTool` hooks couldn't answer, and only a stop hook could nag | D-200 |
 
 ---
 

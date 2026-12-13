@@ -1,0 +1,11 @@
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "npm", "op": "run", "script": "lint", "folder": "web", "paths": ["web/**"]},
+      {"tool": "npm", "op": "run", "script": "typecheck", "folder": "web", "paths": ["web/**/*.ts", "web/**/*.tsx"]}
+    ],
+    "beforeDone": [
+      {"tool": "npm", "op": "test", "folder": "web"}
+    ]
+  }
+}

@@ -181,16 +181,16 @@ A hook file defines any of three functions. Hooks run for every agent, main and 
 | Function | Runs | Gets | May return |
 | --- | --- | --- | --- |
 | `preTool(call)` | Before each `api` call | `agent`, `api`, `kind`, `summary`, `detail` (the call's arguments) | `{block: "reason"}` to refuse the call |
-| `postTool(call)` | After each `api` call | The same, with `status`, and `result` (up to 10,000 characters) or `error` | Nothing; for logging and checks |
+| `postTool(call)` | After each `api` call | `agent`, `api`, `kind`, `summary`, `status`, and `result` (up to 10,000 characters) or `error` | `{message: "text"}` to tell the agent something: it reads it with the step's result, under `Hook notes:` as `[hook] text` (at most 2,000 characters a message, 8,000 a step); or nothing |
 | `stop(turn)` | When an agent would finish | `agent`, `turn`, `steps`, `continued`, `reply`, `calls` (`api`, `kind`, `summary`, `status`) | `{continue: "message"}` to make it go on, at most 3 times a turn |
 
-A pre-tool hook that throws or hits a limit blocks the call. `/extensions hooks` lists the hooks. Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
+A pre-tool hook that throws or hits a limit blocks the call. To run lint, a type check or the tests after edits and before the agent finishes, without a hook, use [checks](user-guide.md#checks): JHarness runs those calls itself and hands their failures to the agent. Hooks see the checks' calls too. `/extensions hooks` lists the hooks. Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
 
 <!-- file: examples/.jharness/hooks/guard.js -->
 ```js
 // An example hook (spec 034). Copy it to ~/.jharness/hooks/ (yours) or a project's .jharness/hooks/.
 // A hook file defines any of preTool(call), postTool(call) and stop(turn). It runs in its own sandbox
-// before or after every api call of every agent; it can block a call, never approve one.
+// before or after every api call of every agent; it can block a call, never approve one, and tell the agent things.
 
 // Before a call: return {block: "reason"} to refuse it. call has agent, api, kind, summary and detail.
 function preTool(call) {
@@ -204,8 +204,18 @@ function preTool(call) {
   return null;
 }
 
+// After a call: return {message: "..."} to tell the agent something with its step's result.
+// call has agent, api, kind, summary and status, and result or error.
+function postTool(call) {
+  if ((call.api === "writeFile" || call.api === "editFile") && call.status === "ok" && /^(write|edit) (\S*\/)?package\.json\b/.test(call.summary)) {
+    return {message: "package.json was edited by hand; add and remove packages with api.tool(\"npm\", {op: \"add\", package}) so the lockfile follows"};
+  }
+  return null;
+}
+
 // When an agent would finish: return {continue: "message"} to make it go on (at most 3 times a turn).
 // turn has agent, turn, steps, continued, reply and calls ([{api, kind, summary, status}]).
+// With checks.beforeDone in the settings, JHarness runs the tests itself (user guide: Checks).
 function stop(turn) {
   const changed = turn.calls.some(c => (c.api === "writeFile" || c.api === "editFile") && c.status === "ok");
   const tested = turn.calls.some(c => c.api === "tool" && / test\b/.test(c.summary));

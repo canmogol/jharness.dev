@@ -9,7 +9,7 @@ JHarness is a terminal coding agent in one native executable. The model never ru
 3. [The terminal UI](#the-terminal-ui) and [themes](#themes)
 4. [Permissions and trust](#permissions-and-trust)
 5. [Files, undo and clear](#files-undo-and-clear)
-6. [Build tools](#build-tools)
+6. [Build tools](#build-tools) and [checks](#checks)
 7. [The network](#the-network)
 8. [git](#git)
 9. [The web](#the-web)
@@ -115,7 +115,7 @@ Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does]
 - **Attaching files.** `@` and a path attaches a file or folder: `Why does @src/main/java/App.java fail?` Tab completes the path, and `@"a file.txt"` takes spaces. The contents, or the folder's listing, go with the prompt, and `▸ attached src/main/java/App.java (2,310 characters)` says so. The deny list applies. Big files are cut at 50,000 characters, and one prompt attaches at most a quarter of the context window.
 - **The prompt stays live.** The agent's reply prints above the line you're typing, a whole line at a time. A message sent during a turn is queued (`▸ queued: …`) and goes when the turn ends; it shows then, as `> …` with the thin line under it, just above its reply. Esc stops the turn.
 - **Questions.** When the agent you're talking to needs your approval, the question takes the prompt at once; what you were typing comes back after you answer, with any keys you typed as it appeared or right after your answer, in order, as text: an Enter among them doesn't send. A dim line `Typed while it ran; Enter sends it.` shows above the prompt then. Nothing else prints between a question and its answer, and answers such as `y` stay out of the prompt's history. A question from an agent you aren't talking to waits, and `/answer` asks it. While any wait, a row above the status line says how many and who asks: `? 2 waiting: sub-2 (write a.txt (5 bytes)) · main (git commit)  /answer NAME`. A dumb terminal prints a line `▸ [sub-2] is waiting for you: …` instead.
-- **Commands that wait.** `/clear`, `/compact`, `/diff`, `/undo`, `/rewind`, `/model NAME`, `/switch NAME` and `/follow` wait for the turn to end and say so; `/follow sub-N` of a foreground subagent the turn waits for doesn't. `/agents`, `/usage`, `/reviewer`, `/stop` and the others work at once.
+- **Commands that wait.** `/clear`, `/compact`, `/diff`, `/undo`, `/rewind`, `/model NAME`, `/switch NAME` and `/follow` wait for the turn to end and say so; `/follow sub-N` of a foreground subagent the turn waits for doesn't. `/agents`, `/usage`, `/reviewer`, `/checks`, `/stop` and the others work at once.
 - **Your commands and extensions.** Your slash commands are `/c-NAME` ([docs/extensions.md](extensions.md#slash-commands)), and the agent can write them for you. The agent saves code it will reuse as functions, which its later blocks call as `fn.NAME` ([docs/extensions.md](extensions.md#functions)). Skills are instructions for a kind of task that the agent reads when it needs them; `/s-NAME [ARGS]` asks it to use one ([docs/extensions.md](extensions.md#skills)). `/extensions` lists custom agents, commands, functions, skills, hooks, MCP servers and git tokens (keys and secret names, never a token), each kind under a heading, as a table as wide as the terminal with the names in yellow (custom agents with the model each runs on); `/extensions commands` lists one kind, and `/extensions functions show` shows one whole: its description, its path and its file as a code block `/copy N` copies.
 - **Steps.** A turn runs up to 100 code steps (`"agent": {"maxSteps": N}`, 1 to 500). Only a fenced block marked `js` runs. When a reply has code calling the `api` outside one, JHarness asks the model once to send it again in a `js` block (`▸ that code didn't run …`) instead of ending the turn.
 - **Events and thinking.** `/events none` (or `"ui": {"events": "none"}`) shows only the replies: no step lines, no code the agent runs (its `js` blocks) and no step errors; diffs of changed files and questions still show. Other code blocks, such as a `json` example, still show; hidden blocks keep their numbers, so `/copy 4` still copies one, and the session log has everything. `/events steps`, the default, shows the replies, the agent's code blocks and the step lines. `/events all` (or `"ui": {"events": "all"}`) shows every event inline, each with its agent: `· [sub-2] model.completed {…}`, the agent cyan, the details dim and a failure's type red. Streamed chunks of a reply or of thinking aren't events there; a response's `thinkingChars` says how much the model thought. `/thinking` (or `"ui": {"thinking": "show"}`) shows the model's thinking, dim.
@@ -296,6 +296,90 @@ In a trusted project the agent runs the tools defined in `~/.jharness/tools/`, e
 - **Your own.** Tools are JSON files you can edit, add or delete: a `deno.json` adds Deno without changing JHarness ([docs/extensions.md](extensions.md#tool-definitions)).
 
 git and `rg` stay built in, since their rules don't fit a JSON file (D-068): git asks per operation and records its writes for undo, and `rg` gets your deny list.
+
+### Checks
+
+Checks are tool calls JHarness runs by itself, so the agent hears about lint errors, type errors and failing tests without having to remember to look. Set them in `"checks"` in `~/.jharness/settings.json` (or a trusted project's `.jharness/settings.json`):
+
+| Key | When | What the agent gets |
+| --- | --- | --- |
+| `afterEdit` | After a step (a JS block) that changed files, once per step; a check with `paths` only when a changed path matches one of its globs | Each check's outcome after the step's result, the failing lines first |
+| `beforeDone` | When the agent would finish its turn and files changed since these checks last ran | On a failure it goes on with the output, up to `maxContinues` times (2); then the turn ends and you see `▸ checks still fail after 2 tries: …` |
+
+- **An entry is one `api.tool` call.** `tool` names the tool, the other keys are the request as the agent would write it: `{"tool": "npm", "op": "run", "script": "lint", "folder": "web"}` is `api.tool("npm", {op: "run", script: "lint", folder: "web"})`. Any tool works, shipped or your own ([tool definitions](extensions.md#tool-definitions)). Three keys are the check's own: `label` (the name shown; by default the call, such as `npm run lint in web/`), `paths` (globs: `*.java` matches the name in any folder, `web/**` the path from the root) and `tool`. `background` and `waitFor` are refused.
+- **A normal call.** A check runs in the agent's sandbox as if the agent had made the call: it is asked like any tool run (answer "always" once, or use `accept-edits` with a saved rule), the reviewer and your hooks see it, it runs in the OS sandbox through the proxy, and `timeouts.process` stops it. A check that can't run (no such tool, a denied question, a hook's block) is reported but never makes the agent go on.
+- **Passed or failed.** Exit code 0 passes; any other exit code or a timeout fails. A tool that prints problems but exits 0, such as `gofmt -l`, always passes.
+- **What changed.** `writeFile`, `editFile`, `moveFile`, `deleteFile` and `deleteFolder` count; a tool that rewrites files, such as a formatter, doesn't. A subagent's changes count for the main agent, whose checks then cover them; with `"subagents": true` each subagent runs the checks on its own changes, at the end of its own turns too.
+- **Output.** Each check gives the model at most `outputChars` (4,000) characters: all of it when it fits, else the lines that look like failures (`error`, `FAIL`, `[ERROR]`, `file:line:`), then the last lines.
+- **In the terminal.** `▸ check npm run lint in web/: running`, then `passed (1.2 s)`, or `failed (exit 1, 2.1 s)` with the first failing line. The browser view shows the same lines. `/checks` lists the checks with when each last ran and how; `/checks off` stops them for this session and `/checks on` starts them again, even while a turn runs. Events: `check.started`, `check.finished` (`outcome`, `exitCode`, `durationMs`, `summary`), `checks.still_failing`, `checks.toggled`.
+- **Trust.** Checks run tools, so an untrusted project's `checks` are ignored. A trusted project's `afterEdit` or `beforeDone` replaces yours, as lists do in every setting.
+
+Java with Maven: compile after Java edits, the tests before done.
+
+<!-- file: examples/checks/maven.json -->
+```json
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "maven", "op": "compile", "label": "compile", "paths": ["*.java", "**/pom.xml"]}
+    ],
+    "beforeDone": [
+      {"tool": "maven", "op": "test", "label": "tests"}
+    ]
+  }
+}
+```
+
+Node.js in `web/`: lint and type check after edits there (scripts in `web/package.json`), the tests before done.
+
+<!-- file: examples/checks/node.json -->
+```json
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "npm", "op": "run", "script": "lint", "folder": "web", "paths": ["web/**"]},
+      {"tool": "npm", "op": "run", "script": "typecheck", "folder": "web", "paths": ["web/**/*.ts", "web/**/*.tsx"]}
+    ],
+    "beforeDone": [
+      {"tool": "npm", "op": "test", "folder": "web"}
+    ]
+  }
+}
+```
+
+Go in `api/`: `go vet` after edits, `go test` before done, with one more try.
+
+<!-- file: examples/checks/go.json -->
+```json
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "go", "op": "vet", "folder": "api", "paths": ["api/**"]}
+    ],
+    "beforeDone": [
+      {"tool": "go", "op": "test", "folder": "api"}
+    ],
+    "maxContinues": 3
+  }
+}
+```
+
+Python with uv: the first failing test after an edit, all of them before done. For a linter such as ruff, add a tool definition for it and name it here.
+
+<!-- file: examples/checks/python.json -->
+```json
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "uv", "op": "test", "exitFirst": true, "label": "first failing test", "paths": ["*.py"]}
+    ],
+    "beforeDone": [
+      {"tool": "uv", "op": "test", "label": "tests"}
+    ],
+    "outputChars": 6000
+  }
+}
+```
 
 ## The network
 
@@ -543,6 +627,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `web` | `port` (the browser view's port on `127.0.0.1`; 0 for any free one), `path` (where Tailscale serves it, such as `/my-website`), `hosts` (host names it answers besides `127.0.0.1`, such as `mac-mini.tail1a2b3.ts.net`; your settings only). See [Remote access](#remote-access-through-tailscale) | 0 (1024–65535), `/` and the folder's name, none |
 | `http` | `maxResponseBytes`, `maxChars`, `logHeaders`, `logBodies`, `redactSecrets` | 10 MiB (64 KiB–50 MiB), 200,000 (1,000–1,000,000), false, false, true |
 | `sandbox` | Limits for agent code per profile, `main`, `subagent` and `plugin`: `engine.MaxIsolateMemory`, `sandbox.MaxHeapMemory`, `sandbox.MaxCPUTime`, `sandbox.MaxASTDepth`, `sandbox.MaxOutputStreamSize`, `sandbox.MaxErrorStreamSize`, `wallClock`, `watchdog.engineCloseAfter`, `watchdog.failAfter`, `engine.MemoryProtection` | main 512MB, 256MB, 30s, 100, 256KB, 256KB, 15m, 10s, 30s, `off`; subagent memory 256MB and 128MB; plugin 128MB, 64MB, 2s, wall clock 60s. A limit can be changed, never removed |
+| `checks` | `afterEdit` and `beforeDone` (lists of tool calls, each `tool`, the request's fields, and optionally `label` and `paths`; at most 10 each), `subagents`, `maxContinues`, `outputChars` ([checks](#checks)). A project's only when trusted | none, none, false, 2 (0–5), 4,000 (500–30,000) |
 | `plugins` | `enabled`, `disabled` (names), `minInterval`, `apiCallsPerRun`, `apiCallsPerMinute`, `eventsPerMinute`, `failuresToDisable` ([plugins](extensions.md#plugins)). Your settings only | true, none, `500ms` (100ms–60s), 20 (0–100), 60 (0–600), 120 (0–600), 3 (1–10) |
 | `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. Your settings only; read at start | none |
 | `offline` | true denies every connection no rule allows | false |
