@@ -1,6 +1,6 @@
 # Spec 164 — Checks after edits and before done
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-13
+Status: Done · Phase: After v0.1 · Created: 2026-12-13
 
 ## Summary
 

@@ -40,5 +40,5 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-config,jharness-agent,jharness-cli,jharness-web -am test`
-- [ ] `tui-tmux-check.py --only checks` on the native binary on Linux
+- [x] `mvn -B -ntp -pl jharness-config,jharness-agent,jharness-cli,jharness-web -am test`
+- [x] `tui-tmux-check.py --only checks` on the native binary on Linux

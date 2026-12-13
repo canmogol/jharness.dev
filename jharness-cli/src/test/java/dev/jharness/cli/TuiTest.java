@@ -1706,6 +1706,7 @@ class TuiTest {
         assertTrue(sc.contains("▸ check gitv version: running"), sc);
         assertTrue(sc.contains("▸ check gitv version: passed ("), sc);
         assertTrue(sc.contains("▸ check bad ref: failed (exit "), sc);
+        assertTrue(java.util.regex.Pattern.compile("Done\\.\n\n?▸ check bad ref: running").matcher(sc).find(), "after the reply, on a line of its own: " + sc);
         assertTrue(sc.contains("  fatal:"), "the first failing line: " + sc);
         assertTrue(sc.contains("▸ checks still fail: bad ref"), sc);
         assertTrue(sc.contains("  bad ref · failed in "), sc);

@@ -247,6 +247,10 @@ final class EventPrinter {
             case "check.started" -> {
                 // Spec 164: a check the settings run by themselves; its result follows.
                 if (steps) {
+                    // A beforeDone check follows the streamed reply, so it starts on a line of its own, as a step does.
+                    if (e.body().path("when").asText().equals("beforeDone")) {
+                        tui.out.println();
+                    }
                     tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + "check " + e.body().path("check").asText() + ": running")));
                 }
             }
