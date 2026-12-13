@@ -132,7 +132,6 @@ final class SubagentRunner implements Subagents {
         volatile String replyLine = "";
         volatile boolean stopped;
         volatile boolean collected;
-        volatile Thread thread;
         /** Kept after the task so the user can talk to the subagent (spec 032); closed with the session or when too many are open. */
         volatile AgentIsolate isolate;
         volatile boolean open = true;
@@ -647,7 +646,6 @@ final class SubagentRunner implements Subagents {
                 }
             }
         });
-        run.thread = t;
         t.start();
         return Json.write(Json.object().put("agent", name).put("status", "running"));
     }
@@ -989,7 +987,6 @@ final class SubagentRunner implements Subagents {
                 // Recorded by finish above.
             }
         });
-        run.thread = t;
         t.start();
         return Json.write(Json.object().put("agent", name).put("status", "running"));
     }

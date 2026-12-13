@@ -235,7 +235,8 @@ final class PluginRunner implements AutoCloseable {
         this.settings = settings;
         this.engine = engine;
         this.hold = hold && settings.agent().backgroundQuestions().equals("wait");
-        this.workspace = workspace.getFileName() == null ? workspace.toString() : workspace.getFileName().toString();
+        Path wsName = workspace.getFileName();
+        this.workspace = wsName == null ? workspace.toString() : wsName.toString();
         this.errors = new java.util.TreeMap<>(errors);
     }
 

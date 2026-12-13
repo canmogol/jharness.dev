@@ -58,14 +58,14 @@ public final class Session implements AutoCloseable {
     private final Settings settings;
     private EgressProxy proxy;
     private Path sessionDir;
-    private Secrets secrets;
+    private volatile Secrets secrets;
     private String profile;
     private AgentDefinition agent;
     private ToolDefinitions tools;
     private HookRunner hooks;
     /** Spec 128: the session's plugins; null when none may load. */
     private PluginRunner plugins;
-    private ApiServices services;
+    private volatile ApiServices services;
     private PlanState plans;
     private dev.jharness.mcp.McpServers mcp;
     private dev.jharness.net.review.DecisionReviewer reviewer;
@@ -286,7 +286,8 @@ public final class Session implements AutoCloseable {
         String reviewerMissing = null;
         if (engine != null && settings.reviewer().enabled()) {
             var rs = settings.reviewer();
-            String wsName = ws.root().getFileName() == null ? ws.root().toString() : ws.root().getFileName().toString();
+            Path rootName = ws.root().getFileName();
+            String wsName = rootName == null ? ws.root().toString() : rootName.toString();
             if (rs.local()) {
                 // Spec 075: Laya in jharness-model-helper, loaded in the background so the load overlaps the start.
                 var store = new dev.jharness.net.models.ModelStore(dev.jharness.net.models.ModelStore.folder(home));

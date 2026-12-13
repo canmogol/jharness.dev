@@ -111,7 +111,7 @@ public final class Main implements Callable<Integer> {
      * Spec 123 (release test F-07): the terminal's width once the interactive TUI started, so its start-up errors wrap at
      * word boundaries; 0 (no wrapping) for {@code -p} and the subcommands, whose output may go to a file.
      */
-    private int errColumns;
+    private volatile int errColumns;
 
     private volatile Session current;
     private volatile Path homeDir;

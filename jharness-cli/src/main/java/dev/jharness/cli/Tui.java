@@ -228,7 +228,7 @@ final class Tui {
     String events = UiSettings.defaults().events();
     boolean showThinking;
     boolean thinkingOpen;
-    private boolean debug;
+    private volatile boolean debug;
     /** Background subagents, by name: only their start and end lines are shown (spec 027). */
     final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
     Path logPath;
@@ -520,7 +520,7 @@ final class Tui {
         // Spec 054: a finished background subagent wakes an empty main prompt, so the main agent takes a turn with its reply.
         reader.getWidgets().put("jharness-deliver", () -> {
             Thread t = promptThread;
-            if (t != null && talking == null && reader.getBuffer().length() == 0 && autoRun < session.settings().agent().autoTurns()) {
+            if (t != null && talking == null && reader.getBuffer().length() == 0 && autoRun.get() < session.settings().agent().autoTurns()) {
                 delivering = true;
                 t.interrupt();
             }
@@ -650,7 +650,7 @@ final class Tui {
             return;
         }
         if (!live) {
-            autoRun = 0;
+            autoRun.set(0);
             autoCapped = false;
             ended(turn(session, t));
             return;
@@ -671,7 +671,7 @@ final class Tui {
             if (erased) {
                 showSent(List.of(t));
             }
-            autoRun = 0;
+            autoRun.set(0);
             autoCapped = false;
             startWorker(session, t);
         }
@@ -788,7 +788,7 @@ final class Tui {
                         List<String> typed = takeTyped();
                         queued.clear();
                         showSent(typed);
-                        autoRun = 0;
+                        autoRun.set(0);
                         autoCapped = false;
                         continue;
                     }
@@ -834,7 +834,7 @@ final class Tui {
             return false;
         }
         int max = session.settings().agent().autoTurns();
-        if (autoRun < max) {
+        if (autoRun.get() < max) {
             return true;
         }
         if (max > 0 && !autoCapped) {
@@ -914,9 +914,9 @@ final class Tui {
     }
 
     /** Automatic main turns in a row since the user's last message (spec 054, {@code agent.autoTurns}). */
-    int autoRun;
+    final java.util.concurrent.atomic.AtomicInteger autoRun = new java.util.concurrent.atomic.AtomicInteger();
     /** Whether the user was told that the limit of automatic turns was reached. */
-    boolean autoCapped;
+    volatile boolean autoCapped;
     /** The thread reading the main prompt, while it reads; a finished subagent wakes it (spec 054). */
     private volatile Thread promptThread;
 
@@ -928,7 +928,7 @@ final class Tui {
      */
     private boolean autoTurn(Session session) {
         int max = session.settings().agent().autoTurns();
-        if (autoRun >= max) {
+        if (autoRun.get() >= max) {
             if (max > 0 && !autoCapped) {
                 raw.println(styler.error("▸ the main agent went on by itself " + max + (max == 1 ? " time" : " times")
                         + " in a row (agent.autoTurns); the next replies wait for your message"));
@@ -937,17 +937,17 @@ final class Tui {
             autoCapped = true;
             return false;
         }
-        autoRun++;
+        autoRun.incrementAndGet();
         raw.println(styler.step("▸ the main agent goes on with the finished subagents' replies (Esc stops it)"));
         out.flush();
         TurnResult r = turn(session, null);
         if (r == null) {
-            autoRun--;
+            autoRun.decrementAndGet();
             return false;
         }
         if (r.stopReason().equals("interrupted")) {
             // Esc on an automatic turn stops the chain until the user writes again.
-            autoRun = max;
+            autoRun.set(max);
             autoCapped = true;
         }
         ended(r);
