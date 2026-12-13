@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T008 User guide, `docs/manual-checks.md` (checks and a results row), D-210, Q221, roadmap (AC-08)
 - [x] T009 `mvn test` on the changed modules
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Traceability
 
