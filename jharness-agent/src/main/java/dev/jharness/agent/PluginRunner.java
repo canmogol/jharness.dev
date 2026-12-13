@@ -70,6 +70,8 @@ final class PluginRunner implements AutoCloseable {
         boolean pendingInit;
         long nextRunAt;
         volatile boolean on = true;
+        /** Spec 175: a reload stopped it; its thread ends and its isolate closes. */
+        volatile boolean stopped;
         volatile String status = "on";
         String state = "null";
         ObjectNode display = emptyDisplay();
@@ -139,12 +141,12 @@ final class PluginRunner implements AutoCloseable {
         }
 
         private void loop() {
-            while (!closed) {
+            while (!closed && !stopped) {
                 Work w = null;
                 ObjectNode show = null;
                 synchronized (lock) {
                     try {
-                        while (!closed) {
+                        while (!closed && !stopped) {
                             long now = System.currentTimeMillis();
                             if (pendingDisplay != null && now >= displayDueAt) {
                                 show = pendingDisplay;
@@ -221,8 +223,11 @@ final class PluginRunner implements AutoCloseable {
     private final dev.jharness.security.PermissionEngine engine;
     private final boolean hold;
     private final String workspace;
-    private final Map<String, P> plugins = new LinkedHashMap<>();
-    private final Map<String, String> errors;
+    /** By name, in load order; replaced whole on a reload (spec 175), so readers never see it change under them. */
+    private volatile Map<String, P> plugins = Map.of();
+    private volatile Map<String, String> errors;
+    /** Spec 175: what the plugins' calls go through, kept for a reload. */
+    private ApiServices base;
     private final Object attention = new Object();
     private volatile boolean closed;
     /** Tests: a shorter question wait than settings allow. */
@@ -236,7 +241,7 @@ final class PluginRunner implements AutoCloseable {
         this.engine = engine;
         this.hold = hold && settings.agent().backgroundQuestions().equals("wait");
         this.workspace = workspace.getFileName() == null ? workspace.toString() : workspace.getFileName().toString();
-        this.errors = new java.util.TreeMap<>(errors);
+        this.errors = java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(errors));
     }
 
     PluginSettings settings() {
@@ -253,13 +258,30 @@ final class PluginRunner implements AutoCloseable {
             ApiServices services, dev.jharness.security.PermissionEngine engine, boolean interactive) {
         PluginLibrary.Loaded loaded = PluginLibrary.load(home, workspace, trusted, settings.plugins().disabled());
         PluginRunner r = new PluginRunner(bus, parent, settings, engine, interactive, workspace, loaded.errors());
+        r.base = services;
         EventBus quiet = new EventBus(bus.session());
+        Map<String, String> errors = new java.util.TreeMap<>(loaded.errors());
+        Map<String, P> all = new LinkedHashMap<>();
         for (PluginLibrary.Plugin pl : loaded.plugins()) {
-            r.add(pl, services, quiet);
+            P p = r.add(pl, services, quiet, errors);
+            if (p != null) {
+                all.put(pl.name(), p);
+            }
         }
+        r.plugins = java.util.Collections.unmodifiableMap(all);
+        r.errors = java.util.Collections.unmodifiableMap(errors);
         var ev = Json.object();
-        var list = ev.putArray("plugins");
-        for (P p : r.plugins.values()) {
+        describe(ev.putArray("plugins"), all.values());
+        var errs = ev.putObject("errors");
+        r.errors.forEach(errs::put);
+        bus.publish(parent.get(), "plugins.loaded", ev);
+        bus.subscribe(r::onEvent);
+        all.values().forEach(p -> p.thread.start());
+        return r;
+    }
+
+    private static void describe(ArrayNode list, java.util.Collection<P> ps) {
+        for (P p : ps) {
             var o = list.addObject().put("name", p.name()).put("scope", p.plugin.scope()).put("description", p.plugin.manifest().description());
             var es = o.putArray("events");
             p.plugin.manifest().events().forEach(es::add);
@@ -276,15 +298,163 @@ final class PluginRunner implements AutoCloseable {
                 fs.add("onAction");
             }
         }
-        var errs = ev.putObject("errors");
-        r.errors.forEach(errs::put);
-        bus.publish(parent.get(), "plugins.loaded", ev);
-        bus.subscribe(r::onEvent);
-        r.plugins.values().forEach(p -> p.thread.start());
-        return r;
     }
 
-    private void add(PluginLibrary.Plugin pl, ApiServices base, EventBus quiet) {
+    // --- Reload (spec 175, D-211) ----------------------------------------------------------------
+
+    /**
+     * What differs between the plugin folders on disk and the plugins running: new folders, changed files, removed or broken
+     * ones, and a project's folders while it is untrusted. Pure; reads nothing.
+     *
+     * @param running the plugins running now
+     * @param disk the folders as {@link PluginLibrary#load} reads them now
+     * @param untrusted the project's plugin folders when the project isn't trusted
+     */
+    static List<ExtensionChange> diff(java.util.Collection<PluginLibrary.Plugin> running, PluginLibrary.Loaded disk, List<String> untrusted) {
+        List<ExtensionChange> out = new ArrayList<>();
+        Map<String, PluginLibrary.Plugin> now = new LinkedHashMap<>();
+        disk.plugins().forEach(pl -> now.put(pl.name(), pl));
+        Map<String, PluginLibrary.Plugin> was = new LinkedHashMap<>();
+        running.forEach(pl -> was.put(pl.name(), pl));
+        for (PluginLibrary.Plugin pl : now.values()) {
+            PluginLibrary.Plugin old = was.get(pl.name());
+            if (old == null) {
+                out.add(new ExtensionChange("plugins", pl.name(), pl.scope(), "added", ""));
+            } else if (!old.sameFiles(pl)) {
+                out.add(new ExtensionChange("plugins", pl.name(), pl.scope(), "changed", ""));
+            }
+        }
+        java.util.Set<String> broken = new java.util.HashSet<>();
+        disk.errors().forEach((shown, why) -> {
+            String scope = shown.startsWith("~/") ? "user" : "project";
+            String name = shown.substring(shown.indexOf("plugins/") + "plugins/".length(), shown.length() - 1);
+            broken.add(name);
+            out.add(new ExtensionChange("plugins", name, scope, "broken", why));
+        });
+        for (PluginLibrary.Plugin old : was.values()) {
+            if (!now.containsKey(old.name()) && !broken.contains(old.name())) {
+                out.add(new ExtensionChange("plugins", old.name(), old.scope(), "removed", ""));
+            }
+        }
+        untrusted.forEach(n -> out.add(new ExtensionChange("plugins", n, "project", "untrusted", "")));
+        return out;
+    }
+
+    /** The plugins running now, as their checked files. */
+    private List<PluginLibrary.Plugin> runningFiles() {
+        return plugins.values().stream().map(p -> p.plugin).toList();
+    }
+
+    /**
+     * Spec 175: what {@code /plugins reload} would change, read from disk now; nothing starts. A folder that loaded but whose
+     * {@code plugin.js} failed its check is named as broken with that error until its files change.
+     */
+    List<ExtensionChange> pending(Path home, Path workspace, boolean trusted) {
+        PluginLibrary.Loaded disk = PluginLibrary.load(home, workspace, trusted, settings().disabled());
+        List<ExtensionChange> out = new ArrayList<>();
+        for (ExtensionChange c : diff(runningFiles(), disk, trusted ? List.of() : PluginLibrary.names(PluginLibrary.projectFolder(workspace)))) {
+            String failed = c.what().equals("added") ? failedRuns.get(PluginLibrary.Plugin.shown(c.scope(), c.name())) : null;
+            PluginLibrary.Plugin pl = failed == null ? null : disk.plugins().stream().filter(x -> x.name().equals(c.name())).findFirst().orElse(null);
+            String key = pl == null ? null : pl.json() + "\0" + pl.code();
+            out.add(failed != null && key.equals(failedFiles.get(pl.shown())) ? new ExtensionChange("plugins", c.name(), c.scope(), "broken", failed) : c);
+        }
+        return out;
+    }
+
+    /** Spec 175: the files of plugins whose {@code plugin.js} failed its check, by shown path, and the error. */
+    private final Map<String, String> failedFiles = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, String> failedRuns = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * {@code /plugins reload} (spec 175, AC-01): reads both folders again under the same trust rule as at the start, starts new
+     * plugins (their {@code init} runs), stops removed ones and restarts changed ones; a plugin whose files are the same keeps
+     * running with its state. Publishes {@code plugins.unloaded} for each stopped one and then {@code plugins.reloaded}.
+     *
+     * @return what it did, in the order of {@link #diff}
+     */
+    synchronized List<ExtensionChange> reload(Path home, Path workspace, boolean trusted, String by) {
+        if (closed) {
+            return List.of();
+        }
+        PluginLibrary.Loaded disk = PluginLibrary.load(home, workspace, trusted, settings().disabled());
+        List<String> untrusted = trusted ? List.of() : PluginLibrary.names(PluginLibrary.projectFolder(workspace));
+        List<ExtensionChange> changes = diff(runningFiles(), disk, untrusted);
+        Map<String, P> before = plugins;
+        Map<String, String> errors = new java.util.TreeMap<>(disk.errors());
+        Map<String, P> next = new LinkedHashMap<>();
+        List<P> started = new ArrayList<>();
+        List<ExtensionChange> done = new ArrayList<>();
+        EventBus quiet = new EventBus(bus.session());
+        // Stopped first, so a restarted plugin never runs twice at once.
+        for (ExtensionChange c : changes) {
+            P old = before.get(c.name());
+            if (old != null && !c.what().equals("added") && !c.what().equals("untrusted")) {
+                stop(old, c.what().equals("changed") ? "changed" : c.what().equals("broken") ? "broken" : "removed", by);
+            }
+        }
+        for (PluginLibrary.Plugin pl : disk.plugins()) {
+            P old = before.get(pl.name());
+            if (old != null && old.plugin.sameFiles(pl)) {
+                next.put(pl.name(), old);
+                continue;
+            }
+            P p = add(pl, base, quiet, errors);
+            String what = old == null ? "added" : "changed";
+            if (p == null) {
+                failedFiles.put(pl.shown(), pl.json() + "\0" + pl.code());
+                failedRuns.put(pl.shown(), errors.get(pl.shown()));
+                done.add(new ExtensionChange("plugins", pl.name(), pl.scope(), "broken", errors.get(pl.shown())));
+            } else {
+                failedFiles.remove(pl.shown());
+                failedRuns.remove(pl.shown());
+                next.put(pl.name(), p);
+                started.add(p);
+                done.add(new ExtensionChange("plugins", pl.name(), pl.scope(), what, ""));
+            }
+        }
+        for (ExtensionChange c : changes) {
+            if (!c.what().equals("added") && !c.what().equals("changed")) {
+                done.add(c);
+            }
+        }
+        plugins = java.util.Collections.unmodifiableMap(next);
+        this.errors = java.util.Collections.unmodifiableMap(errors);
+        var ev = Json.object().put("by", by);
+        describe(ev.putArray("plugins"), next.values());
+        var errs = ev.putObject("errors");
+        errors.forEach(errs::put);
+        var cs = ev.putArray("changes");
+        done.forEach(c -> cs.addObject().put("name", c.name()).put("scope", c.scope()).put("what", c.what()).put("detail", c.detail()));
+        bus.publish(parent.get(), "plugins.reloaded", ev);
+        started.forEach(p -> p.thread.start());
+        return done;
+    }
+
+    /** Stops one plugin for a reload: its thread ends, a held question is refused, its isolate closes. */
+    private void stop(P p, String reason, String by) {
+        synchronized (p.lock) {
+            p.stopped = true;
+            p.on = false;
+            p.status = "off";
+            p.queue.clear();
+            p.actions.clear();
+            p.lock.notifyAll();
+        }
+        synchronized (attention) {
+            attention.notifyAll();
+        }
+        p.thread.interrupt();
+        p.isolate.cancel();
+        try {
+            p.thread.join(2000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        p.isolate.close();
+        bus.publish(p.origin(), "plugins.unloaded", Json.object().put("plugin", p.name()).put("reason", reason).put("by", by));
+    }
+
+    private P add(PluginLibrary.Plugin pl, ApiServices base, EventBus quiet, Map<String, String> errors) {
         String agent = "plugin-" + pl.name();
         TurnCounter tc = TurnCounter.following(agent, parent);
         P[] self = new P[1];
@@ -325,10 +495,13 @@ final class PluginRunner implements AutoCloseable {
             }
             P p = new P(pl, init, events, action, tc, hs, iso);
             self[0] = p;
-            plugins.put(pl.name(), p);
+            return p;
         } catch (RuntimeException e) {
             iso.close();
             errors.put(pl.shown(), e.getMessage());
+            failedFiles.put(pl.shown(), pl.json() + "\0" + pl.code());
+            failedRuns.put(pl.shown(), String.valueOf(e.getMessage()));
+            return null;
         }
     }
 

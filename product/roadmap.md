@@ -230,3 +230,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
 - [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
+- [ ] Extensions changed while running: `/plugins reload` and `/extensions reload` (plugins, MCP servers, tools, instruction files, the status line script; after the turn where needed), "not loaded yet" messages that say why and what loads it, `/c-` commands read when their folder changes, a Reload button in the browser's plugins pane (D-211, spec 175)

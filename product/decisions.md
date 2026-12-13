@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-211 | Extensions changed while running: `/plugins reload` (and the browser pane's Reload) starts new plugins, restarts changed ones and stops removed ones under the start's trust rules; `/extensions reload` also restarts changed MCP servers, rereads tool definitions (the project's only as confirmed, D-066), instruction files and the status line script, after the main turn where a turn uses them; hooks stay start-only; `/c-` commands are read when their folders change; every "not loaded" message says why and what loads it | Accepted |
 
 ---
 
@@ -3525,6 +3526,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-211 — Changing extensions while running
+
+**Decision.** Spec 175.
+
+| Part | Choice |
+| --- | --- |
+| Plugins | `/plugins reload` reads both folders again with the start's checks and trust: new folders start (`init` runs), changed ones (`plugin.json` or `plugin.js`) restart with fresh state, removed or broken ones stop, unchanged ones keep running and their state. `plugins.unloaded` per stopped plugin, then `plugins.reloaded`. The browser's control link has Reload plugins at the end of the pane (a user's click, nothing to an agent) |
+| Trust | As at the start: an untrusted project's plugins never load and are named; a plugin added to a trusted project loads without a new question and is named; `--no-plugins`, `-p` and `plugins.enabled: false` load none and say which |
+| Messages | One sentence per extension that differs from disk, the same for every kind: what changed (new, changed, removed, broken with its error, untrusted, unconfirmed, start-only) and the command that picks it up. `/plugins NAME`, `/plugins`, `/extensions KIND` and `/extensions` show them |
+| `/extensions reload` | Plugins and `statusline.js` at once; MCP servers (from the user's `mcp` only), tool definitions and instruction files on one long-lived reload thread, after the main turn when one runs; the system prompt is built again when its text changed; `extensions.reloaded` says what changed |
+| Hooks | Start-only; named with "restart jharness to use it" |
+| Commands | Read again when a file in `~/.jharness/commands/` or a trusted project's `.jharness/commands/` changes |
+| Project tools | Reloaded only while none is new or changed since the user confirmed them in `trusted.json`; otherwise no tool reloads and each such tool is named |
+
+**Why.** A user copied the example plugin into the project while JHarness ran, and `/plugins changes` said `No plugin changes.` (the "no plugin NAME" message), `/plugins` and `/extensions plugins` said there were none and how to add one: true at the start, misleading after it. A reload keeps the session (its conversation, subagents and processes), and the same trust rules keep a reload from loading anything a start wouldn't. Hooks guard every call: loading or dropping one mid-session would change what earlier approvals relied on. A turn's system prompt and tools stay as they were until it ends; a stdio MCP server must start on a thread that outlives it (bubblewrap's `--die-with-parent`).
+
+**Rejected.** Watching the folders and loading on change (a file half copied, a project's change loading without the user doing anything). Reloading hooks. Reloading every setting (limits and the reviewer are read once by design). A reload that restarts every plugin (loses state for nothing). Asking the project-tool question mid-session (a question that takes the prompt; the next start asks it).
+
+**Source.** User, 2026-12-13: the `/plugins changes` report; `/plugins reload`, messages that say why, an audit of the other kinds and `/extensions reload` where safe, with the same trust rules. Specifying 175-extensions-reload.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3756,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q222 | A plugin copied in while JHarness runs isn't loaded, and `/plugins NAME` says `No plugin NAME.`: how should changed extensions load? | `/plugins reload` and `/extensions reload` (plugins, MCP servers, tools, instruction files, the status line script) under the start's trust rules, after the main turn where a turn uses them; hooks stay start-only; each "not loaded" message says why and what loads it | The messages read as if the folder were wrong, and the only way to load it was a restart | D-211 |
 
 ---
 

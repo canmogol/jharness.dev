@@ -361,6 +361,32 @@ class TuiBrowserControlTest {
         assertTrue(sc.contains("▸ from the browser: /plugins off note"), sc);
     }
 
+    /** Spec 175 (AC-01): the pane's Reload reads the plugin folders again, as /plugins reload; the terminal notes it. */
+    @Test
+    void theBrowserReloadsThePlugins() throws Exception {
+        Files.createDirectories(tmp.resolve("home-plugins/.jharness/plugins"));
+        List<JsonNode> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        live("/view\r", shows("Control: "),
+                browser(() -> {
+                    Path d = Files.createDirectories(tmp.resolve("home-plugins/.jharness/plugins/late"));
+                    Files.writeString(d.resolve("plugin.json"), "{\"description\": \"late\", \"events\": [\"turn.completed\"]}");
+                    Files.writeString(d.resolve("plugin.js"), "function init() { return {display: {line: 'here'}}; }\nfunction onEvents() { return {}; }");
+                    got.add(act("{\"action\":\"plugins.reload\"}"));
+                    got.add(act("{\"action\":\"plugins.reload\"}"));
+                }),
+                (BooleanSupplier) () -> got.size() >= 2, "/exit\r");
+        try (Session s = open("plugins")) {
+            tui[0].run(s);
+            assertEquals(List.of("late"), s.plugins().stream().map(Session.Plugin::name).toList());
+        }
+        assertEquals("{\"ok\":true,\"message\":\"new plugin late (user), loaded.\"}", got.get(0).toString());
+        assertEquals("{\"ok\":true,\"message\":\"Plugins: nothing changed since they loaded.\"}", got.get(1).toString());
+        String sc = screen();
+        assertTrue(sc.contains("▸ from the browser: /plugins reload"), sc);
+        assertTrue(sc.contains("▸ from the browser:   new plugin late (user), loaded"), sc);
+        assertTrue(sc.contains("▸ from the browser: /plugins reload: nothing changed"), sc);
+    }
+
     private void until(java.util.function.BooleanSupplier ok, String what) throws Exception {
         Await.until(what, ok);
     }

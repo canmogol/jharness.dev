@@ -54,7 +54,7 @@ Then (spec 128) it starts a live session with the example plugin (`examples/.jha
 
 | Check | Fails on |
 | --- | --- |
-| Plugins pane (spec 128) | The pane hidden; the section's name, `on` pill, `… · 1 file changed` line, `a.txt` row in the accent tone or `git` call missing; buttons other than Review changes, Refresh and Turn off; a plugin step in the conversation; **Review changes** not filling the message box, or sending it, or the terminal not noting it; the header button not closing and opening the pane; a 120 px drag of its left edge not giving 400 px, ArrowLeft not 416 px, or a reload forgetting it; **Turn off** not giving the `off` pill (in the last browser, as the browsers share the session); a console error or CSP violation (Playwright browsers only) |
+| Plugins pane (spec 128) | The pane hidden; the section's name, `on` pill, `… · 1 file changed` line, `a.txt` row in the accent tone or `git` call missing; buttons other than Review changes, Refresh and Turn off; a plugin step in the conversation; **Review changes** not filling the message box, or sending it, or the terminal not noting it; the header button not closing and opening the pane; **Reload plugins** not reaching the terminal (`from the browser: /plugins reload: nothing changed`) or losing the section (spec 175); a 120 px drag of its left edge not giving 400 px, ArrowLeft not 416 px, or a reload forgetting it; **Turn off** not giving the `off` pill (in the last browser, as the browsers share the session); a console error or CSP violation (Playwright browsers only) |
 
 Then (spec 133) it starts another live session whose replay streams long replies a line every 25 ms (`"deltaMs": 25`), opens `/view`'s control link in a 1100 px window (menu beside the page) and its watch link in an 800 px one (menu open over the page), sends three messages from the control link and checks:
 
@@ -146,6 +146,8 @@ It also checks `/reviewer` (spec 143): against a fake System One server, the fir
 
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9, with two plugins in a temporary home: both rows (`alpha · alpha ready`) right between the prompt and the status line, one `+2 more · /plugins` row at 50x16, none at 50x9; the rows change after a turn while the prompt keeps working; `/plugins alpha ask` puts `Summarize the notes` in the input and sends nothing.
 
+Then, at each size, it checks a plugin added while JHarness runs (spec 175): in a trusted, empty project it copies `examples/.jharness/plugins/changes` into `.jharness/plugins/`; `/plugins changes` and `/extensions plugins` show `New plugin changes (project) added after start, not loaded yet; /plugins reload loads it.` (never `No plugin changes.`), `/plugins reload` shows `new plugin changes (project), loaded`, the row `changes · no git · 0 files changed` sits right between the prompt and the status line, and `/plugins` ends with `1 plugin runs now: changes.`
+
 Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `cat` one to see it) and as text. It needs `tmux` (`apt install tmux`, `brew install tmux`).
 
 ```bash
@@ -154,7 +156,7 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --sizes 100x30,60x20
 scripts/tui-tmux-check.py jharness-cli/target/jharness --only plugins --repeat 30
 ```
 
-`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `branch`, `reviewer`, `instructions`, `named-agent`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
+`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
 ## Results
 

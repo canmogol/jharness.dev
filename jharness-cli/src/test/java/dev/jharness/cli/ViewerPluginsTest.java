@@ -95,6 +95,21 @@ class ViewerPluginsTest {
                 return calls + ' ' + asking + '|' + ps.p.asking;"""), "the last 5 calls, and the waiting question while it waits");
     }
 
+    /** Spec 175: a reload's events: a stopped plugin's section goes, a started one's comes with its description. */
+    @Test
+    void aReloadDropsStoppedPluginsAndAddsStartedOnes() {
+        assertEquals("b:d2|false", run("""
+                jharnessPluginApply(ps, {type: 'plugins.loaded', plugins: [{name: 'a', description: 'd1'}]});
+                jharnessPluginApply(ps, {type: 'plugins.unloaded', plugin: 'a', reason: 'removed', by: 'terminal'});
+                jharnessPluginApply(ps, {type: 'plugins.reloaded', plugins: [{name: 'b', description: 'd2'}], errors: {}, changes: [], by: 'browser'});
+                const again = jharnessPluginApply(ps, {type: 'plugins.unloaded', plugin: 'nope'});
+                return Object.keys(ps).map(k => k + ':' + ps[k].description).join(',') + '|' + again;"""));
+        int draw = app.indexOf("function drawPlugins()");
+        String body = app.substring(draw, app.indexOf("\n  }\n", draw));
+        assertTrue(body.contains("if (pluginActs) {\n      // Spec 175"), "Reload only on the control link");
+        assertTrue(app.contains("reload: () => act(\"plugins.reload\", {}),"));
+    }
+
     @Test
     void tonesAreClassesNeverStyles() {
         assertEquals("tone-warn", js.eval("js", "jharnessPluginTone('warn')").asString());

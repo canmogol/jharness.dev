@@ -237,6 +237,14 @@ final class BrowserControl implements dev.jharness.web.Control {
                 tui.screen.browserNote("/plugins " + (on ? "on " : "off ") + name);
                 yield "Plugin " + name + " is " + (on ? "on" : "off") + ".";
             }
+            case "plugins.reload" -> {
+                // Spec 175: the pane's Reload, the same as /plugins reload; the terminal shows what it did.
+                var done = session.reloadPlugins("browser");
+                tui.screen.browserNote("/plugins reload" + (done.isEmpty() ? ": nothing changed" : ""));
+                done.forEach(c -> tui.screen.browserNote("  " + c.done()));
+                yield done.isEmpty() ? "Plugins: nothing changed since they loaded."
+                        : String.join("; ", done.stream().map(dev.jharness.agent.ExtensionChange::done).toList()) + ".";
+            }
             case "process.stop" -> {
                 String id = field(args, "id");
                 if (id.equals("all")) {
