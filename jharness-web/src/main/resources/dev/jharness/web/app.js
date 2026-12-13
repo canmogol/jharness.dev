@@ -1298,7 +1298,6 @@ function jharnessFollowing(following, y, lastY, gap) {
         box.dataset.agent = g.agent;
         box.appendChild(el("summary", "who", g.title));
         section(box, "todo:" + g.agent, g.agent === "main");
-        if (!g.rows.length) box.appendChild(el("div", "dim", "No todo items."));
         const agent = g.agent;
         g.rows.forEach((r, i) => {
           const row = todoRow(r, "div", (i + 1) + ". " + r.text);

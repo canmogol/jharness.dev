@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 
 - [x] `mvn -pl jharness-cli -am test -Dtest='Viewer*Test,SessionViewerTest'`
 - [x] `node scripts/viewer-check.mjs jharness-cli/target/jharness` on Linux (Chromium, Firefox, WebKit)
-- [ ] The same with `--browsers webkit,chromium,safari` on macOS
+- [x] The same with `--browsers webkit,chromium,safari` on macOS
 - [x] CI green
 
 ## Risks
