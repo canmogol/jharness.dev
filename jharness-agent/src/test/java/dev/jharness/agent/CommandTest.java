@@ -75,6 +75,20 @@ class CommandTest {
         }
     }
 
+    /** Spec 161 (threat model T-45): a user command that other users can write is refused, so another local user can't plant one. */
+    @Test
+    void aUserCommandOthersCanWriteIsRefused() throws Exception {
+        Path f = Files.writeString(user().resolve("planted.js"), "function run(args) { return 'planted'; }");
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
+        Files.writeString(user().resolve("fine.md"), "fine");
+        try (Session s = open(false)) {
+            var e = s.commands().errors();
+            assertTrue(e.get("~/.jharness/commands/planted.js").contains("others can write it"), e.toString());
+            assertNull(s.commands().get("planted"));
+            assertNotNull(s.commands().get("fine"), "other commands still load");
+        }
+    }
+
     /** Spec 041 AC-05: args lists come from front matter or a JS array. Spec 069: an alias's name is fine too. */
     @Test
     void aliasNamesAreFineAndArgsAreDeclared() throws Exception {
