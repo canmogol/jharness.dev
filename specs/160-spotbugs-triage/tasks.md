@@ -25,7 +25,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Docs and checks
 - [x] T011 D-196, Q207, roadmap, `CONTRIBUTING.md` (AC-06)
 - [x] T012 `mvn test` on every module; ruff, actionlint, shellcheck, action pins (AC-04, AC-05)
-- [ ] T013 CI green
+- [x] T013 CI green
 
 ## Traceability
 

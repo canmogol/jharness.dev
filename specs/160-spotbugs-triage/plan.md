@@ -44,7 +44,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - [x] The new tests fail on master's `ProjectChecks` (timeout; U+000B passes) and pass after
 - [x] `mvn test` on every module
 - [x] `ruff check scripts/*.py`, `actionlint`, `shellcheck -S warning scripts/*.sh`, `scripts/action-pins.py`
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

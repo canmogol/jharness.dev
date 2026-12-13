@@ -80,6 +80,7 @@ Spec 107 (D-141) runs SpotBugs with FindSecBugs nightly as a report: `failOnErro
 | `mvn -DskipTests package` | This machine (8 cores), warm | 96 s |
 | `mvn -DskipTests package spotbugs:check` | Same | 140 s |
 | Nightly `spotbugs` job (install and SpotBugs) | GitHub, 2026-12-13 | 2 min 17 s |
+| CI `spotbugs` job (`package spotbugs:check`), this pull request | GitHub, 2026-12-13 | 2 min 35 s |
 | A pull request's longest job (`build (linux-amd64) / JVM tests`) | GitHub, 2026-12-12 | 10 min 27 s |
 
 ## Acceptance criteria
