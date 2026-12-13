@@ -38,6 +38,9 @@ abstract class HttpProvider implements ModelProvider {
     final Function<String, String> env;
     private volatile InputStream current;
     private volatile boolean cancelled;
+    /** Spec 171: a retry wait is under way, and whether a model switch ended it. Guarded by {@link #waitLock}. */
+    private boolean pausing;
+    private boolean abandoned;
     private final Object waitLock = new Object();
     private final RetryWait waiter;
 
@@ -69,6 +72,38 @@ abstract class HttpProvider implements ModelProvider {
             } catch (IOException ignored) {
                 // Closing ends the blocked read.
             }
+        }
+    }
+
+    @Override
+    public boolean retrying() {
+        synchronized (waitLock) {
+            return pausing && !abandoned && !cancelled;
+        }
+    }
+
+    @Override
+    public boolean abandonRetry() {
+        synchronized (waitLock) {
+            if (!pausing || abandoned || cancelled) {
+                return false;
+            }
+            abandoned = true;
+            waitLock.notifyAll();
+            return true;
+        }
+    }
+
+    /** Spec 171: the host and port of {@code baseUrl}, which names the server to the user; never the path or a user part. */
+    String server() {
+        try {
+            URI u = URI.create(profile.baseUrl());
+            if (u.getHost() == null) {
+                return "";
+            }
+            return u.getHost() + (u.getPort() >= 0 ? ":" + u.getPort() : "");
+        } catch (IllegalArgumentException | NullPointerException e) {
+            return "";
         }
     }
 
@@ -130,10 +165,17 @@ abstract class HttpProvider implements ModelProvider {
     @Override
     public final ChatReply stream(ChatRequest req, Consumer<String> onDelta) throws ModelException {
         cancelled = false;
+        synchronized (waitLock) {
+            pausing = false;
+            abandoned = false;
+        }
         int attempts = profile.retries() + 1;
+        Failure last = null;
+        int tried = 0;
         try {
             for (int n = 1; ; n++) {
                 Failure f;
+                last = null;
                 try {
                     ChatReply reply = attempt(req, onDelta, n);
                     bus.publish(origin.get(), "model.completed", ModelEvents.completed(provider(), model(), reply, profile.price()));
@@ -141,6 +183,8 @@ abstract class HttpProvider implements ModelProvider {
                 } catch (Failure x) {
                     f = x;
                 }
+                last = f;
+                tried = n;
                 if (cancelled) {
                     throw new ModelException("interrupted", f.getCause());
                 }
@@ -158,19 +202,41 @@ abstract class HttpProvider implements ModelProvider {
                 } else {
                     wait = backoff(n, profile.retryMaxWait());
                 }
-                bus.publish(origin.get(), "model.retry", Json.object().put("provider", provider()).put("model", model())
+                var retry = Json.object().put("provider", provider()).put("model", model())
                         .put("profile", profile.name()).put("attempt", n + 1).put("attempts", attempts)
-                        .put("waitMs", wait.toMillis()).put("reason", f.reason).put("message", f.getMessage()));
-                if (!waiter.pause(wait)) {
+                        .put("waitMs", wait.toMillis()).put("reason", f.reason).put("message", f.getMessage()).put("server", server());
+                if (f.retryAfter != null) {
+                    retry.put("fromServer", true);
+                }
+                bus.publish(origin.get(), "model.retry", retry);
+                boolean waited;
+                synchronized (waitLock) {
+                    pausing = true;
+                }
+                try {
+                    waited = waiter.pause(wait);
+                } finally {
+                    synchronized (waitLock) {
+                        pausing = false;
+                    }
+                }
+                synchronized (waitLock) {
+                    if (abandoned) {
+                        // Spec 171: the user switched models; the next attempt goes to the new one.
+                        last = null;
+                        throw new ModelException(SWITCHED);
+                    }
+                }
+                if (!waited) {
                     throw new ModelException("interrupted");
                 }
             }
         } catch (ModelException e) {
-            error(e.getMessage());
+            error(e.getMessage(), last, tried);
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            error("interrupted");
+            error("interrupted", null, 0);
             throw new ModelException("interrupted", e);
         } finally {
             current = null;
@@ -351,7 +417,7 @@ abstract class HttpProvider implements ModelProvider {
     private boolean defaultPause(Duration d) throws InterruptedException {
         long end = System.nanoTime() + d.toNanos();
         synchronized (waitLock) {
-            while (!cancelled) {
+            while (!cancelled && !abandoned) {
                 long left = end - System.nanoTime();
                 if (left <= 0) {
                     return true;
@@ -362,7 +428,15 @@ abstract class HttpProvider implements ModelProvider {
         return false;
     }
 
-    private void error(String message) {
-        bus.publish(origin.get(), "model.error", Json.object().put("provider", provider()).put("message", message));
+    /** The message a retry wait ends with when the user switched models (spec 171). */
+    static final String SWITCHED = "stopped waiting to retry: switched to another model";
+
+    /** Spec 171: with the last failed request's reason and how many attempts were made, so the user reads what failed. */
+    private void error(String message, Failure last, int tried) {
+        var o = Json.object().put("provider", provider()).put("message", message).put("profile", profile.name()).put("server", server());
+        if (last != null && last.reason != null) {
+            o.put("reason", last.reason).put("attempts", tried);
+        }
+        bus.publish(origin.get(), "model.error", o);
     }
 }

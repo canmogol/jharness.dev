@@ -384,6 +384,8 @@ public final class Session implements AutoCloseable {
                 agent != null && agent.maxSteps() != null ? agent.maxSteps() : settings.agent().maxSteps(),
                 settings.timeouts().outputChars());
         loop.useCheckpoints(checkpoints);
+        // Spec 171: a stopped or failed main turn says where it stood.
+        loop.trackStops();
         loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
         if (hooks.any()) {
             loop.useStopHook(hooks);
@@ -685,17 +687,41 @@ public final class Session implements AutoCloseable {
 
     /** {@code /model NAME}: use another profile for the rest of the session; the conversation is kept (D-032). */
     public synchronized void switchModel(String name) throws ConfigException {
+        var _ = switchModel(name, false);
+    }
+
+    /**
+     * Spec 171 (D-207): {@code /model NAME} during a turn. If the main agent's request waits to be retried, the switch
+     * ends the wait and the request goes to the new model at once; otherwise the next request uses it.
+     *
+     * @return true if the waiting request went to the new model
+     */
+    public synchronized boolean switchModelNow(String name) throws ConfigException {
+        return switchModel(name, true);
+    }
+
+    private boolean switchModel(String name, boolean now) throws ConfigException {
         ModelProfile p = settings.models().resolve(name);
         Secrets s = secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), Environment::get);
         ModelProvider provider = ModelProviders.create(p, bus, turns, s);
         contextNotice = provider.discoverContext();
-        loop.useProvider(provider);
+        boolean retried = false;
+        if (now) {
+            retried = loop.useProviderNow(provider);
+        } else {
+            loop.useProvider(provider);
+        }
         profile = p.name();
         subagents.profile(p.name());
         // Spec 085: the new model's context window, so the status line shows it at once rather than after the next turn.
-        bus.publish(turns.get(), "session.model_changed", Json.object().put("profile", p.name())
-                .put("provider", provider.provider()).put("model", provider.model()).put("contextWindow", loop.context().window()));
+        var changed = Json.object().put("profile", p.name())
+                .put("provider", provider.provider()).put("model", provider.model()).put("contextWindow", loop.context().window());
+        if (retried) {
+            changed.put("during", "retry");
+        }
+        bus.publish(turns.get(), "session.model_changed", changed);
         switchInstructions(p.name());
+        return retried;
     }
 
     /** Spec 144: what the system prompt is built from besides the instruction files, kept to build it again on a switch. */
