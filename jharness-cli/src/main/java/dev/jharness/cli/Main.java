@@ -392,6 +392,9 @@ public final class Main implements Callable<Integer> {
                 s.bus().subscribe(e -> {
                     if (e.type().equals("loop.result")) {
                         out.println();
+                    } else if (e.type().equals("model.retry") && e.agent().equals("main") && !debug) {
+                        // Spec 171 (D-207): each retry on stderr, in words.
+                        err.println("jharness: " + TerminalSafe.escape(dev.jharness.agent.ModelTrouble.retryLine(e.body())));
                     }
                 });
             } else if (output.equals("stream-json")) {
@@ -474,7 +477,7 @@ public final class Main implements Callable<Integer> {
             if (text) {
                 out.println();
                 if (r.stopReason().equals("error")) {
-                    err.println("jharness: " + r.error());
+                    err.println("jharness: " + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
                 } else if (!r.stopReason().equals("done")) {
                     err.println("jharness: stopped: " + r.stopReason() + (r.error() != null ? " (" + r.error() + ")" : ""));
                 }
@@ -484,7 +487,7 @@ public final class Main implements Callable<Integer> {
                             result.result(r, printed[0] != null ? printed[0] : r.reply(), code))));
                 }
                 if (r.stopReason().equals("error")) {
-                    err.println("jharness: " + r.error());
+                    err.println("jharness: " + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
                 }
             }
             return code;

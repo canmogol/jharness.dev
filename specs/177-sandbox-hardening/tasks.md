@@ -24,7 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Checks
 - [x] T013 `mvn test` on the changed modules and lint
-- [ ] T014 CI green
+- [x] T014 CI green
 
 ## Traceability
 
