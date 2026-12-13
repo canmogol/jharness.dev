@@ -503,6 +503,10 @@ public final class AgentLoop {
         turnThread = Thread.currentThread();
         try {
             return runTurn(prompt, attached, onDelta, auto);
+        } catch (RuntimeException e) {
+            // Spec 163: a bug below the loop (a provider that throws, say) ends the turn as an error the user sees, and the
+            // session log gets the turn.completed its turn.started needs.
+            return end(new TurnResult("", "error", stepsNow, e.getClass().getSimpleName() + ": " + e.getMessage()));
         } finally {
             turnThread = null;
             Thread.interrupted();

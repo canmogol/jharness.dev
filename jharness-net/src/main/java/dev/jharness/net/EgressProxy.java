@@ -340,17 +340,20 @@ public final class EgressProxy implements AutoCloseable {
             return;
         }
         Socket up = new Socket();
+        boolean established = false;
         try (up) {
             up.connect(new InetSocketAddress(ip, hp.port()), CONNECT_TIMEOUT_MS);
             out.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
+            established = true;
             client.setSoTimeout(0);
             Thread toUp = Thread.ofVirtual().name("egress-proxy-tunnel").start(() -> pipe(in, up));
             pipe(up.getInputStream(), client);
             toUp.join(1000);
         } catch (IOException e) {
-            if (!client.isClosed()) {
-                respond(out, 502, "Bad Gateway", "");
+            // Spec 163: once the tunnel is up, its bytes are the client's; a 502 then would land inside them.
+            if (!established && !client.isClosed()) {
+                badGateway(out, hp.host() + ":" + hp.port(), e);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -396,6 +399,7 @@ public final class EgressProxy implements AutoCloseable {
             path += "?" + u.getRawQuery();
         }
         Socket up = new Socket();
+        boolean relayed = false;
         try (up) {
             up.connect(new InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS);
             OutputStream uo = up.getOutputStream();
@@ -415,7 +419,7 @@ public final class EgressProxy implements AutoCloseable {
             InputStream ui = new BufferedInputStream(up.getInputStream());
             Head resp = Head.read(ui);
             if (resp == null) {
-                respond(out, 502, "Bad Gateway", "");
+                badGateway(out, host + ":" + port, new SocketException("the server closed the connection without an answer"));
                 return;
             }
             StringBuilder rh = new StringBuilder(resp.start()).append("\r\n");
@@ -429,12 +433,14 @@ public final class EgressProxy implements AutoCloseable {
             rh.append("Connection: close\r\n\r\n");
             out.write(rh.toString().getBytes(StandardCharsets.ISO_8859_1));
             out.flush();
+            relayed = true;
             ui.transferTo(new FlushingStream(out));
             out.flush();
         } catch (IOException e) {
-            if (!client.isClosed()) {
+            // Spec 163: after the response head went out, a 502 would land inside the body; the client sees the cut instead.
+            if (!relayed && !client.isClosed()) {
                 try {
-                    respond(out, 502, "Bad Gateway", "");
+                    badGateway(out, host + ":" + port, e);
                 } catch (IOException ignored) {
                     // the client went away too
                 }
@@ -585,6 +591,17 @@ public final class EgressProxy implements AutoCloseable {
     private static void respond(OutputStream out, int code, String text, String extra) throws IOException {
         out.write(("HTTP/1.1 " + code + " " + text + "\r\n" + extra + "Content-Length: 0\r\nConnection: close\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+    }
+
+    /** Spec 163: a 502 that says what failed, so the client's error names it instead of an empty body. */
+    static void badGateway(OutputStream out, String target, IOException why) throws IOException {
+        String reason = why.getMessage() == null || why.getMessage().isBlank() ? why.getClass().getSimpleName() : why.getMessage();
+        byte[] body = ("jharness egress proxy: cannot reach " + target + ": " + reason.replaceAll("[\\r\\n]+", " ") + "\n")
+                .getBytes(StandardCharsets.UTF_8);
+        out.write(("HTTP/1.1 502 Bad Gateway\r\n" + DENIED + ": upstream\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: "
+                + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.write(body);
         out.flush();
     }
 

@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-199 | Chaos tests in every PR build make model servers, MCP servers, the egress proxy's upstreams, children, the disk and subagents fail at the socket, pipe, process and file (`ChaosServer` and `LogCheck` in `jharness-events`' test jar), with a native pass (`scripts/chaos-check.py`) in the `native jharness` job; a fault that finds a bug gets its failing test first. Their fixes: `responseTimeout` also bounds a stream's silence; a stream that ends before any text is retried; model lines capped at 4 MiB and MCP lines at 8 MiB; MCP answers parsed or refused and their bodies inside the call's timeout; the proxy's 502 says why and never lands inside a relayed body; a child that can't start still gets `process.completed`; a session log that can't write cuts its half line, keeps the bus going and says so (`session.log_notice`), and a torn last line is cut on open; any exception below the loop ends the turn as an error; a failed subagent's delivery says why | Accepted |
 
 ---
 
@@ -3525,6 +3526,30 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-199 — Chaos tests
+
+**Decision.** Spec 163.
+
+| Part | Choice |
+| --- | --- |
+| Fakes | `ChaosServer`: a raw socket on 127.0.0.1 that gives each connection the next queued fault (a response, a reset after a prefix, a stall after a prefix, silence, garbage, a flood without a newline, a reset); `refusedUrl()`. `LogCheck.valid`: every line a JSON event with its envelope, ids rising, each agent's turns started and completed. Both in `jharness-events`' test jar |
+| Where | Every PR build: a `*ChaosTest` per area in its module. Native: `scripts/chaos-check.py` in `build.yml`'s `native jharness` job on every target, one `jharness -p` per model fault |
+| Rule | A fault that finds a bug gets its failing test first; every call that could hang runs under a deadline |
+| Model | `responseTimeout` is the wait for the response to start and the longest a stream may send nothing; a stall isn't retried, as a timeout isn't. A stream that ends or drops before any text is retried. A line or an event over 4 MiB ends the request |
+| MCP | An answer that isn't JSON, an HTTP error or an event over 8 MiB is an `McpException` that says so; the body of an HTTP answer gets what is left of the call's timeout; a stdio line over 8 MiB is dropped as it arrives |
+| Proxy | A 502 carries `X-JHarness-Proxy: upstream` and `jharness egress proxy: cannot reach HOST:PORT: REASON`; none is written once a response head or a tunnel's 200 went out |
+| Processes | A child that can't start (its folder deleted) gets `process.completed` with `exitCode` -1 and `error` |
+| Session log | A failed write is cut back to the last whole line; the event still reaches the other subscribers; `session.log_notice` (shown on screen) on the first failure and on recovery, with the events lost; opening a log cuts a torn last line, and reading skips one |
+| Loop | Any exception below the loop ends the turn with `stopReason` `error` and the exception's class and message; a failed background subagent's delivery adds `[error: …]` |
+| Screen | `session.log_notice` and `session.state_failed` are shown |
+| Known gaps | On macOS a grandchild left in the background outlives its run (sandbox-exec has no PID namespace; Linux's bubblewrap ends them). File writes stay in place (a write cut midway is restored by `/undo`). Proxy tunnels and relays have no idle limit |
+
+**Why.** The user asked for proof that JHarness recovers cleanly when the world fails. Running each fault found eleven bugs, among them a model stream that stalls after its headers hanging the turn (and a background subagent) for ever, an MCP HTTP answer that hung past its timeout, a full disk that failed every operation through the bus and left a half line that broke `--resume` and `jharness log`, and a proxy that wrote a 502 into a body it was relaying. Faults injected at the socket and the stream are deterministic, need no privileges, and run on every runner.
+
+**Rejected.** A tmpfs to fill (needs privileges on Linux CI and doesn't exist on macOS). Toxiproxy or another fault proxy (a dependency and a process for what a 300-line test server does). A separate idle setting for streams (one more knob; the user guide already tells slow local models to raise `responseTimeout`). Throwing from the session log (the publisher's operation already happened; failing it hides the event from the screen). Fixing the macOS orphan here: it needs a process group or a supervisor for sandbox-exec, a design of its own.
+
+**Source.** User, 2026-12-13: chaos and fault-injection tests that prove JHarness recovers when the model provider, processes, MCP servers, the proxy, the file system or subagents fail; fix the bugs they find. Specifying 163-chaos-tests.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3760,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q210 | Does JHarness recover cleanly when the model server, an MCP server, the network, a child process, the disk or a subagent fails? | Mostly, with eleven bugs: fault tests at the socket, pipe, process and file in every build, a native pass, and fixes for a stalled stream, unretried early ends, unbounded lines, MCP answers that weren't JSON or hung, empty or misplaced proxy 502s, an unended failed start, a session log that failed every publish and tore lines, unended turns and a silent subagent crash | Hangs, lost logs and swallowed errors show only when something fails, which the tests never made happen | D-199 |
 
 ---
 
