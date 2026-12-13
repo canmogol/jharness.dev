@@ -230,4 +230,5 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
 - [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
+- [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
 - [x] Checks after edits and before done: `checks.afterEdit` and `checks.beforeDone` run tool calls and hand their failures to the agent; `postTool` hooks return a message; `/checks` (D-200, spec 164)

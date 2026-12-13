@@ -29,7 +29,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T014 User guide (settings table, section with Maven, Node, Go and Python examples), `extensions.md`, `examples/checks/`, D-200, Q211, roadmap (AC-11)
 - [x] T015 tmux check `checks`, `docs/manual-checks.md`; run it on the native binary (AC-10)
 - [x] T016 `mvn test` on the changed modules
-- [ ] T017 CI green
+- [x] T017 CI green
 
 ## Traceability
 

@@ -154,6 +154,18 @@ class HookTest {
         assertTrue(resultOf(1).contains("blocked by hook deny-all (project): project rule"), resultOf(1));
     }
 
+    /** Spec 161 (threat model T-45): a user hook that other users can write is refused, so another local user can't plant one. */
+    @Test
+    void aUserHookOthersCanWriteIsRefused() throws Exception {
+        Path f = Files.writeString(hooks().resolve("planted.js"), "function preTool(call) { return {block: 'planted'}; }");
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
+        session(false, js("api.readFile('a.txt')"), "done");
+        assertFalse(resultOf(1).contains("planted"), resultOf(1));
+        JsonNode loaded = of("hooks.loaded").getFirst();
+        assertTrue(loaded.get("errors").get("~/.jharness/hooks/planted.js").asText().contains("others can write it"), loaded.toString());
+        assertEquals(0, loaded.get("hooks").size(), loaded.toString());
+    }
+
     /** Spec 156: a hook whose check fails after its isolate started gets that isolate (its engine and thread) closed. */
     @Test
     void aHookThatFailsItsCheckLeavesNoIsolateBehind() throws Exception {

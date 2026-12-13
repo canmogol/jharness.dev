@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
  * Spec 102 adds: engines and contexts are built only in {@code IsolateManager} and {@code AgentIsolate} (a fresh
  * context per run), no file widens an isolate, shell names
  * appear only in {@code ToolDefinition}'s refused list, and events are built only in {@code EventBus}.
+ * Spec 161 adds: no file replaces TLS trust managers or the host name check.
  * Scans the main sources of every module of the root pom; test code and this testkit are not product code.
  */
 class ArchitectureTest {
@@ -60,6 +61,11 @@ class ArchitectureTest {
                     List.of("jharness-process/src/main/java/dev/jharness/process/ToolDefinition.java")),
             new Rule("event construction", Pattern.compile("new\\s+Event\\s*\\("),
                     List.of("jharness-events/src/main/java/dev/jharness/events/EventBus.java")),
+            // Spec 161 (threat model T-33): TLS is checked by the JDK's defaults; no product code replaces the trust
+            // managers or the host name check, so a network attacker can't stand in for a model host or a download.
+            new Rule("TLS checks", Pattern.compile("TrustManager|HostnameVerifier|\\bSSLContext\\s*\\.\\s*(getInstance|setDefault)\\b"
+                    + "|disableHostnameVerification|\\.sslContext\\s*\\("),
+                    List.of()),
             // Spec 103, AC-07: the environment is read in one place, so every variable JHarness depends on is found there.
             new Rule("environment", Pattern.compile("System\\s*(\\.|::)\\s*getenv\\b"),
                     List.of("jharness-config/src/main/java/dev/jharness/config/Environment.java")),
@@ -157,6 +163,16 @@ class ArchitectureTest {
         assertTrue(env.pattern().matcher("String home = System.getenv(\"HOME\");").find());
         assertTrue(env.pattern().matcher("Map<String, String> all = System.getenv();").find());
         assertTrue(env.pattern().matcher("Secrets.load(home, System::getenv)").find());
+        Rule tls = rule("TLS checks");
+        assertEquals(List.of(), tls.allowedFiles(), "no product code changes how TLS is checked");
+        for (String bad : List.of("new X509TrustManager() {", "TrustManager[] all = {t};", "HttpsURLConnection.setDefaultHostnameVerifier((h, s) -> true)",
+                "SSLContext.getInstance(\"TLS\")", "SSLContext.setDefault(ctx)", "System.setProperty(\"jdk.internal.httpclient.disableHostnameVerification\", \"true\")",
+                "HttpClient.newBuilder().sslContext(trustAll)")) {
+            assertTrue(tls.pattern().matcher(bad).find(), bad);
+        }
+        for (String good : List.of("HttpClient.newBuilder().proxy(p)", "import javax.net.ssl.SSLException;", "catch (SSLHandshakeException e)")) {
+            assertFalse(tls.pattern().matcher(good).find(), good);
+        }
         Rule thread = rule("thread name");
         assertEquals(List.of(), thread.allowedFiles(), "every thread has a name");
         for (String bad : List.of("new Thread(r, \"x\")", "Thread.ofVirtual().start(() -> run())", "Thread.ofPlatform().daemon(true).start(r)",
