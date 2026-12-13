@@ -41,7 +41,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - [x] `mvn -pl jharness-testkit -am test`
 - [x] `python3 -I scripts/perf-bench-test.py`, `ruff check scripts/*.py`, `actionlint`, `python3 -I scripts/action-pins.py`
 - [x] Native smoke and `jharness` (`-Ob`) on this machine: `perf-bench.py measure-*` and `compare`
-- [ ] CI green, with the baselines from its runs
+- [x] CI green, with the baselines from its runs (run 49158509589 and 49158509640: every metric within 0.5–1.4× its baseline)
 
 Medians (first run in brackets), 2026-12-13, `-Ob` builds. "Development machine": 8 cores, Linux x86-64, load 15 from other builds. CI: run 49150524899 (Linux) and 49150524826 (macOS), now the baselines.
 

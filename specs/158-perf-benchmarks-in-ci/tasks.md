@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T008 `docs/benchmarks.md`, `CONTRIBUTING.md`, a pointer in `docs/p0-results.md`, D-194, Q205, roadmap (AC-07)
 - [x] T009 `mvn -pl jharness-testkit -am test`, the script's tests and the linters
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Traceability
 
