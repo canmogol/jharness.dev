@@ -43,6 +43,16 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - [x] Native smoke and `jharness` (`-Ob`) on this machine: `perf-bench.py measure-*` and `compare`
 - [ ] CI green, with the baselines from its runs
 
+Medians (first run in brackets), 2026-12-13, `-Ob` builds. "Development machine": 8 cores, Linux x86-64, load 15 from other builds. CI: run 49150524899 (Linux) and 49150524826 (macOS), now the baselines.
+
+| Metric | Development machine | linux-amd64 | linux-aarch64 | macos-aarch64 |
+| --- | --- | --- | --- | --- |
+| Start-up to first output (ms) | 18.1 (22.2) | 7.5 (9.0) | 7.4 (8.0) | 44.6 (55.3) |
+| Replayed turn (ms) | 122.9 (126.2) | 46.7 (120.7) | 62.6 (120.6) | 116.4 (542.3) |
+| Peak RSS of the turn (MB) | 112.0 (112.0) | 133.9 (279.1) | 130.6 (275.6) | 75.7 (211.4) |
+| Isolate creation (ms) | 4.6 (25.6) | 1.9 (5.4) | 1.8 (5.0) | 1.6 (11.1) |
+| One isolate run (ms) | 2.1 (19.3) | 0.6 (6.1) | 1.2 (7.0) | 1.3 (17.5) |
+
 ## Risks
 
 | Risk | Response |

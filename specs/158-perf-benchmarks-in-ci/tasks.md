@@ -15,7 +15,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — CI
 - [x] T005 Benchmark steps and artifacts in `build.yml`'s `native smoke` and `native jharness` jobs; the script's tests in the `lint` job (AC-05)
 - [x] T006 linux-amd64 baseline from a `-Ob` native build on this machine (AC-06)
-- [ ] T007 All three baselines from this PR's CI runs (AC-06)
+- [x] T007 All three baselines from this PR's CI runs (AC-06)
 
 ## Group 4 — Docs and checks
 - [x] T008 `docs/benchmarks.md`, `CONTRIBUTING.md`, a pointer in `docs/p0-results.md`, D-194, Q205, roadmap (AC-07)
