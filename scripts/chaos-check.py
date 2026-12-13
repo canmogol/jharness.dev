@@ -187,13 +187,13 @@ def case(binary, name, faults, profile, code, expect, bound, refused=False):
 CASES = [
     ("server-error-retried", [("status", 503, '{"error":{"message":"overloaded"}}'), ("sse", OK)], {"retries": 1}, 0,
      "Recovered.", 30),
-    ("server-error", [("status", 500, '{"error":{"message":"it broke"}}')], {"retries": 0}, 1, "HTTP 500: it broke", 30),
+    ("server-error", [("status", 500, '{"error":{"message":"it broke"}}')], {"retries": 0}, 1, "had an internal error (HTTP 500)", 30),
     ("rate-limit-retry-after", [("status", 429, '{"error":{"message":"slow down"}}'), ("sse", OK)], {"retries": 1}, 0,
      "Recovered.", 30),
     ("dropped-before-text", [("drop", ": hello\n\n"), ("sse", OK)], {"retries": 1}, 0, "Recovered.", 30),
-    ("dropped-mid-reply", [("drop", HALF)], {"retries": 3}, 1, "the stream from", 30),
-    ("malformed-chunk", [("sse", 'data: {"choices":[{"index":0,"del\n\n')], {"retries": 3}, 1, "bad stream chunk", 30),
-    ("stalled-stream", [("stall", HALF)], {"retries": 0, "responseTimeout": "5s"}, 1, "no data from openai-compatible", 40),
+    ("dropped-mid-reply", [("drop", HALF)], {"retries": 3}, 1, "stream from http://127.0.0.1", 30),
+    ("malformed-chunk", [("sse", 'data: {"choices":[{"index":0,"del\n\n')], {"retries": 3}, 1, "stream chunk from", 30),
+    ("stalled-stream", [("stall", HALF)], {"retries": 0, "responseTimeout": "5s"}, 1, "stopped sending for longer than responseTimeout", 40),
     ("endless-line", [("flood", 64 << 20)], {"retries": 0}, 1, "longer than 4 MiB", 60),
 ]
 
@@ -208,7 +208,7 @@ def main():
         err = case(binary, name, faults, profile, code, expect, bound)
         print(f"chaos {name} {'pass' if err is None else 'fail: ' + err}", flush=True)
         failed += err is not None
-    err = case(binary, "refused", [], {"retries": 0}, 1, "Connection refused", 30, refused=True)
+    err = case(binary, "refused", [], {"retries": 0}, 1, "is the server running? (connection refused)", 30, refused=True)
     print(f"chaos refused {'pass' if err is None else 'fail: ' + err}", flush=True)
     failed += err is not None
     return 1 if failed else 0

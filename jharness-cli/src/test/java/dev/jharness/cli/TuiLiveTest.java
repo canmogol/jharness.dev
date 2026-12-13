@@ -155,8 +155,11 @@ class TuiLiveTest {
             tui[0].run(s);
         }
         String sc = screen();
-        assertTrue(sc.contains("[interrupted]"), sc);
-        assertTrue(sc.indexOf("Done instead.") > sc.indexOf("[interrupted]"), sc);
+        // Spec 171: where the turn stood, not "[interrupted]".
+        assertTrue(sc.contains("Stopped step 1 while its code ran."), sc);
+        assertTrue(sc.contains("No files changed."), sc);
+        assertFalse(sc.contains("[interrupted]"), sc);
+        assertTrue(sc.indexOf("Done instead.") > sc.indexOf("Stopped step 1"), sc);
         var turns = started(log);
         assertEquals(List.of("go", "instead do this"), turns.stream().map(t -> t.get("prompt").asText()).toList());
     }
@@ -439,17 +442,18 @@ class TuiLiveTest {
     /** AC-05: commands that change the conversation wait; others work; /exit stops the turn and quits. */
     @Test
     void commandsDuringATurn() throws Exception {
-        live("go\r", running(), "/undo\r", "/clear\r", "/model other\r", "/switch sub-1\r", "/usage\r", shows("/switch waits"), "/exit\r");
+        live("go\r", running(), "/undo\r", "/clear\r", "/model other\r", "/switch sub-1\r", "/usage\r", shows("/switch can't run"), "/exit\r");
         long start = System.nanoTime();
         try (Session s = open("cmds", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 20000) {}\n'slept'\n```", "unused")) {
             tui[0].run(s);
         }
         assertTrue(System.nanoTime() - start < 15_000_000_000L, "/exit didn't wait for the 20 s turn");
         String sc = screen();
-        assertTrue(sc.contains("/undo waits until the main agent's turn ends (Esc stops it)."), sc);
-        assertTrue(sc.contains("/model waits until"), sc);
-        assertTrue(sc.contains("/clear waits until the main agent's turn ends (Esc stops it)."), sc);
-        assertTrue(sc.contains("/switch waits until"), sc);
+        assertTrue(sc.contains("/undo can't run during the main agent's turn; send it again when the turn ends, or Esc stops the turn now."), sc);
+        // Spec 171: /model is checked and queued, not refused.
+        assertFalse(sc.contains("/model other will apply"), "an unknown profile isn't queued: " + sc);
+        assertTrue(sc.contains("/clear can't run during the main agent's turn"), sc);
+        assertTrue(sc.contains("/switch can't run during"), sc);
         assertTrue(sc.contains("Usage this session:") || sc.contains("No model requests yet."), "/usage works meanwhile: " + sc);
         assertTrue(sc.contains("Stopping the main agent's turn."), sc);
     }

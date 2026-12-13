@@ -104,6 +104,8 @@ class SessionChaosTest {
             TurnResult r = turn(s, "hi", Duration.ofSeconds(20));
             assertEquals("error", r.stopReason());
             assertTrue(r.error().contains("HTTP 502: jharness egress proxy: cannot reach 127.0.0.1:") && r.error().contains("Connection refused"), r.error());
+            // Spec 171's wording: the proxy's 502 reads as the server being unreachable, not as the server's answer.
+            assertTrue(r.notice().contains("can't be reached; is the server running? (connection refused)"), r.notice());
             log = s.logPath();
         }
         assertEquals(1, LogCheck.of(LogCheck.valid(log), "turn.completed").size());

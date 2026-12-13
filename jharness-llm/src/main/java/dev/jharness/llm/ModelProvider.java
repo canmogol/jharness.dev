@@ -44,6 +44,21 @@ public interface ModelProvider {
     default void cancel() {
     }
 
+    /** Spec 171: whether {@link #stream} waits between attempts of a failed request now. */
+    default boolean retrying() {
+        return false;
+    }
+
+    /**
+     * Spec 171: ends a retry wait at once, so {@link #stream} throws and the caller can send the request elsewhere. Only
+     * the wait between attempts ends; a request in flight is never cut.
+     *
+     * @return true if a wait was under way and ended
+     */
+    default boolean abandonRetry() {
+        return false;
+    }
+
     /**
      * This provider for another agent that shares it, publishing that agent's events under its own
      * name (spec 030); providers built per agent return themselves.

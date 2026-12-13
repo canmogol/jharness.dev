@@ -462,6 +462,53 @@ public final class AgentLoop {
         provider = next;
     }
 
+    /** Spec 171: guards {@link #switched}, so a switch and the stream's end are seen in order. */
+    private final Object switchLock = new Object();
+    /** Spec 171: the request waiting to be retried was handed to a new provider; the turn sends it again. */
+    private boolean switched;
+
+    /**
+     * Spec 171 (D-207): uses {@code next} from now on and, if the current provider waits to retry a failed request, ends
+     * that wait so the turn sends the request to {@code next} at once.
+     *
+     * @return true if the waiting request goes to {@code next} now; false if nothing waited (the next request uses it)
+     */
+    public boolean useProviderNow(ModelProvider next) {
+        synchronized (switchLock) {
+            ModelProvider old = provider;
+            provider = next;
+            if (old.abandonRetry()) {
+                switched = true;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    /** Whether the provider waits between attempts of a failed request now (spec 171). */
+    public boolean retrying() {
+        return provider.retrying();
+    }
+
+    private boolean takeSwitch() {
+        synchronized (switchLock) {
+            boolean s = switched;
+            switched = false;
+            return s;
+        }
+    }
+
+    /** Spec 171: follows this loop's turns, so a stopped or failed one says where it stood (the main agent's). */
+    private volatile TurnStop stops;
+
+    public void trackStops() {
+        if (stops == null) {
+            TurnStop t = new TurnStop(turns.agent());
+            stops = t;
+            bus.subscribe(t::onEvent);
+        }
+    }
+
     public ModelProvider provider() {
         return provider;
     }
@@ -529,15 +576,25 @@ public final class AgentLoop {
         turnsChanged();
         String before = notes.get();
         String text = prompt + attached.text();
-        conversation.add(ChatMessage.user(before.isEmpty() ? text : before + "\n\n" + text));
+        ChatMessage asked = ChatMessage.user(before.isEmpty() ? text : before + "\n\n" + text);
+        conversation.add(asked);
+        // Spec 171: a message the model never answered can be taken back, so sending it again doesn't send it twice.
+        // Only the main agent's (the loop that tracks stops): a subagent's task stays, since it may be continued.
+        boolean takeBack = stops != null && !auto && before.isEmpty();
         int steps = 0;
         int continued = 0;
         boolean nudged = false;
         stepsNow = 0;
         if (interrupted) {
-            return end(new TurnResult("", "interrupted", 0, null));
+            return end(new TurnResult("", "interrupted", 0, null), takeBack && takeBack(asked), false);
         }
         String last = "";
+        StringBuilder partial = new StringBuilder();
+        Consumer<String> streamed = d -> {
+            partial.append(d);
+            onDelta.accept(d);
+        };
+        takeSwitch();
         while (true) {
             ChatReply reply;
             int threshold = context().threshold();
@@ -550,13 +607,26 @@ public final class AgentLoop {
                     return end(new TurnResult(last, "interrupted", steps, null));
                 }
             }
+            partial.setLength(0);
             try {
-                reply = provider.stream(new ChatRequest(system, conversation, 0), onDelta);
+                reply = provider.stream(new ChatRequest(system, conversation, 0), streamed);
             } catch (ModelException e) {
-                if (interrupted) {
-                    return end(new TurnResult(last, "interrupted", steps, null));
+                if (takeSwitch() && !interrupted) {
+                    // Spec 171: the user switched models while this request waited to be retried; the new one gets it.
+                    continue;
                 }
-                return end(new TurnResult(last, "error", steps, e.getMessage()));
+                boolean unanswered = steps == 0 && partial.isEmpty() && takeBack;
+                boolean kept = false;
+                if (interrupted && !partial.isEmpty()) {
+                    // Spec 171: a reply stopped while it streamed stays as far as it came.
+                    conversation.add(ChatMessage.assistant(partial.toString()));
+                    kept = true;
+                }
+                boolean unsent = unanswered && takeBack(asked);
+                if (interrupted) {
+                    return end(new TurnResult(kept ? partial.toString() : last, "interrupted", steps, null), unsent, kept);
+                }
+                return end(new TurnResult(last, "error", steps, e.getMessage()), unsent, false);
             }
             if (interrupted) {
                 conversation.add(ChatMessage.assistant(reply.text()));
@@ -690,10 +760,43 @@ public final class AgentLoop {
     }
 
     private TurnResult end(TurnResult r) {
+        return end(r, false, false);
+    }
+
+    /**
+     * Spec 171: takes the turn's message back out of the conversation when it is still the last message, so the user
+     * can send it again; the turn leaves nothing to undo or rewind.
+     */
+    // The very message this turn added, not an equal one from before.
+    @SuppressWarnings("ReferenceEquality")
+    private boolean takeBack(ChatMessage asked) {
+        if (conversation.isEmpty() || conversation.getLast() != asked) {
+            return false;
+        }
+        conversation.removeLast();
+        liveTurns.remove(turns.current());
+        turnsChanged();
+        return true;
+    }
+
+    /**
+     * @param unsent the message was taken back
+     * @param partialKept a stopped reply stays in the conversation
+     */
+    private TurnResult end(TurnResult r, boolean unsent, boolean partialKept) {
         var done = Json.object().put("steps", r.steps()).put("stopReason", r.stopReason())
                 .put("contextTokens", tokensNow()).put("contextWindow", window());
         if (r.error() != null) {
             done.put("error", r.error());
+        }
+        TurnStop t = stops;
+        TurnStop.Stop stop = t == null ? null : t.describe(r, unsent, partialKept);
+        if (stop != null) {
+            done.setAll(stop.fields());
+            r = new TurnResult(r.reply(), r.stopReason(), r.steps(), r.error(), stop.notice(), stop.after(), unsent);
+        } else if (unsent) {
+            done.put("unsent", true);
+            r = new TurnResult(r.reply(), r.stopReason(), r.steps(), r.error(), null, null, true);
         }
         bus.publish(turns.get(), "turn.completed", done);
         saveState();

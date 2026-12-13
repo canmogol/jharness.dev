@@ -75,7 +75,7 @@ class TuiChaosTest {
             run(new Tui(terminal("hi\n/exit\n"), null), s, 30);
         }
         String sc = screen.toString(StandardCharsets.UTF_8);
-        assertTrue(sc.contains("▸ HTTP 503 from openai-compatible, retrying in 1 s (attempt 2 of 2)"), sc);
+        assertTrue(sc.contains("isn't answering properly (HTTP 503); trying again in 1 s (attempt 2 of 2)"), sc);
         assertTrue(sc.contains("Recovered."), sc);
     }
 
@@ -90,8 +90,8 @@ class TuiChaosTest {
             run(new Tui(terminal("hi\nagain\n/exit\n"), null), s, 40);
         }
         String sc = screen.toString(StandardCharsets.UTF_8);
-        assertTrue(sc.contains("[error: no data from openai-compatible at ") && sc.contains("for 5 s (responseTimeout)"), sc);
-        assertTrue(sc.indexOf("Recovered.") > sc.indexOf("[error: "), "the next message got its reply: " + sc);
+        assertTrue(sc.contains("✗ o at 127.0.0.1:") && sc.contains("stopped sending for longer than responseTimeout (stream stalled)"), sc);
+        assertTrue(sc.indexOf("Recovered.") > sc.indexOf("✗ o at "), "the next message got its reply: " + sc);
         assertEquals(2, LogCheck.of(LogCheck.valid(log), "turn.completed").size());
     }
 
