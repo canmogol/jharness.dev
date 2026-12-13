@@ -167,6 +167,35 @@ class ToolDefinitionTest {
         assertNotNull(parse(base + "\"wrapper\":{\"file\":\"gow\"},\"writable\":[\"~/go/pkg/mod\"],\"loopback\":\"macos\"}", Source.USER));
     }
 
+    /** Spec 177 AC-03: "reads" gives back hidden home paths and deny-listed workspace files, from the user's own files only. */
+    @Test
+    void readsComeOnlyFromTheUsersOwnFilesAndOnlyForHiddenPaths() throws Exception {
+        String base = "{\"executable\":\"go\",\"proxy\":\"env\",\"operations\":{\"x\":{\"args\":[\"x\"]}},\"reads\":R}";
+        ToolDefinition d = parse(base.replace("R", "[\"~/.m2/settings.xml\", \"~/.config/gh/hosts.yml\", \".env\", \"config/*.pem\"]"), Source.USER);
+        assertEquals(List.of("~/.m2/settings.xml", "~/.config/gh/hosts.yml", ".env", "config/*.pem"), d.reads());
+        assertEquals("[\"~/.m2/settings.xml\",\"~/.config/gh/hosts.yml\",\".env\",\"config/*.pem\"]", d.describe().get("reads").toString());
+        assertTrue(parse(base.replace(",\"reads\":R", ""), Source.USER).reads().isEmpty());
+        assertTrue(error(base.replace("R", "[\".env\"]"), Source.PROJECT).contains("a project's tool can't set \"reads\""));
+        assertTrue(error(base.replace("R", "[\"~/.jharness/secrets\"]")).contains("~/.jharness holds JHarness's own settings and secrets"));
+        assertTrue(error(base.replace("R", "[\"~/.jharness\"]")).contains("no tool reads it"));
+        assertTrue(error(base.replace("R", "[\"~/.bashrc\"]")).contains("~/.bashrc isn't hidden from tools, so it needs no entry"));
+        assertTrue(error(base.replace("R", "[\"~/.config\"]")).contains("isn't hidden"), "only a hidden path or one inside it");
+        for (String bad : List.of("\"/etc/passwd\"", "\"~/.ssh/../.bashrc\"", "\"../x.env\"", "\"~\"", "\"~/.m2//settings.xml\"", "\".git/config\"",
+                "\"~root/.npmrc\"", "1", "\"\"", "\"[a\"")) {
+            assertThrows(DefinitionException.class, () -> parse(base.replace("R", "[" + bad + "]"), Source.USER), bad);
+        }
+        assertTrue(error(base.replace("R", "\".env\"")).contains("\"reads\" must be a list"));
+        var ops = new BuildOperations(null, new dev.jharness.security.Workspace(tmp), dev.jharness.config.Timeouts.defaults(), true,
+                ToolDefinitions.defaults(), Map.of(), tmp.resolve("home"), null, false);
+        var r = ops.reads(d);
+        assertEquals(List.of(tmp.resolve("home/.m2/settings.xml"), tmp.resolve("home/.config/gh/hosts.yml")), r.home());
+        assertEquals(List.of(".env", "config/*.pem"), r.workspace());
+        assertFalse(r.deniedFiles());
+        for (ToolDefinition shipped : ToolDefinitions.defaults().tools().values()) {
+            assertTrue(shipped.reads().isEmpty(), "a shipped tool reads nothing hidden: " + shipped.name());
+        }
+    }
+
     /** Spec 101 AC-02: an operation may write the user's temp folder on macOS, from the user's own files only. */
     @Test
     void anOperationMayWriteTheUserTempFolder() throws Exception {

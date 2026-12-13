@@ -39,6 +39,20 @@ class FilePolicyTest {
         assertThrows(Workspace.PathException.class, () -> policy.read(docs.toRealPath().resolve("../ws/App.java").toString() + "/../../../etc/passwd"));
     }
 
+    /** Spec 177: the walk's per-entry check agrees with the whole-path one; only() leaves the built-ins out. */
+    @Test
+    void anEntryIsDeniedAsItsWholePathIs() {
+        DenyList d = new DenyList(List.of("vault/**", "*.secret", "conf/local.yml"));
+        for (String rel : List.of(".env", "a/.env.local", "certs/x.pem", "vault", "a/notes.secret", "conf/local.yml", "src/App.java", "conf",
+                ".git", "sub/.git", "envs", "id_rsa.pub", "a/b/c.key")) {
+            assertEquals(d.denied(rel), d.deniedEntry(Path.of(rel)), rel);
+        }
+        DenyList only = DenyList.only(List.of(".env"));
+        assertTrue(only.denied("x/.env"));
+        assertFalse(only.denied("x.pem"), "no built-in globs");
+        assertEquals(List.of(".env"), only.globs());
+    }
+
     @Test
     void denyListAppliesToReadsAndWrites() throws Exception {
         for (String p : List.of(".env", ".env.local", "config/.env", "certs/server.pem", "ssh/id_rsa", "ssh/id_ed25519.pub",
