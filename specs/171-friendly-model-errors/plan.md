@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-llm,jharness-agent,jharness-cli,jharness-web -am test`
+- [x] `mvn -B -ntp -pl jharness-llm,jharness-agent,jharness-cli,jharness-web -am test`
 - [x] `ruff check scripts`
 - [x] `scripts/tui-tmux-check.py jharness-cli/target/jharness --only model-errors` at 80x24, 120x40, 50x16
 - [ ] CI green

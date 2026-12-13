@@ -18,7 +18,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Checks and docs
 - [x] T008 `--only model-errors` in `scripts/tui-tmux-check.py` with a fake 502 server; run at 80x24, 120x40, 50x16 (AC-06)
 - [x] T009 `docs/user-guide.md`, `docs/manual-checks.md`, D-207, Q218, roadmap (AC-06)
-- [ ] T010 `mvn test` on the changed modules, `ruff check`
+- [x] T010 `mvn test` on the changed modules, `ruff check`
 - [ ] T011 CI green
 
 ## Traceability
