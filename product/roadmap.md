@@ -232,3 +232,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
 - [x] SpotBugs and FindSecBugs as a gate on every pull request: each finding fixed or excluded with its reason; the requirements check and the code-line check bounded (D-196, spec 160)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
+- [ ] Model errors in plain words: one retry line in place, `/model` during a failing request's retries switches at once, a queued `/model` after a turn, a stop notice for every state Esc stops, the unanswered message kept (D-207, spec 171)

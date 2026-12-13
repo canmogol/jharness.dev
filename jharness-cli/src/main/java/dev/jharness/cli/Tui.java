@@ -13,6 +13,7 @@ import org.jline.reader.UserInterruptException;
 import org.jline.terminal.Terminal;
 import dev.jharness.agent.Session;
 import dev.jharness.agent.TurnResult;
+import dev.jharness.config.ConfigException;
 import dev.jharness.config.Environment;
 import dev.jharness.config.UiSettings;
 import dev.jharness.events.Event;
@@ -646,13 +647,13 @@ final class Tui {
      */
     private void send(Session session, String t, boolean erased) {
         if (talking != null) {
-            ended(talk.talkTurn(session, t));
+            ended(session, talk.talkTurn(session, t), t, false);
             return;
         }
         if (!live) {
             autoRun.set(0);
             autoCapped = false;
-            ended(turn(session, t));
+            ended(session, turn(session, t), t, true);
             return;
         }
         synchronized (turns) {
@@ -778,7 +779,7 @@ final class Tui {
         try {
             while (true) {
                 if (text != null) {
-                    ended(turn(session, text));
+                    ended(session, turn(session, text), text, true);
                 } else {
                     autoTurn(session);
                 }
@@ -812,6 +813,17 @@ final class Tui {
     /** Under {@link #turns}: the worker is done. */
     private void finishWork() {
         busy = false;
+        // Spec 171: a /model queued after the last turn's end applies now.
+        String m = pendingModel;
+        Session s = Completion.current;
+        if (m != null && s != null) {
+            pendingModel = null;
+            // Off the lock: a switch may ask the server for its context window.
+            Thread.ofVirtual().name("model-switch").start(() -> {
+                out.println(applyModel(s, m));
+                out.flush();
+            });
+        }
         // The prompt kept reading, so the status line is redrawn here, without "working".
         StatusLine sl = screen.statusLine;
         if (sl != null) {
@@ -869,6 +881,7 @@ final class Tui {
         synchronized (turns) {
             stopping = true;
             queued.clear();
+            pendingModel = null;
             w = worker;
             if (busy) {
                 raw.println(styler.dim("Stopping the main agent's turn."));
@@ -891,26 +904,148 @@ final class Tui {
     boolean waitsForTurn(String cmd, String arg) {
         boolean waits = switch (cmd) {
             case "/clear", "/compact", "/diff", "/undo", "/rewind", "/follow" -> true;
-            case "/model" -> !arg.isEmpty();
             case "/switch" -> !arg.isEmpty() && !arg.equals("main");
             default -> false;
         };
         if (waits && busy) {
-            out.println(cmd + " waits until the main agent's turn ends (Esc stops it).");
+            out.println(notDuringTurn(cmd, "Esc stops the turn now"));
             return true;
         }
         return false;
     }
 
-    private void ended(TurnResult r) {
+    /** Spec 171 (D-207): a command that can't run during the main agent's turn, and what to do; {@code stop} names the way to stop it. */
+    static String notDuringTurn(String cmd, String stop) {
+        return cmd + " can't run during the main agent's turn; send it again when the turn ends, or " + stop + ".";
+    }
+
+    /** Spec 171: the profile a {@code /model NAME} during a turn asked for; it applies when the turn ends. Guarded by {@link #turns}. */
+    String pendingModel;
+
+    /**
+     * Spec 171 (D-207): {@code /model NAME} (or the browser's model menu) while the main turn may run. If the main agent's
+     * request waits to be retried, the switch is at once and the request goes to the new model; during another part of the
+     * turn it is queued for the turn's end; with no turn it switches.
+     *
+     * @return what to tell the user
+     */
+    String modelDuringTurn(Session session, String name) {
+        try {
+            boolean during;
+            // Decided under the lock, switched outside it: a switch may ask the server for its context window.
+            synchronized (turns) {
+                during = busy;
+                if (busy && !session.loop().retrying()) {
+                    String p = session.settings().models().resolve(name).name();
+                    pendingModel = p;
+                    return "/model " + p + " will apply when this turn ends; Esc stops the turn now.";
+                }
+                if (busy) {
+                    pendingModel = null;
+                }
+            }
+            if (during) {
+                boolean now = session.switchModelNow(name);
+                refreshStatus();
+                return now ? "Switched to " + session.profile() + "; trying again with it."
+                        : "Model: " + session.profile() + "; it takes the next request.";
+            }
+            session.switchModel(name);
+            refreshStatus();
+            return "Model: " + session.profile();
+        } catch (ConfigException e) {
+            return e.getMessage();
+        }
+    }
+
+    private void refreshStatus() {
+        StatusLine sl = screen.statusLine;
+        if (sl != null) {
+            sl.refreshNow();
+        }
+    }
+
+    /** Spec 171: switches to a queued profile; the line that says so, or why not. */
+    private String applyModel(Session session, String name) {
+        try {
+            session.switchModel(name);
+            refreshStatus();
+            return "Now using " + session.profile() + ".";
+        } catch (ConfigException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** Spec 171: the line under a message the model never answered; it is in the history, so ↑ brings it back. */
+    static final String KEPT = "Your message is kept: ↑ brings it back, Enter sends it again.";
+
+    /**
+     * The end of a turn. Spec 171 (D-207): a stopped or failed turn says where it stood or what failed, and what is left;
+     * a main turn applies a queued {@code /model}. A message taken back out of the conversation goes into the history.
+     *
+     * @param text the message the turn was for, or null for an automatic turn
+     * @param main whether it was a main-agent turn (not a talk with a subagent)
+     */
+    private void ended(Session session, TurnResult r, String text, boolean main) {
         if (r.reply() != null && !r.reply().isBlank()) {
             lastReply = r.reply();
         }
+        String now = null;
+        if (main && session != null) {
+            String m;
+            synchronized (turns) {
+                m = pendingModel;
+                pendingModel = null;
+            }
+            if (m != null) {
+                now = applyModel(session, m);
+            }
+        }
         out.println();
-        if (!r.stopReason().equals("done")) {
-            raw.println(styler.error("[" + r.stopReason() + (r.error() == null ? "" : ": " + r.error()) + "]"));
+        if (r.unsent() && text != null) {
+            remember(text);
+        }
+        String after = r.unsent() ? KEPT : r.after();
+        switch (r.stopReason()) {
+            case "done" -> {
+                if (now != null) {
+                    out.println(now);
+                }
+            }
+            case "interrupted" -> {
+                String notice = r.notice() != null ? r.notice() : "Stopped.";
+                raw.println(styler.step(wrap(TerminalSafe.text(notice + (now != null ? " " + now : "")))));
+                if (after != null && !after.isEmpty()) {
+                    raw.println(styler.dim(wrap(TerminalSafe.text(after))));
+                }
+            }
+            default -> {
+                if (r.notice() != null) {
+                    raw.println(styler.error(wrap(TerminalSafe.text("✗ " + r.notice()))));
+                    if (after != null && !after.isEmpty()) {
+                        raw.println(styler.dim(wrap(TerminalSafe.text(after))));
+                    }
+                } else {
+                    raw.println(styler.error("[" + r.stopReason() + (r.error() == null ? "" : ": " + r.error()) + "]"));
+                }
+                if (now != null) {
+                    out.println(now);
+                }
+            }
         }
         out.flush();
+    }
+
+    /** Spec 171: puts a message in the prompt's history unless it is the last entry already (a queued or browser message). */
+    private void remember(String text) {
+        try {
+            var h = reader.getHistory();
+            if (h.isEmpty() || !text.equals(h.get(h.last()))) {
+                h.add(text);
+            }
+        } catch (RuntimeException e) {
+            // No history on this reader; the message is still in the session log.
+        }
     }
 
     /** Automatic main turns in a row since the user's last message (spec 054, {@code agent.autoTurns}). */
@@ -950,7 +1085,7 @@ final class Tui {
             autoRun.set(max);
             autoCapped = true;
         }
-        ended(r);
+        ended(session, r, null, true);
         return true;
     }
 
