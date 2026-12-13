@@ -15,7 +15,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T006 `ChildSandbox`: `HOME_HIDDEN`, the deny list in `Policy`, `Reads`, per-run hidden paths in bubblewrap and Seatbelt; `Session` passes `files.deny` (AC-01, AC-02, AC-03)
 - [x] T007 `ToolDefinition` `reads`, `BuildOperations` grants and hint, git's grants (AC-02, AC-03, AC-04)
 - [x] T008 `UserFiles` and the three loaders (AC-05)
-- [ ] T009 The tests pass; native smoke `--security` on Linux (AC-06)
+- [x] T009 The tests pass; native smoke `--security` on Linux (AC-06)
 
 ## Group 3 — Docs
 - [x] T010 `docs/threat-model.md` and `ThreatModelTest` (fixed follow-ups); `docs/security-suites.md` (AC-07)
@@ -23,7 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T012 D-213, Q224, roadmap (AC-07)
 
 ## Group 4 — Checks
-- [ ] T013 `mvn test` on the changed modules and lint
+- [x] T013 `mvn test` on the changed modules and lint
 - [ ] T014 CI green
 
 ## Traceability
