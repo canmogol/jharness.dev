@@ -388,6 +388,9 @@ public final class Session implements AutoCloseable {
         if (hooks.any()) {
             loop.useStopHook(hooks);
         }
+        // Spec 164: checks after edits and before done; an untrusted project's never reach these settings (D-043).
+        Checks checks = settings.checks().any() ? new Checks(settings.checks(), bus) : null;
+        loop.useChecks(checks);
         subagents.bind(services, loop, contextJson,
                 p -> InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);
         loop.useNotes(() -> {
@@ -1365,6 +1368,22 @@ public final class Session implements AutoCloseable {
 
     public EventBus bus() {
         return bus;
+    }
+
+    /** Spec 164: {@code /checks}: the configured checks and their last results, or null when none are set. */
+    public java.util.List<String> describeChecks() {
+        Checks c = loop.checks();
+        return c == null ? null : c.describe();
+    }
+
+    /** Spec 164: {@code /checks on|off} for this session; false when no checks are set. */
+    public boolean checksOn(boolean on) {
+        Checks c = loop.checks();
+        if (c == null) {
+            return false;
+        }
+        c.turn(on, "user");
+        return true;
     }
 
     public AgentLoop loop() {

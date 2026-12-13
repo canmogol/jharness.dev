@@ -680,6 +680,11 @@ final class SubagentRunner implements Subagents {
             if (services.hooks() instanceof AgentLoop.StopHook stop) {
                 loop.useStopHook(stop);
             }
+            // Spec 164: subagents run the checks only with checks.subagents; else main's cover their changes.
+            Checks ck = parent.checks();
+            if (ck != null && ck.settings().subagents()) {
+                loop.useChecks(ck);
+            }
             run.loop = loop;
             if (run.stopped) {
                 loop.cancel();

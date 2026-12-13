@@ -105,6 +105,11 @@ public final class AgentLoop {
     interface StopHook {
         /** @return a message to continue with, or null to end the turn */
         String onStop(String agent, int turn, String reply, int steps, int continued);
+
+        /** Spec 164: what {@code postTool} hooks said about this agent's calls since the last step, for its result; "" for nothing. */
+        default String messages(String agent) {
+            return "";
+        }
     }
 
     /** At most this many times a turn may be continued by stop hooks. */
@@ -113,6 +118,17 @@ public final class AgentLoop {
 
     void useStopHook(StopHook h) {
         stopHook = h;
+    }
+
+    /** Spec 164: the {@code checks} setting; null for none. */
+    private volatile Checks checks;
+
+    void useChecks(Checks c) {
+        checks = c;
+    }
+
+    Checks checks() {
+        return checks;
     }
     private volatile Thread turnThread;
     /** The subagent running inside this loop's current block, if any (spec 026). */
@@ -528,6 +544,10 @@ public final class AgentLoop {
         conversation.add(ChatMessage.user(before.isEmpty() ? text : before + "\n\n" + text));
         int steps = 0;
         int continued = 0;
+        // Spec 164: times beforeDone checks made this turn go on, and whether they failed or were given up on.
+        int checkTries = 0;
+        boolean checksFailed = false;
+        boolean checksGaveUp = false;
         boolean nudged = false;
         stepsNow = 0;
         if (interrupted) {
@@ -574,6 +594,25 @@ public final class AgentLoop {
                     conversation.add(ChatMessage.user(UNRUN_PREFIX + unrun + UNRUN_NOTE));
                     continue;
                 }
+                Checks ck = checks;
+                if (ck != null && !checksGaveUp && !interrupted) {
+                    Checks.Done d = ck.beforeDone(turns.agent(), turns, this::runCheck, checksFailed, checkTries, () -> interrupted);
+                    if (interrupted) {
+                        return end(new TurnResult(last, "interrupted", steps, null));
+                    }
+                    if (d.failed() && checkTries < ck.settings().maxContinues()) {
+                        checkTries++;
+                        checksFailed = true;
+                        conversation.add(ChatMessage.user(withStepNotes(d.text())));
+                        continue;
+                    }
+                    if (d.failed()) {
+                        checksGaveUp = true;
+                        ck.stillFailing(turns, d.failing(), checkTries);
+                    } else if (d.ran()) {
+                        checksFailed = false;
+                    }
+                }
                 StopHook h = stopHook;
                 String more = h != null && continued < MAX_CONTINUES ? h.onStop(turns.agent(), turns.current(), last, steps, continued) : null;
                 if (more != null && !interrupted) {
@@ -594,6 +633,10 @@ public final class AgentLoop {
                 codeEvent.put("ignoredBlocks", ignored);
             }
             bus.publish(turns.get(), "loop.code", codeEvent);
+            Checks ck = checks;
+            if (ck != null) {
+                ck.beginStep(turns.agent());
+            }
             RunResult r = isolate.run(code.get().code(), services);
             var result = Json.object().put("step", steps).put("status", r.status());
             if (r.limit() != null) {
@@ -606,11 +649,31 @@ public final class AgentLoop {
             }
             bus.publish(turns.get(), "loop.result", result);
             if (interrupted) {
-                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc.")));
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc." + hookMessages())));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored))));
+            // Spec 164: the afterEdit checks for the files this step changed, then what postTool hooks said.
+            String checked = ck == null ? "" : ck.afterStep(turns.agent(), steps, turns, this::runCheck, () -> interrupted);
+            String said = hookMessages();
+            if (interrupted) {
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + checked + said
+                        + "\n\nThe user stopped the checks with Esc.")));
+                return end(new TurnResult(last, "interrupted", steps, null));
+            }
+            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + checked + said)));
         }
+    }
+
+    /** Spec 164: one check's code, in this agent's isolate with its services, as a block of its own would run. */
+    private RunResult runCheck(String code) {
+        return isolate.run(code, services);
+    }
+
+    /** Spec 164: postTool hooks' messages since the last step, under a heading; "" for none. */
+    private String hookMessages() {
+        StopHook h = stopHook;
+        String m = h == null ? "" : h.messages(turns.agent());
+        return m == null || m.isEmpty() ? "" : "\n\nHook notes:\n" + m;
     }
 
     /** Adds the limit's name, so the model knows which limit stopped it (AC-02). */

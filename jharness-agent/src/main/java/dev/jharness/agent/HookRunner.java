@@ -40,6 +40,9 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
     static final int RESULT_CHARS = 10_000;
     /** Calls kept per agent for its stop hook. */
     static final int MAX_CALLS = 200;
+    /** Spec 164: the longest postTool message, and the most messages' text added to one step's result. */
+    static final int MESSAGE_CHARS = 2_000;
+    static final int STEP_MESSAGE_CHARS = 8_000;
 
     /** One loaded hook. */
     record Hook(String name, String source, Path file, String code, boolean preTool, boolean postTool, boolean stop) {
@@ -69,6 +72,9 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
     private final Map<Hook, AgentIsolate> isolates = new ConcurrentHashMap<>();
     private final Map<Hook, ApiServices> hookServices = new ConcurrentHashMap<>();
     private final Map<String, ArrayNode> calls = new ConcurrentHashMap<>();
+    /** Spec 164: postTool messages per agent, until its step's result takes them; and how many didn't fit. */
+    private final Map<String, StringBuilder> messages = new ConcurrentHashMap<>();
+    private final Map<String, Integer> dropped = new ConcurrentHashMap<>();
     private volatile ApiServices services;
     private IsolateMaker maker;
 
@@ -284,12 +290,43 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
             }
             try {
                 lastMs = 0;
-                invoke(h, "postTool", in);
-                ran(h, "postTool", "ok", null);
+                JsonNode r = invoke(h, "postTool", in);
+                // Spec 164: {message} goes to the model with the step's result.
+                if (r != null && r.isObject() && r.hasNonNull("message") && !r.get("message").asText().isBlank()) {
+                    String m = r.get("message").asText().strip();
+                    ran(h, "postTool", "message", m);
+                    keep(agent, "[" + h.id() + "] " + (m.length() > MESSAGE_CHARS ? m.substring(0, MESSAGE_CHARS) + "…" : m));
+                } else {
+                    ran(h, "postTool", "ok", null);
+                }
             } catch (RuntimeException e) {
                 ran(h, "postTool", "error", e.getMessage());
             }
         }
+    }
+
+    private synchronized void keep(String agent, String line) {
+        StringBuilder sb = messages.computeIfAbsent(agent, a -> new StringBuilder());
+        if (sb.length() + line.length() + 1 > STEP_MESSAGE_CHARS) {
+            dropped.merge(agent, 1, Integer::sum);
+            return;
+        }
+        sb.append(line).append('\n');
+    }
+
+    @Override
+    public synchronized String messages(String agent) {
+        StringBuilder sb = messages.remove(agent);
+        Integer n = dropped.remove(agent);
+        if (sb == null && n == null) {
+            return "";
+        }
+        String text = sb == null ? "" : sb.toString().stripTrailing();
+        if (n != null) {
+            text += (text.isEmpty() ? "" : "\n") + "[" + n + " more hook message" + (n == 1 ? "" : "s") + " left out: at most "
+                    + String.format(java.util.Locale.ROOT, "%,d", STEP_MESSAGE_CHARS) + " characters a step]";
+        }
+        return text;
     }
 
     @Override
