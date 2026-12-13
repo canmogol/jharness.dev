@@ -41,7 +41,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - [x] `mvn -pl jharness-testkit -am test -Dtest=ThreatModelTest,WorkflowSafetyTest,ArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] `mvn -pl jharness-agent,jharness-web -am test -Dtest=HookTest,CommandTest,SessionViewerTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] With the hook and command checks removed and the viewer bound to all addresses, the three new tests fail; restored, they pass
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

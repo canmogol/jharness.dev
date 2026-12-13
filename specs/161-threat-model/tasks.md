@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Checks
 - [x] T009 `mvn test` on the changed modules
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Traceability
 
