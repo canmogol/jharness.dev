@@ -3,7 +3,7 @@
 The stack is chosen to stay Native Image friendly: few reflection-heavy libraries, and thin clients of our own where an SDK might not compile.
 Reasons for the main choices are in `decisions.md`.
 
-Last updated: 2026-11-24
+Last updated: 2026-12-12
 
 ## Core
 
@@ -31,7 +31,7 @@ Last updated: 2026-11-24
 | MCP | Our own thin client (`jharness-mcp`, D-076) | stdio and streamable HTTP |
 | Local reviewer model | ModelJars 0.1.81 (models 0.5.23, vectors-core 0.1.45), in `jharness-model-helper` only (D-108) | Laya's ModernBERT forward pass with the Rust matrix kernel; its own native image with the Vector API and two substitutions (`Arena.ofShared`, `sysctlbyname`); never linked into `jharness` |
 | Storage | JSONL session logs, JSON settings under `~/.jharness/` | No native database library |
-| Tests | JUnit 5, jqwik (property-based), the plugin's `nativeTest` | Security suites run on JVM and native |
+| Tests | JUnit 5 (property tests over a seeded helper, D-193), Jazzer (fuzzing), the plugin's `nativeTest` | Security suites run on JVM and native |
 
 ## Model providers
 

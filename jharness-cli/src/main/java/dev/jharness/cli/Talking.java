@@ -49,7 +49,7 @@ final class Talking {
             r.setControlChar(Attributes.ControlChar.VMIN, 0);
             r.setControlChar(Attributes.ControlChar.VTIME, 1);
             tui.terminal.setAttributes(r);
-            w = new EscWatcher(tui.terminal.reader(), esc::countDown);
+            w = new EscWatcher(tui.terminal.reader(), esc::countDown, tui::typedAhead);
         }
         tui.newTurn();
         tui.following = name;
@@ -127,7 +127,7 @@ final class Talking {
             r.setControlChar(Attributes.ControlChar.VMIN, 0);
             r.setControlChar(Attributes.ControlChar.VTIME, 1);
             tui.terminal.setAttributes(r);
-            w = new EscWatcher(tui.terminal.reader(), () -> {});
+            w = new EscWatcher(tui.terminal.reader(), () -> {}, tui::typedAhead);
             tui.prompter().watcher = w;
         }
         tui.prompter().enter();
@@ -194,22 +194,27 @@ final class Talking {
         tui.following = name;
         tui.showAgent(name, named);
         boolean running = session.runningSubagents().contains(name);
-        if (running) {
-            // A held question (spec 033) is asked as soon as attend() wakes it, so the prompter must be ready first;
-            // watch() leaves it.
-            tui.prompter().enter();
-        }
-        session.attend(name);
         // Spec 152: a named one goes by its name; an unnamed one by its task, as before.
         String task = a.task().strip().replaceAll("\\s+", " ");
-        tui.out.println("Talking to " + (named != null ? named + " (" + name + ")" : name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ")")
-                + ". Your messages go to it and its questions come to you; /switch main goes back.");
+        String talkingTo = "Talking to " + (named != null ? named + " (" + name + ")" : name + " (" + (task.length() > 80 ? task.substring(0, 80) + "…" : task) + ")")
+                + ". Your messages go to it and its questions come to you; /switch main goes back.";
         if (running) {
-            tui.out.println(name + " is running; you can type when its turn ends" + (tui.terminal.getType().startsWith("dumb") ? "." : " (Esc stops it)."));
-            tui.out.flush();
-            watch(session, name, () -> session.interruptSubagent(name));
-        } else if (!a.status().equals("running")) {
-            tui.raw.println(tui.styler.dim(lastReplyLine(session.subagentReply(name), a.status(), tui.terminal.getColumns())));
+            // A held question (spec 033) is asked as soon as attend() wakes it, so the prompter must be ready first;
+            // watch() leaves it. Spec 154: watch() also starts its Esc watcher before attend(), so the watcher is paused
+            // while the question reads instead of reading the answer's keys itself.
+            tui.prompter().enter();
+            watch(session, name, () -> session.interruptSubagent(name), () -> {
+                session.attend(name);
+                tui.out.println(talkingTo);
+                tui.out.println(name + " is running; you can type when its turn ends" + (tui.terminal.getType().startsWith("dumb") ? "." : " (Esc stops it)."));
+                tui.out.flush();
+            });
+        } else {
+            session.attend(name);
+            tui.out.println(talkingTo);
+            if (!a.status().equals("running")) {
+                tui.raw.println(tui.styler.dim(lastReplyLine(session.subagentReply(name), a.status(), tui.terminal.getColumns())));
+            }
         }
         tui.out.flush();
     }
@@ -286,7 +291,7 @@ final class Talking {
             a.setControlChar(Attributes.ControlChar.VMIN, 0);
             a.setControlChar(Attributes.ControlChar.VTIME, 1);
             tui.terminal.setAttributes(a);
-            w = new EscWatcher(tui.terminal.reader(), () -> session.interruptSubagent(name));
+            w = new EscWatcher(tui.terminal.reader(), () -> session.interruptSubagent(name), tui::typedAhead);
             tui.prompter().watcher = w;
         }
         tui.newTurn();
@@ -309,8 +314,11 @@ final class Talking {
         }
     }
 
-    /** Waits, in raw mode with Esc watched, until the subagent's current turn ends; questions are asked meanwhile. */
-    private void watch(Session session, String name, Runnable onEsc) {
+    /**
+     * Waits, in raw mode with Esc watched, until the subagent's current turn ends; questions are asked meanwhile. {@code
+     * started} runs once the watcher is ready, before the wait.
+     */
+    private void watch(Session session, String name, Runnable onEsc, Runnable started) {
         boolean keys = !tui.terminal.getType().startsWith("dumb");
         Attributes saved = null;
         EscWatcher w = null;
@@ -322,10 +330,11 @@ final class Talking {
             r.setControlChar(Attributes.ControlChar.VMIN, 0);
             r.setControlChar(Attributes.ControlChar.VTIME, 1);
             tui.terminal.setAttributes(r);
-            w = new EscWatcher(tui.terminal.reader(), onEsc);
+            w = new EscWatcher(tui.terminal.reader(), onEsc, tui::typedAhead);
             tui.prompter().watcher = w;
         }
         try {
+            started.run();
             while (session.runningSubagents().contains(name)) {
                 Thread.sleep(100);
             }

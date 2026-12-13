@@ -8,13 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import net.jqwik.api.Arbitraries;
-import net.jqwik.api.Arbitrary;
-import net.jqwik.api.ForAll;
-import net.jqwik.api.Property;
-import net.jqwik.api.Provide;
-import net.jqwik.api.lifecycle.AfterContainer;
-import net.jqwik.api.lifecycle.BeforeContainer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -23,11 +19,14 @@ import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Workspace;
+import dev.jharness.testing.Tries;
+import dev.jharness.testing.Tries.Gen;
 
 /**
  * Spec 103, AC-01 (constitution Article IV): a value the agent gives a string field reaches the command line only when
  * the whole value matches the field's pattern. For every string field of every shipped tool, and every operation that
- * uses it, a value either matches or the request is refused; and no argument carries a newline or a NUL.
+ * uses it, a value either matches or the request is refused; and no argument carries a newline or a NUL. Plain JUnit
+ * with seeded tries (spec 157): every use with each fixed value and each tricky character alone first.
  */
 class ToolArgsPropertiesTest {
 
@@ -36,7 +35,14 @@ class ToolArgsPropertiesTest {
 
     record Use(String tool, String op, ToolDefinition.Field field) {}
 
-    @BeforeContainer
+    record Try(Use use, String value) {
+        @Override
+        public String toString() {
+            return use.tool() + " " + use.op() + " " + use.field().name() + "=" + Tries.show(value);
+        }
+    }
+
+    @BeforeAll
     static void setUp() throws IOException {
         Path target = Path.of("target").toAbsolutePath();
         Files.createDirectories(target);
@@ -51,7 +57,7 @@ class ToolArgsPropertiesTest {
         ops = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.defaults(), exes, home, null, false);
     }
 
-    @AfterContainer
+    @AfterAll
     static void clean() throws IOException {
         try (Stream<Path> all = Files.walk(base)) {
             for (Path p : all.sorted((x, y) -> y.getNameCount() - x.getNameCount()).toList()) {
@@ -77,26 +83,42 @@ class ToolArgsPropertiesTest {
         return out;
     }
 
-    @Provide
-    Arbitrary<Use> fieldUses() {
-        return Arbitraries.of(uses());
+    static final String TRICKY = "-= \n\u0000$`;|&/.*#,!:@\"'aZ09_\u00e9" + Tries.chars(0x202e);
+
+    static final List<String> FIXED = List.of("", "--settings=/tmp/x", "-Dexec.executable=sh", "./..", "../../etc", "core\n-X", "a,b", ":app",
+            "AppTest#adds");
+
+    /** Every use with each fixed value and with each tricky character alone. */
+    static List<Try> edges() {
+        List<Try> out = new ArrayList<>();
+        for (Use u : uses()) {
+            for (String v : FIXED) {
+                out.add(new Try(u, v));
+            }
+            for (int i = 0; i < TRICKY.length(); i++) {
+                out.add(new Try(u, String.valueOf(TRICKY.charAt(i))));
+            }
+        }
+        return out;
     }
 
-    @Provide
-    Arbitrary<String> values() {
-        Arbitrary<Character> tricky = Arbitraries.of('-', '=', ' ', '\n', '\u0000', '$', '`', ';', '|', '&', '/', '.', '*', '#', ',', '!', ':',
-                '@', '"', '\'', 'a', 'Z', '0', '9', '_', '\u00e9', '\u202e');
-        return Arbitraries.oneOf(Arbitraries.strings().all().ofMaxLength(30),
-                tricky.list().ofMaxSize(20).map(cs -> {
-                    StringBuilder b = new StringBuilder();
-                    cs.forEach(b::append);
-                    return b.toString();
-                }),
-                Arbitraries.of("--settings=/tmp/x", "-Dexec.executable=sh", "./..", "../../etc", "core\n-X", "a,b", ":app", "AppTest#adds"));
+    /** Any use with any text up to 30 characters, up to 20 tricky characters or a fixed value, as often as each other. */
+    static Try generate(Gen g, List<Use> uses) {
+        String value = switch (g.between(0, 2)) {
+            case 0 -> g.string(30);
+            case 1 -> g.stringOf(TRICKY, 20);
+            default -> g.of(FIXED);
+        };
+        return new Try(g.of(uses), value);
     }
 
-    @Property(tries = 4000)
-    void aStringReachesTheArgsOnlyWhenItMatches(@ForAll("fieldUses") Use u, @ForAll("values") String value) {
+    @Test
+    void aStringReachesTheArgsOnlyWhenItMatches() {
+        List<Use> uses = uses();
+        Tries.forAll("aStringReachesTheArgsOnlyWhenItMatches", 4000, edges(), g -> generate(g, uses), t -> check(t.use(), t.value()));
+    }
+
+    static void check(Use u, String value) {
         ObjectNode req = Json.object().put("op", u.op()).put(u.field().name(), value);
         List<String> args;
         try {

@@ -4,6 +4,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-07
 
 ## Approach
 
+> Note, 2026-12-12: spec 157 (D-193) replaced jqwik with plain JUnit tests over `dev.jharness.testing.Tries`; this plan is kept as written.
+
 - **Tools.**
   - jqwik and Jazzer's JUnit integration join JUnit Jupiter as test dependencies of every module, in the root pom.
   - Both run under surefire's JUnit Platform, so `mvn test` runs them with everything else.
