@@ -106,7 +106,9 @@ function jharnessTodoGroups(agents, todos, only) {
 // Spec 142: the menu's Font, Size and Line spacing. Each choice names one of a few fixed values, set as the page's custom
 // properties; a stored or picked name that isn't one of them gets the default, which is the page's look before the choice.
 // Fonts are system stacks (nothing is downloaded); code keeps its own monospace stack and follows the size and spacing.
-function jharnessTextStyle(font, size, spacing) {
+// Spec 174: and the text width, the most the conversation and the message box take: Narrow 760 px, Normal 980 px (as
+// before), Wide 1280 px, Full the whole space beside the menu ("none"). Sizes in px, so a larger text gets fewer characters.
+function jharnessTextStyle(font, size, spacing, width) {
   const fonts = {
     system: 'system-ui, -apple-system, "Segoe UI", sans-serif',
     helvetica: '"Helvetica Neue", Helvetica, Arial, sans-serif',
@@ -116,12 +118,14 @@ function jharnessTextStyle(font, size, spacing) {
   };
   const sizes = { small: "13px", medium: "15px", large: "17px", larger: "19px", largest: "21px" };
   const spacings = { compact: ["1.3", "1.3"], normal: ["1.5", "1.45"], relaxed: ["1.75", "1.6"] };
+  const widths = { narrow: "760px", normal: "980px", wide: "1280px", full: "none" };
   const pick = (table, key, fallback) => typeof key === "string" && Object.prototype.hasOwnProperty.call(table, key) ? key : fallback;
   const f = pick(fonts, font, "system");
   const z = pick(sizes, size, "medium");
   const l = pick(spacings, spacing, "normal");
-  return { font: f, size: z, spacing: l,
-    vars: { "--font": fonts[f], "--size": sizes[z], "--lh": spacings[l][0], "--lh-code": spacings[l][1] } };
+  const w = pick(widths, width, "normal");
+  return { font: f, size: z, spacing: l, width: w,
+    vars: { "--font": fonts[f], "--size": sizes[z], "--lh": spacings[l][0], "--lh-code": spacings[l][1], "--text-width": widths[w] } };
 }
 
 // Spec 145: the dictation key. A key event's combination as text, modifiers first in a fixed order: "Ctrl+Shift+Space",
@@ -202,8 +206,8 @@ function jharnessClock(seconds) {
 function jharnessResetKeys(what) {
   if (what === "widths") return { remove: ["jharness.menuWidth", "jharness.pluginsWidth"], values: {} };
   if (what !== "prefs") return { remove: [], values: {} };
-  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.dictationKey", "jharness.sections"],
-    values: { theme: "", font: "system", size: "medium", spacing: "normal" } };
+  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections"],
+    values: { theme: "", font: "system", size: "medium", spacing: "normal", width: "normal" } };
 }
 
 // Spec 174: the sections of the menu and the plugins pane not in their default state, as stored in jharness.sections: a
@@ -768,14 +772,16 @@ function jharnessFollowing(following, y, lastY, gap) {
   const savedTheme = stored("jharness.theme");
   if (savedTheme && themes.includes(savedTheme)) themeSel.value = savedTheme;
   themeSel.addEventListener("change", () => { store("jharness.theme", themeSel.value); applyTheme(); });
-  // Spec 142: font, size and line spacing, this browser's like the theme; set on the root so rem sizes follow.
-  const textSel = { font: document.getElementById("font"), size: document.getElementById("size"), spacing: document.getElementById("spacing") };
+  // Spec 142: font, size and line spacing, this browser's like the theme; set on the root so rem sizes follow. Spec 174:
+  // the text width too.
+  const textSel = { font: document.getElementById("font"), size: document.getElementById("size"), spacing: document.getElementById("spacing"),
+    width: document.getElementById("width") };
   function applyText() {
-    const t = jharnessTextStyle(textSel.font.value, textSel.size.value, textSel.spacing.value);
+    const t = jharnessTextStyle(textSel.font.value, textSel.size.value, textSel.spacing.value, textSel.width.value);
     for (const [k, v] of Object.entries(t.vars)) document.documentElement.style.setProperty(k, v);
     return t;
   }
-  const savedText = jharnessTextStyle(stored("jharness.font"), stored("jharness.size"), stored("jharness.spacing"));
+  const savedText = jharnessTextStyle(stored("jharness.font"), stored("jharness.size"), stored("jharness.spacing"), stored("jharness.width"));
   for (const [k, sel] of Object.entries(textSel)) {
     sel.value = savedText[k];
     sel.addEventListener("change", () => store("jharness." + k, applyText()[k]));
@@ -832,7 +838,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     applyText();
     closeSections();
     onReset.forEach(f => f());
-    resetMsg.textContent = "Theme, font, size, line spacing and the dictation key are back to their defaults, and the menu's sections are closed.";
+    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, and the menu's sections are closed.";
   });
   document.getElementById("resetWidths").addEventListener("click", () => {
     for (const k of resetPrefs("widths").remove) if (widthResets[k]) widthResets[k]();

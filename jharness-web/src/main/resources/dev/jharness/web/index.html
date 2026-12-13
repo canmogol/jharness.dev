@@ -159,6 +159,16 @@
           </select>
           <p class="set-note" id="spacingNote">The space between lines; code stays a little tighter.</p>
         </div>
+        <div class="setting">
+          <label class="field" for="width">Text width</label>
+          <select id="width" aria-describedby="widthNote">
+            <option value="narrow">Narrow</option>
+            <option value="normal" selected>Normal</option>
+            <option value="wide">Wide</option>
+            <option value="full">Full</option>
+          </select>
+          <p class="set-note" id="widthNote">How wide the conversation and the message box get; a narrow window uses its whole width.</p>
+        </div>
       </section>
       <section class="set-section hidden" id="setDictation" aria-labelledby="setDictationTitle">
         <h3 id="setDictationTitle">Dictation</h3>
@@ -167,7 +177,7 @@
         <h3 id="setResetTitle">Reset</h3>
         <div class="setting">
           <button id="resetPrefs" type="button" aria-describedby="resetPrefsNote">Reset to defaults</button>
-          <p class="set-note" id="resetPrefsNote">Theme, font, size, line spacing and the dictation key go back to their defaults, and the menu&rsquo;s sections close.</p>
+          <p class="set-note" id="resetPrefsNote">Theme, font, size, line spacing, text width and the dictation key go back to their defaults, and the menu&rsquo;s sections close.</p>
         </div>
         <div class="setting">
           <button id="resetWidths" type="button" aria-describedby="resetWidthsNote">Reset widths</button>

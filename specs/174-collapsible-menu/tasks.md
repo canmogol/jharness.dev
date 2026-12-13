@@ -14,6 +14,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 2 — Tests
 - [x] T005 `ViewerMenuSectionsTest`; `ViewerSettingsTest`, `ViewerDictationTest` and `ViewerTodoListTest` updated (AC-01–AC-06, AC-09)
 - [x] T006 viewer-check: sections opened before use; the `menu` check; the dictation and plugins checks for the moves (AC-01–AC-07)
+- [x] T013 Text width in Settings: `jharnessTextStyle`'s width, `--text-width`, `jharness.width` in the reset; unit tests and viewer-check's text and settings checks (AC-10)
 - [x] T012 viewer-check: the Todos panel in the agents check, with screenshots in both themes (AC-09)
 - [x] T007 viewer-check on Linux in Chromium, Firefox and WebKit; screenshots closed and open in Dracula and Solarized Light (AC-07)
 
@@ -35,3 +36,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-07 | T006, T007 |
 | AC-08 | T008, T010 |
 | AC-09 | T011, T005, T012, T007 |
+| AC-10 | T013, T007 |

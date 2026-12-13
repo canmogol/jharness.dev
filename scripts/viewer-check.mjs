@@ -439,6 +439,18 @@ const TEXT_FONTS = { system: "system-ui", helvetica: "Helvetica", georgia: "Geor
 const TEXT_SIZES = { small: 13, medium: 15, large: 17, larger: 19, largest: 21 };
 const TEXT_SPACINGS = { compact: [1.3, 1.3], normal: [1.5, 1.45], relaxed: [1.75, 1.6] };
 
+// Spec 174: the text width's maximum for each choice, in px ("none" for Full).
+const TEXT_WIDTHS = { narrow: 760, normal: 980, wide: 1280, full: "none" };
+
+// Spec 174: runs in the page: the conversation's and the message box's maximum width, the conversation's width and the room
+// beside the menu.
+function widthFacts() {
+  const main = document.querySelector("main");
+  return { chosen: document.getElementById("width").value, max: getComputedStyle(main).maxWidth,
+    controlMax: getComputedStyle(document.getElementById("control")).maxWidth, main: Math.round(main.getBoundingClientRect().width),
+    room: Math.round(document.querySelector(".content").getBoundingClientRect().width) };
+}
+
 // Runs in the page: the reply's prose and code block, as computed.
 function textFacts() {
   const s = e => { const c = getComputedStyle(e); return { family: c.fontFamily, size: parseFloat(c.fontSize), lh: parseFloat(c.lineHeight) }; };
@@ -510,6 +522,19 @@ async function checkText(pw, name, url, out, timeout) {
       await pickSetting(page, "#spacing", spacing);
       fails.push(...judgeText(await page.evaluate(textFacts), "system", "largest", spacing, spacing));
     }
+    // Spec 174: the text width: each choice sets the conversation's and the message box's maximum (in px, whatever the size),
+    // measured in a 1800 px window; Wide is kept by the reload below (one reload: the server takes 8 viewers per session).
+    await page.setViewportSize({ width: 1800, height: 800 });
+    for (const [width, max] of Object.entries(TEXT_WIDTHS)) {
+      await pickSetting(page, "#width", width);
+      const w = await page.evaluate(widthFacts);
+      const want = max === "none" ? w.room : max;
+      if (w.max !== (max === "none" ? "none" : max + "px") || w.controlMax !== w.max || Math.abs(w.main - want) > 1) {
+        fails.push("width " + width + ": " + JSON.stringify(w) + ", want " + want + " px");
+      }
+    }
+    await pickSetting(page, "#width", "wide");
+    await page.setViewportSize({ width: 1100, height: 800 });
     // A reload keeps the choice; a stored value that isn't an option gets the default.
     await pickSetting(page, "#font", "georgia");
     await pickSetting(page, "#spacing", "relaxed");
@@ -519,6 +544,12 @@ async function checkText(pw, name, url, out, timeout) {
     await page.reload();
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     fails.push(...judgeText(await page.evaluate(textFacts), "georgia", "largest", "normal", "after a reload"));
+    if ((await page.evaluate(widthFacts)).chosen !== "wide") fails.push("a reload forgot Wide");
+    // Largest and Full: nothing overflows, wide or at 390 px (where every width uses the whole window).
+    await pickSetting(page, "#width", "full");
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.waitForTimeout(200);
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "Largest, Full: " + x));
     // The largest size in a phone-width window, with the menu open over the page.
     await page.setViewportSize({ width: 390, height: 800 });
     await page.waitForTimeout(200);
@@ -530,6 +561,15 @@ async function checkText(pw, name, url, out, timeout) {
     await page.setViewportSize({ width: 1100, height: 800 });
     // Screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
     const judged = [...fails];
+    await page.setViewportSize({ width: 1600, height: 800 });
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "text-" + name + "-largest-full-" + theme + "-" + os.platform() + ".png");
+      await page.screenshot({ path: shot, caret: "initial" });
+      shots.push(shot);
+    }
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await pickSetting(page, "#width", "normal");
     await pickSetting(page, "#font", "system");
     for (const size of ["small", "largest"]) {
       await pickSetting(page, "#size", size);
@@ -553,8 +593,8 @@ function settingsFacts() {
   const prose = document.querySelector(".reply .md p");
   return {
     open: d.open, modal: d.matches(":modal"), active: a ? a.id || a.tagName : "", inside: d.contains(a),
-    chosen: ["theme", "font", "size", "spacing"].map(id => document.getElementById(id).value).join(","),
-    stored: ["theme", "font", "size", "spacing", "menuWidth", "details"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
+    chosen: ["theme", "font", "size", "spacing", "width"].map(id => document.getElementById(id).value).join(","),
+    stored: ["theme", "font", "size", "spacing", "width", "menuWidth", "details"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
     theme: document.body.dataset.theme || "", size: prose ? parseFloat(getComputedStyle(prose).fontSize) : 0,
     family: prose ? getComputedStyle(prose).fontFamily : "",
     menu: Math.round(document.getElementById("menu").getBoundingClientRect().width),
@@ -608,7 +648,7 @@ async function checkSettings(pw, name, url, out, timeout) {
       seen.push(f.active);
       if (!f.inside) { fails.push("Tab left the panel after " + seen.join(",")); break; }
     }
-    const order = "font,size,spacing,resetPrefs,resetWidths,settingsClose,theme,font,size";
+    const order = "font,size,spacing,width,resetPrefs,resetWidths,settingsClose,theme,font";
     if (seen.join() !== order) fails.push("Tab order " + seen.join() + ", want " + order);
     await page.focus("#settingsClose");
     await page.keyboard.press("Shift+Tab");
@@ -630,24 +670,24 @@ async function checkSettings(pw, name, url, out, timeout) {
     if ((await facts()).open) fails.push("Close didn't close the panel");
     // Pick, then reset: back to the defaults, only the panel's keys; the width only with its own button.
     await page.click("#settingsBtn");
-    for (const [sel, v] of [["#theme", "dracula"], ["#font", "georgia"], ["#size", "large"], ["#spacing", "relaxed"]]) await page.selectOption(sel, v);
+    for (const [sel, v] of [["#theme", "dracula"], ["#font", "georgia"], ["#size", "large"], ["#spacing", "relaxed"], ["#width", "wide"]]) await page.selectOption(sel, v);
     f = await facts();
-    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,312,on") fails.push("picked: " + JSON.stringify(f));
+    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,wide,312,on") fails.push("picked: " + JSON.stringify(f));
     await page.click("#resetPrefs");
     f = await facts();
-    if (f.chosen !== ",system,medium,normal" || f.stored !== "null,null,null,null,312,on" || f.theme !== "custom" || f.size !== 15
+    if (f.chosen !== ",system,medium,normal,normal" || f.stored !== "null,null,null,null,null,312,on" || f.theme !== "custom" || f.size !== 15
         || !f.family.includes("system-ui") || f.menu !== 312 || !f.open) {
       fails.push("Reset to defaults: " + JSON.stringify(f));
     }
     if (!/back to their defaults/.test(await page.textContent("#resetMsg"))) fails.push("no reset message");
     await page.click("#resetWidths");
     f = await facts();
-    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
+    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
     await page.keyboard.press("Escape");
     await page.reload();
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     f = await facts();
-    if (f.chosen !== ",system,medium,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,on") {
+    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") {
       fails.push("after a reload: " + JSON.stringify(f));
     }
     // A phone-width window at the largest size: the panel fits the screen and scrolls.
