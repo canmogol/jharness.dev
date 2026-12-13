@@ -3544,6 +3544,7 @@ The name drops control, format and space characters and is cut to 20 characters 
 **Rejected.** A document without a check (it drifts with every rename). Generating the document from test annotations (the threats and mitigations are prose; the tests only prove them). Closing every gap in this spec (F-02 to F-05 need product or release changes of their own).
 
 **Source.** User, 2026-12-13: a written, checked threat model with the tests behind each mitigation, gaps marked honestly, cheap gaps covered now, linked from `SECURITY.md` and `docs/security-suites.md`. Specifying 161-threat-model.
+
 ## D-210 — Collapsible menu sections in the browser view
 
 **Decision.** Spec 174.
