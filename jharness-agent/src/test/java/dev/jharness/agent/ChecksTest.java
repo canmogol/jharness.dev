@@ -194,14 +194,14 @@ class ChecksTest {
     @Test
     void aSubagentsChangesCountForMainUnlessSubagentsRunChecks() {
         EventBus bus = new EventBus("s");
-        Checks main = new Checks(new CheckSettings(List.of(), List.of(), false, 2, 4000), bus);
+        Checks main = new Checks(new CheckSettings(List.of(), List.of(), false, 2, 4000), bus, () -> new Origin("main", 0));
         bus.publish(new Origin("sub-1", 1), "file.changed", Json.object().put("path", "a.txt").put("diff", ""));
         bus.publish(new Origin("hook-x", 1), "file.changed", Json.object().put("path", "b.txt").put("diff", ""));
         assertEquals(List.of("a.txt"), main.stepChanged("main"), "a hook's change isn't the agents'");
         assertTrue(main.dirty("main"));
         assertFalse(main.runsFor("sub-1"));
         EventBus bus2 = new EventBus("s2");
-        Checks each = new Checks(new CheckSettings(List.of(), List.of(), true, 2, 4000), bus2);
+        Checks each = new Checks(new CheckSettings(List.of(), List.of(), true, 2, 4000), bus2, () -> new Origin("main", 0));
         bus2.publish(new Origin("sub-1", 1), "folder.deleted", Json.object().put("path", "old").put("files", 1).put("bytes", 1));
         assertTrue(each.runsFor("sub-1"));
         assertTrue(each.dirty("sub-1"));

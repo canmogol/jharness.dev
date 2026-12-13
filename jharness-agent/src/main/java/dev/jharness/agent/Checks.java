@@ -59,6 +59,8 @@ final class Checks {
 
     private final CheckSettings settings;
     private final EventBus bus;
+    /** The main agent's counter, for the switch's event. */
+    private final java.util.function.Supplier<dev.jharness.events.Origin> origin;
     private volatile boolean on = true;
     /** Paths changed since the agent's step began, per bucket. */
     private final Map<String, Set<String>> stepChanges = new LinkedHashMap<>();
@@ -66,9 +68,10 @@ final class Checks {
     private final Set<String> dirty = new LinkedHashSet<>();
     private final Map<String, Result> last = new LinkedHashMap<>();
 
-    Checks(CheckSettings settings, EventBus bus) {
+    Checks(CheckSettings settings, EventBus bus, java.util.function.Supplier<dev.jharness.events.Origin> origin) {
         this.settings = settings;
         this.bus = bus;
+        this.origin = origin;
         bus.subscribe(this::onEvent);
     }
 
@@ -83,7 +86,7 @@ final class Checks {
     /** {@code /checks on|off}: for this session. */
     void turn(boolean value, String by) {
         on = value;
-        bus.publish(new dev.jharness.events.Origin("main", 0), "checks.toggled", Json.object().put("on", value).put("by", by));
+        bus.publish(origin.get(), "checks.toggled", Json.object().put("on", value).put("by", by));
     }
 
     /** Whether an agent runs checks: main always, a subagent only with {@code checks.subagents}. */

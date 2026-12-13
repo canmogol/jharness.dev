@@ -389,7 +389,7 @@ public final class Session implements AutoCloseable {
             loop.useStopHook(hooks);
         }
         // Spec 164: checks after edits and before done; an untrusted project's never reach these settings (D-043).
-        Checks checks = settings.checks().any() ? new Checks(settings.checks(), bus) : null;
+        Checks checks = settings.checks().any() ? new Checks(settings.checks(), bus, turns) : null;
         loop.useChecks(checks);
         subagents.bind(services, loop, contextJson,
                 p -> InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);

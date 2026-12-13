@@ -144,6 +144,8 @@ It also checks the main view (spec 141): a replayed foreground `sub-1` sleeps a 
 
 It also checks `/reviewer` (spec 143): against a fake System One server, the first write's review answers in 0.1 s and the second's takes longer than `timeoutMs` (1500). After the timeout's line and both answers `/reviewer` shows the server's URL, `timeoutMs 1500 · onError ask`, `Reviews: 2 (1 allowed, 0 asked, 0 refused) · 1 failed`, the times, `Last failure: writeFile: no answer within 1500 ms`, the hint `1 of 2 reviews timed out (1.5 s)` and the `jharness log` line, on the screen or in the scrollback.
 
+It also checks the checks (spec 164, `--only checks`): with a slow `afterEdit` check (a 4 s `sleep` tool) and a failing `beforeDone` one in a temporary home, a write shows `▸ check slow check: running`; meanwhile `/checks` answers at once (`slow check (*.txt) · not run yet`) and the prompt takes typing; then `▸ check slow check: passed (…)`, `▸ check bad ref: failed (exit …)` and `▸ checks still fail: bad ref`; `/checks off` says `Checks are off for this session`.
+
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9, with two plugins in a temporary home: both rows (`alpha · alpha ready`) right between the prompt and the status line, one `+2 more · /plugins` row at 50x16, none at 50x9; the rows change after a turn while the prompt keeps working; `/plugins alpha ask` puts `Summarize the notes` in the input and sends nothing.
 
 Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `cat` one to see it) and as text. It needs `tmux` (`apt install tmux`, `brew install tmux`).
