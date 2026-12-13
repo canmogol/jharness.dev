@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-207 | Model failures in plain words: the profile and the server (`qwen at localhost:1234`), what happened per cause, the status in parentheses. Retries show as one line in the waiting line, in place; a line each without it and on stderr in `-p`. `/model NAME` during a failed request's retry wait sends the next attempt to that profile at once; during the rest of a turn it is queued for the turn's end or Esc. Other commands that can't run during a turn say so and aren't queued. `[interrupted]` is replaced by a notice of where the turn stood and what is left (`turn.completed` carries it); a message the model never answered leaves the conversation and stays in the history; a partial reply stays. The retry policy is unchanged. Extends D-058 | Accepted |
 
 ---
 
@@ -3525,6 +3526,27 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-207 — Model failures, retries and stops in plain words
+
+**Decision.** Spec 171. Extends D-058 (retries) and spec 055's waiting commands.
+
+| Part | Choice |
+| --- | --- |
+| Who | `PROFILE at SERVER`: the profile name and the host and port of `baseUrl`; `server` on `model.retry` and `model.error`, and `profile`, `reason`, `attempts` on `model.error` |
+| What | Per cause (`ModelTrouble`): 5xx "isn't answering properly" (500 "had an internal error", 529 "is overloaded"), 429 "is rate limiting requests", 408 "timed out the request", 401/403 "refused the API key", 404 "doesn't know this model or address", other 4xx "refused the request" with the server's words, a refused connection "can't be reached; is the server running?", timeouts, a broken stream "cut the reply off"; the status or exception in parentheses |
+| Retry line | The waiting line, in place, with a countdown, `Esc stops` and `/model switches`, shorter forms when narrow; a dim line each when there is no waiting line (also at `/events none`), the first naming the keys; `-p` text on stderr. The session log is unchanged |
+| Out of retries | `✗` the cause, the attempts, "Check the server, or switch with /model NAME."; `-p` on stderr |
+| The message | A main turn that ends before any reply text or step, without notes, takes its message back out of the conversation; the terminal adds it to the history if it isn't the last entry. Typed-ahead Enter still never sends (D-190) |
+| `/model` mid-turn | During a failed request's retry wait (the provider's `retrying()`), it switches and ends the wait (`abandonRetry()`); the loop sends the request to the new provider. Otherwise it is checked and queued, the last one winning, and applied when the turn ends or after Esc, before queued messages. The browser's model menu does the same |
+| Other commands | `/clear`, `/compact`, `/diff`, `/undo`, `/rewind`, `/switch NAME`, `/follow`: "can't run during the main agent's turn; send it again when the turn ends, or Esc stops the turn now" (the browser: "stop the turn now"); not queued |
+| Esc | A notice per state: retry wait, waiting for the answer, streaming (the partial reply stays in the conversation), code, a foreground tool, a question (denied), a foreground subagent, before the request; then the message kept, the turn's file changes kept with `/undo`, or no files changed; a queued `/model` adds `Now using NAME.` `turn.completed` carries `notice`, `stoppedAt`, `unsent`, `filesChanged`; the browser's timeline shows the notice. A subagent's own turn says `Stopped.` |
+
+**Why.** The user's screen showed four lines naming the provider type and a bare status code, a `/model` that was refused instead of queued, and a bare `[interrupted]`. A user reads which model and server failed, what it means, and what to do; the switch helps most exactly while a failing request waits. Taking an unanswered message back makes ↑ and Enter a clean resend.
+
+**Rejected.** Queueing every waiting command (a `/clear` or `/rewind` that runs later surprises; `/switch` and `/follow` would take the prompt at an odd moment). Cutting a request in flight on `/model` (it may be about to answer). Keeping the unanswered message in the conversation (sending it again would send it twice). Pre-filling the prompt with it (the prompt is live during the turn and may hold other typing). Changing the retry policy (spec 163 tests it).
+
+**Source.** User, 2026-12-13: the TUI output of a failing local server; make it friendlier, name the profile and server, one retry line, a clear final message, `/model` during retries, a meaningful Esc message for every state. Specifying 171-friendly-model-errors.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3757,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q218 | How should a failing model, its retries, `/model` during a turn and Esc read in the terminal? | Name the profile and server and say what happened per cause; one retry line in place; `/model` switches at once during a retry wait, else is queued for the turn's end or Esc; other commands say they can't run and how to go on; Esc says where the turn stood and what is left; an unanswered message is taken back and stays in the history | A local server's 502s showed a provider type, a bare code, four lines, a refused `/model` and `[interrupted]` | D-207 |
 
 ---
 

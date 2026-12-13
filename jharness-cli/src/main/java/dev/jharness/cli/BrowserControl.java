@@ -253,22 +253,13 @@ final class BrowserControl implements dev.jharness.web.Control {
             }
             case "model" -> {
                 String name = field(args, "name");
-                synchronized (tui.turns) {
-                    if (tui.busy) {
-                        throw new IllegalStateException("The model changes once the main agent's turn ends.");
-                    }
+                // Spec 171 (D-207): as /model: at once during a retry wait, queued during the rest of a turn, else now.
+                String m = tui.modelDuringTurn(session, name);
+                if (!m.startsWith("Model: ") && !m.startsWith("Switched to ") && !m.startsWith("/model ")) {
+                    throw new IllegalArgumentException(m);
                 }
-                try {
-                    session.switchModel(name);
-                } catch (dev.jharness.config.ConfigException e) {
-                    throw new IllegalArgumentException(e.getMessage());
-                }
-                tui.screen.browserNote("/model " + name);
-                StatusLine sl = tui.screen.statusLine;
-                if (sl != null) {
-                    sl.refreshNow();
-                }
-                yield "Model: " + session.profile() + ".";
+                tui.screen.browserNote("/model " + name + " — " + m);
+                yield m.startsWith("Model: ") ? m + "." : m.replace("Esc stops the turn now", "stop the turn to switch now");
             }
             case "agent.answer" -> {
                 String name = field(args, "name");
@@ -331,7 +322,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                 }
                 synchronized (tui.turns) {
                     if (tui.busy) {
-                        throw new IllegalStateException("/rewind waits until the main agent's turn ends.");
+                        throw new IllegalStateException(Tui.notDuringTurn("/rewind", "stop the turn now"));
                     }
                 }
                 List<String> running = session.runningSubagents();
@@ -392,7 +383,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                         throw new IllegalStateException("The session is ending.");
                     }
                     if (tui.busy) {
-                        throw new IllegalStateException("/compact waits until the main agent's turn ends.");
+                        throw new IllegalStateException(Tui.notDuringTurn("/compact", "stop the turn now"));
                     }
                     List<String> running = session.runningSubagents();
                     if (!running.isEmpty()) {
@@ -406,7 +397,7 @@ final class BrowserControl implements dev.jharness.web.Control {
             case "clear", "undo" -> {
                 synchronized (tui.turns) {
                     if (tui.busy) {
-                        throw new IllegalStateException("/" + action + " waits until the main agent's turn ends.");
+                        throw new IllegalStateException(Tui.notDuringTurn("/" + action, "stop the turn now"));
                     }
                 }
                 String said2;

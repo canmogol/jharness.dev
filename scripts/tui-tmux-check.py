@@ -39,8 +39,13 @@ Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two 
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
 redraw, and `/plugins alpha ask` puts the action's text in the input without sending it.
 
+At each size, against a fake server that answers HTTP 502, the retries show as one line in place above the status line while
+the prompt takes typing, `/model good` during the retry wait switches at once and the other model answers, a `/model` queued
+during a turn applies after Esc with a notice of where the turn stood, and running out of retries says what failed and keeps
+the message for the up arrow (spec 171).
+
 `--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
-branch, reviewer, instructions), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
+branch, reviewer, instructions, named-agent, model-errors), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
 151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
@@ -975,7 +980,112 @@ def check_named_agent(args, w, h, tmp):
     return fails
 
 
-CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "branch", "reviewer", "instructions", "named-agent"]
+def check_model_errors(args, w, h, tmp):
+    """Spec 171: against a server that answers HTTP 502, one retry line in place, the prompt live, /model during the
+    retry wait switches at once, a queued /model applies after Esc with a notice of where the turn stood, and running out
+    of retries says what failed and keeps the message for the up arrow."""
+    fails = []
+    name = "model-errors-%dx%d" % (w, h)
+    home = os.path.join(tmp, "home-" + name)
+    ws = os.path.join(tmp, "ws-" + name)
+    os.makedirs(os.path.join(home, ".jharness"))
+    os.makedirs(ws)
+    port_file = os.path.join(tmp, name + ".port")
+    server = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "jharness-cli", "src", "test", "resources", "failing_model_server.py"),
+                               port_file], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        end = time.time() + 10
+        while time.time() < end and not (os.path.exists(port_file) and pathlib.Path(port_file).read_text(encoding="utf-8").strip()):
+            time.sleep(0.1)
+        port = pathlib.Path(port_file).read_text(encoding="utf-8").strip()
+        base = "http://127.0.0.1:%s/" % port
+
+        def profile(kind, **extra):
+            p = {"provider": "openai-compatible", "baseUrl": base + kind + "/v1", "model": kind, "contextWindow": 32768}
+            p.update(extra)
+            return p
+        with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"model": "flaky", "models": {"flaky": profile("wait", retries=4, retryMaxWait="60s"), "good": profile("good"),
+                                                    "slow": profile("slow"), "down": profile("bad", retries=2, retryMaxWait="1s")}}, f)
+        cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws])
+        tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+        tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        # 1. Retries: one line in place above the status line, counting down; the prompt takes typing meanwhile.
+        tmux("send-keys", "-t", "=t:", "What is the status of Group 4?", "Enter")
+        if not wait_for("of 5 in", 10):
+            save(args.out, name + "-noretry", w, h)
+            return ["no retry line"]
+        tmux("send-keys", "-t", "=t:", "typed meanwhile")
+        time.sleep(1.2)
+        save(args.out, name + "-retry", w, h)
+        plain = rows(capture(False), h)
+        if not re.match(r"^. flaky.*\(HTTP 502\) \u00b7 retry [2-5](/| of )5 in \ds \u00b7 Esc stops", plain[h - 2]):
+            fails.append("the retry line isn't above the status line: %r" % plain[h - 2])
+        if w >= 120 and "flaky at 127.0.0.1:%s isn't answering properly" % port not in plain[h - 2]:
+            fails.append("the wide retry line doesn't name the server and the cause: %r" % plain[h - 2])
+        if plain[h - 3].rstrip() != "> typed meanwhile":
+            fails.append("the prompt didn't take typing during the retries: %r" % plain[h - 3])
+        if "trying again in" in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:"):
+            fails.append("a retry printed a line in the conversation")
+        # 2. /model during the retry wait switches at once; the good model answers.
+        tmux("send-keys", "-t", "=t:", "C-u")
+        tmux("send-keys", "-t", "=t:", "/model good", "Enter")
+        if not scroll_wait("Switched to good; trying again with it.", 6):
+            save(args.out, name + "-noswitch", w, h)
+            return fails + ["/model during the retry wait didn't switch at once"]
+        if not scroll_wait("From the good model.", 10):
+            save(args.out, name + "-noreply", w, h)
+            return fails + ["no reply from the switched-to model"]
+        time.sleep(0.8)
+        # 3. A /model during another part of a turn is queued; Esc says where the turn stood and applies it.
+        tmux("send-keys", "-t", "=t:", "/model slow", "Enter")
+        if not scroll_wait("Model: slow", 5):
+            tmux("send-keys", "-t", "=t:", "Enter")
+            if not scroll_wait("Model: slow", 5):
+                return fails + ["/model slow didn't switch"]
+        tmux("send-keys", "-t", "=t:", "Wait for me.", "Enter")
+        if not wait_for("slow is thinking", 10):
+            save(args.out, name + "-nothinking", w, h)
+            return fails + ["no waiting line for the slow model"]
+        tmux("send-keys", "-t", "=t:", "/model down", "Enter")
+        if not scroll_wait("/model down will apply when this turn ends; Esc stops the turn now.", 5):
+            fails.append("/model during the turn wasn't queued")
+        tmux("send-keys", "-t", "=t:", "Escape")
+        if not scroll_wait("Stopped while waiting for slow to answer. Now using down.", 8):
+            save(args.out, name + "-nostop", w, h)
+            return fails + ["Esc didn't say where the turn stood and apply the queued /model"]
+        if not scroll_wait("Your message is kept: \u2191 brings it back, Enter sends it again.", 3):
+            fails.append("Esc before an answer didn't say the message is kept")
+        if "[interrupted]" in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=t:"):
+            fails.append("Esc printed [interrupted]")
+        time.sleep(0.8)
+        # 4. Out of retries: what failed, what to do, the message kept for the up arrow.
+        tmux("send-keys", "-t", "=t:", "Fail now.", "Enter")
+        if not scroll_wait("\u2717 down at 127.0.0.1:%s isn't answering properly (HTTP 502), after 3 attempts. Check the server, or switch with"
+                           " /model NAME." % port, 20):
+            save(args.out, name + "-nofail", w, h)
+            return fails + ["no final failure in words"]
+        time.sleep(0.8)
+        save(args.out, name + "-failed", w, h)
+        tmux("send-keys", "-t", "=t:", "Up")
+        time.sleep(0.6)
+        if "> Fail now." not in [r.rstrip() for r in rows(capture(False), h)]:
+            fails.append("the up arrow didn't bring the message back")
+        tmux("send-keys", "-t", "=t:", "C-u")
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+        server.kill()
+    return fails
+
+
+CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "branch", "reviewer", "instructions", "named-agent",
+          "model-errors"]
 
 
 def run_checks(args, sizes, only, tmp, run):
@@ -1065,6 +1175,14 @@ def run_checks(args, sizes, only, tmp, run):
             fails = [str(e)]
         failed = failed or bool(fails)
         print("named agent %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "model-errors" in only:
+        for mw, mh in sizes:
+            try:
+                fails = check_model_errors(args, mw, mh, tmp)
+            except RuntimeError as e:
+                fails = [str(e)]
+            failed = failed or bool(fails)
+            print("model errors %dx%d %s%s" % (mw, mh, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     return not failed
 
 

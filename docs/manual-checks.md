@@ -144,6 +144,13 @@ It also checks the main view (spec 141): a replayed foreground `sub-1` sleeps a 
 
 It also checks `/reviewer` (spec 143): against a fake System One server, the first write's review answers in 0.1 s and the second's takes longer than `timeoutMs` (1500). After the timeout's line and both answers `/reviewer` shows the server's URL, `timeoutMs 1500 · onError ask`, `Reviews: 2 (1 allowed, 0 asked, 0 refused) · 1 failed`, the times, `Last failure: writeFile: no answer within 1500 ms`, the hint `1 of 2 reviews timed out (1.5 s)` and the `jharness log` line, on the screen or in the scrollback.
 
+At each size it checks model errors (spec 171), against `jharness-cli/src/test/resources/failing_model_server.py`, a fake model server whose `/bad/` answers HTTP 502, `/wait/` HTTP 502 with `retry-after: 4`, `/slow/` nothing for 60 s and `/good/` a short reply:
+
+1. The retries of a 502 show as one line above the status line, `⠹ flaky … (HTTP 502) · retry 2 of 5 in 4s · Esc stops` (with the server and `isn't answering properly` from 120 columns), counting down; the prompt takes typing meanwhile; no `trying again in` line goes into the conversation.
+2. `/model good` during the retry wait prints `Switched to good; trying again with it.` and the good model's reply follows.
+3. During a turn on the slow profile, `/model down` prints `/model down will apply when this turn ends; Esc stops the turn now.`; Esc prints `Stopped while waiting for slow to answer. Now using down.` and `Your message is kept: ↑ brings it back, Enter sends it again.`, and never `[interrupted]`.
+4. On the down profile the retries run out: `✗ down at 127.0.0.1:PORT isn't answering properly (HTTP 502), after 3 attempts. Check the server, or switch with /model NAME.`; ↑ brings `Fail now.` back into the prompt.
+
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9, with two plugins in a temporary home: both rows (`alpha · alpha ready`) right between the prompt and the status line, one `+2 more · /plugins` row at 50x16, none at 50x9; the rows change after a turn while the prompt keeps working; `/plugins alpha ask` puts `Summarize the notes` in the input and sends nothing.
 
 Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `cat` one to see it) and as text. It needs `tmux` (`apt install tmux`, `brew install tmux`).
@@ -152,9 +159,10 @@ Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `
 scripts/tui-tmux-check.py jharness-cli/target/jharness
 scripts/tui-tmux-check.py jharness-cli/target/jharness --sizes 100x30,60x20
 scripts/tui-tmux-check.py jharness-cli/target/jharness --only plugins --repeat 30
+scripts/tui-tmux-check.py jharness-cli/target/jharness --only model-errors
 ```
 
-`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `branch`, `reviewer`, `instructions`, `named-agent`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
+`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
 ## Results
 
