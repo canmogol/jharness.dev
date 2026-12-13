@@ -25,6 +25,13 @@ final class WaitingLine {
     private long runSince;
     /** How many questions the terminal asks the user now (spec 123). */
     private int asking;
+    /** Spec 171: the retry being waited for (a {@code model.retry} body) and when its wait ends; null otherwise. */
+    private com.fasterxml.jackson.databind.JsonNode retry;
+    private long retryAt;
+    /** Spec 171: the attempt of a retried request now waiting for its answer, and of how many; 0 for a first attempt. */
+    private int again;
+    private int attempts;
+    private String againWho = "";
     /** Tests set the clock. */
     java.util.function.LongSupplier clock = System::currentTimeMillis;
 
@@ -53,15 +60,32 @@ final class WaitingLine {
             case "turn.started", "turn.completed", "loop.result" -> {
                 phase = null;
                 inRun = false;
+                retry = null;
+                again = 0;
             }
-            case "model.request" -> show("thinking", now);
-            case "model.retry" -> show("waiting to retry", now);
+            case "model.request" -> {
+                // Spec 171: a retried request says which attempt it is; a new model's first request is thinking again.
+                int n = e.body().path("attempt").asInt(1);
+                again = n > 1 && retry != null ? n : 0;
+                againWho = e.body().path("profile").asText("");
+                retry = null;
+                show(again > 0 ? "trying again " + n : "thinking", now);
+            }
+            case "model.retry" -> {
+                retry = e.body();
+                retryAt = now + e.body().path("waitMs").asLong();
+                attempts = e.body().path("attempts").asInt();
+                show("waiting to retry " + e.body().path("attempt").asInt(), now);
+            }
             case "model.thinking_delta" -> {
                 if (showThinking) {
                     phase = null;
                 }
             }
-            case "model.delta", "question.waiting" -> phase = null;
+            case "model.delta", "question.waiting" -> {
+                phase = null;
+                retry = null;
+            }
             case "question.wait_ended" -> {
                 // Spec 123 (F-02): a question let go to the terminal ("asked") is asked there next; asking(false) brings
                 // the line back once it was answered.
@@ -124,6 +148,11 @@ final class WaitingLine {
         return name.isBlank() ? "a tool" : name;
     }
 
+    /** Spec 171: whether this line follows {@code agentName}'s turn, so its retries show here and not as lines. */
+    boolean follows(String agentName) {
+        return agent.equals(agentName);
+    }
+
     synchronized boolean active() {
         return phase != null && asking == 0;
     }
@@ -143,9 +172,41 @@ final class WaitingLine {
         String spin = frames[(int) Math.floorMod(frame, (long) frames.length)];
         long seconds = Math.max(0, (clock.getAsLong() - since) / 1000);
         String sep = unicode ? " · " : " - ";
-        String line = spin + " " + (who == null || who.isBlank() ? "the model" : who) + " is " + phase + sep
-                + StatusState.elapsed(seconds) + sep + "Esc stops";
         int max = Math.max(1, width - 1);
+        String name = who == null || who.isBlank() ? "the model" : who;
+        if (retry != null) {
+            return retryLine(spin, sep, max, unicode);
+        }
+        String line = again > 0
+                ? spin + " trying " + (againWho.isBlank() ? name : againWho) + " again (attempt " + again + (attempts > 0 ? " of " + attempts : "") + ")" + sep
+                        + StatusState.elapsed(seconds) + sep + "Esc stops"
+                : spin + " " + name + " is " + phase + sep + StatusState.elapsed(seconds) + sep + "Esc stops";
         return line.length() <= max ? line : line.substring(0, Math.max(0, max - 1)) + (unicode ? "…" : ".");
+    }
+
+    /**
+     * Spec 171 (D-207): the retry wait in place of a line per retry, the longest form that fits: {@code ⠹ qwen at
+     * localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 2s · Esc stops · /model switches}; narrower, without
+     * the {@code /model} hint, then with the profile and the cause's code only.
+     */
+    private String retryLine(String spin, String sep, int max, boolean unicode) {
+        long left = Math.max(0, (retryAt - clock.getAsLong() + 999) / 1000);
+        int n = retry.path("attempt").asInt();
+        int of = retry.path("attempts").asInt();
+        String cause = dev.jharness.agent.ModelTrouble.cause(retry);
+        String when = "retry " + n + " of " + of + " in " + left + "s";
+        String[] tries = {
+            spin + " " + cause + sep + when + sep + "Esc stops" + sep + "/model switches",
+            spin + " " + cause + sep + when + sep + "Esc stops",
+            spin + " " + retry.path("profile").asText("the model") + " (" + retry.path("reason").asText("failed") + ")" + sep + "retry " + n + "/" + of
+                    + " in " + left + "s" + sep + "Esc stops",
+        };
+        for (String t : tries) {
+            if (t.length() <= max) {
+                return t;
+            }
+        }
+        String t = tries[2];
+        return t.substring(0, Math.max(0, max - 1)) + (unicode ? "…" : ".");
     }
 }

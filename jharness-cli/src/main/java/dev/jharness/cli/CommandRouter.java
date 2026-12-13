@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import dev.jharness.agent.Session;
-import dev.jharness.config.ConfigException;
 import dev.jharness.config.ModelProfile;
 import dev.jharness.config.UiSettings;
 
@@ -128,12 +127,11 @@ final class CommandRouter {
                         tui.out.println((e.getKey().equals(session.profile()) ? "* " : "  ") + e.getKey() + "  " + p.provider() + "  " + p.model());
                     }
                 } else {
-                    try {
-                        session.switchModel(parts[1].strip());
-                        tui.out.println("Model: " + session.profile());
+                    // Spec 171: during a retry wait it switches at once; during another part of a turn it is queued.
+                    String said = tui.modelDuringTurn(session, parts[1].strip());
+                    tui.out.println(said);
+                    if (said.startsWith("Model: ") || said.startsWith("Switched to ")) {
                         tui.contextLine(session);
-                    } catch (ConfigException e) {
-                        tui.out.println(e.getMessage());
                     }
                 }
             }

@@ -23,6 +23,7 @@ import os
 import struct
 import termios
 import pty
+import re
 import select
 import sys
 import tempfile
@@ -119,7 +120,8 @@ def main():
         "file": content_after_change == "new",
         "diff": "-old" in text and "+new" in text,
         "undo": "Restored a.txt." in text and content == "old",
-        "esc": "[interrupted]" in text,
+        # Spec 171: Esc says where the turn stood.
+        "esc": re.search(r"Stopped (step [0-9]+ )?while ", text) is not None and "[interrupted]" not in text,
         "switch": "Talking to sub-1" in text and "sub-1> " in text and "Hello from sub-1." in text and "Back to the main agent" in text,
         "follow": "Following sub-1" in text and "Stopped following sub-1; it keeps running" in text and "Stopped sub-1." in text,
         "exit": os.waitstatus_to_exitcode(status) == 0,
