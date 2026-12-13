@@ -477,7 +477,7 @@ public final class Main implements Callable<Integer> {
             if (text) {
                 out.println();
                 if (r.stopReason().equals("error")) {
-                    err.println("jharness: " + (r.notice() != null ? r.notice() : r.error()));
+                    err.println("jharness: " + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
                 } else if (!r.stopReason().equals("done")) {
                     err.println("jharness: stopped: " + r.stopReason() + (r.error() != null ? " (" + r.error() + ")" : ""));
                 }
@@ -487,7 +487,7 @@ public final class Main implements Callable<Integer> {
                             result.result(r, printed[0] != null ? printed[0] : r.reply(), code))));
                 }
                 if (r.stopReason().equals("error")) {
-                    err.println("jharness: " + (r.notice() != null ? r.notice() : r.error()));
+                    err.println("jharness: " + (r.notice() != null ? dev.jharness.agent.TurnStop.forPrint(r.notice()) : r.error()));
                 }
             }
             return code;

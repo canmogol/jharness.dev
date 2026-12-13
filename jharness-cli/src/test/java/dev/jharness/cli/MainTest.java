@@ -438,7 +438,8 @@ class MainTest {
             assertEquals(1, run("--home", home.toString(), "--cwd", ws.toString(), "-p", "hi"));
             String e = err.toString(java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(e.contains("jharness: local at " + at + " isn't answering properly (HTTP 503); trying again in 1 s (attempt 2 of 2)"), e);
-            assertTrue(e.contains("jharness: local at " + at + " isn't answering properly (HTTP 503), after 2 attempts."), e);
+            assertTrue(e.contains("jharness: local at " + at + " isn't answering properly (HTTP 503), after 2 attempts. Check the server, or run again with --model NAME."), e);
+            assertFalse(e.contains("/model"), "-p has no /model: " + e);
             assertFalse(e.contains("returned HTTP"), "the raw message stays in the log: " + e);
         } finally {
             server.stop(0);

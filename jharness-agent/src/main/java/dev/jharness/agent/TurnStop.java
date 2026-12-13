@@ -13,7 +13,7 @@ import dev.jharness.events.Json;
  * Spec 171 (D-207): follows one agent's turn through its events, so a stopped or failed turn can say where it stood
  * ({@code Stopped while waiting to retry qwen (attempt 3 of 5).}) and what is left. Events come from any thread.
  */
-final class TurnStop {
+public final class TurnStop {
 
     private final String agent;
     /** start, model, reply, retry, code, process, question or subagent. */
@@ -138,6 +138,15 @@ final class TurnStop {
         return steps > 0 ? "No files changed." : "";
     }
 
+    /** What to do after a model failure, in the terminal; {@code -p} uses {@link #PRINT_HINT} (spec 171). */
+    public static final String HINT = "Check the server, or switch with /model NAME.";
+    public static final String PRINT_HINT = "Check the server, or run again with --model NAME.";
+
+    /** A notice for {@code -p}, where /model doesn't exist. */
+    public static String forPrint(String notice) {
+        return notice.replace(HINT, PRINT_HINT);
+    }
+
     /** The message line of a turn whose message was taken back. */
     static final String KEPT = "Your message is kept to send again.";
 
@@ -151,7 +160,7 @@ final class TurnStop {
         if (r.stopReason().equals("interrupted")) {
             notice = where(partialKept);
         } else if (r.stopReason().equals("error") && lastError != null) {
-            notice = ModelTrouble.failed(lastError) + " Check the server, or switch with /model NAME.";
+            notice = ModelTrouble.failed(lastError) + " " + HINT;
         } else {
             return null;
         }
