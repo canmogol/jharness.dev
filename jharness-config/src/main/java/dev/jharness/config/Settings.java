@@ -20,16 +20,25 @@ import dev.jharness.events.Json;
  * User settings from {@code ~/.jharness/settings.json}: {@code model}, {@code models}, {@code sandbox},
  * {@code timeouts}, {@code agent},
  * {@code permissions}, {@code files}, {@code ui}, {@code http}, {@code git}, {@code offline}, {@code mcp}, {@code reviewer} and
- * {@code processes} (spec 092), {@code web} (spec 100), {@code plugins} (spec 128) and {@code instructions} (spec 144). Project and session layers come with the layered-settings feature. Unknown
+ * {@code processes} (spec 092), {@code web} (spec 100), {@code plugins} (spec 128), {@code instructions} (spec 144) and
+ * {@code folderInstructions} (spec 165). Project and session layers come with the layered-settings feature. Unknown
  * keys and bad values throw {@link ConfigException}, which stops start-up.
  */
 public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent,
         PermissionSettings permissions, FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline,
-        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes, WebSettings web, PluginSettings plugins) {
+        McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes, WebSettings web, PluginSettings plugins,
+        boolean folderInstructions) {
 
     /** The top-level keys; docs/user-guide.md names each one (spec 065, DocsTest). */
     public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
-            "mcp", "reviewer", "processes", "web", "plugins", "instructions");
+            "mcp", "reviewer", "processes", "web", "plugins", "instructions", "folderInstructions");
+
+    /** Spec 165: without {@code folderInstructions}, which is then on. */
+    public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
+            FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline, McpSettings mcp, ReviewerSettings reviewer,
+            ProcessSettings processes, WebSettings web, PluginSettings plugins) {
+        this(models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, true);
+    }
 
     /** Without the {@code plugins} section (spec 128): its defaults. */
     public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
@@ -42,7 +51,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         return new Settings(ModelProfiles.empty(), SandboxSettings.defaults(), Timeouts.defaults(), AgentSettings.defaults(),
                 PermissionSettings.defaults(), FileSettings.defaults(), UiSettings.defaults(), HttpSettings.defaults(),
                 GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults(), ProcessSettings.defaults(),
-                WebSettings.defaults(), PluginSettings.defaults());
+                WebSettings.defaults(), PluginSettings.defaults(), true);
     }
 
     public static Path userFile(Path home) {
@@ -85,12 +94,16 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         for (Map.Entry<String, JsonNode> e : root.properties()) {
             if (!TOP.contains(e.getKey())) {
                 throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent,"
-                        + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, instructions)");
+                        + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, instructions, folderInstructions)");
             }
         }
         JsonNode offline = root.get("offline");
         if (offline != null && !offline.isBoolean()) {
             throw new ConfigException(source + ": \"offline\" must be true or false");
+        }
+        JsonNode folderInstructions = root.get("folderInstructions");
+        if (folderInstructions != null && !folderInstructions.isBoolean()) {
+            throw new ConfigException(source + ": \"folderInstructions\" must be true or false");
         }
         return new Settings(
                 ModelProfiles.parse(root.get("model"), root.get("models"), root.get("instructions"), source, complete),
@@ -107,7 +120,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 ReviewerSettings.parse(root.get("reviewer"), source),
                 ProcessSettings.parse(root.get("processes"), source),
                 WebSettings.parse(root.get("web"), source),
-                PluginSettings.parse(root.get("plugins"), source));
+                PluginSettings.parse(root.get("plugins"), source),
+                folderInstructions == null || folderInstructions.asBoolean());
     }
 
     // --- Layers (D-043) ------------------------------------------------------------------------
@@ -199,7 +213,9 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         for (Map.Entry<String, JsonNode> top : project.properties()) {
             String k = top.getKey();
             JsonNode v = top.getValue();
-            if (k.equals("offline") && v.isBoolean() && v.asBoolean()) {
+            if (k.equals("offline") && v.isBoolean() && v.asBoolean()
+                    // Spec 165: turning folder instruction files off only tightens.
+                    || k.equals("folderInstructions") && v.isBoolean() && !v.asBoolean()) {
                 kept.set(k, v);
                 continue;
             }

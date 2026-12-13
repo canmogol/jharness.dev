@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-201 | Instruction files in subfolders: when an agent first works in a subfolder (a file call's folder, a list, a grep, a tool's `folder`), that folder's and each parent's files (the bare names in its `instructions` list, then `JHARNESS.md`) go into its conversation with that step's result under `# Instructions for DIR/ (PATH)`, never the system prompt; once per agent, subagents their own; the root files' path rules, 32 KB each, 64 KB per agent; forgotten on `/clear` and compaction; read in untrusted projects; `folderInstructions: false` turns it off | Accepted |
 
 ---
 
@@ -3525,6 +3526,27 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-201 — Instruction files in subfolders
+
+**Decision.** Spec 165. Extends D-179, which stays accepted for the root files.
+
+| Part | Choice |
+| --- | --- |
+| Trigger | A call by the agent that reads, writes, stats, moves, deletes, lists or greps a path in a workspace subfolder, or runs a tool with `folder` (D-185). The host puts `folders` (real, workspace-relative) on its `api.call`; mounts and the root are never marked |
+| Which files | For the folder and each folder between it and the root not yet looked at, root-most first: the entries of the agent's profile's `instructions` list without a `/`, then `JHARNESS.md` |
+| Where | Appended to that step's result message, each under `# Instructions for DIR/ (PATH)` after a note that it comes from the repository, applies to that folder and doesn't outrank the user. The system prompt is never rebuilt for them, so the prompt cache holds |
+| Once | Each folder once per agent per session. Each subagent has its own record (its context is its own) and uses its profile's list; a file already in the agent's system prompt or loaded through another link isn't loaded again |
+| Limits | D-179's path checks (relative, inside the workspace after symlinks, no `.jharness/`, not on the deny list, a regular file up to 1 MiB); `.git/` folders are skipped. 32 KB per file, 64 KB per agent until it forgets them; past that, cut, then refused with a warning |
+| Forgetting | `/clear` and a compaction (manual or automatic) forget the agent's record, keeping files still in the kept messages; the next touch loads them again. `--resume` and `--fork` rebuild main's record from the labels |
+| Trust | Read in untrusted projects, as the root files are. `"folderInstructions": false` turns it off; an untrusted project may set only `false` |
+| Seen | `instructions.loaded` per folder with `folder`, `listed`, `files`, `sizes`, `missing`, `refused`, `totalChars`; a dim TUI step line and a browser step line; `/context` lists main's and the talked-to subagent's files |
+
+**Why.** Monorepos keep notes per app (`web/AGENTS.md`, `api/AGENTS.md`); the root-only rule of D-179 missed them. Loading them when the agent first works in a folder gives it the notes it needs then, without loading every folder's notes at the start. Putting them in the conversation keeps the prompt cache, which a rebuilt system prompt would miss on every new folder. A per-agent cap fits per-agent contexts; a session-wide one would starve later subagents. After a compaction the summary doesn't carry the files' text, so they come again.
+
+**Rejected.** Walking the tree at the start (prompt size, and most folders are never touched). Rebuilding the system prompt per folder (a cache miss each time). One record for the session (a subagent would lack files main had). Per-folder paths from list entries with a `/` (`docs/LOCAL-MODEL.md` names one root file). Re-reading changed files during a session.
+
+**Source.** User, 2026-12-13: load folder-scoped instruction files when an agent first works in a subfolder, as a labelled message rather than a rebuilt prompt, with the root files' safety, per-agent for subagents, `/context` and a `folderInstructions` setting. Specifying 165-folder-instructions.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3757,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q212 | How should instruction files in subfolders (`web/AGENTS.md`) reach the model, and when? | When the agent first works in the folder: its files and each parent's, with that step's result, labelled, never in the system prompt; once per agent, subagents their own; the root files' checks, 32 KB each and 64 KB per agent; forgotten on `/clear` and compaction; `folderInstructions: false` turns it off | Monorepos keep notes per app, which were never read; a rebuilt prompt would miss the cache at every folder | D-201 |
 
 ---
 

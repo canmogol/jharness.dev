@@ -385,6 +385,16 @@ public final class Session implements AutoCloseable {
                 settings.timeouts().outputChars());
         loop.useCheckpoints(checkpoints);
         loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
+        // Spec 165 (D-201): instruction files of the subfolders each agent works in, with the step's result.
+        FolderInstructions folderFiles = new FolderInstructions(ws, settings.files().deny(), settings.folderInstructions());
+        Session[] self = new Session[1];
+        if (folderFiles.enabled()) {
+            bus.subscribe(folderFiles::onEvent);
+            List<String> startList = instructions.listed();
+            folderFiles.register(turns.agent(), () -> self[0] == null ? startList : self[0].instructions().listed());
+            loop.useFolderInstructions(folderFiles);
+            subagents.useFolderInstructions(folderFiles);
+        }
         if (hooks.any()) {
             loop.useStopHook(hooks);
         }
@@ -409,6 +419,9 @@ public final class Session implements AutoCloseable {
                     .put("savedModel", st.model()));
         }
         Session s = new Session(bus, log, isolate, loop, ws, turns, settings);
+        s.instructions = instructions;
+        s.folderFiles = folderFiles;
+        self[0] = s;
         s.head = head;
         s.toolUpdates = toolUpdates;
         s.buildOps = builds;
@@ -731,6 +744,13 @@ public final class Session implements AutoCloseable {
         var refused = ev.putArray("refused");
         l.refused().forEach(r -> refused.addObject().put("path", r.path()).put("reason", r.reason()));
         return ev;
+    }
+
+    /** Spec 165: the instruction files of subfolders, loaded per agent as it works in them. */
+    private volatile FolderInstructions folderFiles;
+
+    public FolderInstructions folderInstructions() {
+        return folderFiles == null ? FolderInstructions.off(workspace) : folderFiles;
     }
 
     /** Spec 144: the instruction files in the system prompt now, those missing and those refused. */

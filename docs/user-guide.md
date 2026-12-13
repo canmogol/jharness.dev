@@ -106,6 +106,27 @@ Give a profile its own list; it replaces the top-level list for that profile, an
 - **Trust.** Your settings always set the lists; a project's `.jharness/settings.json` only when the project is trusted, also just a profile's list: `"models": {"opus": {"instructions": ["docs/OPUS.md"]}}`. The files themselves are read in untrusted projects too, as `JHARNESS.md` always was.
 - **Switching.** `/model NAME` or the browser's model select to a profile with another list builds the system prompt again with its files and prints `instructions: AGENTS.md → CLAUDE.md`. The conversation is kept, but the next request misses the prompt cache once. A subagent on another profile (a custom agent's `model`, or `spawnAgent({model})`) gets that profile's files.
 
+#### Files in subfolders
+
+In a monorepo, `web/AGENTS.md` and `api/AGENTS.md` load when the agent first works there (spec 165):
+
+1. A call that reads, writes, stats, moves, deletes, lists or greps a path in a subfolder, or runs a tool with `folder`, marks that folder.
+2. After that step, the agent gets the folder's files, and those of each folder between it and the root not yet looked at, root-most first: the names in `instructions` that have no `/` (so `AGENTS.md`, not `docs/LOCAL-MODEL.md`), then `JHARNESS.md`.
+3. They come with the step's result under `# Instructions for web/ (web/AGENTS.md)`, with a note that they apply to that folder and don't outrank you. The system prompt isn't rebuilt, so the prompt cache is kept.
+4. A dim line says so: `▸ instructions for web/: web/AGENTS.md (1,204 chars)`, and `instructions.loaded` records the folder, paths and sizes.
+
+| Rule | What |
+| --- | --- |
+| Once | Each folder once per agent; a subagent has its own record and gets the files of the folders it touches, even ones main has |
+| Already in the prompt | A file listed in `instructions` (`web/AGENTS.md`) or reached twice through a link isn't loaded again |
+| Limits | The root files' path rules (inside the workspace after symlinks, no `.jharness/` or `.git/`, not on the deny list, regular files up to 1 MiB); 32 KB each; one agent's folder files take 64 KB together. A refused file is a warning line |
+| `/clear` and compaction | The agent forgets them, so they load again on the next touch |
+| `--resume`, `--fork` | Files already in the saved conversation aren't loaded again |
+| Trust | Read in untrusted projects too, as the root files are |
+| Off | `"folderInstructions": false`; an untrusted project may set only `false` |
+
+`/context` lists the folder files main has (and those of the subagent you talk to), with the characters they take.
+
 ## The terminal UI
 
 Run `jharness` in a project folder (or `--cwd DIR`). The README's [What it does](../README.md#what-it-does) lists every command and option; `jharness --help` and `jharness COMMAND --help` show them with their actions, and `/help` lists the commands in the terminal UI.
@@ -533,6 +554,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | --- | --- | --- |
 | `model` | The default profile's name | — |
 | `instructions` | Instruction files read before `JHARNESS.md`, relative to the workspace; a profile's own `instructions` replaces it ([instruction files](#instruction-files)) | `["AGENTS.md"]`; at most 16; 32 KB each, 64 KB together |
+| `folderInstructions` | Load a subfolder's instruction files when the agent first works in it ([files in subfolders](#files-in-subfolders)) | true; 32 KB each, 64 KB per agent |
 | `models` | Named profiles: `provider`, `model`, `baseUrl`, `apiKeyEnv`, `maxTokens`, `contextWindow`, `summaryTokens`, `retries`, `retryMaxWait`, `responseTimeout`, `promptCache`, `price`, `notes`, `instructions` | `maxTokens` 8192, `summaryTokens` 4096 (512–32,768); `contextWindow` from the server, else 32,768; see [Models and keys](#models-and-keys) |
 | `permissions` | `mode`: `ask`, `accept-edits`, `plan` or `auto` | `ask` |
 | `agent` | `maxSteps`; `subagentsPerTurn`, `subagentMaxSteps`, `subagentsRunning`; `backgroundQuestions` (`wait`, `deny`) and `backgroundQuestionWait`; `autoCompact`, `compactAt`; `autoTurns` | 100 (1–500); 10, 100, 4 (1–16); `wait`, `10m`; true, 0.8; 10 (0–100) |

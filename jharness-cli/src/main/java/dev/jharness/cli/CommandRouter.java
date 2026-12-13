@@ -65,6 +65,10 @@ final class CommandRouter {
                     tui.out.println("Turns up to " + c.compactedThrough() + " are kept as a summary.");
                 }
                 tui.out.println(TerminalSafe.escape(instructionsInfo(session.instructions())));
+                tui.out.println(TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), "main")));
+                if (tui.talking != null) {
+                    tui.out.println(TerminalSafe.escape(folderInstructionsInfo(session.folderInstructions(), tui.talking)));
+                }
             }
             case "/clear" -> {
                 int n = session.clear();
@@ -360,5 +364,22 @@ final class CommandRouter {
             b.append(" (not read: ").append(String.join(", ", l.refused().stream().map(dev.jharness.agent.InstructionFiles.Refused::path).toList())).append(')');
         }
         return b.toString();
+    }
+
+    /**
+     * Spec 165: {@code /context}'s line on one agent's folder instruction files, such as {@code Folder instructions (main):
+     * web/AGENTS.md, api/AGENTS.md · 3,120 of 65,536 chars}, with the rule when none are loaded yet.
+     */
+    static String folderInstructionsInfo(dev.jharness.agent.FolderInstructions f, String agent) {
+        if (!f.enabled()) {
+            return "Folder instructions: off (\"folderInstructions\": false)";
+        }
+        var l = f.loaded(agent);
+        if (l.isEmpty()) {
+            return "Folder instructions (" + agent + "): none yet; a subfolder's AGENTS.md and JHARNESS.md (the bare names in"
+                    + " \"instructions\") load once when the agent first works in it";
+        }
+        return "Folder instructions (" + agent + "): " + String.join(", ", l.stream().map(dev.jharness.agent.FolderInstructions.Loaded::path).toList())
+                + String.format(" · %,d of %,d chars", f.used(agent), dev.jharness.agent.FolderInstructions.TOTAL_CHARS);
     }
 }
