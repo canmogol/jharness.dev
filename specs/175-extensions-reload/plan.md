@@ -49,7 +49,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - [x] `ruff check scripts/`
 - [x] `scripts/tui-tmux-check.py --only plugin-reload` at 80x24, 120x40, 50x16 (Linux)
 - [x] `node scripts/viewer-check.mjs … --only plugins` (Linux)
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

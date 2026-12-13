@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T010 `docs/extensions.md` "Changing extensions while running", `docs/user-guide.md`, `README.md`, D-211, Q222, roadmap (AC-04)
 - [x] T011 `scripts/tui-tmux-check.py --only plugin-reload`, `scripts/viewer-check.mjs` Reload plugins, `docs/manual-checks.md`; run both on Linux (AC-05)
 - [x] T012 `mvn test` on the changed modules, `ruff check scripts/`
-- [ ] T013 CI green
+- [x] T013 CI green
 
 ## Traceability
 
