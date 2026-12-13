@@ -1773,17 +1773,18 @@ async function main() {
       }
     }
     // Spec 174: the menu's sections, on a live session's control and watch links.
-    if (cardBrowsers.length && want("menu")) {
-      const live = startLive(args.bin, tmp, args.timeout, "menu", [{ reply: "Nothing to do." }], null, null);
+    // A session per browser: each opens four pages, and a session takes 8 viewers.
+    for (const name of want("menu") ? cardBrowsers : []) {
+      const live = startLive(args.bin, tmp, args.timeout, "menu-" + name, [{ reply: "Nothing to do." }], null, null);
       try {
         let urls = null;
         try {
           urls = await live.urls;
         } catch (e) {
-          console.log("menu fail  " + String(e.message));
+          console.log("menu " + name + " fail  " + String(e.message));
           failed = true;
         }
-        for (const name of urls ? cardBrowsers : []) {
+        if (urls) {
           let r;
           try {
             r = await checkMenu(pw, name, urls, args.out, args.timeout);

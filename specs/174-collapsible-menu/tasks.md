@@ -13,11 +13,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 2 — Tests
 - [x] T005 `ViewerMenuSectionsTest`; `ViewerSettingsTest` and `ViewerDictationTest` updated (AC-01–AC-06)
 - [x] T006 viewer-check: sections opened before use; the `menu` check; the dictation and plugins checks for the moves (AC-01–AC-07)
-- [ ] T007 viewer-check on Linux in Chromium, Firefox and WebKit; screenshots closed and open in Dracula and Solarized Light (AC-07)
+- [x] T007 viewer-check on Linux in Chromium, Firefox and WebKit; screenshots closed and open in Dracula and Solarized Light (AC-07)
 
 ## Group 3 — Docs and checks
-- [ ] T008 User guide, `docs/manual-checks.md` (checks and a results row), D-210, Q221, roadmap (AC-08)
-- [ ] T009 `mvn test` on the changed modules
+- [x] T008 User guide, `docs/manual-checks.md` (checks and a results row), D-210, Q221, roadmap (AC-08)
+- [x] T009 `mvn test` on the changed modules
 - [ ] T010 CI green
 
 ## Traceability
