@@ -78,6 +78,10 @@ jobs:
       - name: macOS watchdog check
         run: scripts/macos-watchdog-check.sh
 
+      # Spec 159: the soak test's analysis (slope, warm-up window, bounds, exit checks); the soak itself runs nightly.
+      - name: soak analysis check
+        run: python3 -I scripts/soak-test.py
+
   build:
     name: build (${{ matrix.target }})
     strategy:

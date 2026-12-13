@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-195 | A nightly soak test (`scripts/soak.py`) runs one native TUI session with recorded replies for 5 minutes on linux-amd64 and macos-aarch64 (longer by hand): JS, files, `rg`, git, `api.http` through the proxy, subagents and an MCP tool, `/clear` every 25 turns. It fails when RSS, file descriptors, threads, child processes or temporary files grow over a bound per 100 turns (and a floor) in the second half of the run, when the session log writes more per turn as it goes, or on a failed turn, a non-zero exit or a child process or temporary file left at exit | Accepted |
 
 ---
 
@@ -3525,6 +3526,24 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-195 — Soak test
+
+**Decision.** Spec 159.
+
+| Part | Choice |
+| --- | --- |
+| Session | One TUI session of the native binary in a pseudo-terminal, recorded replies, `--mode auto`, a trusted git workspace and its own home; a turn is sent after the last one's `turn.completed` |
+| Turns | Files and `rg`, git, `api.http` to a local server through the egress proxy, a foreground subagent, an MCP tool, a JS computation, a text reply; `/clear` every 25 turns |
+| Samples | Every 5 s: RSS, file descriptors, threads, child processes (Linux `/proc`, macOS `ps` and `lsof`), session log size, JHarness's private temporary folder |
+| Verdict | Least-squares slope per 100 turns over the second half (the first is warm-up); a metric fails over its bound and its floor (`docs/soak-test.md`). The log fails when its last quarter writes over 1.5 times the third quarter's bytes per turn. Also a failure: a turn not done in 120 s, a failed step or model call, an exit code other than 0, a child process or a temporary file left at exit |
+| Where | `nightly.yml` job `soak`, linux-amd64 and macos-aarch64, 5 minutes; `soak-minutes` on a manual run; the summary in the job summary, the samples as an artifact for 30 days. The analysis's tests run in the `lint` job |
+
+**Why.** JHarness runs long sessions: a fresh `Context` per run, an `Engine` per subagent, processes, the proxy, MCP servers and the session log. Every other check runs a few turns per process, so a leak per turn would only show in a user's session after hours. A slope over the run's second half finds growth that adds up, and a floor keeps a short run's noise from failing it.
+
+**Rejected.** Many `-p` runs (each is a new process; nothing adds up). A JVM soak in the test suite (the native binary is what ships, and its GC and memory differ). A fixed RSS limit (it depends on the machine and the GC's heap sizing, and misses a slow leak). Comparing the last sample with the first (warm-up growth fails it; one noisy sample decides it). Background subagents in the recording (their replies race the main agent's).
+
+**Source.** User, 2026-12-13: a soak test that finds leaks in long sessions, nightly on Linux and macOS, short and long modes, failing on sustained growth and leftovers. Specifying 159-soak-test.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3754,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q206 | How are leaks in long sessions found before users find them? | A nightly soak: one native TUI session with recorded replies for hundreds of turns over every part that holds resources, sampled every 5 s; it fails on a slope over a bound in the run's second half, or on a child process or temporary file left at exit | No check ran more than a few turns in one process | D-195 |
 
 ---
 
