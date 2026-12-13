@@ -244,6 +244,24 @@ final class EventPrinter {
                     }
                 }
             }
+            case "check.started" -> {
+                // Spec 164: a check the settings run by themselves; its result follows.
+                if (steps) {
+                    tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + "check " + e.body().path("check").asText() + ": running")));
+                }
+            }
+            case "check.finished" -> {
+                if (steps) {
+                    checkLine(e, who);
+                }
+            }
+            case "checks.still_failing" -> {
+                List<String> names = new java.util.ArrayList<>();
+                e.body().path("checks").forEach(n -> names.add(n.asText()));
+                int tries = e.body().path("tries").asInt();
+                tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + "checks still fail" + (tries > 0 ? " after " + tries + (tries == 1 ? " try" : " tries") : "")
+                        + ": " + String.join(", ", names)))));
+            }
             case "context.compacted" -> {
                 if (e.body().get("by").asText().equals("auto")) {
                     tui.raw.println(tui.styler.dim(String.format("▸ %scontext compacted: about %,d → %,d tokens", who, e.body().get("tokensBefore").asInt(),
@@ -471,4 +489,24 @@ final class EventPrinter {
         String one = s.strip().replaceAll("\\s+", " ");
         return one.length() > n ? one.substring(0, n) + "…" : one;
     }
+
+    /** Spec 164: a check's outcome, with the first failing line or why it couldn't run. */
+    private void checkLine(Event e, String who) {
+        String label = e.body().path("check").asText();
+        String outcome = e.body().path("outcome").asText();
+        String time = dev.jharness.agent.Session.seconds(e.body().path("durationMs").asLong());
+        String summary = e.body().path("summary").asText("");
+        switch (outcome) {
+            case "passed" -> tui.raw.println(tui.styler.step(TerminalSafe.escape("▸ " + who + "check " + label + ": passed (" + time + ")")));
+            case "failed" -> {
+                tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ " + who + "check " + label + ": failed ("
+                        + (e.body().path("timedOut").asBoolean(false) ? "timed out" : "exit " + e.body().path("exitCode").asInt()) + ", " + time + ")")));
+                if (!summary.isEmpty()) {
+                    tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("  " + summary))));
+                }
+            }
+            default -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + "check " + label + ": could not run: " + summary))));
+        }
+    }
+
 }

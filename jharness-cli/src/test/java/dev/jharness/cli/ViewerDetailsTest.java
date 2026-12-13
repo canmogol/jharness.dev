@@ -79,10 +79,29 @@ class ViewerDetailsTest {
         assertFalse(detail("{\"type\":\"process.completed\",\"executable\":\"npm\",\"exitCode\":0,\"process\":\"p1\"}"), "a background process");
         assertFalse(detail("{\"type\":\"api.call\",\"api\":\"writeFile\",\"status\":\"denied\"}"), "a non-ok api call");
         assertFalse(detail("{\"type\":\"api.call\",\"api\":\"git\",\"status\":\"error\"}"), "a failed api call");
+        assertFalse(detail("{\"type\":\"check.finished\",\"outcome\":\"passed\"}"), "spec 164: a check's result shows");
+        assertFalse(detail("{\"type\":\"checks.still_failing\"}"));
         for (String type : new String[] {"permission.asked", "loop.code", "loop.result", "file.changed", "subagent.started",
                 "subagent.completed", "context.compacted", "todo.updated", "hook.ran", "model.error", "turn.completed", "result"}) {
             assertFalse(detail("{\"type\":\"" + type + "\"}"), type);
         }
+    }
+
+    /** Spec 164, AC-10: a check's start is a detail; its result reads as in the TUI. */
+    @Test
+    void checkLines() throws IOException {
+        assertTrue(detail("{\"type\":\"check.started\",\"check\":\"maven test\"}"));
+        Matcher m = Pattern.compile("(?s)\nfunction jharnessCheckLine\\(ev\\) \\{.*?\n}\n").matcher(app);
+        assertTrue(m.find(), "app.js defines jharnessCheckLine at the top level");
+        js.eval(Source.create("js", m.group()));
+        Value line = js.eval("js", "(e) => jharnessCheckLine(JSON.parse(e))");
+        assertEquals("check maven test: failed (exit 1, 2.1 s) \u2014 [ERROR] boom", line.execute(
+                "{\"check\":\"maven test\",\"outcome\":\"failed\",\"exitCode\":1,\"durationMs\":2100,\"summary\":\"[ERROR] boom\"}").asString());
+        assertEquals("check lint: passed (0.3 s)", line.execute("{\"check\":\"lint\",\"outcome\":\"passed\",\"durationMs\":300,\"summary\":\"\"}").asString());
+        assertEquals("check lint: failed (timed out, 120.0 s)", line.execute(
+                "{\"check\":\"lint\",\"outcome\":\"failed\",\"timedOut\":true,\"exitCode\":-1,\"durationMs\":120000}").asString());
+        assertEquals("check x: could not run \u2014 no tool x", line.execute("{\"check\":\"x\",\"outcome\":\"error\",\"summary\":\"no tool x\"}").asString());
+        assertTrue(app.contains("case \"check.finished\":\n        step(ev, jharnessCheckLine(ev), ev.outcome === \"passed\" ? \"\" : \"bad\");"), "the page uses it");
     }
 
     /** AC-01, AC-04: a "details" checkbox, off by default, remembered by the browser; a change re-filters the lines. */

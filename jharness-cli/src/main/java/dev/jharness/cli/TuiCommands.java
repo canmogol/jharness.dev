@@ -189,6 +189,29 @@ final class TuiCommands {
         ReviewerStatus.of(events).lines().forEach(l -> tui.out.println(TerminalSafe.escape(l)));
     }
 
+    static final String NO_CHECKS = "No checks are set. Add \"checks\" to ~/.jharness/settings.json, such as \"checks\": {\"beforeDone\":"
+            + " [{\"tool\": \"maven\", \"op\": \"test\"}]} (user guide: Checks).";
+
+    /** {@code /checks [on|off]} (spec 164): the checks and their last results, or on and off for this session, during a turn too. */
+    void checks(Session session, String arg) {
+        switch (arg) {
+            case "" -> {
+                List<String> lines = session.describeChecks();
+                if (lines == null) {
+                    tui.out.println(NO_CHECKS);
+                } else {
+                    lines.forEach(l -> tui.out.println(TerminalSafe.escape(l)));
+                }
+            }
+            case "on", "off" -> {
+                boolean on = arg.equals("on");
+                tui.out.println(!session.checksOn(on) ? NO_CHECKS : on ? "Checks are on." : "Checks are off for this session; /checks on starts them again.");
+            }
+            default -> tui.out.println("Usage: /checks [on|off]");
+        }
+        tui.out.flush();
+    }
+
     /** Undo would race a running background subagent's writes (spec 027 AC-06). */
     boolean busy(Session session, String what) {
         List<String> running = session.runningSubagents();

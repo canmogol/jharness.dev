@@ -1336,7 +1336,7 @@ class TuiTest {
     /** Spec 024 AC-03: every command in the help is completed, each with its description. */
     @Test
     void commandsComeFromTheHelp() {
-        assertEquals(List.of("/agents", "/answer", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
+        assertEquals(List.of("/agents", "/answer", "/checks", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help",
                 "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/reviewer", "/rewind", "/stop", "/switch",
                 "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
@@ -1681,6 +1681,44 @@ class TuiTest {
         assertTrue(sc.contains("AGENT  REQUESTS  INPUT      OUTPUT   CACHE-READ  CACHE-WRITE  COST"), sc);
         assertTrue(sc.contains("main   1         1,000,000  100,000  400,000     0            $3.42"), sc);
         assertTrue(sc.contains("INPUT is the whole prompt, cached tokens included."), sc);
+    }
+
+    /** Spec 164, AC-09 and AC-10: check lines in the steps, /checks with the last results, and /checks off; none set says how. */
+    @Test
+    void checksShowTheirLinesAndChecksListsThem() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-checks"));
+        Path home = tmp.resolve("home-checks");
+        Files.createDirectories(home.resolve(".jharness/tools"));
+        Files.writeString(home.resolve(".jharness/tools/gitv.json"), """
+                {"description": "git checks", "executable": "git", "proxy": "none",
+                 "operations": {"version": {"args": ["--version"]}, "bad": {"args": ["rev-parse", "--verify", "no-such-ref-164"]}}}
+                """);
+        Tui tui = new Tui(terminal("/checks\ngo\n/checks\n/checks off\n/checks maybe\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.parse("""
+                {"permissions": {"mode": "auto"}, "checks": {"afterEdit": [{"tool": "gitv", "op": "version", "paths": ["*.txt"]}],
+                 "beforeDone": [{"tool": "gitv", "op": "bad", "label": "bad ref"}], "maxContinues": 0}}
+                """, "t"), Session.Access.prompter(tui.prompter()).trusted(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.writeFile('a.txt', 'new')\n```", "Done."), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("  gitv version (*.txt) · not run yet"), sc);
+        assertTrue(sc.contains("▸ check gitv version: running"), sc);
+        assertTrue(sc.contains("▸ check gitv version: passed ("), sc);
+        assertTrue(sc.contains("▸ check bad ref: failed (exit "), sc);
+        assertTrue(sc.contains("  fatal:"), "the first failing line: " + sc);
+        assertTrue(sc.contains("▸ checks still fail: bad ref"), sc);
+        assertTrue(sc.contains("  bad ref · failed in "), sc);
+        assertTrue(sc.contains("Checks are off for this session; /checks on starts them again."), sc);
+        assertTrue(sc.contains("Usage: /checks [on|off]"), sc);
+
+        screen.reset();
+        Tui none = new Tui(terminal("/checks\n/checks on\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home-checks2"), ws, "{}", none)) {
+            none.run(session);
+        }
+        sc = screen();
+        assertEquals(2, sc.split("No checks are set", -1).length - 1, sc);
     }
 
     /** Spec 143, AC-05: /reviewer with the reviewer off says so and how to turn it on. */

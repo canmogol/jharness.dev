@@ -28,6 +28,7 @@ final class Tui {
               /agents         list this session's subagents
               /agents NAME    show a subagent's last 20 events
               /answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main chat
+              /checks [on|off]  show the checks the settings run after edits and before done, with their last results; or turn them off or on for this session
               /clear          empty the conversation so the model starts fresh (files stay as they are)
               /close NAME|idle  close an idle subagent, or all idle ones, to free its memory (the one you talk to stays)
               /compact        summarize the conversation now to free context

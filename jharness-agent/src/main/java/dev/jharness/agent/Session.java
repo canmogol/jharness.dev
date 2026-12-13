@@ -1370,6 +1370,11 @@ public final class Session implements AutoCloseable {
         return bus;
     }
 
+    /** Spec 164: a duration such as {@code 2.1 s}, as check lines show it. */
+    public static String seconds(long ms) {
+        return Checks.seconds(ms);
+    }
+
     /** Spec 164: {@code /checks}: the configured checks and their last results, or null when none are set. */
     public java.util.List<String> describeChecks() {
         Checks c = loop.checks();

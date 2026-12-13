@@ -11,8 +11,20 @@ function jharnessDetail(ev) {
     case "process.completed":
       return !ev.timedOut && !ev.process && (ev.exitCode === 0 || (ev.exitCode === 1 && !String(ev.output || "").trim()));
     case "api.call": return !ev.status || ev.status === "ok";
+    // Spec 164: a check's start is routine; its result shows.
+    case "check.started": return true;
     default: return false;
   }
+}
+
+// Spec 164: a check's result as the TUI writes it: "check maven test: failed (exit 1, 2.1 s) — the first failing line".
+function jharnessCheckLine(ev) {
+  const secs = ((Number(ev.durationMs) || 0) / 1000).toFixed(1) + " s";
+  const what = ev.outcome === "passed" ? "passed (" + secs + ")"
+    : ev.outcome === "failed" ? "failed (" + (ev.timedOut ? "timed out" : "exit " + ev.exitCode) + ", " + secs + ")"
+    : "could not run";
+  const summary = String(ev.summary || "");
+  return "check " + ev.check + ": " + what + (summary ? " \u2014 " + (summary.length > 300 ? summary.slice(0, 300) + "\u2026" : summary) : "");
 }
 
 // Spec 131: the Agents panel's cards. How long an agent ran, or has run so far: "0s", "45s", "2m", "1h 5m".
@@ -934,6 +946,19 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "hook.ran":
         if (ev.outcome !== "ok") step(ev, "hook " + ev.hook + ": " + ev.outcome + (ev.reason ? " — " + ev.reason : ""), ev.outcome === "block" ? "bad" : "ask");
+        break;
+      case "check.started":
+        step(ev, "check " + ev.check + ": running");
+        break;
+      case "check.finished":
+        step(ev, jharnessCheckLine(ev), ev.outcome === "passed" ? "" : "bad");
+        break;
+      case "checks.still_failing":
+        onMain(step(ev, "checks still fail" + (ev.tries > 0 ? " after " + ev.tries + (ev.tries === 1 ? " try" : " tries") : "") + ": "
+          + (ev.checks || []).join(", "), "bad"));
+        break;
+      case "checks.toggled":
+        step(ev, "checks " + (ev.on ? "on" : "off for this session"));
         break;
       case "todo.updated":
         todoList(ev);
