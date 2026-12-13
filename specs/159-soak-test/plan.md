@@ -8,7 +8,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 - The recording is generated per run for at most 10 turns a second (it's read once, at start, so its size is constant memory). Each turn's replies are fixed: a code reply, then a text reply (four for a subagent turn), so a failed step doesn't shift the next turn's replies; failed steps are counted from `loop.result`.
 - JHarness's `java.io.tmpdir` (and `TMPDIR`) is a new short folder from `tempfile.mkdtemp`: anything left there is JHarness's, and the session folder's Unix proxy socket stays under the 104-byte limit.
 - The MCP test server is copied into the workspace, which the OS sandbox mounts.
-- Bounds are set from runs on this machine: a healthy run's slopes stay under them or under the floor, and on a 5-minute run (about 900 turns at 3 turns a second, a 450-turn window) a leak of about 75 KB a turn, one fd or thread per 100 turns, or a child per 200 turns fails it; a 30-minute run catches about 12 KB a turn.
+- Bounds are set from the 30-minute run on this machine: every 450-turn window of it (a 5-minute run's window, at about 3 turns a second) was checked, and the floors are about twice its worst growth (RSS 34 MB, fds 7, threads 2). A first set (floors 32 MB, 4 fds) failed two of those windows. On 5 minutes a leak of about 150 KB a turn, 2 fds or 2 threads per 100 turns, or a child per 200 turns fails; on 30 minutes about 40 KB a turn.
 - Children are matched by pid and start time, so a reused pid isn't a leftover.
 
 ## Constitution check

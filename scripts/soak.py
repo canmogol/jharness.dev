@@ -37,11 +37,12 @@ import tempfile
 import threading
 import time
 
-# metric: (largest slope per 100 turns, floor: the growth over the second half that a failure also needs, unit)
+# metric: (largest slope per 100 turns, floor: the growth over the second half that a failure also needs, unit). Set
+# from a healthy 30-minute run: its worst 450-turn window grew RSS by 34 MB, fds by 7 and threads by 2.
 BOUNDS = {
-    "rss_kb": (4096, 32768, "KB"),
-    "fds": (1.0, 4, ""),
-    "threads": (1.0, 4, ""),
+    "rss_kb": (4096, 65536, "KB"),
+    "fds": (2.0, 10, ""),
+    "threads": (1.0, 8, ""),
     "children": (0.5, 2, ""),
     "tmp_bytes": (65536, 1048576, "B"),
     "tmp_entries": (1.0, 4, ""),

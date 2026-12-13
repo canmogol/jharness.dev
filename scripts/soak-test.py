@@ -63,25 +63,25 @@ class BoundsTest(unittest.TestCase):
                          {r["metric"] for r in v["rows"]})
 
     def test_a_memory_leak_fails(self):
-        # 200 KB a turn: 20 MB per 100 turns, 40 MB over the window.
-        v = soak.analyze(run(rss=lambda t: 500000 + 200 * t), CLEAN)
+        # 400 KB a turn: 40 MB per 100 turns, 80 MB over the window.
+        v = soak.analyze(run(rss=lambda t: 500000 + 400 * t), CLEAN)
         r = row(v, "rss_kb")
         self.assertFalse(r["pass"])
-        self.assertAlmostEqual(20000, r["per100"], delta=1)
+        self.assertAlmostEqual(40000, r["per100"], delta=1)
         self.assertFalse(v["pass"])
 
     def test_a_steep_slope_below_the_floor_passes(self):
         # Over the bound per 100 turns, but 50 turns of window grow it by less than the floor.
-        samples = run(turns=100, every=5, rss=lambda t: 500000 + 60 * t)
+        samples = run(turns=100, every=5, rss=lambda t: 500000 + 120 * t)
         result = dict(CLEAN, turns_sent=100, turns_done=100)
         self.assertTrue(row(soak.analyze(samples, result), "rss_kb")["pass"])
 
     def test_a_file_descriptor_leak_fails(self):
-        v = soak.analyze(run(fds=lambda t: 30 + t // 20), CLEAN)
+        v = soak.analyze(run(fds=lambda t: 30 + t // 10), CLEAN)
         self.assertFalse(row(v, "fds")["pass"])
 
     def test_thread_and_child_leaks_fail(self):
-        v = soak.analyze(run(threads=lambda t: 60 + t // 25, children=lambda t: 4 + t // 50), CLEAN)
+        v = soak.analyze(run(threads=lambda t: 60 + t // 10, children=lambda t: 4 + t // 50), CLEAN)
         self.assertFalse(row(v, "threads")["pass"])
         self.assertFalse(row(v, "children")["pass"])
 
@@ -101,7 +101,7 @@ class BoundsTest(unittest.TestCase):
         self.assertTrue(row(soak.analyze(run(log=lambda t: t * t // 100), CLEAN), "log_bytes")["pass"])
 
     def test_custom_bounds(self):
-        v = soak.analyze(run(fds=lambda t: 30 + t // 20), CLEAN, bounds={"fds": (10.0, 4, "")})
+        v = soak.analyze(run(fds=lambda t: 30 + t // 10), CLEAN, bounds={"fds": (20.0, 4, "")})
         self.assertTrue(row(v, "fds")["pass"])
 
 
@@ -135,7 +135,7 @@ class ChecksTest(unittest.TestCase):
 
 class SummaryTest(unittest.TestCase):
     def test_the_table_names_each_metric_and_failure(self):
-        samples = run(rss=lambda t: 500000 + 200 * t)
+        samples = run(rss=lambda t: 500000 + 400 * t)
         result = dict(CLEAN, leftover_processes=[77])
         text = soak.summary(soak.analyze(samples, result), result, samples)
         self.assertIn("## Soak test (test): FAIL", text)

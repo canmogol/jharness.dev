@@ -42,9 +42,9 @@ Every 5 seconds:
 
 | Metric | Bound per 100 turns | Floor |
 | --- | --- | --- |
-| `rss_kb` | 4,096 KB | 32,768 KB |
-| `fds` | 1 | 4 |
-| `threads` | 1 | 4 |
+| `rss_kb` | 4,096 KB | 65,536 KB |
+| `fds` | 2 | 10 |
+| `threads` | 1 | 8 |
 | `children` | 0.5 | 2 |
 | `tmp_bytes` | 64 KB | 1 MB |
 | `tmp_entries` | 1 | 4 |
@@ -52,7 +52,7 @@ Every 5 seconds:
 4. The session log grows by design; it fails when the last quarter of the turns writes more than 1.5 times as many bytes per turn as the third quarter (and more than 4 KB a turn).
 5. The run also fails on: fewer than 6 samples or 30 turns in the window, a turn that didn't finish in 120 s, a failed JS step or model call, an `http` turn that didn't reach the server, an exit code other than 0, a child process still running after exit, or anything left in the temporary folder.
 
-The bounds are in `BOUNDS` at the top of `scripts/soak.py`; `scripts/soak-test.py` checks the analysis (CI's lint job runs it).
+The floors are about twice the worst growth of any 450-turn window of a healthy 30-minute run on Linux (RSS 34 MB, fds 7, threads 2). On the nightly's 5 minutes (about 900 turns) a leak of about 150 KB a turn, 2 fds or 2 threads per 100 turns, or a child per 200 turns fails it; on 30 minutes, about 40 KB a turn. The bounds are in `BOUNDS` at the top of `scripts/soak.py`; `scripts/soak-test.py` checks the analysis (CI's lint job runs it).
 
 ## Run it locally
 
