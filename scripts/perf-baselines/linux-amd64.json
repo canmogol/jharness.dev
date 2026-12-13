@@ -1,0 +1,12 @@
+{
+  "target": "linux-amd64",
+  "source": "development machine, -Ob build, 2026-12-13",
+  "metrics": {
+    "startup_ms": 18.1,
+    "turn_ms": 122.9,
+    "turn_rss_mb": 112.0,
+    "isolate_create_ms": 4.6,
+    "isolate_first_ms": 25.6,
+    "isolate_run_ms": 2.1
+  }
+}

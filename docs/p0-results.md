@@ -4,6 +4,8 @@ Spec: `../specs/001-p0-spike/` · Measured: 2026-11-17 and 2026-11-18 · GraalVM
 
 Sources: CI run 44189315472 (native matrix, all three targets), CI run 44218796821 (model job, linux-amd64), and local runs on an Apple Silicon Mac (10 cores) for the model numbers on macos-aarch64. CI runners: `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`.
 
+These are the reference numbers (D-030). Since spec 158, CI measures start-up and isolates on every run and fails on a regression against its own baselines: `benchmarks.md`.
+
 ## Summary
 
 | Item | Go if (D-030) | Result | Call |

@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ---
 
@@ -207,6 +207,7 @@ Last updated: 2026-12-12
 | D-191 | The nightly `native future defaults` job sets up the host with CI's native smoke `host-setup` (npm owner-writable, Go), and its native builds and runs report each outcome in the summary and as a warning instead of failing the job; mutation thresholds are never lowered: new code in the mutation-tested modules comes with tests that kill its mutants | Accepted |
 | D-192 | SonarQube Cloud is dropped from CI after its trial (supersedes D-139): the job, the `sonar.*` settings and the plugin go, and every CI check gates a merge (D-186 no longer excepts it). Its real findings are fixed: every `uses:` outside the repository is pinned to a full commit SHA with a `# vX.Y.Z` comment, checked by `scripts/action-pins.py` in the `lint` job, with Dependabot moving both; a hook isolate, the proxy's Unix socket on a failed bind, an interrupted context probe and the reviewer's timeout check. JaCoCo coverage stays a report (D-136) | Accepted |
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
+| D-194 | CI benchmarks on every target: start-up to first output, isolate creation, the first isolate and one isolate run, a replayed turn's time and peak RSS, as medians in the native jobs; a run fails when a median is over 1.5× the target's checked-in baseline and more than a floor above it, or at the product's limits (start-up 2 s, isolate creation 300 ms); results in the job summary, baselines updated by a documented command. The reference numbers stay the Mac's (D-030) | Accepted |
 
 ---
 
@@ -3525,6 +3526,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-12: replace jqwik with plain JUnit 5 tests, keep the properties and tries, a fixed seed in the failure message, mutation scores not lower. Specifying 157-replace-jqwik. Amends D-136 (spec 103).
 
+## D-194 — Performance benchmarks in CI
+
+**Decision.** Spec 158.
+
+| Part | Choice |
+| --- | --- |
+| Where | `build.yml` on every target: `native smoke` (isolates, through `jharness-smoke --bench 20`) and `native jharness` (start-up and a replayed turn, right after the build) |
+| Metrics | Start-up to first output; a replayed one-step turn to exit and its peak RSS; isolate creation, the first isolate in the process, one isolate run in a fresh context |
+| Numbers | The first run apart, the median of the rest (10 for the CLI, 20 for isolates) |
+| Rule | Fail when the median is over 1.5× the baseline **and** more than the metric's floor above it (50 ms start-up, 250 ms turn, 64 MB RSS, 25 ms isolate creation and run, 100 ms first isolate), or at the hard limits: start-up 2 s, isolate creation 300 ms median (D-030) |
+| Baselines | `scripts/perf-baselines/<target>.json`, from CI runs of pull request (`-Ob`) builds; changed only on purpose with `perf-bench.py update` from a run's artifacts, in a reviewed diff |
+| Output | A table in each job's summary; the results as artifacts for 14 days |
+| Reference | `docs/p0-results.md` keeps the reference numbers, measured on the Mac (D-030); CI numbers are for regressions only |
+
+**Why.** The P0 numbers were measured once and nothing failed when they got worse. CI runners differ from run to run, so a single run or a tight threshold would fail PRs on noise; a factor and a floor together fail only a clear slowdown, and the product's own limits fail whatever the baseline.
+
+**Rejected.** A tight threshold (5–20 %): fails on noise. A factor alone: a 3 ms number that's 9 ms on a busy runner would fail. Comparing with the previous run instead of a checked-in baseline: drift goes unseen and a slow run raises the bar. A benchmark framework (JMH) or a history service: a new dependency for six numbers. Benchmarks in the nightly only: a slowdown is found a day after it merged, without its PR.
+
+**Source.** User, 2026-12-13: catch performance slowdowns in CI, with medians over repeated runs, a baseline per target, a factor with headroom and the product's limits kept; the Mac stays the reference machine. Specifying 158-perf-benchmarks-in-ci.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -3735,6 +3756,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q202 | Why has the nightly failed since 2026-12-09, and how does it get green without dropping a check? | The future-defaults job lacked CI's host setup (no usable npm) and failed the job on a report step; `jharness-security`'s score fell to 69 % with untested gate code. The job now uses `host-setup` and reports each outcome; new tests bring the score back over 70, thresholds unchanged; a net test that built a request before loading `HttpClients`, which broke another under PIT, loads it first | A red nightly every night hides new breakage | D-191 |
 | Q203 | After the trial, should SonarQube Cloud gate pull requests, stay a report, or go? | Go: about 3 % of its bugs and vulnerabilities were real and new; its gate failed 72 % of PRs on noise. Fix the real ones (pin every action to a commit SHA with a lint check; a hook isolate, the proxy's Unix socket, an interrupt, a timeout check) and merge on every CI check | A check that's always red isn't read, and D-186's merge rule excepted it; the action pins are kept without it | D-192 |
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
+| Q205 | How does CI catch a performance slowdown without failing pull requests on runner noise? | Medians of repeated runs of start-up, isolate creation and run, and a replayed turn's time and peak RSS, in the native jobs of each target; fail when over 1.5× a checked-in baseline and more than a floor above it, or at the product's limits; a table in the job summary and an update command for deliberate changes | The P0 numbers were measured once by hand, and nothing failed when they regressed | D-194 |
 
 ---
 
