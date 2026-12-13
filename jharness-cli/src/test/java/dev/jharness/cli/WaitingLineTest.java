@@ -133,11 +133,31 @@ class WaitingLineTest {
         assertTrue(on("loop.result"));
     }
 
+    /** Spec 171 (D-207): one line in place for the retries: the cause, a countdown, the keys; narrower, shorter forms. */
     @Test
-    void aRetryIsSaid() {
+    void aRetryIsOneLineInPlace() {
         on("model.request");
-        on("model.retry");
-        assertEquals("⠋ sonnet is waiting to retry · 0s · Esc stops", line.render("sonnet", 0, true, 80));
+        ObjectNode retry = Json.object().put("profile", "qwen3.5-9b-mlx").put("server", "localhost:1234").put("reason", "HTTP 502")
+                .put("attempt", 3).put("attempts", 5).put("waitMs", 4000);
+        assertTrue(line.onEvent(event("main", "model.retry", retry)));
+        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 4s · Esc stops · /model switches",
+                line.render("opus", 0, true, 140));
+        now += 1500;
+        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 3s · Esc stops",
+                line.render("opus", 0, true, 110), "it counts down; narrower, without the /model hint");
+        assertEquals("⠋ qwen3.5-9b-mlx (HTTP 502) · retry 3/5 in 3s · Esc stops", line.render("opus", 0, true, 80));
+        String narrow = line.render("opus", 0, true, 50);
+        assertEquals(49, narrow.length(), narrow);
+        assertTrue(narrow.endsWith("…"), narrow);
+        assertTrue(line.onEvent(event("main", "model.retry", retry.deepCopy().put("attempt", 4))), "the next retry changes it");
+        ObjectNode again = Json.object().put("profile", "qwen3.5-9b-mlx").put("attempt", 4);
+        line.onEvent(event("main", "model.request", again));
+        now += 2000;
+        assertEquals("⠋ trying qwen3.5-9b-mlx again (attempt 4 of 5) · 2s · Esc stops", line.render("opus", 0, true, 80));
+        line.onEvent(event("main", "model.request", Json.object().put("profile", "opus").put("attempt", 1)));
+        assertEquals("⠋ opus is thinking · 0s · Esc stops", line.render("opus", 0, true, 80), "a switched model starts over");
+        assertTrue(line.follows("main"));
+        assertFalse(line.follows("sub-1"));
     }
 
     @Test

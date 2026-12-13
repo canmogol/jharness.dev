@@ -176,9 +176,11 @@ class TuiBrowserControlTest {
                 shows("running 2 lines"),
                 browser(() -> {
                     replies.add(post("send", "{\"text\":\"and then this\"}").body());
+                    // Spec 171: what can't run during a turn says what to do.
+                    replies.add(act("{\"action\":\"clear\"}").toString());
                     replies.add(post("stop", "{}").body());
                 }),
-                shows("[interrupted]"), Keys.settled(() -> tui[0]),
+                shows("Stopped step 1 while its code ran."), Keys.settled(() -> tui[0]),
                 browser(() -> {
                     replies.add(post("stop", "{}").body());
                     replies.add(post("mode", "{\"mode\":\"plan\"}").body());
@@ -187,13 +189,14 @@ class TuiBrowserControlTest {
                     replies.add(post("send", "{\"text\":\"/exit\"}").body());
                     replies.add(state().path("mode").asText());
                 }),
-                (BooleanSupplier) () -> replies.size() == 9, "/exit\r");
+                (BooleanSupplier) () -> replies.size() == 10, "/exit\r");
         try (Session s = open("stop", UNTIL_STOPPED, "Never.")) {
             tui[0].run(s);
             assertEquals("auto", s.permissionMode());
         }
         assertEquals(List.of("{\"ok\":true,\"message\":\"Sent to the main agent.\"}",
                 "{\"ok\":true,\"message\":\"Queued: it goes to the main agent when this turn ends.\"}",
+                "{\"ok\":false,\"message\":\"/clear can't run during the main agent's turn; send it again when the turn ends, or stop the turn now.\"}",
                 "{\"ok\":true,\"message\":\"Stopping the turn.\"}",
                 "{\"ok\":false,\"message\":\"No turn is running.\"}",
                 "{\"ok\":true,\"message\":\"The mode is plan.\"}",
