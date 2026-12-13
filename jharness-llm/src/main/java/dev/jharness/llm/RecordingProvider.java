@@ -52,6 +52,21 @@ public final class RecordingProvider implements ModelProvider {
     }
 
     @Override
+    public void cancel() {
+        inner.cancel();
+    }
+
+    @Override
+    public boolean retrying() {
+        return inner.retrying();
+    }
+
+    @Override
+    public boolean abandonRetry() {
+        return inner.abandonRetry();
+    }
+
+    @Override
     public ChatReply stream(ChatRequest request, Consumer<String> onDelta) throws ModelException {
         try {
             ChatReply r = inner.stream(request, onDelta);

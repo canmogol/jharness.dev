@@ -197,4 +197,50 @@ class ModelRetryTest {
         assertEquals("req_2", r.get(1).body().get("requestId").asText());
         assertEquals(2, r.get(1).body().get("attempt").asInt());
     }
+
+    /** Spec 171: the events name the profile and the server, and a failure that ran out of retries says why and how often. */
+    @Test
+    void theEventsNameTheServerAndTheLastFailure() throws Exception {
+        stub.enqueue(Reply.json(502, "{}")).enqueue(Reply.json(502, "{}").with("retry-after", "1")).enqueue(Reply.json(502, "{}"));
+        Settings s = Settings.parse("{\"models\":{\"local\":{\"provider\":\"openai-compatible\",\"baseUrl\":\"" + stub.baseUrl()
+                + "/v1\",\"model\":\"m-1\",\"retries\":2}}}", "test");
+        ModelProvider p = ModelProviders.create(s.models().resolve("local"), bus, () -> Origin.main(1), k -> null, record);
+        assertThrows(ModelException.class, () -> p.stream(req(), t -> {}));
+        String server = stub.baseUrl().substring("http://".length());
+        List<Event> retries = of("model.retry");
+        assertEquals(2, retries.size());
+        assertEquals(server, retries.get(0).body().get("server").asText());
+        assertEquals("local", retries.get(0).body().get("profile").asText());
+        assertFalse(retries.get(0).body().has("fromServer"), "a back-off is ours");
+        assertTrue(retries.get(1).body().get("fromServer").asBoolean(), "retry-after is the server's");
+        var error = of("model.error").getFirst().body();
+        assertEquals("HTTP 502", error.get("reason").asText());
+        assertEquals(3, error.get("attempts").asInt());
+        assertEquals("local", error.get("profile").asText());
+        assertEquals(server, error.get("server").asText());
+    }
+
+    /** Spec 171: abandonRetry ends only the wait between attempts; then the stream throws at once. */
+    @Test
+    void abandonRetryEndsOnlyTheWait() throws Exception {
+        stub.enqueue(Reply.json(503, "{}")).enqueue(Reply.sse(Streams.ANTHROPIC_OK));
+        ModelProvider p = anthropic("", null);
+        assertFalse(p.retrying());
+        assertFalse(p.abandonRetry(), "no wait to end");
+        Thread t = Thread.ofPlatform().start(() -> {
+            long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (!p.retrying() && System.nanoTime() < end) {
+                Thread.onSpinWait();
+            }
+            assertTrue(p.abandonRetry());
+        });
+        long t0 = System.nanoTime();
+        ModelException e = assertThrows(ModelException.class, () -> p.stream(req(), x -> {}));
+        t.join();
+        assertTrue(e.getMessage().contains("switched to another model"), e.getMessage());
+        assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(5).toNanos());
+        assertEquals(1, stub.requests().size(), "no attempt after the switch");
+        assertFalse(p.retrying());
+        assertFalse(of("model.error").getFirst().body().has("reason"), "a switch isn't the server's failure");
+    }
 }
