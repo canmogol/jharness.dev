@@ -30,6 +30,9 @@
   <properties>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Spec 178, D-214: a fixed time in every jar entry, so two builds of one commit give the same bytes
+         (scripts/reproducible-check.py). -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <graalvm.polyglot.version>25.0.5.1</graalvm.polyglot.version>
     <native.maven.plugin.version>1.1.21</native.maven.plugin.version>
     <jackson.version>2.23.0</jackson.version>

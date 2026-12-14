@@ -31,8 +31,10 @@ REFRESH = "python3 -I scripts/maven-pins.py update"
 PLATFORMS = ("linux-amd64", "linux-aarch64", "darwin-aarch64")
 
 # What CI's builds resolve. Each list is one Maven run; a run's artifacts are recorded even if a later one fails.
-# VersionTest makes surefire resolve its JUnit provider, which it only does when a module has a test to run.
-BUILD = ["clean", "verify", "-Pcoverage", "-Dtest=VersionTest", "-Dsurefire.failIfNoSpecifiedTests=false"]
+# VersionTest makes surefire resolve its JUnit provider, which it only does when a module has a test to run. CI runs
+# `mvn install`; the install plugin loads (and its dependencies resolve) but installs nothing here.
+BUILD = ["clean", "install", "-Dmaven.install.skip=true", "-Pcoverage", "-Dtest=VersionTest",
+         "-Dsurefire.failIfNoSpecifiedTests=false"]
 PLATFORM = ["-pl", "jharness-sandbox", "-am", "-DskipTests", "-Dcheckstyle.skip", "test-compile"]
 # The nightly and weekly tools: SpotBugs runs on one module (it loads FindSecBugs when it runs); PIT and
 # dependency-check load their plugins and stop.
