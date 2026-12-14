@@ -1,0 +1,1092 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Spec 160, D-196: the SpotBugs and FindSecBugs findings that are not bugs, each checked by hand. Every entry names the
+  class, the methods or fields and the pattern, and says why. A new finding fails the build: fix it, or add a narrow
+  entry here with its reason. Never a whole pattern or package.
+-->
+<FindBugsFilter xmlns="https://github.com/spotbugs/filter/3.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/3.1.0/spotbugs/etc/findbugsfilter.xsd">
+
+  <!-- NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE (72): Path.getFileName() or getParent() may be null. -->
+  <!-- Null only for a root or a one-segment relative path. Each path here is a folder entry (Files.list, walk or a directory stream), or an absolute file under a fixed folder (home, workspace, session, temporary folder), so it has a name and a parent. -->
+  <Match>
+    <Class name="dev.jharness.agent.AgentDefinition"/>
+    <Or>
+      <Method name="folders"/>
+      <Method name="optional"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.AgentStore"/>
+    <Method name="write"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.CommandRunner"/>
+    <Or>
+      <Method name="read"/>
+      <Method name="~lambda\$read\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.CommandStore"/>
+    <Method name="apply"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.FunctionLibrary"/>
+    <Method name="read"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.FunctionStore"/>
+    <Method name="apply"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.HookRunner"/>
+    <Or>
+      <Method name="read"/>
+      <Method name="~lambda\$files\$\d+"/>
+      <Method name="~lambda\$projectHooks\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.Mentions"/>
+    <Or>
+      <Method name="complete"/>
+      <Method name="listing"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.MountStore"/>
+    <Method name="save"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.PluginLibrary"/>
+    <Or>
+      <Method name="projectPlugins"/>
+      <Method name="read"/>
+      <Method name="~lambda\$folders\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.Session"/>
+    <Method name="extension"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.SessionState"/>
+    <Or>
+      <Method name="list"/>
+      <Method name="save"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.SkillLibrary"/>
+    <Or>
+      <Method name="projectSkills"/>
+      <Method name="read"/>
+      <Method name="walk"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.SkillStore"/>
+    <Method name="write"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.CrashReport"/>
+    <Method name="~lambda\$prune\$\d+"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.MountChoices"/>
+    <Method name="~lambda\$list\$\d+"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.Tui"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.UsageCommand"/>
+    <Method name="one"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.Settings"/>
+    <Method name="setUserValue"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.Themes"/>
+    <Or>
+      <Method name="readUser"/>
+      <Method name="~lambda\$list\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.events.SessionLogs"/>
+    <Or>
+      <Method name="entries"/>
+      <Method name="~lambda\$all\$\d+"/>
+      <Method name="~lambda\$entries\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.EgressProxy"/>
+    <Method name="appendProjectRule"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.RulesEditor"/>
+    <Method name="add"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.models.ModelStore"/>
+    <Method name="~lambda\$hasPartials\$\d+"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ChildSandbox"/>
+    <Or>
+      <Method name="bubblewrapArgs"/>
+      <Method name="detect"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ChildSandbox$ProxyRoute"/>
+    <Method name="callersDir"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.Executables"/>
+    <Or>
+      <Method name="modelHelper"/>
+      <Method name="resolve"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ProcessRunner"/>
+    <Method name="serve"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ToolDefinitions"/>
+    <Or>
+      <Method name="projectHashes"/>
+      <Method name="read"/>
+      <Method name="reset"/>
+      <Method name="seed"/>
+      <Method name="~lambda\$files\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.sandbox.Checkpoints"/>
+    <Or>
+      <Method name="privateDir"/>
+      <Method name="prune"/>
+      <Method name="restore"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.sandbox.HostApi"/>
+    <Or>
+      <Method name="change"/>
+      <Method name="~lambda\$readContext\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.security.ProjectRules"/>
+    <Method name="add"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.security.TrustStore"/>
+    <Method name="save"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.Smoke"/>
+    <Method name="gitCloneThroughProxy"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.security.World"/>
+    <Or>
+      <Method name="put"/>
+      <Method name="~lambda\$sharedChecks\$\d+"/>
+    </Or>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+  </Match>
+
+  <!-- EI_EXPOSE_REP (117): A record or holder returns or keeps a mutable object. -->
+  <!-- Records and holders that carry values between JHarness's own classes; callers pass immutable lists and maps (List.of, toList, copyOf) or own the object. The untrusted code is JavaScript in an isolate that gets only strings and JSON (Article VI), never these objects. -->
+  <Match>
+    <Class name="dev.jharness.agent.AgentDefinition"/>
+    <Field name="tools"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.AgentLoop$Snapshot"/>
+    <Field name="conversation"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.InstructionFiles$Loaded"/>
+    <Or>
+      <Field name="files"/>
+      <Field name="listed"/>
+      <Field name="missing"/>
+      <Field name="refused"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.Mentions$Result"/>
+    <Or>
+      <Field name="attached"/>
+      <Field name="skipped"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.Session"/>
+    <Or>
+      <Field name="loop"/>
+      <Field name="mounts"/>
+      <Field name="proxy"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.Session$ExtensionDetail"/>
+    <Or>
+      <Field name="files"/>
+      <Field name="tools"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.Session$Extensions"/>
+    <Or>
+      <Field name="errors"/>
+      <Field name="rows"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.Session$Plugin"/>
+    <Or>
+      <Field name="actions"/>
+      <Field name="calls"/>
+      <Field name="events"/>
+      <Field name="rows"/>
+      <Field name="tools"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.BufferedTerminal$Sys"/>
+    <Or>
+      <Field name="out"/>
+      <Field name="writer"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.McpSettings$Server"/>
+    <Or>
+      <Field name="args"/>
+      <Field name="env"/>
+      <Field name="secretEnv"/>
+      <Field name="writable"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.ModelProfiles"/>
+    <Field name="profiles"/>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.SandboxSettings$Profile"/>
+    <Field name="values"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.Settings$Layered"/>
+    <Field name="ignored"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.Themes$Listing"/>
+    <Or>
+      <Field name="problems"/>
+      <Field name="themes"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.events.Event"/>
+    <Field name="body"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.mcp.McpServers$Server"/>
+    <Field name="tools"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.Range"/>
+    <Field name="base"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.RulesFile"/>
+    <Field name="rules"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.http.HttpOperations$Capped"/>
+    <Field name="done"/>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.http.HttpOperations$Request"/>
+    <Field name="headers"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.BuildOperations$Started"/>
+    <Field name="process"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ToolDefinition$Field"/>
+    <Or>
+      <Field name="args"/>
+      <Field name="values"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ToolDefinitions$ProjectTool"/>
+    <Field name="operations"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ToolDefinitions$Update"/>
+    <Field name="added"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ToolDefinitions$Updates"/>
+    <Or>
+      <Field name="differ"/>
+      <Field name="missing"/>
+      <Field name="newOps"/>
+      <Field name="updated"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.sandbox.ApiServices"/>
+    <Or>
+      <Field name="builds"/>
+      <Field name="checkpoints"/>
+      <Field name="files"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.sandbox.Checkpoints$Restore"/>
+    <Or>
+      <Field name="conflicts"/>
+      <Field name="gitOps"/>
+      <Field name="notRestorable"/>
+      <Field name="restored"/>
+      <Field name="turns"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.security.Operation"/>
+    <Field name="detail"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.StubModelServer$Reply"/>
+    <Field name="headers"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.StubModelServer$Request"/>
+    <Field name="headers"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.security.World$Turns"/>
+    <Or>
+      <Field name="asked"/>
+      <Field name="events"/>
+      <Field name="results"/>
+      <Field name="runs"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.AgentLoop"/>
+    <Field name="checkpoints"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.security.PermissionEngine"/>
+    <Field name="rules"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- MS_EXPOSE_REP (1): A static field returned. -->
+  <!-- BUILT_IN is wrapped in Collections.unmodifiableMap when loaded. -->
+  <Match>
+    <Class name="dev.jharness.config.Themes"/>
+    <Field name="BUILT_IN"/>
+    <Bug pattern="MS_EXPOSE_REP"/>
+  </Match>
+
+  <!-- USO_UNSAFE_METHOD_SYNCHRONIZATION (20): Synchronized methods on an object others can lock. -->
+  <!-- Internal classes, locked only by their own methods; no JHarness code locks them from outside, and agent code can't reach them. -->
+  <Match>
+    <Class name="dev.jharness.agent.Session"/>
+    <Or>
+      <Method name="commands"/>
+      <Method name="switchModel"/>
+      <Method name="switchModelNow"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.events.SessionLog"/>
+    <Or>
+      <Method name="accept"/>
+      <Method name="close"/>
+      <Method name="lost"/>
+      <Method name="onNotice"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.llm.ReplayProvider"/>
+    <Or>
+      <Method name="remaining"/>
+      <Method name="requests"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.EgressProxy"/>
+    <Method name="serveUnix"/>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.security.FilePolicy"/>
+    <Or>
+      <Method name="addMount"/>
+      <Method name="removeMount"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.security.ProjectRules"/>
+    <Or>
+      <Method name="add"/>
+      <Method name="allows"/>
+      <Method name="rules"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.security.TrustStore"/>
+    <Or>
+      <Method name="confirmTools"/>
+      <Method name="confirmedTools"/>
+      <Method name="record"/>
+      <Method name="trusted"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <!-- A test server in the test kit. -->
+  <Match>
+    <Class name="dev.jharness.testkit.StubModelServer"/>
+    <Or>
+      <Method name="enqueue"/>
+      <Method name="requests"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.web.SessionViewer"/>
+    <Method name="newPairingCode"/>
+    <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
+  </Match>
+
+  <!-- USO_UNSAFE_OBJECT_SYNCHRONIZATION (7): Synchronizing on a field others can reach. -->
+  <!-- The lock object is private to the class and its nested classes. -->
+  <Match>
+    <Class name="dev.jharness.agent.PluginRunner$P"/>
+    <Field name="lock"/>
+    <Bug pattern="USO_UNSAFE_OBJECT_SYNCHRONIZATION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.BrowserControl"/>
+    <Field name="turns"/>
+    <Bug pattern="USO_UNSAFE_OBJECT_SYNCHRONIZATION"/>
+  </Match>
+
+  <!-- USO_UNSAFE_ACCESSIBLE_OBJECT_SYNCHRONIZATION (1): Synchronizing on a field others can reach. -->
+  <!-- rowsLock is used only by TuiScreen. -->
+  <Match>
+    <Class name="dev.jharness.cli.TuiScreen"/>
+    <Field name="rowsLock"/>
+    <Bug pattern="USO_UNSAFE_ACCESSIBLE_OBJECT_SYNCHRONIZATION"/>
+  </Match>
+
+  <!-- USO_UNSAFE_STATIC_METHOD_SYNCHRONIZATION (3): Static synchronized methods. -->
+  <!-- HttpClients' process-wide proxy setting; its own methods are the only lockers. -->
+  <Match>
+    <Class name="dev.jharness.net.http.HttpClients"/>
+    <Or>
+      <Method name="stopProxy"/>
+      <Method name="useProxy"/>
+    </Or>
+    <Bug pattern="USO_UNSAFE_STATIC_METHOD_SYNCHRONIZATION"/>
+  </Match>
+
+  <!-- VA_FORMAT_STRING_USES_NEWLINE (20): \n in a format string. -->
+  <!-- The text is JavaScript, Git input or file content that needs \n on every platform, not a line for the console; %n would be \r\n on Windows. -->
+  <Match>
+    <Class name="dev.jharness.testkit.SampleRepo"/>
+    <Method name="create"/>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.security.SecuritySuite"/>
+    <Or>
+      <Method name="~lambda\$escape\$\d+"/>
+      <Method name="~lambda\$injection\$\d+"/>
+      <Method name="~lambda\$repo\$\d+"/>
+      <Method name="~lambda\$runaway\$\d+"/>
+    </Or>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+
+  <!-- UWF_UNWRITTEN_FIELD (12): A field never written. -->
+  <!-- A test seam: tests in the same package set it; null means the default. -->
+  <Match>
+    <Class name="dev.jharness.agent.PluginRunner"/>
+    <Field name="questionWait"/>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.SubagentRunner"/>
+    <Or>
+      <Field name="questionWait"/>
+      <Field name="testProviders"/>
+    </Or>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.LogCommand"/>
+    <Field name="zone"/>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.Main"/>
+    <Or>
+      <Field name="afterOpen"/>
+      <Field name="terminal"/>
+    </Or>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.TerminalPrompter"/>
+    <Field name="beforeAsk"/>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.Tui"/>
+    <Field name="beforeRead"/>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.UsageCommand"/>
+    <Or>
+      <Field name="now"/>
+      <Field name="zone"/>
+    </Or>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.ViewCommand"/>
+    <Or>
+      <Field name="started"/>
+      <Field name="zone"/>
+    </Or>
+    <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+  </Match>
+
+  <!-- DLS_DEAD_LOCAL_STORE (7): A dead store. -->
+  <!-- An unnamed variable (var _ or int _), which Error Prone's FutureReturnValueIgnored and CheckReturnValue want; nothing is lost. -->
+  <Match>
+    <Class name="dev.jharness.agent.Session"/>
+    <Method name="watchBranch"/>
+    <Bug pattern="DLS_DEAD_LOCAL_STORE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.AlsaRecorder"/>
+    <Method name="closeDevice"/>
+    <Bug pattern="DLS_DEAD_LOCAL_STORE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.MacRecorder"/>
+    <Or>
+      <Method name="filled"/>
+      <Method name="release"/>
+    </Or>
+    <Bug pattern="DLS_DEAD_LOCAL_STORE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.StatusLine"/>
+    <Or>
+      <Method name="&lt;init&gt;"/>
+      <Method name="request"/>
+    </Or>
+    <Bug pattern="DLS_DEAD_LOCAL_STORE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.TuiScreen"/>
+    <Method name="startStatus"/>
+    <Bug pattern="DLS_DEAD_LOCAL_STORE"/>
+  </Match>
+
+  <!-- COMMAND_INJECTION (11): ProcessBuilder with arguments. -->
+  <!-- Processes start from typed argument lists, never a shell or a command string (Article IV); ProcessRunner checks each argument. -->
+  <Match>
+    <Class name="dev.jharness.process.ProcessRunner"/>
+    <Or>
+      <Method name="probe"/>
+      <Method name="run"/>
+      <Method name="start"/>
+      <Method name="startBackground"/>
+    </Or>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+  <!-- The bridge runs inside the sandbox and starts the argument list ProcessRunner built, with no shell. -->
+  <Match>
+    <Class name="dev.jharness.process.ProxyBridge"/>
+    <Method name="run"/>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.SampleRepo"/>
+    <Method name="git"/>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.Smoke"/>
+    <Method name="run"/>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.SmokeGitServer"/>
+    <Or>
+      <Method name="cgi"/>
+      <Method name="run"/>
+    </Or>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.testkit.security.World"/>
+    <Method name="git"/>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+
+  <!-- REDOS (10): A regular expression that may backtrack. -->
+  <!-- Measured linear (spec 160): no nested or adjacent quantifiers that overlap on the inputs it sees; 200,000-character hostile inputs take milliseconds. -->
+  <!-- CODE_LINE was quadratic on a reply line of spaces; spec 160 made its blanks possessive (JsBlocksTest.unrunIsLinearOnLongLines). FindSecBugs still sees the groups. -->
+  <Match>
+    <Class name="dev.jharness.agent.JsBlocks"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.PluginLibrary"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.TuiScreen"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.GitCredentials"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.ReviewerSettings"/>
+    <Method name="parse"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.config.WebSettings"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.llm.HttpProvider"/>
+    <Method name="retryAfter"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.RulesFile"/>
+    <Or>
+      <Method name="checkHost"/>
+      <Method name="rule"/>
+    </Or>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <!-- REQUIREMENT backtracked on runs of spaces and overflowed the stack on long lines; spec 160 made runs one space, takes the hashes off first and caps the line at 1,024 characters (MoreBuildToolsTest.requirementsCheckIsBoundedOnHostileLines). FindSecBugs still sees the nested groups. -->
+  <Match>
+    <Class name="dev.jharness.process.ProjectChecks"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+
+  <!-- UNENCRYPTED_SERVER_SOCKET (7): A server socket without TLS. -->
+  <!-- Bound to 127.0.0.1 or a Unix socket on this machine: the egress proxy (Article V), the sandbox's port forward and its bridge. TLS is end to end through the CONNECT tunnel. -->
+  <Match>
+    <Class name="dev.jharness.net.EgressProxy"/>
+    <Method name="start"/>
+    <Bug pattern="UNENCRYPTED_SERVER_SOCKET"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.PortForward"/>
+    <Or>
+      <Method name="checkFree"/>
+      <Method name="open"/>
+    </Or>
+    <Bug pattern="UNENCRYPTED_SERVER_SOCKET"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ProxyBridge"/>
+    <Method name="run"/>
+    <Bug pattern="UNENCRYPTED_SERVER_SOCKET"/>
+  </Match>
+  <!-- Test servers in the test kit, on 127.0.0.1. -->
+  <Match>
+    <Class name="dev.jharness.testkit.Smoke"/>
+    <Or>
+      <Method name="buildThroughProxy"/>
+      <Method name="run"/>
+    </Or>
+    <Bug pattern="UNENCRYPTED_SERVER_SOCKET"/>
+  </Match>
+  <!-- A test attacker server in the test kit, on 127.0.0.1. -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.World$Attacker"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="UNENCRYPTED_SERVER_SOCKET"/>
+  </Match>
+
+  <!-- UNENCRYPTED_SOCKET (4): A socket without TLS. -->
+  <!-- The proxy's upstream connection carries the caller's own TLS through a CONNECT tunnel, or a plain HTTP request the rules file allowed; the bridge's is a Unix socket. -->
+  <Match>
+    <Class name="dev.jharness.net.EgressProxy"/>
+    <Or>
+      <Method name="connect"/>
+      <Method name="plain"/>
+      <Method name="relay"/>
+    </Or>
+    <Bug pattern="UNENCRYPTED_SOCKET"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ProxyBridge"/>
+    <Method name="~lambda\$serve\$\d+"/>
+    <Bug pattern="UNENCRYPTED_SOCKET"/>
+  </Match>
+
+  <!-- PATH_TRAVERSAL_IN (7): A file name from input. -->
+  <!-- The name is checked against a fixed pattern before it reaches the path (agent, command, function, skill and tool names, session ids), or comes from the built-in model list. -->
+  <Match>
+    <Class name="dev.jharness.agent.AgentStore"/>
+    <Method name="write"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.CommandStore"/>
+    <Method name="apply"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.FunctionStore"/>
+    <Method name="apply"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.SessionState"/>
+    <Method name="save"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.SkillStore"/>
+    <Method name="write"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.models.ModelStore"/>
+    <Method name="pull"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ToolDefinitions"/>
+    <Method name="write"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+
+  <!-- DMI_HARDCODED_ABSOLUTE_FILENAME (6): An absolute file name in code. -->
+  <!-- System paths that are fixed by the platform (/usr/bin/bwrap, /proc, /tmp, /etc). -->
+  <Match>
+    <Class name="dev.jharness.process.ChildSandbox"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+  <!-- Test paths in the security suite (/tmp and paths outside the workspace that it must refuse). -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.SecuritySuite"/>
+    <Or>
+      <Method name="run"/>
+      <Method name="worldRoot"/>
+    </Or>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+
+  <!-- OVERLY_PERMISSIVE_FILE_PERMISSION (4): A file readable by others. -->
+  <!-- Agent, command, function and skill files are code and text the user reads and shares, like any file in the project; no secrets. Secret files are 0600. -->
+  <Match>
+    <Class name="dev.jharness.agent.AgentStore"/>
+    <Method name="write"/>
+    <Bug pattern="OVERLY_PERMISSIVE_FILE_PERMISSION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.CommandStore"/>
+    <Method name="apply"/>
+    <Bug pattern="OVERLY_PERMISSIVE_FILE_PERMISSION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.FunctionStore"/>
+    <Method name="apply"/>
+    <Bug pattern="OVERLY_PERMISSIVE_FILE_PERMISSION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.agent.SkillStore"/>
+    <Method name="write"/>
+    <Bug pattern="OVERLY_PERMISSIVE_FILE_PERMISSION"/>
+  </Match>
+
+  <!-- INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE (4): A stack trace printed. -->
+  <!-- Printed to the user's own terminal or written to their private crash report (0600) on an unexpected error; nothing leaves the machine. -->
+  <Match>
+    <Class name="dev.jharness.cli.CrashReport"/>
+    <Method name="text"/>
+    <Bug pattern="INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.Main"/>
+    <Or>
+      <Method name="call"/>
+      <Method name="crashed"/>
+      <Method name="uncaught"/>
+    </Or>
+    <Bug pattern="INFORMATION_EXPOSURE_THROUGH_AN_ERROR_MESSAGE"/>
+  </Match>
+
+  <!-- ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD (4): A static field set by an instance. -->
+  <!-- One TUI and one command per process: the static is the process's current one, read by completion and the crash handler. -->
+  <Match>
+    <Class name="dev.jharness.cli.Main"/>
+    <Field name="active"/>
+    <Bug pattern="ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.Tui"/>
+    <Or>
+      <Field name="copyChoices"/>
+      <Field name="current"/>
+      <Field name="mainHeld"/>
+    </Or>
+    <Bug pattern="ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD"/>
+  </Match>
+
+  <!-- DMI_RANDOM_USED_ONLY_ONCE (4): A SecureRandom made for one value. -->
+  <!-- SecureRandom, seeded by the system each time. A shared static one would be built into the native image heap, which GraalVM refuses for SecureRandom. -->
+  <Match>
+    <Class name="dev.jharness.events.EventBus"/>
+    <Method name="newSessionId"/>
+    <Bug pattern="DMI_RANDOM_USED_ONLY_ONCE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.net.EgressProxy"/>
+    <Or>
+      <Method name="&lt;init&gt;"/>
+      <Method name="~lambda\$credentialsFor\$\d+"/>
+    </Or>
+    <Bug pattern="DMI_RANDOM_USED_ONLY_ONCE"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.web.SessionViewer"/>
+    <Method name="newToken"/>
+    <Bug pattern="DMI_RANDOM_USED_ONLY_ONCE"/>
+  </Match>
+
+  <!-- UNSAFE_HASH_EQUALS (4): Hashes compared with equals. -->
+  <!-- SHA-256 of public content (shipped tool files, a model download against the published checksum); no secret, so timing tells nothing. -->
+  <Match>
+    <Class name="dev.jharness.net.models.ModelStore"/>
+    <Method name="pull"/>
+    <Bug pattern="UNSAFE_HASH_EQUALS"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.ToolDefinitions"/>
+    <Or>
+      <Method name="unedited"/>
+      <Method name="updates"/>
+    </Or>
+    <Bug pattern="UNSAFE_HASH_EQUALS"/>
+  </Match>
+
+  <!-- POTENTIAL_XML_INJECTION (4): XML built from strings. -->
+  <!-- Every value is escaped with xml() or is a fixed scheme name; GitOperations builds a message, not XML. -->
+  <Match>
+    <Class name="dev.jharness.process.BuildOperations"/>
+    <Method name="mavenSettings"/>
+    <Bug pattern="POTENTIAL_XML_INJECTION"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.process.GitOperations"/>
+    <Method name="setup"/>
+    <Bug pattern="POTENTIAL_XML_INJECTION"/>
+  </Match>
+
+  <!-- BC_VACUOUS_INSTANCEOF (3): instanceof that is always true. -->
+  <!-- Tui's constructor always builds a TuiReader today; the field is a LineReader, and the checks stay right if that changes. -->
+  <Match>
+    <Class name="dev.jharness.cli.Tui"/>
+    <Or>
+      <Method name="loop"/>
+      <Method name="readPrompt"/>
+    </Or>
+    <Bug pattern="BC_VACUOUS_INSTANCEOF"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.TuiScreen"/>
+    <Method name="drawRows"/>
+    <Bug pattern="BC_VACUOUS_INSTANCEOF"/>
+  </Match>
+
+  <!-- NP_NULL_ON_SOME_PATH (2): A field that may be null. -->
+  <!-- reader is final and set in Tui's constructor; SpotBugs takes the null from an earlier instanceof test that yields null for another reader. -->
+  <Match>
+    <Class name="dev.jharness.cli.KeyWidgets"/>
+    <Field name="reader"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH"/>
+  </Match>
+  <Match>
+    <Class name="dev.jharness.cli.Tui"/>
+    <Field name="reader"/>
+    <Bug pattern="NP_NULL_ON_SOME_PATH"/>
+  </Match>
+
+  <!-- REC_CATCH_EXCEPTION (2): catch (Exception) where no checked exception but one is thrown. -->
+  <!-- It also catches runtime exceptions on purpose: a ClassCastException for a non-object answer, any failure while cleaning up a test tree. -->
+  <!-- Turns any failure to read the answer as JSON (including a ClassCastException for a non-object) into the answer as is. -->
+  <Match>
+    <Class name="dev.jharness.helper.Helper"/>
+    <Method name="answer"/>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+  <!-- Best-effort cleanup of a test tree. -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.SecuritySuite"/>
+    <Method name="removeTree"/>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+
+  <!-- HARD_CODE_PASSWORD (2): A password in code. -->
+  <!-- A test Git server's throwaway credentials in the test kit; it serves only on 127.0.0.1 for one test. -->
+  <Match>
+    <Class name="dev.jharness.testkit.SmokeGitServer"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="HARD_CODE_PASSWORD"/>
+  </Match>
+
+  <!-- RV_RETURN_VALUE_IGNORED_BAD_PRACTICE (1): File.delete result ignored. -->
+  <!-- Best-effort removal of a temporary folder; a leftover is harmless and the comment there says so. -->
+  <Match>
+    <Class name="dev.jharness.agent.AgentStore"/>
+    <Method name="~lambda\$stage\$\d+"/>
+    <Bug pattern="RV_RETURN_VALUE_IGNORED_BAD_PRACTICE"/>
+  </Match>
+
+  <!-- NN_NAKED_NOTIFY (1): notifyAll without a state change. -->
+  <!-- The waiter checks the subagents' state, changed before wake() is called; notifyAll only wakes it to look again. -->
+  <Match>
+    <Class name="dev.jharness.agent.SubagentRunner"/>
+    <Method name="~lambda\$spawn\$\d+"/>
+    <Bug pattern="NN_NAKED_NOTIFY"/>
+  </Match>
+
+  <!-- NP_BOOLEAN_RETURN_NULL (1): A Boolean method that returns null. -->
+  <!-- Three answers: yes, no, and null for no terminal to ask in; the caller handles each. -->
+  <Match>
+    <Class name="dev.jharness.cli.ModelsCommand"/>
+    <Method name="ask"/>
+    <Bug pattern="NP_BOOLEAN_RETURN_NULL"/>
+  </Match>
+
+  <!-- PREDICTABLE_RANDOM (1): ThreadLocalRandom. -->
+  <!-- Jitter for a retry back-off; nothing secret. -->
+  <Match>
+    <Class name="dev.jharness.llm.HttpProvider"/>
+    <Method name="backoff"/>
+    <Bug pattern="PREDICTABLE_RANDOM"/>
+  </Match>
+
+  <!-- ENV_USE_PROPERTY_INSTEAD_OF_ENV (1): System.getenv. -->
+  <!-- The test kit's smoke check reads PATH as a child process sees it. -->
+  <Match>
+    <Class name="dev.jharness.testkit.Smoke"/>
+    <Method name="buildThroughProxy"/>
+    <Bug pattern="ENV_USE_PROPERTY_INSTEAD_OF_ENV"/>
+  </Match>
+</FindBugsFilter>
