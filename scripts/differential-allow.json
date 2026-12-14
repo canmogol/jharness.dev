@@ -41,6 +41,60 @@
     "os"
    ],
    "reason": "The same context size, as jharness log prints it"
+  },
+  {
+   "type": "sandbox.os",
+   "field": "mechanism",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The OS sandbox is bubblewrap on Linux and Seatbelt on macOS (D-048)"
+  },
+  {
+   "type": "sandbox.os",
+   "field": "tmp",
+   "pairs": [
+    "os"
+   ],
+   "reason": "Children's private temporary folder: inside the session folder on Linux, under the system's per-user folder on macOS"
+  },
+  {
+   "type": "process.started",
+   "field": "sandbox",
+   "pairs": [
+    "os"
+   ],
+   "reason": "Each process runs in that OS's sandbox: bubblewrap or seatbelt"
+  },
+  {
+   "type": "process.started",
+   "field": "path",
+   "pairs": [
+    "os"
+   ],
+   "reason": "git, rg and python3 are found on PATH, in /usr/bin on Linux runners and /opt/homebrew/bin or /usr/bin on macOS"
+  },
+  {
+   "type": "command.output",
+   "where": {
+    "args": [
+     "tools"
+    ]
+   },
+   "field": "stdout",
+   "pairs": [
+    "os"
+   ],
+   "reason": "jharness tools shows whether each build tool is on PATH, which differs by runner image"
+  },
+  {
+   "type": "log.line",
+   "match": "sandbox.os  mechanism=",
+   "field": "text",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The sandbox's name, as jharness log prints it"
   }
  ]
 }

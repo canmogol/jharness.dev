@@ -63,6 +63,8 @@ viewer.
 | Example plugin's branch | `examples/.jharness/plugins/changes` read `On branch NAME` from `api.git({op: "status"})`, whose output is porcelain (`## main`), so it showed "detached" on every branch | Fixed; `PluginRunnerTest.theExampleShowsTheBranch` first |
 | MCP server's exit | At the end of a session the MCP server either exits on its closed stdin (0) or is killed (137), whichever comes first | Allow-listed (`repeat`, `runtime`, `os`) |
 | TUI event order | In the TUI, the status line, the git branch watch and the input thread all log as agent `main`; their order at start varies between runs | Compared per turn as a set |
+| Context size by platform | `turn.completed`'s `contextTokens` differs by one between linux-amd64 and linux-aarch64: the system prompt names the architecture | Allow-listed (`os`) |
+| JVM vs native cost | The CI step takes 45 s on linux-amd64 and 44 s on linux-aarch64, so it runs in every PR | — |
 | Old logs read | 0.0.1 to 0.0.3 logs read without errors in `jharness log` and the viewer; their goldens are recorded | — |
 | Events without an envelope | A line without `turn` (only possible by hand) shows as `tundefined` and `turn undefined done` in the viewer; `jharness log` shows `t0` and `--:--:--` | Listed: cosmetic, recorded in `edge`'s golden |
 

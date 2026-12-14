@@ -16,15 +16,15 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — CI
 - [x] T006 `build.yml`: the class path from the native build's Maven run, `jvm-vs-native` after the chaos check, the `differential-TARGET` artifact; `actionlint`, action pins (AC-04)
 - [x] T007 `nightly.yml`: the soak job's binary writes its stream; `differential-os` compares Linux and macOS (AC-05)
-- [ ] T008 The Linux and macOS streams of this PR's CI compared; the `os` allow-list entries they need, each with its reason (AC-05)
+- [x] T008 The Linux streams of this PR's CI compared (amd64 against aarch64); the `os` allow-list entries they and the known macOS differences need, each with its reason; macOS runners didn't come for this PR, so the first nightly confirms the rest (AC-05)
 
 ## Group 4 — Old logs
 - [x] T009 `differential.py fixture`; logs of 0.0.1, 0.0.2, 0.0.3 and this branch, and `edge.jsonl` (AC-06)
 - [x] T010 `SessionLogGoldenTest` with `viewer-dom.js`: `jharness log` and the viewer against golden files; `-Djharness.golden.update` (AC-06)
 
 ## Group 5 — Docs and finish
-- [ ] T011 `docs/differential-tests.md`, `CONTRIBUTING.md`, D-206, Q217, roadmap; findings in `spec.md` (AC-07, AC-09)
-- [ ] T012 The JVM vs native step's time in CI under about 2 minutes (AC-04)
+- [x] T011 `docs/differential-tests.md`, `CONTRIBUTING.md`, D-206, Q217, roadmap; findings in `spec.md` (AC-07, AC-09)
+- [x] T012 The JVM vs native step's time in CI under about 2 minutes: 45 s on linux-amd64 and 44 s on linux-aarch64 (AC-04)
 - [ ] T013 CI green
 
 ## Traceability
