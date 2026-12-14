@@ -86,10 +86,29 @@ function jharnessTodoRows(items) {
   return { header: "todos (" + rows.filter(r => r.cls === "done").length + "/" + rows.length + " done)", rows };
 }
 
+// Spec 174: the Todos panel's lists: main's, then each running or waiting subagent's, and any other with items (the host
+// sends only non-empty lists), named as the terminal names them, "tester (sub-1)". Each has a title with its done count,
+// "tester (sub-1) · 2/5", or "no todo items". `only` is the View's Agent filter: one agent's list, or every one for "".
+function jharnessTodoGroups(agents, todos, only) {
+  const lists = todos && typeof todos === "object" ? todos : {};
+  const items = name => Object.prototype.hasOwnProperty.call(lists, name) && Array.isArray(lists[name]) ? lists[name] : [];
+  const label = a => a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : a.name;
+  const who = [{ name: "main", label: "main" }].concat((Array.isArray(agents) ? agents : [])
+    .filter(a => a && typeof a.name === "string" && a.name !== "main" && (jharnessAgentLive(a) || items(a.name).length || a.name === only))
+    .map(a => ({ name: a.name, label: label(a) })));
+  return who.filter(w => !only || w.name === only).map(w => {
+    const t = jharnessTodoRows(items(w.name));
+    const done = t.rows.filter(r => r.cls === "done").length;
+    return { agent: w.name, label: w.label, title: w.label + " · " + (t.rows.length ? done + "/" + t.rows.length : "no todo items"), rows: t.rows };
+  });
+}
+
 // Spec 142: the menu's Font, Size and Line spacing. Each choice names one of a few fixed values, set as the page's custom
 // properties; a stored or picked name that isn't one of them gets the default, which is the page's look before the choice.
 // Fonts are system stacks (nothing is downloaded); code keeps its own monospace stack and follows the size and spacing.
-function jharnessTextStyle(font, size, spacing) {
+// Spec 174: and the text width, the most the conversation and the message box take: Narrow 760 px, Normal 980 px (as
+// before), Wide 1280 px, Full the whole space beside the menu ("none"). Sizes in px, so a larger text gets fewer characters.
+function jharnessTextStyle(font, size, spacing, width) {
   const fonts = {
     system: 'system-ui, -apple-system, "Segoe UI", sans-serif',
     helvetica: '"Helvetica Neue", Helvetica, Arial, sans-serif',
@@ -99,12 +118,14 @@ function jharnessTextStyle(font, size, spacing) {
   };
   const sizes = { small: "13px", medium: "15px", large: "17px", larger: "19px", largest: "21px" };
   const spacings = { compact: ["1.3", "1.3"], normal: ["1.5", "1.45"], relaxed: ["1.75", "1.6"] };
+  const widths = { narrow: "760px", normal: "980px", wide: "1280px", full: "none" };
   const pick = (table, key, fallback) => typeof key === "string" && Object.prototype.hasOwnProperty.call(table, key) ? key : fallback;
   const f = pick(fonts, font, "system");
   const z = pick(sizes, size, "medium");
   const l = pick(spacings, spacing, "normal");
-  return { font: f, size: z, spacing: l,
-    vars: { "--font": fonts[f], "--size": sizes[z], "--lh": spacings[l][0], "--lh-code": spacings[l][1] } };
+  const w = pick(widths, width, "normal");
+  return { font: f, size: z, spacing: l, width: w,
+    vars: { "--font": fonts[f], "--size": sizes[z], "--lh": spacings[l][0], "--lh-code": spacings[l][1], "--text-width": widths[w] } };
 }
 
 // Spec 145: the dictation key. A key event's combination as text, modifiers first in a fixed order: "Ctrl+Shift+Space",
@@ -177,15 +198,33 @@ function jharnessClock(seconds) {
 }
 
 // Spec 146: what the Settings panel's reset buttons clear. "prefs" is the panel's own settings (theme, font, size, line
-// spacing): the localStorage keys to remove and the value each select goes back to (the theme's "" is "terminal's"; the
-// rest are jharnessTextStyle's defaults). "widths" is the menu's and the plugins pane's widths (spec 130). Nothing else is
-// touched: the menu's filters, its open state and the plugins pane's are used while working, not set once. A new stored
-// setting in the panel adds its key and default here.
+// spacing, and since spec 174 the dictation key) and the menu's open sections (spec 174): the localStorage keys to remove
+// and the value each select goes back to (the theme's "" is "terminal's"; the rest are jharnessTextStyle's defaults; the
+// dictation key's default is the platform's, and no section is open). "widths" is the menu's and the plugins pane's widths
+// (spec 130). Nothing else is touched: the menu's filters, whether the menu is shown and whether the plugins pane is are
+// used while working, not set once. A new stored setting in the panel adds its key and default here.
 function jharnessResetKeys(what) {
   if (what === "widths") return { remove: ["jharness.menuWidth", "jharness.pluginsWidth"], values: {} };
   if (what !== "prefs") return { remove: [], values: {} };
-  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing"],
-    values: { theme: "", font: "system", size: "medium", spacing: "normal" } };
+  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections"],
+    values: { theme: "", font: "system", size: "medium", spacing: "normal", width: "normal" } };
+}
+
+// Spec 174: the sections of the menu and the plugins pane not in their default state, as stored in jharness.sections: a
+// JSON list of names ("view", "session", "agents", "todos", "commands", "processes", "plugin:NAME" and "todo:AGENT" when
+// open; "-todo:main" when main's todo list, open by default, is closed). Anything else, a name over 80 characters or a
+// repeat is dropped, and at most 64 are kept; nothing stored, or text that isn't such a list, means all at their defaults.
+function jharnessSections(stored) {
+  let list;
+  try { list = JSON.parse(typeof stored === "string" ? stored : "[]"); } catch (e) { return []; }
+  if (!Array.isArray(list)) return [];
+  const known = /^(view|session|agents|todos|commands|processes|plugin:[^\u0000-\u001f\u007f]{1,73}|-?todo:[^\u0000-\u001f\u007f]{1,74})$/;
+  const out = [];
+  for (const n of list) {
+    if (typeof n === "string" && n.length <= 80 && known.test(n) && !out.includes(n)) out.push(n);
+    if (out.length === 64) break;
+  }
+  return out;
 }
 
 // Spec 137: the header's place: the workspace with its branch, "/src/shop (main)", then trusted and offline. The branch is
@@ -538,6 +577,29 @@ function jharnessFollowing(following, y, lastY, gap) {
   });
   narrow.addEventListener("change", () => { document.body.classList.remove("menu-open"); syncMenu(); });
   syncMenu();
+  // Spec 174: each section of the menu, and each plugin's in the plugins pane, is a <details> that opens and closes on its
+  // title (a real button for the keyboard and screen readers). All are closed until opened; the browser remembers the open
+  // ones, and Settings' Reset to defaults closes them. Nothing opens one by itself: a title's count says what's inside.
+  // A section open by default (main's todo list) is stored as "-NAME" while closed.
+  const openSections = new Set(jharnessSections(stored("jharness.sections")));
+  function section(d, name, openByDefault) {
+    const key = openByDefault ? "-" + name : name;
+    const atDefault = () => !openSections.has(key);
+    const byDefault = !!openByDefault;
+    if (byDefault) d.dataset.openDefault = "1";
+    d.open = atDefault() ? byDefault : !byDefault;
+    d.addEventListener("toggle", () => {
+      if ((d.open === byDefault) === atDefault()) return;
+      if (d.open === byDefault) openSections.delete(key); else openSections.add(key);
+      store("jharness.sections", JSON.stringify([...openSections]));
+    });
+  }
+  document.querySelectorAll("#menu > details[data-section]").forEach(d => section(d, d.dataset.section));
+  function closeSections() {
+    openSections.clear();
+    document.querySelectorAll("#menu > details[data-section], #todos > details, #plugins details.plugin")
+      .forEach(d => { d.open = d.dataset.openDefault === "1"; });
+  }
   // Spec 130: a pane can be made wider or narrower by dragging its inner edge, or with the arrow keys on that edge; this
   // browser remembers the width, and a double-click on the edge goes back to the default. The edge is the pane's "right"
   // (a pane on the left, the menu) or "left" (a pane on the right, spec 128's). The width is a custom property set
@@ -637,14 +699,13 @@ function jharnessFollowing(following, y, lastY, gap) {
     pluginsBtn.ariaExpanded = String(any && !pluginsHidden());
   }
   pluginsBtn.addEventListener("click", () => { store("jharness.pluginsHidden", pluginsHidden() ? "0" : "1"); syncPlugins(); });
-  const pluginOpen = new Set();
   function drawPlugins() {
     const sections = Object.keys(pluginData).sort().map(name => {
       const p = pluginData[name];
-      // A collapsible section, as the menu's panels; open ones stay open when it is drawn again.
+      // A collapsible section, as the menu's (spec 174: closed until opened, remembered); open ones stay open when it is
+      // drawn again. The title shows the badge and the pill, "asking" when it waits for the user.
       const sec = el("details", "plugin" + (p.status === "on" ? "" : " off"));
-      sec.open = !pluginOpen.has("closed:" + name);
-      sec.addEventListener("toggle", () => { if (sec.open) pluginOpen.delete("closed:" + name); else pluginOpen.add("closed:" + name); });
+      section(sec, "plugin:" + name);
       const head = el("summary", "", name);
       if (p.badge) head.appendChild(el("span", "badge", p.badge));
       const pill = p.asking ? "asking" : p.status;
@@ -729,14 +790,16 @@ function jharnessFollowing(following, y, lastY, gap) {
   const savedTheme = stored("jharness.theme");
   if (savedTheme && themes.includes(savedTheme)) themeSel.value = savedTheme;
   themeSel.addEventListener("change", () => { store("jharness.theme", themeSel.value); applyTheme(); });
-  // Spec 142: font, size and line spacing, this browser's like the theme; set on the root so rem sizes follow.
-  const textSel = { font: document.getElementById("font"), size: document.getElementById("size"), spacing: document.getElementById("spacing") };
+  // Spec 142: font, size and line spacing, this browser's like the theme; set on the root so rem sizes follow. Spec 174:
+  // the text width too.
+  const textSel = { font: document.getElementById("font"), size: document.getElementById("size"), spacing: document.getElementById("spacing"),
+    width: document.getElementById("width") };
   function applyText() {
-    const t = jharnessTextStyle(textSel.font.value, textSel.size.value, textSel.spacing.value);
+    const t = jharnessTextStyle(textSel.font.value, textSel.size.value, textSel.spacing.value, textSel.width.value);
     for (const [k, v] of Object.entries(t.vars)) document.documentElement.style.setProperty(k, v);
     return t;
   }
-  const savedText = jharnessTextStyle(stored("jharness.font"), stored("jharness.size"), stored("jharness.spacing"));
+  const savedText = jharnessTextStyle(stored("jharness.font"), stored("jharness.size"), stored("jharness.spacing"), stored("jharness.width"));
   for (const [k, sel] of Object.entries(textSel)) {
     sel.value = savedText[k];
     sel.addEventListener("change", () => store("jharness." + k, applyText()[k]));
@@ -777,6 +840,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     const n = stops.length;
     (i < 0 ? stops[e.shiftKey ? n - 1 : 0] : stops[(i + (e.shiftKey ? n - 1 : 1)) % n]).focus();
   });
+  const onReset = []; // spec 174: what else Reset to defaults puts back (the dictation key's field, on the control link)
   function resetPrefs(what) {
     const r = jharnessResetKeys(what);
     for (const k of r.remove) {
@@ -790,7 +854,9 @@ function jharnessFollowing(following, y, lastY, gap) {
     for (const k of Object.keys(textSel)) textSel[k].value = r.values[k];
     applyTheme();
     applyText();
-    resetMsg.textContent = "Theme, font, size and line spacing are back to their defaults.";
+    closeSections();
+    onReset.forEach(f => f());
+    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, and the menu's sections are closed.";
   });
   document.getElementById("resetWidths").addEventListener("click", () => {
     for (const k of resetPrefs("widths").remove) if (widthResets[k]) widthResets[k]();
@@ -1123,7 +1189,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         card.appendChild(line);
       }
       const row = el("div", "card-buttons");
-      row.appendChild(button("Show", () => { agentSel.value = a.name; filterAll(); }));
+      row.appendChild(button("Show", () => { agentSel.value = a.name; agentSel.dispatchEvent(new Event("change")); }));
       if (c.live) row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
       if (c.closable) {
         const close = button("Close", () => act("agent.close", { name: a.name }));
@@ -1189,7 +1255,10 @@ function jharnessFollowing(following, y, lastY, gap) {
       agentClock(st.agents);
       if (changed("agents", st.agents.map(a => Object.assign({}, a, { durationMs: 0 })))) {
         const running = st.agents.filter(jharnessAgentLive).length;
-        document.getElementById("nAgents").textContent = st.agents.length ? st.agents.length + (running ? ", " + running + " running" : "") : "";
+        const waiting = st.agents.filter(a => a.status === "waiting").length;
+        const nAgents = document.getElementById("nAgents");
+        nAgents.textContent = st.agents.length ? st.agents.length + (running ? ", " + running + " running" : "") + (waiting ? ", " + waiting + " waiting" : "") : "";
+        nAgents.classList.toggle("warn", waiting > 0); // spec 174: seen on the closed title
         const none = el("div", "dim", "No subagents yet.");
         clocks.clear();
         document.getElementById("agents").replaceChildren(...(st.agents.length ? [] : [none]), ...jharnessAgentOrder(st.agents).map(agentCard));
@@ -1201,24 +1270,8 @@ function jharnessFollowing(following, y, lastY, gap) {
         options(document.getElementById("startAgent"), st.customAgents.map(c => c.name));
         document.getElementById("startRow").classList.toggle("hidden", !st.customAgents.length);
       }
-      if (changed("todos", st.todos)) {
-        let n = 0;
-        document.getElementById("todos").replaceChildren(...Object.entries(st.todos).map(([agent, items]) => {
-          const box = el("div", "todo-list");
-          box.appendChild(el("div", "who", agent));
-          jharnessTodoRows(items).rows.forEach((r, i) => {
-            n++;
-            const row = todoRow(r, "div", (i + 1) + ". " + r.text);
-            row.classList.add("item");
-            if (r.cls !== "done") row.appendChild(button("Done", () => act("todo", { agent, change: "done", value: String(i + 1) })));
-            row.appendChild(button("Remove", () => act("todo", { agent, change: "remove", value: String(i + 1) }), "deny"));
-            box.appendChild(row);
-          });
-          return box;
-        }));
-        document.getElementById("nTodos").textContent = n ? String(n) : "";
-        if (!n) document.getElementById("todos").replaceChildren(el("div", "dim", "No todo items."));
-      }
+      lastTodos = { agents: st.agents, todos: st.todos };
+      drawTodos();
       if (changed("procs", st.processes)) {
         const alive = st.processes.filter(p => p.status === "running").length;
         document.getElementById("nProcs").textContent = st.processes.length ? st.processes.length + (alive ? ", " + alive + " running" : "") : "";
@@ -1245,6 +1298,42 @@ function jharnessFollowing(following, y, lastY, gap) {
         }));
       }
     }
+    // Spec 174: the Todos panel: a collapsible list per agent (main's open by default, remembered as the sections are), each
+    // row with icon buttons, following the View's Agent filter.
+    let lastTodos = null;
+    function iconButton(icon, name, onclick, cls) {
+      const b = el("button", "icon-btn" + (cls ? " " + cls : ""));
+      b.type = "button";
+      b.ariaLabel = name;
+      b.title = name;
+      b.appendChild(document.getElementById(icon).content.firstElementChild.cloneNode(true));
+      b.onclick = onclick;
+      return b;
+    }
+    function drawTodos() {
+      if (!lastTodos) return;
+      const st = lastTodos;
+      if (!changed("todos", [st.todos, st.agents.map(a => [a.name, a.customAgent, jharnessAgentLive(a)]), agentSel.value])) return;
+      const n = Object.values(st.todos).reduce((sum, l) => sum + (Array.isArray(l) ? l.length : 0), 0);
+      document.getElementById("nTodos").textContent = n ? String(n) : "";
+      document.getElementById("todos").replaceChildren(...jharnessTodoGroups(st.agents, st.todos, agentSel.value).map(g => {
+        const box = el("details", "todo-list");
+        box.dataset.agent = g.agent;
+        box.appendChild(el("summary", "who", g.title));
+        section(box, "todo:" + g.agent, g.agent === "main");
+        const agent = g.agent;
+        g.rows.forEach((r, i) => {
+          const row = todoRow(r, "div", (i + 1) + ". " + r.text);
+          row.classList.add("item");
+          const at = String(i + 1);
+          if (r.cls !== "done") row.appendChild(iconButton("iconCheck", "Mark item " + at + " done", () => act("todo", { agent, change: "done", value: at })));
+          row.appendChild(iconButton("iconTrash", "Remove item " + at, () => act("todo", { agent, change: "remove", value: at }), "deny"));
+          box.appendChild(row);
+        });
+        return box;
+      }));
+    }
+    agentSel.addEventListener("change", drawTodos);
     modelSel.onchange = () => act("model", { name: modelSel.value });
     toSel.onchange = hint;
     hint();
@@ -1578,7 +1667,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     micLabel();
 
     // Spec 145: the dictation key's field: shows the key, takes a new one by pressing it, refuses those it can't use, and
-    // remembers it per browser. Self-contained: spec 146's Settings panel takes it by passing its own container.
+    // remembers it per browser. Self-contained: spec 174 put it in the Settings panel by passing the panel's section.
     function dictationKeyField(container) {
       const box = el("div", "field dict-key");
       const label = el("span", null, "Dictation key");
@@ -1625,9 +1714,13 @@ function jharnessFollowing(following, y, lastY, gap) {
         micLabel();
         say("Dictation key: " + defaultKey + ".", false);
       });
+      // Reset to defaults has removed the stored key already: show the default.
+      onReset.push(() => { end(); micLabel(); say("Hold to talk, or tap to start and stop.", false); });
       container.appendChild(box);
     }
-    dictationKeyField(document.querySelector("#menu section"));
+    const setDictation = document.getElementById("setDictation");
+    setDictation.classList.remove("hidden");
+    dictationKeyField(setDictation);
     modeSel.onchange = () => {
       if (modeSel.value === "auto" && !confirm("Turn on auto mode? Every change then runs without asking you.")) {
         modeSel.value = last.mode || "ask";
