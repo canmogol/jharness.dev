@@ -208,7 +208,8 @@
             </dependency>
           </dependencies>
         </plugin>
-        <!-- Spec 107, D-141: SpotBugs with FindSecBugs, a report only (mvn spotbugs:spotbugs after a build). -->
+        <!-- Spec 107, D-141: SpotBugs with FindSecBugs. Spec 160, D-196: a gate (mvn -DskipTests package spotbugs:check), with
+             the checked false positives in config/spotbugs-exclude.xml, one narrow entry and its reason each. -->
         <plugin>
           <groupId>com.github.spotbugs</groupId>
           <artifactId>spotbugs-maven-plugin</artifactId>
@@ -217,7 +218,8 @@
             <effort>Max</effort>
             <threshold>Medium</threshold>
             <xmlOutput>true</xmlOutput>
-            <failOnError>false</failOnError>
+            <failOnError>true</failOnError>
+            <excludeFilterFile>${maven.multiModuleProjectDirectory}/config/spotbugs-exclude.xml</excludeFilterFile>
             <plugins>
               <plugin>
                 <groupId>com.h3xstream.findsecbugs</groupId>

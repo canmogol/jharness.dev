@@ -23,9 +23,12 @@ public final class JsBlocks {
         return find(reply).map(Found::code);
     }
 
-    /** Spec 083: a line that starts like code calling the api, such as {@code const r = api.readFile(...)}. */
+    /**
+     * Spec 083: a line that starts like code calling the api, such as {@code const r = api.readFile(...)}. Spec 160: the
+     * possessive {@code [ \\t]*+} and {@code [ \\t]++} and no blanks before {@code .*} keep a long line of spaces linear.
+     */
     private static final Pattern CODE_LINE = Pattern.compile(
-            "^[ \\t]*(?:(?:const|let|var)[ \\t]+[\\w$\\[\\]{}, ]+=[ \\t]*.*\\bapi\\.\\w+\\(|(?:await[ \\t]+)?api\\.\\w+\\(|JSON\\.parse\\([ \\t]*api\\.\\w+\\()");
+            "^[ \\t]*+(?:(?:const|let|var)[ \\t]++[\\w$\\[\\]{}, ]+=.*\\bapi\\.\\w+\\(|(?:await[ \\t]++)?api\\.\\w+\\(|JSON\\.parse\\([ \\t]*+api\\.\\w+\\()");
     private static final Pattern API_CALL = Pattern.compile("\\bapi\\.\\w+\\(");
 
     /**

@@ -52,10 +52,11 @@ Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per
 | CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
 | Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
 | OWASP dependency-check (spec 107) | `dependencies.yml`: nightly, and on pull requests that change a pom | a dependency with a known vulnerability at CVSS 7 or higher |
+| SpotBugs with FindSecBugs (spec 107; a gate since spec 160, D-196) | CI `spotbugs` job | any finding that `config/spotbugs-exclude.xml` doesn't name |
 
-Reports that never fail a build: SpotBugs with FindSecBugs (nightly, spec 107) and JaCoCo coverage (linux-amd64 CI job, spec 103). SonarQube Cloud ran as a report from spec 106 until spec 156 dropped it (D-192): its few real findings were fixed, and the rest is covered by the checks above.
+Reports that never fail a build: JaCoCo coverage (linux-amd64 CI job, spec 103). SonarQube Cloud ran as a report from spec 106 until spec 156 dropped it (D-192): its few real findings were fixed, and the rest is covered by the checks above.
 
-A finding that is right in general but wrong in one place gets `@SuppressWarnings("Name")` with a comment that says why. A dependency-check finding that doesn't apply goes in `config/dependency-check-suppressions.xml` with notes and an `until` date at most 90 days ahead. To run the linters locally, install shellcheck, actionlint and ruff, then:
+A finding that is right in general but wrong in one place gets `@SuppressWarnings("Name")` with a comment that says why. A SpotBugs finding that isn't a bug gets a `<Match>` in `config/spotbugs-exclude.xml` naming the class, the methods or fields and the pattern, under a comment with the reason; never a package or a whole pattern. A dependency-check finding that doesn't apply goes in `config/dependency-check-suppressions.xml` with notes and an `until` date at most 90 days ahead. To run the linters locally, install shellcheck, actionlint and ruff, then:
 
 ```sh
 shellcheck -S warning scripts/*.sh
@@ -64,7 +65,7 @@ ruff check scripts/*.py
 python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
 python3 -I scripts/maven-pins-test.py && python3 -I scripts/reproducible-check-test.py && scripts/install-check.sh
 python3 -I scripts/perf-bench-test.py
-mvn spotbugs:spotbugs && scripts/spotbugs-summary.py      # after mvn install
+mvn -DskipTests package spotbugs:check && scripts/spotbugs-summary.py
 NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD API key makes the first download minutes, not hours
 ```
 
