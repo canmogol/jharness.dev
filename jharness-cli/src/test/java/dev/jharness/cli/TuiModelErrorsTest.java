@@ -98,8 +98,10 @@ class TuiModelErrorsTest {
         x.getResponseHeaders().add("content-type", "text/event-stream");
         x.sendResponseHeaders(200, 0);
         try (OutputStream o = x.getResponseBody()) {
-            o.write(("data: {\"id\":\"chatcmpl-stub\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"m-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"From the good model.\"}}]}\n\n"
-                    + "data: {\"id\":\"chatcmpl-stub\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"m-1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4,\"total_tokens\":9}}\n\n"
+            o.write(("data: {\"id\":\"chatcmpl-stub\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"m-1\","
+                    + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"From the good model.\"}}]}\n\n"
+                    + "data: {\"id\":\"chatcmpl-stub\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"m-1\","
+                    + "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4,\"total_tokens\":9}}\n\n"
                     + "data: [DONE]\n\n").getBytes(StandardCharsets.UTF_8));
         }
     }
