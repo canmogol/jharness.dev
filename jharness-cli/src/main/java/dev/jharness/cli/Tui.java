@@ -833,7 +833,7 @@ final class Tui {
         } finally {
             prompter().leave();
         }
-        out.println(session.saveHook(d, a == dev.jharness.security.Prompter.Answer.ONCE || a == dev.jharness.security.Prompter.Answer.ALWAYS));
+        out.println(wrap(session.saveHook(d, a == dev.jharness.security.Prompter.Answer.ONCE || a == dev.jharness.security.Prompter.Answer.ALWAYS)));
         out.flush();
     }
 

@@ -863,10 +863,14 @@ def check_hook_from_rule(args, w, h, tmp):
         def joined():
             return tmux("capture-pane", "-p", "-J", "-S", "-", "-t", target)
 
-        def wait(text, seconds=15):
+        def flat():
+            # JHarness wraps its own lines to the width, so the text is matched with every line break as a space.
+            return re.sub(r"\s+", " ", joined())
+
+        def wait(text, seconds=15, times=1):
             end = time.time() + seconds
             while time.time() < end:
-                if text in joined():
+                if flat().count(text) >= times:
                     return True
                 time.sleep(0.1)
             return False
@@ -879,14 +883,14 @@ def check_hook_from_rule(args, w, h, tmp):
         tmux("send-keys", "-t", target, "/hook-from-rule", "Enter")
         if not wait("1. Never edit package-lock.json by hand. (AGENTS.md)"):
             fails.append("/hook-from-rule didn't list the rule: %r" % joined()[-400:])
-        if "Use clear names." in joined():
+        if "Use clear names." in flat().split("/hook-from-rule 1")[0].split("Rules in your")[-1]:
             fails.append("a sentence without a rule word was listed")
         tmux("send-keys", "-t", target, "/hook-from-rule 1", "Enter")
         if not wait("Hook no-lock-edits: 2 of 2 cases passed in the hook sandbox."):
             fails.append("no test results: %r" % joined()[-600:])
         if not wait("It would be saved to ~/.jharness/hooks/no-lock-edits.js"):
             fails.append("no path: %r" % joined()[-600:])
-        if not wait("[y] yes  [n] no:"):
+        if not wait("[y] yes [n] no:"):
             fails.append("no save question: %r" % joined()[-600:])
         else:
             tmux("send-keys", "-t", target, "y", "Enter")
@@ -895,8 +899,11 @@ def check_hook_from_rule(args, w, h, tmp):
         path = os.path.join(home, ".jharness", "hooks", "no-lock-edits.js")
         if not os.path.isfile(path):
             fails.append("no file at " + path)
+        # The worker ends right after the save; keys typed before that wait in the input (spec 154), so let it end first.
+        time.sleep(1)
+        tmux("send-keys", "-t", target, "C-u")
         tmux("send-keys", "-t", target, "/extensions hooks", "Enter")
-        if not wait("restart jharness to use it.", 5) or joined().count("restart jharness to use it.") < 2:
+        if not wait("restart jharness to use it.", 10, 2):
             fails.append("/extensions hooks didn't name it for a restart: %r" % joined()[-400:])
         time.sleep(0.5)
         plain = [r.rstrip() for r in rows(tmux("capture-pane", "-p", "-t", target), h)]

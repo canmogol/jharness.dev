@@ -17,8 +17,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Docs and checks
 - [x] T008 `docs/extensions.md` "Hooks from rules", `docs/user-guide.md`, `README.md`, `guide.md`, D-203, Q214, roadmap (AC-07)
-- [ ] T009 `scripts/tui-tmux-check.py --only hook-from-rule`, run at 80x24, 120x40, 50x16 on a native build; `docs/manual-checks.md` row (AC-07)
-- [ ] T010 `mvn test` on the changed modules, `ruff check scripts/`
+- [x] T009 `scripts/tui-tmux-check.py --only hook-from-rule`, run at 80x24, 120x40, 50x16 on a native build; `docs/manual-checks.md` row (AC-07)
+- [x] T010 `mvn test` on the changed modules, `ruff check scripts/`
 - [ ] T011 CI green
 
 ## Traceability

@@ -41,7 +41,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 
 - [x] `mvn -pl jharness-agent,jharness-cli -am test`
 - [x] `ruff check scripts/`
-- [ ] `scripts/tui-tmux-check.py --only hook-from-rule` at 80x24, 120x40, 50x16 on a native build
+- [x] `scripts/tui-tmux-check.py --only hook-from-rule` at 80x24, 120x40, 50x16 on a native build (Linux)
 - [ ] CI green
 
 ## Risks
