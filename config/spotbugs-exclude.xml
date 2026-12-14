@@ -489,6 +489,8 @@
     <Or>
       <Method name="accept"/>
       <Method name="close"/>
+      <Method name="lost"/>
+      <Method name="onNotice"/>
     </Or>
     <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
   </Match>
