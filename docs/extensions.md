@@ -279,7 +279,10 @@ Copy the example to `~/.jharness/plugins/changes/` or a project's `.jharness/plu
 function branch() {
   try {
     const r = JSON.parse(api.git({op: "status"}));
-    return r.exitCode === 0 ? (/On branch (\S+)/.exec(r.output) || [, "detached"])[1] : "no git";
+    if (r.exitCode !== 0) return "no git";
+    // Porcelain status: "## main...origin/main [ahead 1]", "## No commits yet on main", "## HEAD (no branch)".
+    const m = /^## (?:No commits yet on )?(\S+?)(?:\.\.\.|\s|$)/m.exec(r.output);
+    return !m || m[1] === "HEAD" ? "detached" : m[1];
   } catch (e) {
     return "no git"; // refused, or plan mode
   }
