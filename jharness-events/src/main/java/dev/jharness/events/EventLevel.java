@@ -58,6 +58,13 @@ public final class EventLevel {
             case "subagent.started", "subagent.continued", "subagent.completed", "subagent.closed", "loop.code", "loop.result", "loop.nudged",
                     "review.skipped", "session.model_changed", "session.resumed", "ui.theme", "git.branch" -> "steps";
             case "api.call", "permission.decided" -> "details";
+            case "instructions.loaded" -> b.hasNonNull("folder") ? "steps" : "all";
+            case "lsp.diagnostics", "lsp.started" -> "steps";
+            case "lsp.stopped" -> switch (b.path("reason").asText()) {
+                case "crashed", "limit", "start_failed" -> "none";
+                case "idle" -> "steps";
+                default -> "all";
+            };
             default -> "all";
         };
     }

@@ -204,7 +204,7 @@ final class EventPrinter {
             }
             case "instructions.loaded" -> {
                 // Spec 165: a subfolder's instruction files went into the agent's conversation; at start the event has no folder.
-                if (steps && e.body().has("folder")) {
+                if (e.body().has("folder")) {
                     String line = folderInstructionsLine(e.body());
                     if (line != null) {
                         tui.out.println();
@@ -251,15 +251,11 @@ final class EventPrinter {
             }
             case "lsp.diagnostics" -> {
                 // Spec 166: what the language servers found after a step; the model reads the diagnostics themselves.
-                if (steps) {
-                    tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + lspLine(e.body()))));
-                }
+                tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + lspLine(e.body()))));
             }
             case "lsp.started" -> {
-                if (steps) {
-                    tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ lsp " + e.body().path("server").asText() + " started ("
-                            + e.body().path("command").asText() + ") in " + secs(e.body().path("durationMs").asLong()))));
-                }
+                tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ lsp " + e.body().path("server").asText() + " started ("
+                        + e.body().path("command").asText() + ") in " + secs(e.body().path("durationMs").asLong()))));
             }
             case "lsp.stopped" -> {
                 String reason = e.body().path("reason").asText();
@@ -268,7 +264,7 @@ final class EventPrinter {
                         : e.body().path("disabled").asBoolean(false) ? "; it is off for this session (/lsp shows the servers)" : "");
                 if (reason.equals("crashed") || reason.equals("limit") || reason.equals("start_failed")) {
                     tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text(text))));
-                } else if (steps && reason.equals("idle")) {
+                } else if (reason.equals("idle")) {
                     tui.raw.println(tui.styler.dim(TerminalSafe.escape(text)));
                 }
             }

@@ -52,4 +52,9 @@
 {"id":"e052","ts":"2026-12-14T10:00:52Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"model.error","provider":"p","message":"HTTP 502"}
 {"id":"e053","ts":"2026-12-14T10:00:53Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"turn.completed","steps":1,"stopReason":"done"}
 {"id":"e054","ts":"2026-12-14T10:00:54Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"turn.completed","steps":1,"stopReason":"interrupted","notice":"Stopped"}
-{"id":"e055","ts":"2026-12-14T10:00:55Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"result","stopReason":"done","exitCode":0}
+{"id":"e056","ts":"2026-12-14T10:00:56Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"instructions.loaded","folder":"web","files":["web/AGENTS.md"],"missing":[],"refused":[]}
+{"id":"e057","ts":"2026-12-14T10:00:57Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.started","server":"jdtls","command":"jdtls","root":".","durationMs":1200}
+{"id":"e058","ts":"2026-12-14T10:00:58Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.diagnostics","server":"jdtls","root":".","step":2,"files":1,"errors":1,"warnings":0,"shown":1,"waitedMs":300,"outcome":"ok"}
+{"id":"e059","ts":"2026-12-14T10:00:59Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.stopped","server":"jdtls","root":".","reason":"idle","message":"idle for 10 min","restarting":false,"disabled":false,"durationMs":0}
+{"id":"e060","ts":"2026-12-14T10:01:00Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.stopped","server":"tsserver","root":".","reason":"crashed","message":"exit code 1","restarting":true,"disabled":false,"durationMs":0}
+{"id":"e061","ts":"2026-12-14T10:01:01Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"result","stopReason":"done","exitCode":0}

@@ -70,6 +70,14 @@ class EventLevelTest {
         assertEquals("all", level("main", "review.verdict", "{\"outcome\":\"allow\"}"));
         assertEquals("none", level("main", "context.compacted", "{\"by\":\"auto\"}"));
         assertEquals("steps", level("main", "context.compacted", "{\"by\":\"user\"}"));
+        assertEquals("steps", level("main", "instructions.loaded", "{\"folder\":\"web\",\"files\":[\"web/AGENTS.md\"]}"));
+        assertEquals("all", level("main", "instructions.loaded", "{\"files\":[\"AGENTS.md\"]}"), "the start's instruction files");
+        assertEquals("steps", level("main", "lsp.diagnostics", "{\"server\":\"jdtls\",\"errors\":1}"));
+        assertEquals("steps", level("main", "lsp.started", "{\"server\":\"jdtls\"}"));
+        assertEquals("none", level("main", "lsp.stopped", "{\"reason\":\"crashed\"}"));
+        assertEquals("none", level("main", "lsp.stopped", "{\"reason\":\"start_failed\"}"));
+        assertEquals("steps", level("main", "lsp.stopped", "{\"reason\":\"idle\"}"));
+        assertEquals("all", level("main", "lsp.stopped", "{\"reason\":\"exit\"}"));
         assertEquals("steps", level("main", "turn.completed", "{\"stopReason\":\"done\"}"));
         assertEquals("none", level("main", "turn.completed", "{\"stopReason\":\"interrupted\",\"notice\":\"stopped\"}"));
     }
