@@ -46,6 +46,11 @@ final class EventPrinter {
             pluginEvent(e);
             return;
         }
+        if (e.type().equals("extensions.reloaded")) {
+            // Spec 175: the part of /extensions reload that ran on its own thread, or after the turn.
+            above(reloadedLines(e.body()));
+            return;
+        }
         if (e.agent().equals("dictation")) {
             // Spec 111: dictation says what it does in the status area and its own notices; its whisper-cli run isn't a step.
             return;
@@ -143,6 +148,18 @@ final class EventPrinter {
                 if (steps) {
                     tui.out.println();
                     tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + count(e.body().get("lines").asInt(), "line")));
+                }
+            }
+            case "instructions.loaded" -> {
+                // Spec 165: a subfolder's instruction files went into the agent's conversation; at start the event has no folder.
+                if (steps && e.body().has("folder")) {
+                    String line = folderInstructionsLine(e.body());
+                    if (line != null) {
+                        tui.out.println();
+                        tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + line)));
+                    }
+                    e.body().path("refused").forEach(r -> tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ " + who
+                            + new dev.jharness.agent.InstructionFiles.Refused(r.path("path").asText(), r.path("reason").asText()).line()))));
                 }
             }
             case "instructions.changed" -> {
@@ -467,6 +484,39 @@ final class EventPrinter {
         }
     }
 
+    /** Spec 175: what {@code extensions.reloaded} says, one line per change, styled. */
+    List<String> reloadedLines(com.fasterxml.jackson.databind.JsonNode body) {
+        List<String> out = new java.util.ArrayList<>();
+        if (body.hasNonNull("error")) {
+            out.add(tui.styler.error(TerminalSafe.escape("▸ reload failed: " + cutLine(body.path("error").asText(""), 200))));
+            return out;
+        }
+        for (var c : body.path("changes")) {
+            var x = new dev.jharness.agent.ExtensionChange(c.path("kind").asText(), c.path("name").asText(), c.path("scope").asText(),
+                    c.path("what").asText(), c.path("detail").asText(""));
+            String line = TerminalSafe.escape("▸ " + cutLine(x.done(), 300));
+            out.add(Tui.reloadTrouble(x) ? tui.styler.error(line) : tui.styler.step(line));
+        }
+        if (out.isEmpty()) {
+            out.add(tui.styler.step("▸ MCP servers, tools and instruction files: nothing changed since they loaded"));
+        }
+        if (body.path("prompt").asBoolean(false)) {
+            out.add(tui.styler.dim("▸ the system prompt was built again; the next request misses the prompt cache once"));
+        }
+        return out;
+    }
+
+    private void above(List<String> lines) {
+        for (String text : lines) {
+            if (tui.reader.isReading()) {
+                tui.reader.printAbove(text);
+            } else {
+                tui.raw.println(text);
+                tui.out.flush();
+            }
+        }
+    }
+
     /** Spec 171: a retry as a line of its own; the first of a request also names the keys. */
     static String retryLine(com.fasterxml.jackson.databind.JsonNode body) {
         return "▸ " + dev.jharness.agent.ModelTrouble.retryLine(body) + (body.path("attempt").asInt() == 2 ? " · Esc stops, /model NAME switches" : "");
@@ -520,4 +570,11 @@ final class EventPrinter {
         }
     }
 
+    /** Spec 165: {@code instructions for web/: web/AGENTS.md (1,204 chars)}, or null when the event loaded no file. */
+    static String folderInstructionsLine(com.fasterxml.jackson.databind.JsonNode body) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        body.path("sizes").forEach(x -> parts.add(x.path("path").asText() + String.format(" (%,d chars%s)", x.path("chars").asInt(),
+                x.path("cut").asBoolean(false) ? ", cut" : "")));
+        return parts.isEmpty() ? null : "instructions for " + body.path("folder").asText() + ": " + String.join(", ", parts);
+    }
 }

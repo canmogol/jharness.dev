@@ -40,6 +40,7 @@ final class Tui {
               /events LEVEL   none (replies only), steps or all
               /exit           quit (also /quit, /q, or Ctrl-D)
               /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks, plugins, MCP servers and git tokens, one kind, or one whole
+              /extensions reload  pick up extensions changed since start: plugins now; MCP servers, tools and instruction files when the turn ends
               /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
@@ -53,6 +54,7 @@ final class Tui {
               /plugins [NAME] list the plugins, or one plugin's rows, actions, calls and question
               /plugins NAME ACTION   pick a plugin's action ("send" ones fill your input; nothing is sent)
               /plugins off|on NAME   turn a plugin off or on for this session
+              /plugins reload  read both plugin folders again: start new plugins, restart changed ones, stop removed ones
               /processes      list the background processes the agent started (dev servers, watch modes)
               /processes stop ID|all   stop one of them, or all
               /reviewer       show the action reviewer, its state and how this session's reviews went (counts, times, failures)
@@ -718,6 +720,11 @@ final class Tui {
     /** Spec 081, for tests: how many code blocks /copy can take. */
     int codeBlocks() {
         return styler.blocks().size();
+    }
+
+    /** Spec 175: a reload line that says something didn't load, shown red. */
+    static boolean reloadTrouble(dev.jharness.agent.ExtensionChange c) {
+        return List.of("broken", "untrusted", "unconfirmed", "start-only").contains(c.what());
     }
 
     /** Whether no main turn runs (spec 055); for tests. */

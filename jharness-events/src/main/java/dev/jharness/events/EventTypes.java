@@ -69,6 +69,8 @@ public final class EventTypes {
         HOST.put("web.control", List.of("action", "outcome"));
         HOST.put("ui.theme", List.of("theme", "before"));
         HOST.put("mcp.connected", List.of("server", "transport", "tools"));
+        // Spec 175: /extensions reload stopped a server taken out of the settings or changed there.
+        HOST.put("mcp.stopped", List.of("server", "reason"));
         HOST.put("mcp.called", List.of("server", "tool", "isError"));
         HOST.put("context.compacted", List.of("by", "tokensBefore", "tokensAfter", "messagesBefore", "messagesAfter"));
         HOST.put("context.compact_failed", List.of("by", "error"));
@@ -105,6 +107,8 @@ public final class EventTypes {
         HOST.put("command.shadowed", List.of("name", "file", "from"));
         HOST.put("statusline.ready", List.of("from", "items"));
         HOST.put("statusline.failed", List.of("reason", "error"));
+        // Spec 175: /extensions reload read ~/.jharness/statusline.js again.
+        HOST.put("statusline.reloaded", List.of("from"));
         HOST.put("session.resumed", List.of("from", "fork", "turns", "messages"));
         HOST.put("session.state_failed", List.of("error"));
         HOST.put("session.log_notice", List.of("notice"));
@@ -135,6 +139,10 @@ public final class EventTypes {
         HOST.put("plugins.action", List.of("plugin", "action", "kind", "by", "outcome"));
         HOST.put("plugins.toggled", List.of("plugin", "on", "by", "reason"));
         HOST.put("plugins.limited", List.of("plugin", "limit"));
+        // Spec 175 (D-211): /plugins reload stops a removed or changed plugin, then says what it did.
+        HOST.put("plugins.unloaded", List.of("plugin", "reason", "by"));
+        HOST.put("plugins.reloaded", List.of("plugins", "errors", "changes", "by"));
+        HOST.put("extensions.reloaded", List.of("by", "changes", "prompt"));
         // Spec 137 (D-172): the git branch.
         HOST.put("git.branch", List.of("branch", "detached", "before"));
     }

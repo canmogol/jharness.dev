@@ -974,6 +974,86 @@ class TuiTest {
         assertTrue(sc.contains("Plugins · react to events"), sc);
     }
 
+    /**
+     * Spec 175 (AC-01, AC-02): a plugin copied in while JHarness runs: /plugins NAME, /plugins and /extensions plugins say it
+     * was added after start and that /plugins reload loads it; /plugins reload loads it, and /plugins lists it.
+     */
+    @Test
+    void aPluginAddedWhileRunningIsNamedAndReloadLoadsIt() throws Exception {
+        Path home = tmp.resolve("home175");
+        Path ws = Files.createDirectories(tmp.resolve("ws175"));
+        Tui tui = new Tui(terminal("/plugins changes\n/plugins\n/extensions plugins\n/plugins reload\n/plugins\n/plugins reload\n/plugins nope\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).trusted(true).plugins(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
+            Path d = Files.createDirectories(ws.resolve(".jharness/plugins/changes"));
+            Files.writeString(d.resolve("plugin.json"), "{\"description\": \"changed files\", \"events\": [\"file.changed\"]}");
+            Files.writeString(d.resolve("plugin.js"), "function init() { return {display: {line: 'ready'}}; }\nfunction onEvents() { return {}; }");
+            tui.run(session);
+            assertEquals(List.of("changes"), session.plugins().stream().map(Session.Plugin::name).toList());
+        }
+        String sc = screen();
+        String hint = "New plugin changes (project) added after start, not loaded yet; /plugins reload loads it.";
+        assertEquals(3, sc.split(java.util.regex.Pattern.quote(hint), -1).length - 1, "/plugins changes, /plugins and /extensions plugins: " + sc);
+        assertTrue(sc.contains("No plugins loaded."), sc);
+        assertFalse(sc.contains("No plugin changes."), sc);
+        assertTrue(sc.contains("▸ new plugin changes (project), loaded"), sc);
+        assertTrue(sc.contains("1 plugin runs now: changes."), sc);
+        assertTrue(sc.contains("Plugins: nothing changed since they loaded; 1 runs."), sc);
+        assertTrue(sc.matches("(?s).*\\| changes +\\| project +\\| on .*"), sc);
+        assertTrue(sc.contains("No plugin nope. Known: changes."), sc);
+    }
+
+    /** Spec 175 (AC-02): with --no-plugins the messages say so, and /plugins reload loads nothing. */
+    @Test
+    void withNoPluginsTheMessagesSaySo() throws Exception {
+        Path home = tmp.resolve("home175off");
+        Path ws = Files.createDirectories(tmp.resolve("ws175off"));
+        Path d = Files.createDirectories(home.resolve(".jharness/plugins/changes"));
+        Files.writeString(d.resolve("plugin.json"), "{\"description\": \"d\", \"events\": [\"file.changed\"]}");
+        Files.writeString(d.resolve("plugin.js"), "function onEvents() { return {}; }");
+        Tui tui = new Tui(terminal("/plugins\n/plugins changes\n/plugins reload\n/extensions plugins\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).plugins(false),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("No plugins: plugins are off for this session (--no-plugins, or a -p run)."), sc);
+        assertTrue(sc.contains("Plugin changes (~/.jharness/plugins/changes/) isn't loaded: plugins are off for this session"), sc);
+        assertTrue(sc.contains("Plugins are off for this session (--no-plugins, or a -p run); nothing loads."), sc);
+    }
+
+    /** Spec 175 (AC-03): /extensions reload, and the line its reload thread's event prints. */
+    @Test
+    void extensionsReloadSaysWhatChanged() throws Exception {
+        Path home = tmp.resolve("home175x");
+        Path ws = Files.createDirectories(tmp.resolve("ws175x"));
+        Tui tui = new Tui(terminal("/extensions hooks\n/extensions\n/extensions reload\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui.prompter()).plugins(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("ok"), bus, turns))) {
+            Path h = Files.createDirectories(home.resolve(".jharness/hooks"));
+            Files.writeString(h.resolve("guard.js"), "function preTool(c) { return null; }");
+            Files.writeString(ws.resolve("AGENTS.md"), "Be brief.");
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Hook guard (user) changed since start; hooks load only at start, so restart jharness to use it."), sc);
+        assertTrue(sc.contains("Changed since start"), sc);
+        assertTrue(sc.contains("New instruction file AGENTS.md (project) added after start, not loaded yet; /extensions reload loads it."), sc);
+        assertTrue(sc.contains("▸ hook guard (user) changed; hooks load only at start: restart jharness to use it"), sc);
+        assertTrue(sc.contains("MCP servers, tools and instruction files: reloading; a line says what changed."), sc);
+        var now = java.time.Instant.now();
+        var body = dev.jharness.events.Json.object().put("by", "terminal").put("prompt", true);
+        body.putArray("changes").addObject().put("kind", "instructions").put("name", "AGENTS.md").put("scope", "project").put("what", "added").put("detail", "");
+        tui.onEvent(new dev.jharness.events.Event("e1", now, "s", "main", 1, "host", "extensions.reloaded", body));
+        var none = dev.jharness.events.Json.object().put("by", "terminal").put("prompt", false);
+        none.putArray("changes");
+        tui.onEvent(new dev.jharness.events.Event("e2", now, "s", "main", 1, "host", "extensions.reloaded", none));
+        sc = screen();
+        assertTrue(sc.contains("▸ new instruction file AGENTS.md (project), loaded"), sc);
+        assertTrue(sc.contains("▸ the system prompt was built again; the next request misses the prompt cache once"), sc);
+        assertTrue(sc.contains("▸ MCP servers, tools and instruction files: nothing changed since they loaded"), sc);
+    }
+
     /** Spec 128: a plugin's steps stay out of the conversation; its failures, turn-offs by the host and limits show. */
     @Test
     void pluginStepsAreQuiet() throws Exception {
@@ -1429,6 +1509,24 @@ class TuiTest {
         assertTrue(sc.contains("Instructions: CLAUDE.md, JHARNESS.md\n") || sc.contains("Instructions: CLAUDE.md, JHARNESS.md\r"), sc);
     }
 
+    /** Spec 165 AC-05, AC-06: a subfolder's files print one dim line when they load; /context lists them and the rule. */
+    @Test
+    void folderInstructionFilesLineAndContext() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws165"));
+        Files.createDirectories(ws.resolve("web"));
+        Files.writeString(ws.resolve("web/AGENTS.md"), "web notes");
+        Files.writeString(ws.resolve("web/a.txt"), "a");
+        Tui tui = new Tui(terminal("/context\nread it\n/context\n/exit\n"), null);
+        try (Session session = Session.open(tmp.resolve("home165"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.readFile('web/a.txt')\n```", "Read."), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Folder instructions (main): none yet; a subfolder's AGENTS.md and JHARNESS.md"), sc);
+        assertTrue(sc.contains("▸ instructions for web/: web/AGENTS.md (9 chars)"), sc);
+        assertTrue(sc.contains("Folder instructions (main): web/AGENTS.md · 9 of 65,536 chars"), sc);
+    }
+
     /** Spec 040 AC-04, AC-06: @path attaches a file and says so; a missing one is named; Tab completes paths. */
     @Test
     void mentionsAttachAndComplete() throws Exception {
@@ -1551,7 +1649,7 @@ class TuiTest {
             assertEquals(List.of(), Tui.argChoices("/c-ship", List.of("patch"), s));
             assertEquals(List.of(), Tui.argChoices("/ship", List.of(), s), "spec 069: only /c-NAME");
             assertEquals(List.of("ask", "accept-edits", "plan", "auto"), Tui.argChoices("/mode", List.of(), s));
-            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git"), Tui.argChoices("/extensions", List.of(), s));
+            assertEquals(List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git", "reload"), Tui.argChoices("/extensions", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/nope", List.of(), s));
         }
     }

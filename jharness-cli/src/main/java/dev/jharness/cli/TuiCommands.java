@@ -304,9 +304,18 @@ final class TuiCommands {
         String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+");
         List<Session.Plugin> all = session.plugins();
         try {
+            if (a.length == 1 && a[0].equals("reload")) {
+                pluginsReload(session, "terminal");
+                return;
+            }
             if (a.length == 0) {
-                if (all.isEmpty()) {
-                    tui.out.println("No plugins. Add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js.");
+                List<dev.jharness.agent.ExtensionChange> notes = session.pluginNotes();
+                if (all.isEmpty() && session.pluginsOff() != null) {
+                    tui.out.println("No plugins: " + session.pluginsOff() + ".");
+                } else if (all.isEmpty() && notes.isEmpty() && session.pluginErrors().isEmpty()) {
+                    tui.out.println("No plugins. Add .jharness/plugins/NAME/ or ~/.jharness/plugins/NAME/ with plugin.json and plugin.js, then /plugins reload.");
+                } else if (all.isEmpty()) {
+                    tui.out.println("No plugins loaded.");
                 }
                 List<List<String>> rows = new java.util.ArrayList<>();
                 for (Session.Plugin p : all) {
@@ -331,6 +340,7 @@ final class TuiCommands {
                             + " → " + c.path("status").asText()));
                 }
                 session.pluginErrors().forEach((f, e) -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + f + ": " + e))));
+                notes(notes);
             } else if (a[0].equals("off") || a[0].equals("on")) {
                 if (a.length != 2) {
                     tui.out.println("Usage: /plugins off|on NAME");
@@ -348,18 +358,69 @@ final class TuiCommands {
                 }
             } else if (a.length == 1) {
                 Session.Plugin p = all.stream().filter(x -> x.name().equals(a[0])).findFirst().orElse(null);
-                if (p == null) {
+                String why = p == null ? session.pluginNotLoaded(a[0]) : null;
+                if (why != null) {
+                    // Spec 175 (AC-02): a folder on disk that isn't running says why, and what loads it.
+                    tui.raw.println(tui.styler.error(TerminalSafe.escape(why)));
+                } else if (p == null) {
                     tui.out.println("No plugin " + a[0] + "." + (all.isEmpty() ? "" : " Known: "
                             + String.join(", ", all.stream().map(Session.Plugin::name).toList()) + "."));
                 } else {
                     plugin(p);
+                    notes(session.pluginNotes().stream().filter(c -> c.name().equals(p.name())).toList());
                 }
             } else {
-                tui.out.println("Usage: /plugins [NAME [ACTION]] | off|on NAME");
+                tui.out.println("Usage: /plugins [NAME [ACTION]] | off|on NAME | reload");
             }
         } catch (IllegalArgumentException e) {
             tui.out.println(e.getMessage());
         }
+        tui.out.flush();
+    }
+
+    /** Spec 175: what is on disk but not running, each on its own line, red as an error line is. */
+    private void notes(List<dev.jharness.agent.ExtensionChange> notes) {
+        notes.forEach(c -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + c.pending()))));
+    }
+
+    /** {@code /plugins reload} (spec 175, AC-01): both folders read again; prints what changed and what runs now. */
+    void pluginsReload(Session session, String by) {
+        try {
+            List<dev.jharness.agent.ExtensionChange> done = session.reloadPlugins(by);
+            for (var c : done) {
+                String l = TerminalSafe.escape("▸ " + c.done());
+                tui.raw.println(Tui.reloadTrouble(c) ? tui.styler.error(l) : tui.styler.step(l));
+            }
+            int n = session.plugins().size();
+            String tail = done.isEmpty() ? "Plugins: nothing changed since they loaded; " + n + (n == 1 ? " runs." : " run.")
+                    : n + (n == 1 ? " plugin runs" : " plugins run") + " now" + (n == 0 ? "." : ": " + String.join(", ", session.plugins().stream().map(Session.Plugin::name).toList()) + ".");
+            tui.out.println(tail);
+        } catch (IllegalStateException e) {
+            tui.out.println(e.getMessage());
+        }
+        tui.out.flush();
+    }
+
+    /**
+     * {@code /extensions reload} (spec 175, AC-03): plugins and the status line script now; MCP servers, tool definitions and
+     * instruction files on their own thread, after the main turn when one runs, printed when done.
+     */
+    void extensionsReload(Session session) {
+        Session.Reload r = session.reloadExtensions("terminal");
+        for (var c : r.now()) {
+            String l = TerminalSafe.escape("▸ " + c.done());
+            tui.raw.println(Tui.reloadTrouble(c) ? tui.styler.error(l) : tui.styler.step(l));
+        }
+        var st = tui.screen.reloadStatusScript(session);
+        if (st != null) {
+            String l = TerminalSafe.escape("▸ " + st.done());
+            tui.raw.println(Tui.reloadTrouble(st) ? tui.styler.error(l) : tui.styler.step(l));
+        }
+        if (r.now().isEmpty() && st == null) {
+            tui.out.println("Plugins, hooks and the status line script: nothing changed since they loaded.");
+        }
+        tui.out.println(r.waits() ? "MCP servers, tools and instruction files reload when this turn ends; a line says what changed."
+                : "MCP servers, tools and instruction files: reloading; a line says what changed.");
         tui.out.flush();
     }
 
@@ -479,8 +540,12 @@ final class TuiCommands {
     void extensions(Session session, String arg) {
         String[] a = arg.isEmpty() ? new String[0] : arg.split("\\s+", 2);
         String kind = a.length > 0 ? a[0] : "";
+        if (kind.equals("reload") && a.length == 1) {
+            extensionsReload(session);
+            return;
+        }
         if (!kind.isEmpty() && EXTENSION_KINDS.stream().noneMatch(k -> k.name().equals(kind))) {
-            tui.out.println("Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp|git] [NAME]");
+            tui.out.println("Usage: /extensions [agents|commands|functions|skills|hooks|plugins|mcp|git] [NAME] | reload");
             return;
         }
         if (a.length > 1) {
@@ -496,13 +561,30 @@ final class TuiCommands {
             // Spec 088: a blank line, then the kind as a heading and how it is used, dim.
             tui.out.println();
             tui.raw.println(tui.styler.heading(k.title()) + tui.styler.dim(" · " + k.use()));
-            if (x.rows().isEmpty() && x.errors().isEmpty()) {
+            // Spec 175: what is on disk but not loaded yet, and what picks it up.
+            List<dev.jharness.agent.ExtensionChange> notes = Session.RELOADED_KINDS.contains(k.name()) ? session.extensionChanges(k.name()) : List.of();
+            if (x.rows().isEmpty() && x.errors().isEmpty() && notes.isEmpty()) {
                 tui.raw.println(tui.styler.dim("  " + k.none()));
             }
             if (!x.rows().isEmpty()) {
                 Table.render(k.headers(), x.rows(), width, tui.styler.tableColor()).forEach(tui.raw::println);
             }
             x.errors().forEach(e -> tui.raw.println(tui.styler.error(TerminalSafe.escape("  " + e))));
+            notes(notes);
+        }
+        if (kind.isEmpty()) {
+            // Spec 175: the start-only kinds without a table of their own.
+            List<dev.jharness.agent.ExtensionChange> rest = new java.util.ArrayList<>(session.extensionChanges("tools"));
+            rest.addAll(session.extensionChanges("instructions"));
+            var st = tui.screen.statusScriptChange(session);
+            if (st != null) {
+                rest.add(st);
+            }
+            if (!rest.isEmpty()) {
+                tui.out.println();
+                tui.raw.println(tui.styler.heading("Changed since start") + tui.styler.dim(" · tools, instruction files and the status line script"));
+                notes(rest);
+            }
         }
         tui.out.flush();
     }

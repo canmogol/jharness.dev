@@ -97,6 +97,12 @@ final class SubagentRunner implements Subagents {
         this.userMd = userMd;
     }
 
+    /** Spec 175: after {@code /extensions reload}, the memory and the tools text the next subagent's prompt gets. */
+    void usePromptText(String userMd, String toolsText) {
+        this.userMd = userMd;
+        this.toolsText = toolsText;
+    }
+
     /** The session's current model profile, so a subagent gets its own client for it; null shares the session's provider. */
     void profile(String name) {
         this.profile = name;
@@ -122,6 +128,8 @@ final class SubagentRunner implements Subagents {
         volatile java.util.Set<String> tools;
         volatile TurnCounter turns;
         volatile AgentLoop loop;
+        /** Spec 165: the instructions list of the profile it runs on, for the folder files it touches. */
+        volatile java.util.List<String> listed = java.util.List.of();
         volatile String status = "running";
         final java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
         volatile long durationMs = -1;
@@ -262,6 +270,13 @@ final class SubagentRunner implements Subagents {
 
     void useSkills(SkillLibrary s) {
         skills = s;
+    }
+
+    /** Spec 165: folder instruction files; each subagent has its own record of those it has. */
+    private volatile FolderInstructions folderFiles;
+
+    void useFolderInstructions(FolderInstructions f) {
+        folderFiles = f;
     }
 
     /** Spec 069: the mode a subagent's calls are decided in now. */
@@ -619,6 +634,7 @@ final class SubagentRunner implements Subagents {
             }
         };
         run.mode = modeLimit;
+        run.listed = settings.models().instructions(runsOn);
         run.byUser = byUser;
         run.tools = def == null ? null : def.tools();
         run.turns = turns;
@@ -686,6 +702,12 @@ final class SubagentRunner implements Subagents {
             Checks ck = parent.checks();
             if (ck != null && ck.settings().subagents()) {
                 loop.useChecks(ck);
+            }
+            FolderInstructions ff = folderFiles;
+            if (ff != null) {
+                java.util.List<String> listed = run.listed;
+                ff.register(run.name, () -> listed);
+                loop.useFolderInstructions(ff);
             }
             run.loop = loop;
             if (run.stopped) {
