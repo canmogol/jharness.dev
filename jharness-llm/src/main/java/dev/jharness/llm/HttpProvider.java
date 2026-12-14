@@ -107,6 +107,12 @@ abstract class HttpProvider implements ModelProvider {
         }
     }
 
+    /** Spec 169: shuts the client down; a call in flight fails, and none should be. */
+    @Override
+    public void close() {
+        http.shutdownNow();
+    }
+
     HttpProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin, Function<String, String> env) {
         this(profile, http, bus, origin, env, null);
     }

@@ -83,7 +83,10 @@ TURN_TIMEOUT = 180.0
 MODEL_DELAY = 0.25
 SUB_FIRST_DELAY = 2.0
 SUB_HTTP = "/load/sub/"
-ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[()][A-Z0-9]|\x1b[=>]")
+ANSI = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Za-z]|[0-9=>A-Za-z])")
+# The letters an echo test types; the screen's other characters are dropped before looking for them, since the TUI
+# redraws its status rows between the letters it echoes.
+ECHO_LETTERS = "bcdfghjkmnpqvwxz"
 
 
 # ---------------------------------------------------------------- analysis (tested by load-test.py)
@@ -285,6 +288,9 @@ class Model:
         model = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            # Keep-alive, as model servers do: closing after each reply made the client's pool reuse closed connections.
+            protocol_version = "HTTP/1.1"
+
             def do_GET(self):
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
@@ -321,17 +327,19 @@ class Model:
             # A 2 MB reply in 2 KB chunks, with no code: the model stream's own size.
             part = "This is a very long reply from the load test's model, line after line of it. " * 26 + "\n"
             chunks = [part] * 1000
-        h.send_response(200)
-        h.send_header("Content-Type", "text/event-stream")
-        h.send_header("Connection", "close")
-        h.end_headers()
+        pieces = [("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": c}, "finish_reason": None}]}) + "\n\n").encode()
+                  for c in chunks]
+        pieces.append(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
         # A subagent's first reply waits longer, so the burst's spawns all happen while the first ones still run and the
         # limit is what refuses the extra ones.
         time.sleep(SUB_FIRST_DELAY if rid and rid.startswith("sub-") and step == 0 else MODEL_DELAY)
         try:
-            for c in chunks:
-                h.wfile.write(("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": c}, "finish_reason": None}]}) + "\n\n").encode())
-            h.wfile.write(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+            h.send_response(200)
+            h.send_header("Content-Type", "text/event-stream")
+            h.send_header("Content-Length", str(sum(len(x) for x in pieces)))
+            h.end_headers()
+            for x in pieces:
+                h.wfile.write(x)
             h.wfile.flush()
         except OSError as e:
             with self.lock:
@@ -477,6 +485,7 @@ class Viewer:
 
     def __init__(self, port, key, read=True):
         self.lines, self.types, self.lag, self.status, self.closed, self.ids = 0, {}, 0.0, None, False, set()
+        self.worst = None
         self.connected_at = time.time()
         self.sock = socket.socket()
         if not read:
@@ -488,32 +497,43 @@ class Viewer:
             threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
-        """Reads the response: the status, then the body's chunks (chunked transfer encoding), then its events."""
-        raw, body = b"", b""
+        """Reads the response: the status, then the body's chunks (chunked transfer encoding), then its events. Each
+        buffer is scanned once per read, so a large backlog doesn't slow the reader behind the stream."""
+        raw, body = bytearray(), bytearray()
         self.sock.settimeout(None)
         try:
             while True:
-                got = self.sock.recv(65536)
+                got = self.sock.recv(262144)
                 if not got:
                     break
                 raw += got
                 if self.status is None:
-                    if b"\r\n\r\n" not in raw:
+                    end = raw.find(b"\r\n\r\n")
+                    if end < 0:
                         continue
-                    head, raw = raw.split(b"\r\n\r\n", 1)
-                    self.status = int(head.split(b" ", 2)[1])
-                while b"\r\n" in raw:
-                    size = int(raw.split(b"\r\n", 1)[0].split(b";")[0] or b"0", 16)
-                    start = raw.index(b"\r\n") + 2
-                    if len(raw) < start + size + 2:
+                    self.status = int(bytes(raw[:end]).split(b" ", 2)[1])
+                    del raw[:end + 4]
+                at = 0
+                while True:
+                    nl = raw.find(b"\r\n", at)
+                    if nl < 0:
                         break
-                    body += raw[start:start + size]
-                    raw = raw[start + size + 2:]
-                while b"\n\n" in body:
-                    block, body = body.split(b"\n\n", 1)
-                    for line in block.split(b"\n"):
+                    size = int(bytes(raw[at:nl]).split(b";")[0] or b"0", 16)
+                    if len(raw) < nl + 2 + size + 2:
+                        break
+                    body += raw[nl + 2:nl + 2 + size]
+                    at = nl + 2 + size + 2
+                del raw[:at]
+                at = 0
+                while True:
+                    end = body.find(b"\n\n", at)
+                    if end < 0:
+                        break
+                    for line in bytes(body[at:end]).split(b"\n"):
                         if line.startswith(b"data: "):
                             self.event(line[6:])
+                    at = end + 2
+                del body[:at]
         except (OSError, ValueError):
             pass
         self.closed = True
@@ -529,8 +549,9 @@ class Viewer:
         if t in CHECKED:
             self.ids.add(e.get("id"))
         at = ts(e)
-        if at is not None and at > self.connected_at:
-            self.lag = max(self.lag, time.time() - at)
+        if at is not None and at > self.connected_at and time.time() - at > self.lag:
+            self.lag = time.time() - at
+            self.worst = {"type": t, "agent": e.get("agent"), "at": round(at - self.connected_at, 2), "lag": round(self.lag, 2)}
 
     def close(self):
         try:
@@ -620,6 +641,7 @@ class Run:
         self.result = {"platform": f"{sys.platform}-{os.uname().machine}", "running": args.running, "extra": args.extra,
                        "tools": args.tools, "plugin_count": args.plugins, "rounds": [], "measured": {}}
         self.seen = {}
+        self.slow = []
 
     # -- terminal helpers
 
@@ -671,15 +693,23 @@ class Run:
         """Types a few letters at the main prompt and returns the milliseconds until they show, or None after 5 s; then
         clears the line."""
         word = "zq" + "".join(random.choice("bcdfghjkmnpvwx") for _ in range(5))
+        self.log.poll()
+        busy = not self.log.main_idle()
         mark = self.term.total
         t0 = time.time()
         self.term.write(word.encode())
         took = None
         while time.time() - t0 < 5:
-            if word in self.screen_since(mark):
+            if word in "".join(c for c in self.screen_since(mark) if c in ECHO_LETTERS):
                 took = round((time.time() - t0) * 1000, 1)
                 break
             time.sleep(0.005)
+        if took is None or took > 500:
+            # For reading a slow echo: whether a main turn ran when the letters were typed, and what the screen got.
+            with self.term.lock:
+                keep = self.term.total - mark
+                got = bytes(self.term.buf[-keep:])[:600] if 0 < keep <= len(self.term.buf) else b""
+            self.slow.append({"ms": took, "main_turn_running": busy, "output": got.decode("utf-8", "replace")})
         self.term.write(b"\x15")
         time.sleep(0.05)
         return took
@@ -709,13 +739,24 @@ class Run:
         vals = [s[key] for s in self.samples if s["phase"] in phases]
         return max(vals) if vals else None
 
-    def idle(self):
-        """Threads and fds when the session is idle: the median of a few samples after a pause."""
+    def idle(self, label):
+        """Threads and fds when the session is idle: the median of a few samples after a pause. On Linux it also keeps
+        the threads' names, by count, to read a growth."""
         time.sleep(2.0)
         got = []
         for _ in range(5):
             time.sleep(0.3)
             got.append(self.sample())
+        if sys.platform.startswith("linux"):
+            names = {}
+            for t in os.listdir(f"/proc/{self.pid}/task"):
+                try:
+                    with open(f"/proc/{self.pid}/task/{t}/comm") as f:
+                        n = re.sub(r"\d+", "N", f.read().strip())
+                except OSError:
+                    continue
+                names[n] = names.get(n, 0) + 1
+            self.result.setdefault("thread_names", {})[label] = dict(sorted(names.items(), key=lambda kv: -kv[1])[:25])
         return median([s["threads"] for s in got]), median([s["fds"] for s in got])
 
     # -- phases
@@ -834,6 +875,7 @@ class Run:
         v["reader_missing"] = [m[:5] for m in missing]
         v["readers_complete"] = not any(missing) and not any(x.closed for x in readers)
         v["reader_lines"] = [x.lines for x in readers]
+        v["reader_worst_lag"] = [x.worst for x in readers]
         self.result["measured"]["viewer_lag_s"] = round(max(x.lag for x in readers), 3)
         # The one that never reads is cut once a write to it has been stuck for 15 s (spec 169), so with the 7 readers
         # still connected an eighth viewer gets its slot.
@@ -886,13 +928,13 @@ class Run:
                 # after it is the baseline the end is compared with.
                 self.burst(0, False)
                 self.phase = "idle"
-                threads0, fds0 = self.idle()
+                threads0, fds0 = self.idle("after the first round")
                 for n in range(1, self.args.rounds):
                     self.burst(n, False)
                 if not self.result.get("stuck"):
                     self.phase_viewers(self.args.rounds)
                 self.phase = "end"
-                threads1, fds1 = self.idle()
+                threads1, fds1 = self.idle("at the end")
                 self.result["measured"]["threads_left"] = threads1 - threads0
                 self.result["measured"]["fds_left"] = fds1 - fds0
                 self.result["idle"] = {"threads": [threads0, threads1], "fds": [fds0, fds1]}
@@ -942,6 +984,7 @@ class Run:
             "sub_http_hits": Hits.count, "model_errors": self.log.model_errors, "errors": (self.log.errors + self.model.errors)[:20],
             "plugins": {"ran": self.log.plugins_ran, "failed": self.log.plugins_failed[:10], "off": self.log.plugins_off[:10],
                         "limited": len(self.log.plugins_limited)},
+            "slow_echoes": self.slow[:20],
             "model_requests": len(self.model.requests), "log_lines": self.log.lines, "log": self.log.path,
             "seconds": round(time.time() - self.start, 1)})
 

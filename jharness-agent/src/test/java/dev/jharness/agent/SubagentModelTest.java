@@ -85,4 +85,31 @@ class SubagentModelTest {
             assertEquals("big-model", started.get("modelId").asText());
         }
     }
+
+    private static long selectorThreads() {
+        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.isAlive() && t.getName().endsWith("SelectorManager")).count();
+    }
+
+    /**
+     * Spec 169: a subagent on its own profile builds its own model client, and closing the subagent shuts it down; before,
+     * each kept a selector thread and file descriptors until a garbage collection, so the load test's rounds of 16
+     * subagents left hundreds of both.
+     */
+    @Test
+    void aClosedSubagentsModelClientIsShutDown() throws Exception {
+        long before = selectorThreads();
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        // No retries: each subagent's call to the closed port fails at once.
+        String settings = "{\"model\": \"local\", \"models\": {\"local\": {\"provider\": \"openai-compatible\", "
+                + "\"baseUrl\": \"http://127.0.0.1:1/v1\", \"model\": \"qwen\", \"retries\": 0}}}";
+        try (Session s = Session.open(home, ws, Settings.parse(settings, "t"), Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(js("for (let i = 0; i < 8; i++) { try { api.spawnAgent('t' + i); } catch (e) {} }\n'ok'"),
+                        "done"), bus, turns))) {
+            s.runner().profile("local");
+            s.loop().turn("go", d -> {});
+            assertEquals(8, s.subagents().size());
+        }
+        dev.jharness.testing.Await.until("the subagents' model clients ended", java.time.Duration.ofSeconds(10), () -> selectorThreads() <= before + 1);
+    }
 }

@@ -66,4 +66,11 @@ public interface ModelProvider {
     default ModelProvider forAgent(java.util.function.Supplier<dev.jharness.events.Origin> origin) {
         return this;
     }
+
+    /**
+     * Spec 169: frees what this provider holds (its HTTP client's threads and connections). Called by the one that built
+     * it, once no call can come: a subagent's own provider when the subagent is closed. A provider shared through
+     * {@link #forAgent} is never closed by the agent it was shared with.
+     */
+    default void close() {}
 }
