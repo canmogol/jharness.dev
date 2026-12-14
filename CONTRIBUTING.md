@@ -48,6 +48,7 @@ Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per
 | Maven trusted checksums (spec 178) | every Maven build (`.mvn/maven.config`); CI `Maven pins` job | an artifact missing from `.mvn/checksums/checksums.sha256` or not matching it |
 | `scripts/reproducible-check.py` (spec 178) | CI `Maven pins` job, its comparison checked in `lint` (`scripts/reproducible-check-test.py`) | a jar that differs between two builds of the same commit |
 | `scripts/install-check.sh` (spec 178) | CI `lint` job | `install.sh` installing after a failed attestation, or without one under `--require-attestation` |
+| `scripts/perf-bench.py` (spec 158, `docs/benchmarks.md`) | `native smoke` and `native jharness` jobs, every target; its cases in the `lint` job | a start-up, isolate or replayed-turn median over 1.5× the target's baseline in `scripts/perf-baselines/` and more than its floor above it; start-up at 2 s or isolate creation at 300 ms |
 | CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
 | Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
 | OWASP dependency-check (spec 107) | `dependencies.yml`: nightly, and on pull requests that change a pom | a dependency with a known vulnerability at CVSS 7 or higher |
@@ -62,6 +63,7 @@ SHELLCHECK_OPTS="-S warning" actionlint
 ruff check scripts/*.py
 python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
 python3 -I scripts/maven-pins-test.py && python3 -I scripts/reproducible-check-test.py && scripts/install-check.sh
+python3 -I scripts/perf-bench-test.py
 mvn spotbugs:spotbugs && scripts/spotbugs-summary.py      # after mvn install
 NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD API key makes the first download minutes, not hours
 ```

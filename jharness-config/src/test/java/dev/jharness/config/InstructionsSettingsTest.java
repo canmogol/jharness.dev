@@ -78,4 +78,26 @@ class InstructionsSettingsTest {
         assertEquals(List.of("CLAUDE.md"), untrusted.settings().models().instructions("opus"));
         assertTrue(untrusted.ignored().contains("instructions"), untrusted.ignored().toString());
     }
+
+    /** Spec 165 AC-07: {@code folderInstructions} is on by default, a boolean; an untrusted project may only turn it off. */
+    @Test
+    void folderInstructions() throws Exception {
+        assertTrue(Settings.defaults().folderInstructions());
+        assertFalse(Settings.parse("{\"folderInstructions\": false}", "t").folderInstructions());
+        var bad = assertThrows(ConfigException.class, () -> Settings.parse("{\"folderInstructions\": \"no\"}", "t"));
+        assertTrue(bad.getMessage().contains("\"folderInstructions\" must be true or false"), bad.getMessage());
+        Path home = tmp.resolve("home165");
+        Path ws = tmp.resolve("ws165");
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.createDirectories(ws.resolve(".jharness"));
+        Files.writeString(ws.resolve(".jharness/settings.json"), "{\"folderInstructions\": false}");
+        assertFalse(Settings.layered(home, ws, false, null).settings().folderInstructions(), "turning it off only tightens");
+        assertFalse(Settings.layered(home, ws, true, null).settings().folderInstructions());
+        Files.writeString(home.resolve(".jharness/settings.json"), "{\"folderInstructions\": false}");
+        Files.writeString(ws.resolve(".jharness/settings.json"), "{\"folderInstructions\": true}");
+        Settings.Layered untrusted = Settings.layered(home, ws, false, null);
+        assertFalse(untrusted.settings().folderInstructions(), "an untrusted project can't turn it on");
+        assertTrue(untrusted.ignored().contains("folderInstructions"), untrusted.ignored().toString());
+        assertTrue(Settings.layered(home, ws, true, null).settings().folderInstructions());
+    }
 }

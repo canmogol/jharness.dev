@@ -97,10 +97,11 @@ public final class InstructionFiles {
         return new Loaded(List.copyOf(listed), List.copyOf(files), List.copyOf(missing), List.copyOf(refused));
     }
 
-    private record Read(Path real, String text) {}
+    /** A file read: its real path and its whole text. */
+    record Read(Path real, String text) {}
 
     /** A {@link Read}, a {@link Refused}, or null for a file that doesn't exist. */
-    private static Object one(Workspace ws, FilePolicy policy, String path) {
+    static Object one(Workspace ws, FilePolicy policy, String path) {
         Path rel;
         try {
             rel = Path.of(path);
