@@ -27,10 +27,21 @@ final class ProjectChecks {
     /** Environment markers: names, quoted values, comparisons and parentheses; never {@code @ / \ : $}. */
     private static final String MARKER = ";[A-Za-z0-9_.\\s'\"<>=!~(),*+-]*";
     private static final String HASH = "--hash=(?:sha256|sha384|sha512):[0-9a-fA-F]{64,128}";
-    /** One requirement by name: no option line, path, URL, direct reference or include. */
-    static final Pattern REQUIREMENT = Pattern.compile("\\s*" + NAME + "\\s*(?:" + EXTRAS + ")?\\s*(?:" + SPECS + "|\\(\\s*" + SPECS + "\\s*\\))?\\s*(?:"
-            + MARKER + ")?(?:\\s+" + HASH + ")*\\s*");
-    private static final Pattern COMMENT = Pattern.compile("(^|\\s+)#.*$");
+    /**
+     * One requirement by name: no option line, path, URL, direct reference or include. Its {@code --hash} options are taken
+     * off first ({@link #HASH_OPTION}), and its whitespace runs made one space, so the pattern sees a short line with no
+     * runs to split between its {@code \\s*} (spec 160: a run of spaces took minutes, a long line overflowed the stack).
+     */
+    static final Pattern REQUIREMENT = Pattern.compile(" ?" + NAME + " ?(?:" + EXTRAS + ")? ?(?:" + SPECS + "|\\( ?" + SPECS + " ?\\))? ?(?:"
+            + MARKER + ")?");
+    /** One {@code --hash} option, a word of its own after the requirement. */
+    static final Pattern HASH_OPTION = Pattern.compile(HASH);
+    /** The longest requirement checked, without its hashes and with its whitespace runs made one space (spec 160). */
+    static final int MAX_LINE = 1024;
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    /** Where pip's lines end: Python's {@code str.splitlines}, which pip reads a requirements file with (spec 160). */
+    private static final Pattern LINE_END = Pattern.compile("\\r\\n|[\\n\\r\\x0b\\f\\x1c\\x1d\\x1e\\x{85}\\x{2028}\\x{2029}]");
+    private static final Pattern COMMENT = Pattern.compile("(^| )#.*$");
     private static final Pattern YARN_PLUGINS = Pattern.compile("(?m)^\\s*[\"']?plugins[\"']?\\s*:");
 
     private ProjectChecks() {}
@@ -72,7 +83,7 @@ final class ProjectChecks {
         List<Integer> numbers = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         int first = 0;
-        String[] raw = text.split("\r?\n", -1);
+        String[] raw = LINE_END.split(text, -1);
         for (int i = 0; i < raw.length; i++) {
             String l = raw[i];
             if (cur.isEmpty()) {
@@ -92,16 +103,34 @@ final class ProjectChecks {
             numbers.add(first);
         }
         for (int i = 0; i < lines.size(); i++) {
-            String l = COMMENT.matcher(lines.get(i)).replaceFirst("");
+            // Whitespace runs first: the comment pattern then sees single spaces (spec 160).
+            String l = COMMENT.matcher(WHITESPACE.matcher(lines.get(i)).replaceAll(" ")).replaceFirst("");
             if (l.isBlank()) {
                 continue;
             }
-            if (!REQUIREMENT.matcher(l).matches()) {
+            String req = withoutHashes(l);
+            if (req.length() > MAX_LINE) {
+                return "line " + numbers.get(i) + " is longer than " + MAX_LINE + " characters without its hashes";
+            }
+            if (!REQUIREMENT.matcher(req).matches()) {
                 String shown = l.strip();
                 return "line " + numbers.get(i) + " is not a requirement by name (\"" + (shown.length() > 80 ? shown.substring(0, 80) + "…" : shown) + "\")";
             }
         }
         return null;
+    }
+
+    /** The line, its whitespace runs already made one space, stripped and with its trailing {@code --hash} words taken off. */
+    static String withoutHashes(String line) {
+        String l = line.strip();
+        int end = l.length();
+        while (true) {
+            int sp = l.lastIndexOf(' ', end - 1);
+            if (sp < 0 || !HASH_OPTION.matcher(l).region(sp + 1, end).matches()) {
+                return l.substring(0, end);
+            }
+            end = sp;
+        }
     }
 
     /** Refuses a project whose {@code .yarnrc.yml} loads Yarn plugins: Yarn runs them as soon as it starts, before any flag applies. */

@@ -42,6 +42,7 @@ final class Tui {
               /extensions reload  pick up extensions changed since start: plugins now; MCP servers, tools and instruction files when the turn ends
               /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
               /help           show this help (or type / and press Tab)
+              /hook-from-rule [N|TEXT] [--project]  turn a rule into a hook: without one, list your instruction files' rules; the model drafts it, JHarness tests it and asks before saving it
               /lsp [on|off]   show the language servers, their state and last diagnostics; or turn them off or on for this session
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
               /model          list model profiles
@@ -180,7 +181,7 @@ final class Tui {
 
     static java.util.SequencedMap<String, String> commands() {
         var m = new java.util.LinkedHashMap<String, String>();
-        var p = java.util.regex.Pattern.compile("^ {2}(/[a-z]+)\\S*(?: \\S+)*?\\s{2,}(\\S.*)$");
+        var p = java.util.regex.Pattern.compile("^ {2}(/[a-z][a-z-]*)\\S*(?: \\S+)*?\\s{2,}(\\S.*)$");
         for (String line : HELP.lines().toList()) {
             var x = p.matcher(line);
             if (x.matches()) {
@@ -232,7 +233,7 @@ final class Tui {
     String events = UiSettings.defaults().events();
     boolean showThinking;
     boolean thinkingOpen;
-    private boolean debug;
+    private volatile boolean debug;
     /** Background subagents, by name: only their start and end lines are shown (spec 027). */
     final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
     Path logPath;
@@ -524,7 +525,7 @@ final class Tui {
         // Spec 054: a finished background subagent wakes an empty main prompt, so the main agent takes a turn with its reply.
         reader.getWidgets().put("jharness-deliver", () -> {
             Thread t = promptThread;
-            if (t != null && talking == null && reader.getBuffer().length() == 0 && autoRun < session.settings().agent().autoTurns()) {
+            if (t != null && talking == null && reader.getBuffer().length() == 0 && autoRun.get() < session.settings().agent().autoTurns()) {
                 delivering = true;
                 t.interrupt();
             }
@@ -654,7 +655,7 @@ final class Tui {
             return;
         }
         if (!live) {
-            autoRun = 0;
+            autoRun.set(0);
             autoCapped = false;
             ended(session, turn(session, t), t, true);
             return;
@@ -675,7 +676,7 @@ final class Tui {
             if (erased) {
                 showSent(List.of(t));
             }
-            autoRun = 0;
+            autoRun.set(0);
             autoCapped = false;
             startWorker(session, t);
         }
@@ -750,16 +751,23 @@ final class Tui {
      * {@code /exit} work as they do for a turn; then the queued messages run.
      */
     void startCompact(Session session) {
+        startJob(session, () -> {
+            out.println("Compacting…");
+            out.flush();
+            out.println(session.loop().compact());
+            out.flush();
+        });
+    }
+
+    /** Under {@link #turns}: runs {@code job} on the worker like a turn (spec 098, spec 167), then the queued messages. */
+    private void startJob(Session session, Runnable job) {
         busy = true;
         above.above(true);
         prompter().hold = true;
         worker = Thread.ofPlatform().daemon().name("main-turn").start(() -> {
             String next = null;
             try {
-                out.println("Compacting…");
-                out.flush();
-                out.println(session.loop().compact());
-                out.flush();
+                job.run();
             } catch (RuntimeException e) {
                 raw.println(styler.error(TerminalSafe.escape("[error: " + e + "]")));
             }
@@ -776,6 +784,85 @@ final class Tui {
             }
             work(session, next);
         });
+    }
+
+    /**
+     * Spec 167 (D-203): {@code /hook-from-rule}'s turn, test and question, on the worker as a turn runs, so the prompt
+     * stays live and messages sent meanwhile wait for it; without a live terminal, here.
+     */
+    void draftHook(Session session, String rule, String file, boolean project) {
+        if (!live) {
+            hookDraft(session, rule, file, project);
+            return;
+        }
+        synchronized (turns) {
+            if (stopping) {
+                return;
+            }
+            if (busy) {
+                out.println(notDuringTurn("/hook-from-rule", "Esc stops the turn now"));
+                out.flush();
+                return;
+            }
+            autoRun = 0;
+            autoCapped = false;
+            startJob(session, () -> hookDraft(session, rule, file, project));
+        }
+    }
+
+    /** The model drafts the hook in a normal turn; the host tests it and shows how it went; a yes saves it. */
+    private void hookDraft(Session session, String rule, String file, boolean project) {
+        raw.println(styler.dim(TerminalSafe.escape("/hook-from-rule \u2192 " + cut(rule.replace('\n', ' '), 100)
+                + (project ? " (for this project)" : ""))));
+        out.flush();
+        TurnResult r = turn(session, dev.jharness.agent.HookFromRule.prompt(rule, file));
+        ended(session, r, null, true);
+        if (!r.stopReason().equals("done")) {
+            out.println("No hook: the turn didn't finish. Nothing was written.");
+            out.flush();
+            return;
+        }
+        dev.jharness.agent.HookFromRule.Draft d = session.draftHook(rule, file, r.reply(), project);
+        showDraft(d);
+        if (!d.ready()) {
+            return;
+        }
+        prompter().enter();
+        dev.jharness.security.Prompter.Answer a;
+        try {
+            a = prompter().ask(session.hookQuestion(d));
+        } finally {
+            prompter().leave();
+        }
+        out.println(wrap(session.saveHook(d, a == dev.jharness.security.Prompter.Answer.ONCE || a == dev.jharness.security.Prompter.Answer.ALWAYS)));
+        out.flush();
+    }
+
+    /** Spec 167: what the test found and where the hook would go, or why there is none. */
+    private void showDraft(dev.jharness.agent.HookFromRule.Draft d) {
+        if (d.cannot() != null) {
+            out.println(wrap("This rule can't become a hook: " + d.cannot() + (d.cannot().endsWith(".") ? "" : ".") + " Nothing was written."));
+            out.flush();
+            return;
+        }
+        if (d.name() == null) {
+            raw.println(styler.error(wrap(TerminalSafe.escape("No hook: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
+            out.flush();
+            return;
+        }
+        int n = d.results().size();
+        out.println(wrap("Hook " + d.name() + ": " + (n == 0 ? "not tested" : d.passed() + " of " + n + " cases passed") + " in the hook sandbox."));
+        for (dev.jharness.agent.HookFromRule.CaseResult c : d.results()) {
+            String l = wrap(TerminalSafe.escape("  " + dev.jharness.agent.HookFromRule.line(c)));
+            raw.println(c.passed() ? styler.step(l) : styler.error(l));
+        }
+        if (!d.ready()) {
+            raw.println(styler.error(wrap(TerminalSafe.escape("Not saved: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
+        } else {
+            out.println(wrap("It would be saved to " + d.shown() + (d.scope().equals("user") ? " (your hooks, for every project)" : " (this project's hooks)")
+                    + "; it loads at the next start."));
+        }
+        out.flush();
     }
 
     /**
@@ -797,7 +884,7 @@ final class Tui {
                         List<String> typed = takeTyped();
                         queued.clear();
                         showSent(typed);
-                        autoRun = 0;
+                        autoRun.set(0);
                         autoCapped = false;
                         continue;
                     }
@@ -854,7 +941,7 @@ final class Tui {
             return false;
         }
         int max = session.settings().agent().autoTurns();
-        if (autoRun < max) {
+        if (autoRun.get() < max) {
             return true;
         }
         if (max > 0 && !autoCapped) {
@@ -1057,9 +1144,9 @@ final class Tui {
     }
 
     /** Automatic main turns in a row since the user's last message (spec 054, {@code agent.autoTurns}). */
-    int autoRun;
+    final java.util.concurrent.atomic.AtomicInteger autoRun = new java.util.concurrent.atomic.AtomicInteger();
     /** Whether the user was told that the limit of automatic turns was reached. */
-    boolean autoCapped;
+    volatile boolean autoCapped;
     /** The thread reading the main prompt, while it reads; a finished subagent wakes it (spec 054). */
     private volatile Thread promptThread;
 
@@ -1071,7 +1158,7 @@ final class Tui {
      */
     private boolean autoTurn(Session session) {
         int max = session.settings().agent().autoTurns();
-        if (autoRun >= max) {
+        if (autoRun.get() >= max) {
             if (max > 0 && !autoCapped) {
                 raw.println(styler.error("▸ the main agent went on by itself " + max + (max == 1 ? " time" : " times")
                         + " in a row (agent.autoTurns); the next replies wait for your message"));
@@ -1080,17 +1167,17 @@ final class Tui {
             autoCapped = true;
             return false;
         }
-        autoRun++;
+        autoRun.incrementAndGet();
         raw.println(styler.step("▸ the main agent goes on with the finished subagents' replies (Esc stops it)"));
         out.flush();
         TurnResult r = turn(session, null);
         if (r == null) {
-            autoRun--;
+            autoRun.decrementAndGet();
             return false;
         }
         if (r.stopReason().equals("interrupted")) {
             // Esc on an automatic turn stops the chain until the user writes again.
-            autoRun = max;
+            autoRun.set(max);
             autoCapped = true;
         }
         ended(session, r, null, true);

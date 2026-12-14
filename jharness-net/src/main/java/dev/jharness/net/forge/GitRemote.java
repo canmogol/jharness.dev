@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
 public record GitRemote(String scheme, String host, int port, List<String> path) {
 
     static final int MAX = 2048;
-    private static final Pattern HOST = Pattern.compile("[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*");
+    /** One DNS label; the host is checked label by label, so the pattern never backtracks across dots. */
+    private static final Pattern LABEL = Pattern.compile("[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?");
     private static final Pattern USER = Pattern.compile("[A-Za-z0-9._-]{1,100}");
     private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.~+-]{1,255}");
 
@@ -84,7 +85,7 @@ public record GitRemote(String scheme, String host, int port, List<String> path)
 
     private static String host(String h) {
         String host = h.toLowerCase(Locale.ROOT);
-        if (!HOST.matcher(host).matches()) {
+        if (!validHost(host)) {
             throw new IllegalArgumentException("the remote's host isn't a host name");
         }
         return host;
@@ -120,5 +121,17 @@ public record GitRemote(String scheme, String host, int port, List<String> path)
     @Override
     public String toString() {
         return scheme + "://" + host + (port == -1 ? "" : ":" + port) + "/" + String.join("/", path);
+    }
+
+    private static boolean validHost(String host) {
+        if (host.isEmpty() || host.length() > MAX) {
+            return false;
+        }
+        for (String label : host.split("\\.", -1)) {
+            if (!LABEL.matcher(label).matches()) {
+                return false;
+            }
+        }
+        return true;
     }
 }

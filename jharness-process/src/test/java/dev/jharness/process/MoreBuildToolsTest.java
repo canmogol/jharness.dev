@@ -282,6 +282,42 @@ class MoreBuildToolsTest {
         assertEquals(":all:", env(ops(false), "pip").get("PIP_ONLY_BINARY"), "pip's default is wheels only too, ahead of any pip.conf");
     }
 
+    /**
+     * Spec 160 (SpotBugs REDOS): a project's requirements file is untrusted, so its check takes linear time and never
+     * overflows the stack. Before, a name, 2,000 spaces and a stray character took minutes, and a long list of version
+     * specifiers threw StackOverflowError.
+     */
+    @Test
+    void requirementsCheckIsBoundedOnHostileLines() {
+        String hashes = (" --hash=sha256:" + "c".repeat(64)).repeat(300);
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> {
+            assertNotNull(ProjectChecks.requirementsError("a" + " ".repeat(30_000) + "!\n"), "spaces then a stray character");
+            assertNotNull(ProjectChecks.requirementsError("a" + " \t".repeat(15_000) + "!\n"), "tabs and spaces");
+            assertNotNull(ProjectChecks.requirementsError("a ;" + " ".repeat(30_000) + "@\n"), "a marker of spaces");
+            assertNotNull(ProjectChecks.requirementsError("a" + "==1,".repeat(25_000) + "\n"), "a long list of specifiers");
+            assertNotNull(ProjectChecks.requirementsError("a[" + "b,".repeat(25_000) + "\n"), "a long list of extras");
+            assertNull(ProjectChecks.requirementsError("six==1.16.0" + hashes + "\n"), "300 hashes on one line");
+            assertNull(ProjectChecks.requirementsError("six==1.16.0  \t ;  python_version  >=  '3.8'" + hashes + "  \n"), "runs of spaces");
+        });
+        assertTrue(ProjectChecks.requirementsError("a" + "==1,".repeat(300) + "==1\n").contains("longer than"), "a line over the cap is named");
+    }
+
+    /**
+     * Spec 160: pip splits a requirements file as Python's {@code str.splitlines} does, so a form feed, vertical tab, file,
+     * group or record separator, NEL or a line or paragraph separator ends a line for pip. Before, a comment ran on past
+     * them, and the option on the next line pip read was never checked.
+     */
+    @Test
+    void requirementsLinesEndWhereThoseOfPipEnd() {
+        for (String sep : List.of("\u000b", "\u000c", "\u001c", "\u001d", "\u001e", "\u0085", "\u2028", "\u2029", "\r")) {
+            String text = "requests # a comment" + sep + "-e ./evil\n";
+            String err = ProjectChecks.requirementsError(text);
+            assertNotNull(err, "separator U+" + Integer.toHexString(sep.charAt(0)));
+            assertTrue(err.startsWith("line 2 "), err);
+            assertNull(ProjectChecks.requirementsError("requests" + sep + "six\n"), "two names");
+        }
+    }
+
     /** AC-10: a requirements file may only name packages; options, paths, URLs and includes are refused before pip starts. */
     @Test
     void requirementsFilesMayOnlyNamePackages() throws Exception {
