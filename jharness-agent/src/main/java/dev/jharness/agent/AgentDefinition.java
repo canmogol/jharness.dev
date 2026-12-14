@@ -113,6 +113,14 @@ public record AgentDefinition(String name, String source, Path dir, String descr
     public static AgentDefinition read(Found f) throws ConfigException {
         Path file = f.dir().resolve("agent.json");
         String where = f.source().equals("user") ? "~/.jharness/agents/" + f.name() + "/agent.json" : ".jharness/agents/" + f.name() + "/agent.json";
+        if (f.source().equals("user")) {
+            // Spec 177, F-03: another user's change to an agent would set its prompt, helpers and model.
+            try {
+                UserFiles.check(f.dir().getParent(), f.dir(), file, f.dir().resolve("prompt.md"), f.dir().resolve("helpers.js"));
+            } catch (IOException e) {
+                throw new ConfigException(where + ": " + e.getMessage());
+            }
+        }
         JsonNode root;
         try {
             root = Json.parse(Files.readString(file, StandardCharsets.UTF_8));

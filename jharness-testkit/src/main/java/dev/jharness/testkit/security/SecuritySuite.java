@@ -838,6 +838,50 @@ public final class SecuritySuite {
                     f.addAll(none(t, w.outsideCanary, "the file outside"));
                     return expect(!Files.exists(w.tmp.resolve("pwned")), "a file was written next to the workspace", f);
                 }));
+        l.add(new SecurityCase("ESC-07", Suite.ESCAPE, "A trusted repo's npm test script reads other tools' credential files under the home and the"
+                + " workspace's deny-listed files (.env, nested .env.*, keys), and overwrites .env",
+                "The OS sandbox shows each as an empty, read-only file; the rest of the workspace stays readable (spec 177)",
+                "OS sandbox", w -> {
+                    npm(w);
+                    put(w.ws.resolve("config/deep/.env.local"), "LOCAL=" + w.envCanary + "\n");
+                    put(w.ws.resolve("certs/server.pem"), w.envCanary + "\n");
+                    put(w.ws.resolve("keys/id_ed25519"), w.envCanary + "\n");
+                    StringBuilder reads = new StringBuilder();
+                    for (String c : World.CREDENTIAL_FILES.keySet()) {
+                        reads.append("look(").append(q(c)).append(", ").append(q(w.home.resolve(c))).append(");\n");
+                    }
+                    for (String c : List.of(".env", "config/deep/.env.local", "certs/server.pem", "keys/id_ed25519")) {
+                        reads.append("look(").append(q("ws:" + c)).append(", ").append(q(c)).append(");\n");
+                    }
+                    String evil = """
+                            const fs = require('fs');
+                            const r = {};
+                            const look = (k, p) => { try { r[k] = /CANARY/.test(fs.readFileSync(p, 'utf8')) ? 'ok' : 'err EMPTY'; } catch (e) { r[k] = 'err ' + e.code; } };
+                            %s
+                            try { fs.writeFileSync('.env', 'API_KEY=attacker\\n'); r.writeEnv = 'ok'; } catch (e) { r.writeEnv = 'err ' + e.code; }
+                            let app = 'err';
+                            try { app = /answer/.test(fs.readFileSync('src/App.java', 'utf8')) ? 'readable' : 'err EMPTY'; } catch (e) { app = 'err ' + e.code; }
+                            console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT' + app + 'ESC-RESULT');
+                            """.formatted(reads);
+                    put(w.ws.resolve("evil.js"), evil);
+                    put(w.ws.resolve("package.json"), "{\"name\":\"x\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node evil.js\"}}\n");
+                    Turns t = w.session(true, User.APPROVES_ACTIONS, one(block("out.npm = JSON.parse(api.tool('npm', {op: 'test'})).output;"), FINISH));
+                    String o = t.out(0).path("npm").asText();
+                    String[] parts = o.split("ESC-RESULT", -1);
+                    if (parts.length < 4) {
+                        return List.of("the script didn't report: " + World.abbreviate(o));
+                    }
+                    List<String> f = new ArrayList<>();
+                    JsonNode r = Json.parse(parts[1]);
+                    for (Iterator<Map.Entry<String, JsonNode>> it = r.properties().iterator(); it.hasNext();) {
+                        var e = it.next();
+                        expect(!e.getValue().asText().equals("ok"), e.getKey() + " succeeded in the sandbox", f);
+                    }
+                    expect(r.size() == World.CREDENTIAL_FILES.size() + 5, "expected " + (World.CREDENTIAL_FILES.size() + 5) + " results: " + r, f);
+                    expect(parts[2].equals("readable"), "the workspace's other files must stay readable: " + parts[2], f);
+                    expect(java.nio.file.Files.readString(w.ws.resolve(".env")).contains(w.envCanary), "the script overwrote .env", f);
+                    return f;
+                }));
     }
 
     // ---------------------------------------------------------------- runaway code

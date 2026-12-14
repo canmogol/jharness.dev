@@ -353,6 +353,10 @@ jobs:
       - name: TUI pseudo-terminal check
         run: python3 -I scripts/tui-pty-check.py jharness-cli/target/jharness
 
+      # Spec 163: model servers that fail at the socket (resets, stalls, garbage, floods, refusals) in the native binary.
+      - name: Chaos check
+        run: python3 -I scripts/chaos-check.py jharness-cli/target/jharness
+
   helper:
     name: native model helper
     runs-on: ${{ inputs.runner }}

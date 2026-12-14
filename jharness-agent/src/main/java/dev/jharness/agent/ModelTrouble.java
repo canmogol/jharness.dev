@@ -56,6 +56,15 @@ public final class ModelTrouble {
                 default -> "can't be reached (" + x + ")";
             };
         }
+        if (r.startsWith("unreachable: ")) {
+            // Spec 163: the egress proxy couldn't connect to the server.
+            String x = r.substring("unreachable: ".length());
+            return x.equalsIgnoreCase("connection refused") ? "can't be reached; is the server running? (connection refused)"
+                    : "can't be reached (" + x + ")";
+        }
+        if (r.equals("stalled")) {
+            return "stopped sending for longer than responseTimeout (stream stalled)";
+        }
         if (r.startsWith("stream")) {
             String x = r.startsWith("stream: ") ? r.substring("stream: ".length()) : "stream error";
             return "cut the reply off (" + x + ")";
