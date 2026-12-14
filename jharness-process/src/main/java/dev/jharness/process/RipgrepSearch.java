@@ -24,6 +24,14 @@ public final class RipgrepSearch implements Search {
 
     static final Set<String> BLOCKED = Set.of("--pre", "--pre-glob", "-z", "--search-zip", "-L", "--follow");
 
+    /**
+     * Spec 179 (D-215): rg sees the workspace as git does, without spec 177's walk for deny-listed files (the home list
+     * stays hidden). The deny list reaches it as {@code -g !GLOB} exclusions, which rg applies after the agent's glob and
+     * over ignore files; the folder it searches has passed the file policy; and {@code HostApi} drops every result the
+     * file policy hides before the agent sees it.
+     */
+    static final ChildSandbox.Grants GRANTS = ChildSandbox.Grants.NONE.withReads(ChildSandbox.Reads.DENIED_FILES);
+
     private final ProcessRunner runner;
     private final Executable rg;
     private final Workspace ws;
@@ -104,7 +112,7 @@ public final class RipgrepSearch implements Search {
 
     @Override
     public ObjectNode grep(String pattern, Path dir, String glob, boolean ignoreCase, int max) {
-        ProcessResult r = runner.run(rg, grepArgs(pattern, dir, glob, ignoreCase), ws.root(), timeout, Map.of());
+        ProcessResult r = runner.run(rg, grepArgs(pattern, dir, glob, ignoreCase), ws.root(), timeout, Map.of(), GRANTS);
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
@@ -143,7 +151,7 @@ public final class RipgrepSearch implements Search {
 
     @Override
     public ObjectNode listFiles(Path dir, String glob, int max) {
-        ProcessResult r = runner.run(rg, listArgs(dir, glob), ws.root(), timeout, Map.of());
+        ProcessResult r = runner.run(rg, listArgs(dir, glob), ws.root(), timeout, Map.of(), GRANTS);
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
