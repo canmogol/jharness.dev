@@ -63,6 +63,12 @@ Then (spec 128) it starts a live session with the example plugin (`examples/.jha
 | --- | --- |
 | Plugins pane (spec 128) | The pane hidden; the section open at first, or closed again by a reload after it was opened (spec 174); the section's name, `on` pill, `… · 1 file changed` line, `a.txt` row in the accent tone or `git` call missing; buttons other than Review changes, Refresh and Turn off; a plugin step in the conversation; **Review changes** not filling the message box, or sending it, or the terminal not noting it; the header button not closing and opening the pane; **Reload plugins** not reaching the terminal (`from the browser: /plugins reload: nothing changed`) or losing the section (spec 175); a 120 px drag of its left edge not giving 400 px, ArrowLeft not 416 px, or a reload forgetting it; **Turn off** not giving the `off` pill (in the last browser, as the browsers share the session); a console error or CSP violation (Playwright browsers only) |
 
+Then (spec 179, `plugins-empty`) it starts a session with no plugin for each browser and checks the control link:
+
+| Check | Fails on |
+| --- | --- |
+| Plugins pane with no plugin (spec 179) | No **Reload plugins**, the pane or the header's Plugins button hidden, a line other than `No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.`, a plugin section, or the page not fitting; after the example plugin is copied into the home and Reload plugins is clicked: no `changes` section, the line still there, Reload gone, or the terminal not showing `from the browser:   new plugin changes (user), loaded`; a console error or CSP violation (the style Playwright's element screenshots add is left out). It saves the empty pane in Dracula and Solarized Light (`plugins-empty-BROWSER-THEME-OS.png`) |
+
 Then (spec 133) it starts another live session whose replay streams long replies a line every 25 ms (`"deltaMs": 25`), opens `/view`'s control link in a 1100 px window (menu beside the page) and its watch link in an 800 px one (menu open over the page), sends three messages from the control link and checks:
 
 | Check | Fails on |
@@ -100,7 +106,7 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, follow, dictation)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, plugins-empty, follow, dictation)
 ```
 
 ### Dictation with a real microphone (spec 145)
@@ -235,6 +241,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 174) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, every check, the menu check included: titles only at first with `idle` in the header, Tab from title to title, Enter, Space and a click opening and storing View, Session and Agents, a reload keeping them, everything open fitting 390 px at Largest, Reset to defaults closing all (after a reload too), the watch link showing only View; the dictation key field in Settings (refusals, Esc keeping the panel open, Reset to defaults restoring the default); the plugin section closed at first and kept open after a reload; the Todos panel (main's list open and sub-2's empty one closed, items added, marked done and removed by the icon buttons' names, lists remembered after a reload, the Agent filter); the text width (760, 980, 1280 px and none on the conversation and the message box at 1800 px, Wide kept after a reload, nothing overflowing at Largest and Full); looked at closed and open in Dracula and Solarized Light. In the last full run under a load of about 11, WebKit's follow check lost the watch link's PageUp once (as spec 133 noted); `--only follow` passed right after. The menu check runs a session per browser: three browsers opening four pages each passed a session's 8-viewer limit | Not run: no TUI change |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 174) | macOS arm64 | Chromium 159 and WebKit 27.2 pass, all 19 checks, the menu, todos, text width, settings and dictation checks included. Safari not run: its remote automation timed out at spec 171 | Not run (no TUI change) |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 175) | macOS arm64 | Chromium 159 and WebKit 27.2 pass the plugins check | `plugin-reload` passes at 80x24, 120x40 and 50x16; `plugins` at 80x24, 120x40, 50x16 and 50x9 |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass `plugins` and the new `plugins-empty`: with no plugin the control link's pane shows `No plugins loaded. …` and Reload plugins; the example plugin copied in loads with the click, its section appears and the terminal notes it. The first run failed in WebKit only on the CSP error Playwright's element screenshot causes; the check now leaves those out while it shoots | Not run: no TUI change |
 
 Notes:
 
