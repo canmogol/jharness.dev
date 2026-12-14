@@ -170,10 +170,13 @@ jobs:
           sudo purge
           scripts/runner-memory.sh
 
+      # Spec 170: the same run writes the CLI's class path, for the JVM side of the differential test below.
       - name: Native jharness binary
         env:
           NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
-        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+        run: >-
+          mvn -B -ntp -Pnative -pl jharness-cli -am package dependency:build-classpath -DskipTests
+          -Dmdep.includeScope=runtime -Dmdep.outputFile="$RUNNER_TEMP/cli-deps.txt"
 
       # The binary this job checks is the one the package job archives (download-artifact checks its digest).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -388,6 +391,24 @@ jobs:
       # Spec 163: model servers that fail at the socket (resets, stalls, garbage, floods, refusals) in the native binary.
       - name: Chaos check
         run: python3 -I scripts/chaos-check.py jharness-cli/target/jharness
+
+      # Spec 170, D-206: the same recorded sessions through the JVM build and this binary; the normalised event streams
+      # must match (docs/differential-tests.md). A difference is a Native Image gap: reflection, a resource, a charset.
+      - name: JVM vs native
+        run: >-
+          python3 -I scripts/differential.py jvm-vs-native jharness-cli/target/jharness
+          --deps-file "$RUNNER_TEMP/cli-deps.txt" --out "$RUNNER_TEMP/differential" --summary "$GITHUB_STEP_SUMMARY"
+
+      # Both streams, for a failure's diff; the native one is also what the nightly compares across Linux and macOS.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: differential-${{ inputs.target }}
+          path: |
+            ${{ runner.temp }}/differential/*/stream.jsonl
+            ${{ runner.temp }}/differential/*/run.json
+          retention-days: 14
+          if-no-files-found: ignore
 
   helper:
     name: native model helper

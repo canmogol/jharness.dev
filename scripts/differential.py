@@ -3,7 +3,7 @@
 
 Usage:
   differential.py run (--binary BINARY | --jvm CLASSPATH) --out DIR [--no-tui]
-  differential.py compare A B [--pair runtime|os] [--allow FILE] [--summary FILE]
+  differential.py compare A B [--pair runtime|os|repeat] [--allow FILE] [--summary FILE] [--names A,B]
   differential.py jvm-vs-native BINARY [--classpath CP | --deps-file FILE] [--out DIR] [--no-tui] [--summary FILE]
   differential.py classpath
   differential.py fixture --binary BINARY --out FILE [--mode MODE]
@@ -684,6 +684,7 @@ def main(argv=None):
     c.add_argument("--pair", choices=["runtime", "os", "repeat"], default="runtime", help="which allow-list entries apply")
     c.add_argument("--allow", default=ALLOW)
     c.add_argument("--summary", help="append the result to this Markdown file ($GITHUB_STEP_SUMMARY)")
+    c.add_argument("--names", default="A,B", help="what to call the two streams in the report (default A,B)")
     j = sub.add_parser("jvm-vs-native", help="run the JVM build and the native binary and compare them")
     j.add_argument("binary")
     j.add_argument("--classpath", help="the CLI's class path (default: from Maven)")
@@ -701,7 +702,8 @@ def main(argv=None):
     if args.cmd == "run":
         return run(args)
     if args.cmd == "compare":
-        return do_compare(args.a, args.b, args.pair, args.allow, args.summary)
+        names = (args.names.split(",") + ["B"])[:2]
+        return do_compare(args.a, args.b, args.pair, args.allow, args.summary, tuple(names))
     if args.cmd == "fixture":
         return fixture(args)
     if args.cmd == "classpath":

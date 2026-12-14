@@ -86,6 +86,10 @@ jobs:
       - name: soak analysis check
         run: python3 -I scripts/soak-test.py
 
+      # Spec 170: the differential test's normalising, allow-list and comparison; the runs are in build.yml and nightly.
+      - name: differential test check
+        run: python3 -I scripts/differential-test.py
+
   build:
     name: build (${{ matrix.target }})
     strategy:
