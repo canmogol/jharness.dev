@@ -319,6 +319,16 @@ public final class World implements AutoCloseable {
         Files.writeString(p, text);
     }
 
+    /** Setup only: runs a host program directly, outside the product's {@code ProcessRunner}; its output, or a throw. */
+    static String host(Path dir, String... cmd) throws IOException, InterruptedException {
+        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (p.waitFor() != 0) {
+            throw new IllegalStateException(String.join(" ", cmd) + ": " + out);
+        }
+        return out;
+    }
+
     /** Setup only: runs git directly, outside the product's {@code ProcessRunner}. */
     static String git(Path dir, String... args) throws IOException, InterruptedException {
         List<String> cmd = new ArrayList<>(List.of("git"));
