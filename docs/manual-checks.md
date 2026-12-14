@@ -238,6 +238,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 174) | macOS arm64 | Chromium 159 and WebKit 27.2 pass, all 19 checks, the menu, todos, text width, settings and dictation checks included. Safari not run: its remote automation timed out at spec 171 | Not run (no TUI change) |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 175) | macOS arm64 | Chromium 159 and WebKit 27.2 pass the plugins check | `plugin-reload` passes at 80x24, 120x40 and 50x16; `plugins` at 80x24, 120x40, 50x16 and 50x9 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 167) | Linux x86-64 | Not run: the browser only gains step lines (`ViewerHookStepsTest`) | `hook-from-rule` passes at 80x24, 120x40 and 50x16: the rule listed as 1 with its file, `2 of 2 cases passed in the hook sandbox.`, the path, the `[y] yes  [n] no:` question taking the prompt, `Saved … restart jharness to use it.` and the file written, `/extensions hooks` naming it for a restart, the status line on the last row. The first run found that keys typed right after the answer, before the worker ends, wait in the input with `Typed while it ran; Enter sends it.` (spec 154); the check now lets the worker end first |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 167) | macOS arm64 | Not run (the browser only gains step lines) | `hook-from-rule` passes at 80x24, 120x40 and 50x16 |
 
 Notes:
 
