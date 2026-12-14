@@ -199,17 +199,43 @@ class ThreatModelTest {
                 }
             }
         }
+        problems.addAll(followUpProblems(table("Gaps and follow-ups"), table("Threats").stream().map(Row::last).reduce("", String::concat)));
+        assertEquals(List.of(), problems);
+    }
+
+    /**
+     * Follow-ups run in order; an open one is named by a threat as a gap. Spec 177: a fixed one ({@code Fixed:} in its
+     * follow-up) stays listed for its history, and no threat may still name it as a gap.
+     */
+    static List<String> followUpProblems(List<Row> followUps, String threatTests) {
+        List<String> problems = new ArrayList<>();
+        Set<String> named = new java.util.HashSet<>();
+        GAP.matcher(threatTests).results().forEach(m -> named.add(m.group(1)));
         int f = 0;
-        for (String id : firstColumn("Gaps and follow-ups")) {
+        for (Row r : followUps) {
             f++;
-            if (!id.equals("F-%02d".formatted(f))) {
-                problems.add(id + " where F-%02d comes next".formatted(f));
+            if (!r.id().equals("F-%02d".formatted(f))) {
+                problems.add(r.id() + " where F-%02d comes next".formatted(f));
             }
-            if (!GAP.matcher(table("Threats").stream().map(Row::last).reduce("", String::concat)).results().anyMatch(m -> m.group(1).equals(id))) {
-                problems.add(id + " is named by no threat");
+            boolean fixed = r.last().startsWith("Fixed:");
+            if (!fixed && !named.contains(r.id())) {
+                problems.add(r.id() + " is named by no threat");
+            }
+            if (fixed && named.contains(r.id())) {
+                problems.add(r.id() + " is fixed, but a threat still names it as a gap");
             }
         }
-        assertEquals(List.of(), problems);
+        return problems;
+    }
+
+    @Test
+    void fixedFollowUpsNeedNoThreatAndOpenOnesDo() {
+        List<Row> rows = List.of(new Row(1, List.of("F-01", "a gap", "a spec")), new Row(2, List.of("F-02", "a gap", "Fixed: spec 9")),
+                new Row(3, List.of("F-04", "a gap", "a spec")));
+        assertEquals(List.of(), followUpProblems(rows.subList(0, 2), "`X#y`, Gap F-01"));
+        assertEquals(List.of("F-01 is named by no threat"), followUpProblems(rows.subList(0, 2), "`X#y`"));
+        assertEquals(List.of("F-02 is fixed, but a threat still names it as a gap"), followUpProblems(rows.subList(0, 2), "Gap F-01, Gap F-02"));
+        assertEquals(List.of("F-04 where F-03 comes next"), followUpProblems(rows, "Gap F-01 Gap F-04"));
     }
 
     @Test

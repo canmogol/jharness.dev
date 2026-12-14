@@ -26,6 +26,12 @@ import dev.jharness.security.Workspace;
 public final class GitOperations {
 
     /**
+     * Spec 177 (D-213): git sees the deny-listed workspace files that every other child has hidden. It runs no repository
+     * program (the prefix below), and hiding a tracked {@code .env.example} would show it as changed and commit it empty.
+     */
+    static final ChildSandbox.Grants LOCAL = ChildSandbox.Grants.NONE.withReads(ChildSandbox.Reads.DENIED_FILES);
+
+    /**
      * Prefix on every call: no hooks, no fsmonitor, no transports, no pager, no signing or signature
      * checks (they run {@code gpg.program}), no submodule recursion, no background maintenance,
      * literal pathspecs (spec 015).
@@ -374,7 +380,7 @@ public final class GitOperations {
         }
         String head = branch(req, "head", false);
         if (head == null) {
-            ProcessResult r = runner.run(git, concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")), workspace.root(), t, env());
+            ProcessResult r = runner.run(git, concat(HARDENING, List.of("rev-parse", "--abbrev-ref", "HEAD")), workspace.root(), t, env(), LOCAL);
             head = r.full().strip();
             if (r.exitCode() != 0 || head.equals("HEAD") || !head.matches(REF)) {
                 throw new OperationException("no current branch to open a pull request from; pass \"head\" or switch to a branch");
@@ -411,10 +417,10 @@ public final class GitOperations {
     /** The first file under {@code .jharness/} that differs between HEAD and {@code rev}, or null when none does. */
     private String configChange(String rev, Duration t, Map<String, String> env) {
         ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "HEAD", rev,
-                "--", ".jharness")), workspace.root(), t, env);
+                "--", ".jharness")), workspace.root(), t, env, LOCAL);
         if (d.exitCode() != 0) {
             // No HEAD yet (or no such rev): everything the target holds under .jharness/ would be new.
-            d = runner.run(git, concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")), workspace.root(), t, env);
+            d = runner.run(git, concat(HARDENING, List.of("ls-tree", "-r", "--name-only", rev, "--", ".jharness")), workspace.root(), t, env, LOCAL);
             if (d.exitCode() != 0) {
                 return null;
             }
@@ -439,7 +445,7 @@ public final class GitOperations {
 
     /** Runs a read-only git query; the result is checked by the caller. */
     private ProcessResult query(Duration t, Map<String, String> env, String... args) {
-        return runner.run(git, concat(HARDENING, List.of(args)), workspace.root(), t, env);
+        return runner.run(git, concat(HARDENING, List.of(args)), workspace.root(), t, env, LOCAL);
     }
 
     /** The commit a full ref name points at, or null when there is no such ref. */
@@ -591,9 +597,9 @@ public final class GitOperations {
     /** A local git write with the repository's filter drivers turned off. */
     private ProcessResult runLocal(List<String> args, Duration t, Map<String, String> env) {
         List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
+        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
         argv.addAll(args);
-        return runner.run(git, argv, workspace.root(), t, env);
+        return runner.run(git, argv, workspace.root(), t, env, LOCAL);
     }
 
     /**
@@ -607,7 +613,7 @@ public final class GitOperations {
             return;
         }
         ProcessResult d = runner.run(git, concat(HARDENING, List.of("diff", "--name-only", "--no-ext-diff", "--no-textconv", "--", ".jharness")),
-                workspace.root(), t, env);
+                workspace.root(), t, env, LOCAL);
         if (d.exitCode() == 0 && !d.full().isBlank()) {
             throw new OperationException("restoring " + String.join(" ", paths) + " would change .jharness/ (" + d.full().strip().lines().findFirst().orElse("")
                     + "), JHarness project configuration, which the agent can't change; name the files to restore, or ask the user");
@@ -629,9 +635,9 @@ public final class GitOperations {
         Map<String, String> env = env();
         refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
         List<String> argv = new ArrayList<>(HARDENING);
-        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env))));
+        argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
         argv.addAll(List.of("merge", "--ff-only", "--no-edit", "FETCH_HEAD"));
-        return runner.run(git, argv, workspace.root(), t, env);
+        return runner.run(git, argv, workspace.root(), t, env, LOCAL);
     }
 
     /**
@@ -866,7 +872,7 @@ public final class GitOperations {
     String remoteUrl(String remote, boolean push, Duration t) {
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(push ? List.of("remote", "get-url", "--push", remote) : List.of("remote", "get-url", remote));
-        ProcessResult r = runner.run(git, argv, workspace.root(), t, env());
+        ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
         if (r.exitCode() != 0) {
             throw new OperationException("no remote named \"" + remote + "\" (" + r.output().strip() + ")");
         }
@@ -960,13 +966,13 @@ public final class GitOperations {
         argv.addAll(NETWORK);
         String url;
         if (!op.equals("clone")) {
-            List<String> risky = riskyRepoKeys(runner.run(git, RISKY_QUERY, workspace.root(), t, env()));
+            List<String> risky = riskyRepoKeys(runner.run(git, RISKY_QUERY, workspace.root(), t, env(), LOCAL));
             if (!risky.isEmpty()) {
                 throw new OperationException("the repository's own config sets " + String.join(", ", risky)
                         + ", which git network operations don't allow; remove it from .git/config");
             }
             url = remoteUrl(remoteArg(args), op.equals("push"), t);
-            argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env()))));
+            argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env(), LOCAL))));
         } else {
             url = args.get(args.indexOf("--") + 1);
         }
@@ -989,7 +995,7 @@ public final class GitOperations {
         Map<String, String> fixed = Map.copyOf(env);
         return runner.retryingProxyRefusals(git.name(), t,
                 r -> r.full().contains(refused) || ProcessRunner.proxyRefused(r.full(), route.port()),
-                left -> runner.run(git, argv, workspace.root(), left, fixed, new ChildSandbox.Grants(List.of(), true), secrets));
+                left -> runner.run(git, argv, workspace.root(), left, fixed, new ChildSandbox.Grants(List.of(), true).withReads(ChildSandbox.Reads.DENIED_FILES), secrets));
     }
 
     static final int PROXY_CONNECT_ATTEMPTS = ProcessRunner.PROXY_ATTEMPTS;

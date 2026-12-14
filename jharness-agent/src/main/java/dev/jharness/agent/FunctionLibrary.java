@@ -131,13 +131,15 @@ public final class FunctionLibrary {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
             return "-";
         }
-        StringBuilder b = new StringBuilder();
+        // Spec 177: and the modes, so a chmod that fixes a refused function reloads it.
+        StringBuilder b = new StringBuilder(UserFiles.mode(dir)).append('|');
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "*.js")) {
             List<Path> files = new ArrayList<>();
             ds.forEach(files::add);
             files.sort(null);
             for (Path f : files) {
-                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':').append(Files.getLastModifiedTime(f, LinkOption.NOFOLLOW_LINKS).toMillis()).append(';');
+                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':').append(Files.getLastModifiedTime(f, LinkOption.NOFOLLOW_LINKS).toMillis())
+                        .append(':').append(UserFiles.mode(f)).append(';');
             }
         } catch (IOException e) {
             return "!";
@@ -160,6 +162,10 @@ public final class FunctionLibrary {
                     }
                     if (Files.size(f) > MAX_FILE_BYTES) {
                         throw new IOException("is larger than 16 KB");
+                    }
+                    if (scope.equals("user")) {
+                        // Spec 177, F-03: a function another user could change would run in every block.
+                        UserFiles.check(dir, f);
                     }
                     fs.put(name, parse(name, scope, f, Files.readString(f, StandardCharsets.UTF_8)));
                 } catch (IOException | RuntimeException e) {
