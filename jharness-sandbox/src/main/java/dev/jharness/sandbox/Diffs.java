@@ -21,6 +21,11 @@ public final class Diffs {
      * rewritten large file pinned a CPU for minutes. The review shows only the first {@link #MAX_LINES} lines anyway.
      */
     static final int MAX_EXACT_LINES = 10_000;
+    /**
+     * Spec 169: the most characters of a line a diff shows. A file of one long line (minified code, data) put the whole
+     * line in the diff, so its event, its approval and the session log each held the file.
+     */
+    public static final int MAX_LINE_CHARS = 2_000;
     /** git's line after a last line that has no newline. */
     static final String NO_NEWLINE = "\\ No newline at end of file";
     /** Marks that last line while diffing, so "a" and "a\n" differ; no text file holds it. */
@@ -50,10 +55,10 @@ public final class Diffs {
             if (l.startsWith("@@ ")) {
                 lines.add(ONE_LINE.matcher(l).replaceAll("$1 ")); // git writes a one-line range as "+1", not "+1,1"
             } else if (l.endsWith(UNTERMINATED)) {
-                lines.add(l.substring(0, l.length() - UNTERMINATED.length()));
+                lines.add(cut(l.substring(0, l.length() - UNTERMINATED.length())));
                 lines.add(NO_NEWLINE);
             } else {
-                lines.add(l);
+                lines.add(cut(l));
             }
         }
         if (lines.size() > MAX_LINES) {
@@ -62,6 +67,12 @@ public final class Diffs {
             lines.add("[" + more + " more diff lines]");
         }
         return String.join("\n", lines) + "\n";
+    }
+
+    /** A diff line cut after its sign and {@link #MAX_LINE_CHARS} characters, saying how many more there were. */
+    private static String cut(String l) {
+        int keep = MAX_LINE_CHARS + 1;
+        return l.length() <= keep ? l : l.substring(0, keep) + "… [" + (l.length() - keep) + " more characters]";
     }
 
     /** The minimal patch, or one hunk for the changed middle when it is over {@link #MAX_EXACT_LINES} lines. */

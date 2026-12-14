@@ -11,7 +11,7 @@ get their own replies whatever order their calls arrive in. The session has an M
 (default 500) and --plugins plugins (default 5) that follow every event. It runs, in order:
 
   1. start-up and an MCP turn: list the tools, call the last one;
-  2. large outputs: rg over a generated tree, a git diff of tens of MB, a 20 MB file written and read back in parts,
+  2. large outputs: rg over a generated tree, a git diff of 19 MB, a 9.5 MB file written (and 19 MB refused) and read in parts,
      a JS run printing 10 MB, a model reply of 2 MB;
   3. N rounds (default 3) of a burst: the main agent starts --running (default 16, the most agent.subagentsRunning
      allows) background subagents plus --extra (default 2) more, which the limit refuses; each subagent writes, reads,
@@ -58,8 +58,8 @@ BOUNDS = {
     "mcp_turn_s": (10.0, "s", "list every MCP tool and call the last one"),
     "main_request_kb": (256, "KB", "largest main-agent request before the long reply (the prompt with the tools)"),
     "grep_s": (20.0, "s", "api.grep over the generated tree (tens of MB of rg output)"),
-    "diff_s": (30.0, "s", "api.git diff of a rewritten 20 MB file"),
-    "write_s": (20.0, "s", "api.writeFile of 20 MB, then readFile refused and read in parts"),
+    "diff_s": (30.0, "s", "a 9.5 MB file rewritten, then api.git diff (about 19 MB of output)"),
+    "write_s": (20.0, "s", "api.writeFile of 9.5 MB, 19 MB refused, readFile refused and read in parts"),
     "print_s": (20.0, "s", "a JS run printing 10 MB"),
     "long_reply_s": (30.0, "s", "a streamed model reply of 2 MB"),
     "result_chars": (40000, "chars", "largest step result sent to the model in the outputs phase"),
@@ -73,12 +73,15 @@ BOUNDS = {
     "burst_threads": (400, "", "peak threads in the bursts"),
     "viewer_round_ratio": (1.6, "x", "median round with 8 viewers over the median without"),
     "viewer_lag_s": (5.0, "s", "most a reading viewer lagged behind an event's timestamp"),
-    "threads_left": (12, "", "threads at the end over the idle count before the bursts"),
-    "fds_left": (12, "", "file descriptors at the end over the idle count before the bursts"),
+    "threads_left": (12, "", "threads at the end over the idle count after the first round"),
+    "fds_left": (12, "", "file descriptors at the end over the idle count after the first round"),
 }
 MAX_VIEWERS = 8
+# Event types every reading viewer must have each of, as the session log has them.
+CHECKED = ("turn.started", "turn.completed", "subagent.started", "subagent.completed")
 TURN_TIMEOUT = 180.0
 MODEL_DELAY = 0.25
+SUB_FIRST_DELAY = 2.0
 SUB_HTTP = "/load/sub/"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[()][A-Z0-9]|\x1b[=>]")
 
@@ -228,15 +231,16 @@ def reply_for(rid, step, ctx):
         return js('const g = JSON.parse(api.grep({pattern: "needle", path: "big", max: 50}));\n'
                   'JSON.stringify({matches: g.matches.length, truncated: g.truncated})')
     if rid == "diff" and step == 0:
-        return js('api.writeFile("huge.txt", "changed line of the huge file, long enough to add up quickly\\n".repeat(330000));\n'
+        return js('api.writeFile("huge.txt", "changed line of the huge file, long enough to add up quickly\\n".repeat(150000));\n'
                   'const d = JSON.parse(api.git({op: "diff"}));\n'
                   'JSON.stringify({exitCode: d.exitCode, chars: d.output.length, truncated: d.truncated})')
     if rid == "write" and step == 0:
-        return js('const big = "0123456789abcdef".repeat(1310720); api.writeFile("load/big.txt", big);\n'
+        return js('const big = "0123456789abcdef".repeat(622592); api.writeFile("load/big.txt", big);\n'
+                  'let tooBig = "";\ntry { api.writeFile("load/huge.txt", big + big); } catch (e) { tooBig = String(e.message).slice(0, 80); }\n'
                   'let refused = "";\ntry { api.readFile("load/big.txt"); } catch (e) { refused = String(e.message).slice(0, 80); }\n'
-                  'let n = 0;\nfor (let off = 0; off < big.length; off += 4 * 1048576) {\n'
+                  'let n = 0;\nfor (let off = 0; off < big.length; off += 1048576) {\n'
                   '  n += api.readFile({path: "load/big.txt", offset: off, length: 65536}).length;\n}\n'
-                  'JSON.stringify({wrote: big.length, refused, partsRead: n})')
+                  'JSON.stringify({wrote: big.length, tooBig, refused, partsRead: n})')
     if rid == "print" and step == 0:
         return js('const line = "x".repeat(1023);\nfor (let i = 0; i < 10240; i++) console.log(line);\n"printed"')
     if rid == "long" and step == 0:
@@ -300,8 +304,7 @@ class Model:
             def log_message(self, *args):
                 pass
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
+        self.server = Server(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -322,7 +325,9 @@ class Model:
         h.send_header("Content-Type", "text/event-stream")
         h.send_header("Connection", "close")
         h.end_headers()
-        time.sleep(MODEL_DELAY)
+        # A subagent's first reply waits longer, so the burst's spawns all happen while the first ones still run and the
+        # limit is what refuses the extra ones.
+        time.sleep(SUB_FIRST_DELAY if rid and rid.startswith("sub-") and step == 0 else MODEL_DELAY)
         try:
             for c in chunks:
                 h.wfile.write(("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": c}, "finish_reason": None}]}) + "\n\n").encode())
@@ -339,6 +344,12 @@ class Model:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+
+
+class Server(http.server.ThreadingHTTPServer):
+    # Many agents connect at once: a longer accept queue than socketserver's 5, which reset some connections.
+    request_queue_size = 128
+    daemon_threads = True
 
 
 class Hits(http.server.BaseHTTPRequestHandler):
@@ -393,6 +404,7 @@ class Events:
         self.max_line = 0
         self.max_line_type = None
         self.types = {}
+        self.checked = {}
         self.lock = threading.Lock()
 
     def poll(self):
@@ -418,6 +430,8 @@ class Events:
             return
         self.lines += 1
         t, agent = e.get("type"), e.get("agent")
+        if t in CHECKED:
+            self.checked[e.get("id")] = f"{t} {agent} turn {e.get('turn')}"
         if len(raw) > self.max_line:
             self.max_line, self.max_line_type = len(raw), t
         self.types[t] = self.types.get(t, 0) + 1
@@ -462,7 +476,7 @@ class Viewer:
     timestamp) or, with read=False, never reads, as a stuck browser tab."""
 
     def __init__(self, port, key, read=True):
-        self.lines, self.types, self.lag, self.status, self.closed = 0, {}, 0.0, None, False
+        self.lines, self.types, self.lag, self.status, self.closed, self.ids = 0, {}, 0.0, None, False, set()
         self.connected_at = time.time()
         self.sock = socket.socket()
         if not read:
@@ -474,23 +488,33 @@ class Viewer:
             threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
-        buf = b""
+        """Reads the response: the status, then the body's chunks (chunked transfer encoding), then its events."""
+        raw, body = b"", b""
         self.sock.settimeout(None)
         try:
             while True:
-                chunk = self.sock.recv(65536)
-                if not chunk:
+                got = self.sock.recv(65536)
+                if not got:
                     break
-                buf += chunk
-                if self.status is None and b"\r\n\r\n" in buf:
-                    self.status = int(buf.split(b" ", 2)[1])
-                    buf = buf[buf.index(b"\r\n\r\n") + 4:]
-                while self.status is not None and b"\n\n" in buf:
-                    block, buf = buf.split(b"\n\n", 1)
+                raw += got
+                if self.status is None:
+                    if b"\r\n\r\n" not in raw:
+                        continue
+                    head, raw = raw.split(b"\r\n\r\n", 1)
+                    self.status = int(head.split(b" ", 2)[1])
+                while b"\r\n" in raw:
+                    size = int(raw.split(b"\r\n", 1)[0].split(b";")[0] or b"0", 16)
+                    start = raw.index(b"\r\n") + 2
+                    if len(raw) < start + size + 2:
+                        break
+                    body += raw[start:start + size]
+                    raw = raw[start + size + 2:]
+                while b"\n\n" in body:
+                    block, body = body.split(b"\n\n", 1)
                     for line in block.split(b"\n"):
                         if line.startswith(b"data: "):
                             self.event(line[6:])
-        except OSError:
+        except (OSError, ValueError):
             pass
         self.closed = True
 
@@ -502,6 +526,8 @@ class Viewer:
         self.lines += 1
         t = e.get("type")
         self.types[t] = self.types.get(t, 0) + 1
+        if t in CHECKED:
+            self.ids.add(e.get("id"))
         at = ts(e)
         if at is not None and at > self.connected_at:
             self.lag = max(self.lag, time.time() - at)
@@ -571,9 +597,9 @@ def setup(out, args, http_port):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, f"f{i}.txt"), "w") as f:
             f.writelines(f"needle {i} {j} in a haystack of generated text\n" for j in range(100))
-    # The 20 MB file the diff turn rewrites: git diff then prints about 40 MB.
+    # The 9.5 MB file the diff turn rewrites (writeFile takes at most 10 MB): git diff then prints about 19 MB.
     with open(os.path.join(ws, "huge.txt"), "w") as f:
-        f.writelines(f"original line {j:07d} of the huge file, long enough to add up\n" for j in range(330000))
+        f.writelines(f"original line {j:07d} of the huge file, long enough to add up\n" for j in range(150000))
     with open(os.path.join(ws, "README.md"), "w") as f:
         f.write("load\n")
     with open(os.path.join(ws, ".gitignore"), "w") as f:
@@ -714,7 +740,8 @@ class Run:
         m["result_chars"] = max(v["chars"] for v in notes.values())
         ok = ok and '"matches":50' in notes["grep"]["head"] and '"exitCode":0' in notes["diff"]["head"]
         write = notes["write"]["head"]
-        ok = ok and '"wrote":20971520' in write and '"partsRead":327680' in write and '"refused":""' not in write
+        ok = ok and '"wrote":9961472' in write and '"partsRead":655360' in write and '"refused":""' not in write
+        ok = ok and "the limit is 10485760" in write
         m["long_reply_s"] = self.turn("Write a long answer. [[load:long]]")
         self.clear()
         self.log.poll()
@@ -794,13 +821,18 @@ class Run:
         v["ninth"] = refused_status(port, key)
         for n in range(first_round, first_round + self.args.rounds):
             self.burst(n, True)
+        # The viewer that never reads is cut once a write to it was stuck for 15 s and another event comes.
+        time.sleep(max(0.0, stalled.connected_at + 17 - time.time()))
+        self.turn("One more turn. [[load:ack]]")
         time.sleep(2.0)
         self.log.poll()
         # The feed is this session's events from its start, streamed chunks too: a reader has each the log has.
-        want = {t: c for t, c in self.log.types.items() if t in ("turn.completed", "subagent.completed", "subagent.started")}
-        v["log_counts"] = want
-        v["reader_counts"] = [{t: x.types.get(t, 0) for t in want} for x in readers]
-        v["readers_complete"] = all(x.types.get(t, 0) >= c for x in readers for t, c in want.items()) and not any(x.closed for x in readers)
+        with self.log.lock:
+            logged = dict(self.log.checked)
+        missing = [sorted(logged[i] for i in set(logged) - x.ids) for x in readers]
+        v["log_checked"] = len(logged)
+        v["reader_missing"] = [m[:5] for m in missing]
+        v["readers_complete"] = not any(missing) and not any(x.closed for x in readers)
         v["reader_lines"] = [x.lines for x in readers]
         self.result["measured"]["viewer_lag_s"] = round(max(x.lag for x in readers), 3)
         # The one that never reads is cut once a write to it has been stuck for 15 s (spec 169), so with the 7 readers
@@ -815,7 +847,7 @@ class Run:
             print(f"load: {self.out} is not empty", file=sys.stderr)
             return 2
         binary = os.path.abspath(self.args.binary)
-        hits = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hits)
+        hits = Server(("127.0.0.1", 0), Hits)
         threading.Thread(target=hits.serve_forever, daemon=True).start()
         home, ws, settings_file, settings = setup(self.out, self.args, hits.server_address[1])
         self.model = Model({"http_port": hits.server_address[1], "running": self.args.running, "extra": self.args.extra})
@@ -850,9 +882,12 @@ class Run:
             try:
                 self.phase_mcp()
                 self.phase_outputs()
+                # The first round is warm-up: its subagents stay open when idle (at most 16, D-071), so the idle count
+                # after it is the baseline the end is compared with.
+                self.burst(0, False)
                 self.phase = "idle"
                 threads0, fds0 = self.idle()
-                for n in range(self.args.rounds):
+                for n in range(1, self.args.rounds):
                     self.burst(n, False)
                 if not self.result.get("stuck"):
                     self.phase_viewers(self.args.rounds)

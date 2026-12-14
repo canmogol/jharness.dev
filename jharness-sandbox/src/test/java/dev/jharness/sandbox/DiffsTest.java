@@ -77,4 +77,18 @@ class DiffsTest {
         String r = assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> Diffs.unified("g.txt", "a\n" + many + "z\n", "a\nb\nz\n"));
         assertTrue(r.startsWith("--- a/g.txt\n+++ b/g.txt\n@@ -1,50002 +1,3 @@\n a\n-x0\n"), r.substring(0, 120));
     }
+
+    // Spec 169: a new 9.5 MB file of one line put the whole line in the diff, so file.changed, the approval and the
+    // session log each held 9.5 MB. A diff line is cut at MAX_LINE_CHARS.
+    @Test
+    void aLongLineIsCut() {
+        String line = "0123456789abcdef".repeat(622_592);
+        String d = Diffs.unified("big.txt", null, line);
+        assertTrue(d.length() < Diffs.MAX_LINE_CHARS + 200, "the diff is " + d.length() + " characters");
+        String nl = "\\ No newline at end of file";
+        assertEquals("--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1 @@\n+" + line.substring(0, Diffs.MAX_LINE_CHARS)
+                + "… [" + (line.length() - Diffs.MAX_LINE_CHARS) + " more characters]\n" + nl + "\n", d);
+        String changed = Diffs.unified("big.txt", "a\n" + line + "\n", "a\n" + line + "x\n");
+        assertTrue(changed.length() < 2 * Diffs.MAX_LINE_CHARS + 300, "the diff is " + changed.length() + " characters");
+    }
 }
