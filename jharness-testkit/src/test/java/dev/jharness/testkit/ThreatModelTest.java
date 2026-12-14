@@ -23,7 +23,7 @@ import dev.jharness.testkit.security.SecurityCase;
 import dev.jharness.testkit.security.SecuritySuite;
 
 /**
- * Spec 161 (D-197): {@code docs/threat-model.md} can't rot silently. Every threat names the tests that prove its
+ * Spec 161 (D-197): {@code docs/testing/threat-model.md} can't rot silently. Every threat names the tests that prove its
  * mitigation, or says it is a gap with a follow-up; every test it names exists: a JUnit method ({@code Class#method}), a
  * security suite case ({@code INJ-01}) or a file in the repository, optionally with a line it must still hold
  * ({@code scripts/release-check.sh#text}). Every security suite case appears in the model.
@@ -55,7 +55,7 @@ class ThreatModelTest {
     static void load() throws IOException {
         root = ArchitectureTest.root();
         assertNotNull(root);
-        doc = Files.readString(root.resolve("docs/threat-model.md"));
+        doc = Files.readString(root.resolve("docs/testing/threat-model.md"));
         testSources = new HashMap<>();
         try (Stream<Path> modules = Files.list(root)) {
             for (Path m : modules.filter(p -> Files.isDirectory(p.resolve("src/test/java"))).toList()) {
@@ -250,7 +250,7 @@ class ThreatModelTest {
 
     @Test
     void theSecurityDocsLinkIt() throws IOException {
-        for (String f : List.of("SECURITY.md", "docs/security-suites.md")) {
+        for (String f : List.of("SECURITY.md", "docs/testing/security-suites.md", "docs/testing/README.md")) {
             assertTrue(Files.readString(root.resolve(f)).contains("threat-model.md"), f);
         }
     }

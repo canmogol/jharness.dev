@@ -5,7 +5,7 @@ Usage:
   scripts/tui-tmux-check.py path/to/jharness [--out DIR] [--sizes 80x24,120x40,50x16] [--only plugins] [--repeat N]
 
 Not run in CI: it complements scripts/tui-pty-check.py (which CI runs) with real terminal sizes, a resize, and the
-screen as tmux draws it. Run it after any change to the terminal UI and before each release; docs/manual-checks.md
+screen as tmux draws it. Run it after any change to the terminal UI and before each release; docs/testing/manual-checks.md
 says how. For each size it starts jharness in a detached tmux session (its own server, no user config) with a
 recorded reply that has Markdown, then:
 

@@ -1,6 +1,6 @@
 # Release test findings
 
-One file per release candidate, `vX.Y.Z.md`, written by the tester of [docs/release-test.md](../docs/release-test.md)
+One file per release candidate, `vX.Y.Z.md`, written by the tester of [docs/testing/release-test.md](../docs/testing/release-test.md)
 on a branch. Findings stay in these files; nobody files them as issues.
 
 ## A findings file
@@ -41,4 +41,4 @@ Candidate: CI run RUN_ID, commit SHA · Tester: a separate agent session (or a p
 | medium | A feature works wrongly or confusingly and there is a way around it |
 | low | Wording, layout, a missing hint |
 
-The tester sets `new`; the developer sets the rest (docs/release-test.md, section 4).
+The tester sets `new`; the developer sets the rest (docs/testing/release-test.md, section 4).

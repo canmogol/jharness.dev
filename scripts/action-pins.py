@@ -54,7 +54,7 @@ def main():
                         print(f"{os.path.relpath(path, root)}:{n}: {p}")
                         bad += 1
     if bad:
-        print(f"action-pins: {bad} unpinned uses; see CONTRIBUTING.md (Pinned actions)", file=sys.stderr)
+        print(f"action-pins: {bad} unpinned uses; see docs/testing/static-analysis.md (Pinned actions)", file=sys.stderr)
         return 1
     print(f"action-pins: every uses in {len(found)} files is pinned")
     return 0

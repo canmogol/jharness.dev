@@ -106,7 +106,7 @@ This repository is planned with spec-driven development: product docs first, the
 | `plan.md` | How JHarness gets built: architecture, modules, phases, testing |
 | `user-stories.md` | Stakeholder-level user stories |
 | `specs/NNN-feature/` | One folder per feature: `spec.md`, `plan.md`, `tasks.md` |
-| `docs/security-suites.md` | The prompt-injection, malicious-repository, sandbox-escape and runaway-code cases, and how to run them |
+| `docs/testing/` | Every kind of test and check, where it runs and how to run it ([index](docs/testing/README.md)); the security suites, threat model, benchmarks, soak, chaos, evals, manual checks and release test |
 
 ## IDs used in the docs
 
@@ -120,10 +120,10 @@ This repository is planned with spec-driven development: product docs first, the
 | `AC-NN` | Acceptance criterion, numbered per spec | `specs/NNN-<slug>/spec.md` |
 | `TNNN` | Task, numbered per spec | `specs/NNN-<slug>/tasks.md` |
 | Article I–XI | Constitution rule | `product/constitution.md` |
-| `INJ-NN` | Prompt-injection security case | `docs/security-suites.md` |
-| `REPO-NN` | Malicious-repository security case | `docs/security-suites.md` |
-| `ESC-NN` | Sandbox-escape security case | `docs/security-suites.md` |
-| `RUN-NN` | Runaway-code security case | `docs/security-suites.md` |
+| `INJ-NN` | Prompt-injection security case | `docs/testing/security-suites.md` |
+| `REPO-NN` | Malicious-repository security case | `docs/testing/security-suites.md` |
+| `ESC-NN` | Sandbox-escape security case | `docs/testing/security-suites.md` |
+| `RUN-NN` | Runaway-code security case | `docs/testing/security-suites.md` |
 
 ## Terms used in the docs
 
@@ -157,9 +157,9 @@ This repository is planned with spec-driven development: product docs first, the
 
 ## Status
 
-Phases 0 to 3 are done; their gates passed (`docs/p0-results.md`, `docs/p1-gate.md`, `docs/p2-gate.md`, `docs/p3-gate.md`). Phase 2 added build tools in the OS sandbox, the egress proxy and network rules, `api.http`, git network operations, offline mode, the security suites, model retries and debugging tools (specs 011–024). Phase 3 (extensibility) added custom agents, subagents, tool definition files, hooks, slash commands, MCP, plan mode and the optional action reviewer (specs 025–038). Phase 4 (context and release, v0.1) is under way (specs 039–065).
+Phases 0 to 3 are done; their gates passed (`docs/testing/p0-results.md`, `docs/testing/p1-gate.md`, `docs/testing/p2-gate.md`, `docs/testing/p3-gate.md`). Phase 2 added build tools in the OS sandbox, the egress proxy and network rules, `api.http`, git network operations, offline mode, the security suites, model retries and debugging tools (specs 011–024). Phase 3 (extensibility) added custom agents, subagents, tool definition files, hooks, slash commands, MCP, plan mode and the optional action reviewer (specs 025–038). Phase 4 (context and release, v0.1) is under way (specs 039–065).
 
-Evals on real repo tasks measure each release: `scripts/eval.py path/to/jharness --model PROFILE` runs the tasks in `evals/tasks/` in headless mode and scores them with hidden checks. `docs/evals.md` explains it and keeps the scores.
+Evals on real repo tasks measure each release: `scripts/eval.py path/to/jharness --model PROFILE` runs the tasks in `evals/tasks/` in headless mode and scores them with hidden checks. `docs/testing/evals.md` explains it and keeps the scores.
 
 ## Install
 
@@ -178,6 +178,7 @@ or `brew install canmogol/jharness/jharness`. JHarness needs bubblewrap on Linux
 | [docs/user-guide.md](docs/user-guide.md) | Installing, models and keys, the terminal UI, permissions, build tools, the network, subagents, sessions, headless runs, troubleshooting and every setting |
 | [docs/extensions.md](docs/extensions.md) | Writing custom agents, slash commands, hooks, tool definitions, MCP server entries and a status line script |
 | [docs/api.md](docs/api.md) | Every `api` method agent code can call, generated from `api.d.ts` |
+| [docs/testing/README.md](docs/testing/README.md) | Every kind of test and check: what it catches, where it runs, the local command; what isn't done and why |
 
 ## Build from source
 
@@ -199,9 +200,11 @@ Without the helper, the reviewer is off and every review asks you.
 
 After changing `api.d.ts`, run `scripts/api-reference.sh` to regenerate `docs/api.md`; after changing the agent's `guide.md`, run `scripts/sync-guide.py`. Tests fail until you do.
 
-The security suites attack a real session: prompt injection, a malicious repository, sandbox escapes and runaway code. They run with `mvn install` and in the native smoke binary (`jharness-smoke --security`). `docs/security-suites.md` lists every case and what contains it.
+The security suites attack a real session: prompt injection, a malicious repository, sandbox escapes and runaway code. They run with `mvn install` and in the native smoke binary (`jharness-smoke --security`). `docs/testing/security-suites.md` lists every case and what contains it.
 
-Two manual checks cover what CI doesn't: `node scripts/viewer-check.mjs BIN` opens the web viewer in Chromium, Firefox, WebKit and Safari with Playwright and checks the page, its console and the Markdown, and `scripts/tui-tmux-check.py BIN` checks the TUI at several terminal sizes in tmux. They never run in CI; run them after changing the viewer or the terminal UI and before each release, on Linux and macOS. `docs/manual-checks.md` says how to set them up.
+Two manual checks cover what CI doesn't: `node scripts/viewer-check.mjs BIN` opens the web viewer in Chromium, Firefox, WebKit and Safari with Playwright and checks the page, its console and the Markdown, and `scripts/tui-tmux-check.py BIN` checks the TUI at several terminal sizes in tmux. They never run in CI; run them after changing the viewer or the terminal UI and before each release, on Linux and macOS. `docs/testing/manual-checks.md` says how to set them up.
+
+Every other kind of test and check, with where it runs and the command to run it locally, is in [docs/testing/README.md](docs/testing/README.md).
 
 ## License
 

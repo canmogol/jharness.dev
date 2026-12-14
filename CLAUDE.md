@@ -54,6 +54,7 @@ of truth**; nothing outside it (chat notes, older design docs) overrides them.
 
 - Java 25, Maven, Oracle GraalVM 25.x. Develop and run tests on the JVM; native builds run in CI (`.github/workflows/`) and before releases.
 - Targets: linux-amd64, linux-aarch64, macos-aarch64. Windows comes after v0.1.
+- Test docs live in `docs/testing/`; `docs/testing/README.md` indexes every test type. A spec that adds a kind of test, a CI job or a `scripts/*-check*` script adds its row there (the `lint` job's testing docs check fails otherwise).
 
 ## Working from a Claude Code cloud session
 

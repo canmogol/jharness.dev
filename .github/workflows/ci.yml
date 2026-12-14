@@ -86,6 +86,13 @@ jobs:
       - name: soak analysis check
         run: python3 -I scripts/soak-test.py
 
+      # Spec 162, D-198: docs/testing/README.md names every CI job, scripts/*-check* script and test doc, and
+      # nothing that is gone; the checker's own cases run first.
+      - name: testing docs check
+        run: |
+          python3 -I scripts/testing-docs-check-test.py
+          python3 -I scripts/testing-docs-check.py .
+
   # Spec 107, D-141; spec 160, D-196: SpotBugs with FindSecBugs on every module, as a gate: a finding that
   # config/spotbugs-exclude.xml doesn't name fails the job. About 2.5 minutes, beside build jobs that take 10.
   spotbugs:

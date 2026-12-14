@@ -1,6 +1,6 @@
 # P2 gate run
 
-Gate (`../product/roadmap.md`): every runaway, out-of-memory, injection and escape test is contained on Linux and macOS.
+Gate (`../../product/roadmap.md`): every runaway, out-of-memory, injection and escape test is contained on Linux and macOS.
 
 Status: **passed** · Run: 2026-11-23 · Evidence: the security suites (spec 018, D-056; cases in `security-suites.md`)
 

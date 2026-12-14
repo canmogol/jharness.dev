@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 ---
 
@@ -23,7 +23,7 @@ Spec: `../specs/001-p0-spike/`
 
 **Gate:** numbers recorded; both OS builds run; go/no-go on ModelJars in the native image.
 
-**Gate passed 2026-11-18:** numbers in `../docs/p0-results.md`; native builds run on linux-amd64, linux-aarch64 and macos-aarch64; ModelJars is a no-go for v0.1 (D-035), so local models use the OpenAI-compatible client.
+**Gate passed 2026-11-18:** numbers in `../docs/testing/p0-results.md`; native builds run on linux-amd64, linux-aarch64 and macos-aarch64; ModelJars is a no-go for v0.1 (D-035), so local models use the OpenAI-compatible client.
 
 ## Phase 1 — Core loop MVP
 
@@ -47,9 +47,9 @@ Spec: `../specs/001-p0-spike/`
 
 **Gate:** fixes a seeded bug in a sample repo end to end, with a local model and with Claude.
 
-The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is a Phase 4 release check (D-045).
+The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude run is a Phase 4 release check (D-045).
 
-**Gate passed 2026-11-19:** attempt 2 with `qwen/qwen3.6-27b` fixed the seeded bug and committed it in one turn (`../docs/p1-gate.md`); fixes from attempt 1 landed in specs 008–010.
+**Gate passed 2026-11-19:** attempt 2 with `qwen/qwen3.6-27b` fixed the seeded bug and committed it in one turn (`../docs/testing/p1-gate.md`); fixes from attempt 1 landed in specs 008–010.
 
 ## Phase 2 — Build tools and hardening
 
@@ -73,7 +73,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 
 **Gate:** every runaway, out-of-memory, injection and escape test is contained on Linux and macOS.
 
-**Gate passed 2026-11-23:** all 35 security cases contained on linux-amd64, linux-aarch64 and macos-aarch64, on the JVM and in the native binary; RUN-08 on macOS is the recorded exception (D-056). Run in `../docs/p2-gate.md`.
+**Gate passed 2026-11-23:** all 35 security cases contained on linux-amd64, linux-aarch64 and macos-aarch64, on the JVM and in the native binary; RUN-08 on macOS is the recorded exception (D-056). Run in `../docs/testing/p2-gate.md`.
 
 ## Phase 3 — Extensibility
 
@@ -98,7 +98,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 
 **Gate:** one custom agent and one hook ship as working examples.
 
-**Gate passed 2026-11-24:** the shipped reviewer agent and guard hook pass all 13 checks of `scripts/p3-gate.sh` in the native binary on linux-amd64 and macos-aarch64, and CI runs it on every target. Run in `../docs/p3-gate.md`.
+**Gate passed 2026-11-24:** the shipped reviewer agent and guard hook pass all 13 checks of `scripts/p3-gate.sh` in the native binary on linux-amd64 and macos-aarch64, and CI runs it on every target. Run in `../docs/testing/p3-gate.md`.
 
 ## Phase 4 — Context and release (v0.1)
 
@@ -145,7 +145,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] More build tools: shipped pnpm, Yarn, uv, pip, pytest and Cargo definitions; make and Docker left out (D-152, spec 118)
 - [ ] macOS code signing and notarization (waits for an Apple Developer account)
 - [ ] `jharness update` with signature verification
-- [x] Live Claude run of the P1 gate scenario (D-045, `docs/p1-gate.md`)
+- [x] Live Claude run of the P1 gate scenario (D-045, `docs/testing/p1-gate.md`)
 - [x] User guide, `api` reference, extension authoring guide (D-098, spec 065)
 - [x] Compaction for thinking models; the context window from the server (D-099, spec 066)
 - [x] TUI polish: a line above the input, the agent in the status line, questions at once (D-100, spec 067)
@@ -157,7 +157,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Colored event lines, failures in red (D-106, spec 073)
 - [x] TUI fixes: no reply text on the input line, a waiting and working count in the status line, a cleared screen at start (D-111, spec 078)
 
-**Gate:** v0.1 tagged; signed binaries for Linux and macOS; the manual browser and terminal checks pass on both (D-086, `docs/manual-checks.md`).
+**Gate:** v0.1 tagged; signed binaries for Linux and macOS; the manual browser and terminal checks pass on both (D-086, `docs/testing/manual-checks.md`).
 
 ## After v0.1
 
@@ -234,6 +234,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Soak test: a long native TUI session with recorded replies, sampled for memory, file descriptors, threads, child processes, session log and temporary files; fails on growth after warm-up or leftovers at exit; nightly on Linux and macOS (D-195, spec 159)
 - [x] SpotBugs and FindSecBugs as a gate on every pull request: each finding fixed or excluded with its reason; the requirements check and the code-line check bounded (D-196, spec 160)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
+- [ ] Testing docs in one place: `docs/testing/` with an index of every test type, CI job and check script, what isn't done and why, kept current by a lint check; the macOS watchdog reports an API failure as unknown (D-198, spec 162)
 - [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
 - [x] Instruction files in subfolders: read once per agent when it first works in a folder, as a labelled message with that step's result; the root files' checks and caps; `/context` lists them; `folderInstructions` turns it off (D-201, spec 165)
 - [x] Language-server diagnostics after edits: jdtls, typescript-language-server, gopls and pyright (or the user's own) start on the first edit in a trusted project, in the OS sandbox without network and within limits; their errors and warnings follow the step's result; `/lsp` (D-202, spec 166)

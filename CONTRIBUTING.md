@@ -34,90 +34,11 @@ CI runs in two workflows that call `build.yml` (spec 116, D-149): `ci` (lint, li
 
 Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per native image, and the local reviewer with the release scripts and the candidate archive; the job named after the target passes only when every part passed. Pull requests build the smoke, `jharness` and model helper images with `-Ob` (specs 108 and 138); `master`, where release candidates come from, and releases build them fully optimized. Every job that uses Maven restores the last Maven cache even after a pom change and reads the build with `scripts/maven-resolve.sh`, which retries Maven Central's 429s.
 
-### What the build checks (spec 102, D-135)
+### Tests and checks
 
-| Check | Where | Fails on |
-| --- | --- | --- |
-| javac `-Xlint:all` (but `serial` and `processing`) | every compile | any warning |
-| Error Prone | every compile | its errors, and the warnings the root `pom.xml` leaves on |
-| `ArchitectureTest` | `jharness-testkit` tests | a process, HTTP client, socket, engine, context or event built outside its own file; an isolate widened; a shell named |
-| shellcheck (`-S warning`) | CI `lint` job | `scripts/*.sh` |
-| actionlint, with shellcheck on `run:` blocks | CI `lint` job | `.github/workflows/` |
-| ruff (`ruff.toml`) | CI `lint` job | `scripts/*.py` |
-| `scripts/action-pins.py` (spec 156) | CI `lint` job, after its own cases (`scripts/action-pins-test.py`) | a `uses:` in `.github/` not pinned to a full commit SHA with a `# vX.Y.Z` comment; local `./` actions are exempt |
-| `scripts/perf-bench.py` (spec 158, `docs/benchmarks.md`) | `native smoke` and `native jharness` jobs, every target; its cases in the `lint` job | a start-up, isolate or replayed-turn median over 1.5× the target's baseline in `scripts/perf-baselines/` and more than its floor above it; start-up at 2 s or isolate creation at 300 ms |
-| CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
-| Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
-| OWASP dependency-check (spec 107) | `dependencies.yml`: nightly, and on pull requests that change a pom | a dependency with a known vulnerability at CVSS 7 or higher |
-| SpotBugs with FindSecBugs (spec 107; a gate since spec 160, D-196) | CI `spotbugs` job | any finding that `config/spotbugs-exclude.xml` doesn't name |
+Every kind of test and check, what it catches, where it runs and how to run it locally is in [docs/testing/README.md](docs/testing/README.md), with what isn't done and why. The build checks and linters are in [docs/testing/static-analysis.md](docs/testing/static-analysis.md), property tests, fuzzing and mutation testing in [docs/testing/property-fuzz-mutation.md](docs/testing/property-fuzz-mutation.md), and chaos tests in [docs/testing/chaos.md](docs/testing/chaos.md).
 
-Reports that never fail a build: JaCoCo coverage (linux-amd64 CI job, spec 103). SonarQube Cloud ran as a report from spec 106 until spec 156 dropped it (D-192): its few real findings were fixed, and the rest is covered by the checks above.
-
-A finding that is right in general but wrong in one place gets `@SuppressWarnings("Name")` with a comment that says why. A SpotBugs finding that isn't a bug gets a `<Match>` in `config/spotbugs-exclude.xml` naming the class, the methods or fields and the pattern, under a comment with the reason; never a package or a whole pattern. A dependency-check finding that doesn't apply goes in `config/dependency-check-suppressions.xml` with notes and an `until` date at most 90 days ahead. To run the linters locally, install shellcheck, actionlint and ruff, then:
-
-```sh
-shellcheck -S warning scripts/*.sh
-SHELLCHECK_OPTS="-S warning" actionlint
-ruff check scripts/*.py
-python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
-python3 -I scripts/perf-bench-test.py
-mvn -DskipTests package spotbugs:check && scripts/spotbugs-summary.py
-NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD API key makes the first download minutes, not hours
-```
-
-### Pinned actions (spec 156, D-192)
-
-Every `uses:` in `.github/workflows/` and `.github/actions/` that isn't a local `./` action names a full commit SHA, with its release as a comment: `uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`. A tag can be moved to other code; a commit can't. The `lint` job's `action pins` step fails on anything else.
-
-Dependabot (`github-actions`, weekly, for `/` and `/.github/actions/*`) moves the SHA and the comment together. To update or add one by hand:
-
-1. Find the release's tag, then its commit: `gh api repos/OWNER/REPO/git/ref/tags/vX.Y.Z --jq .object`.
-2. If `type` is `tag` (an annotated tag), read the commit it points to: `gh api repos/OWNER/REPO/git/tags/SHA --jq .object.sha`.
-3. Put the commit's 40-hex SHA after `@` and `# vX.Y.Z` after it, in every place that uses the action (`grep -rn OWNER/REPO .github`).
-4. Run `python3 -I scripts/action-pins.py`.
-
-### Property tests, fuzzing and mutation testing (spec 103, D-136)
-
-| Kind | Runs | Where |
-| --- | --- | --- |
-| Property tests (plain JUnit over `Tries`, spec 157) | every `mvn test` | `*PropertiesTest` |
-| Fuzz seeds (Jazzer `@FuzzTest`) | every `mvn test` replays them | `*FuzzTest`, seeds in `src/test/resources/…/<Test>Inputs/<method>/` |
-| Fuzzing | nightly, 5 minutes per test | `nightly.yml` |
-| Mutation testing (PIT) | nightly; fails below a module's `mutation.threshold`, so new code there needs tests that kill its mutants (spec 155) | `jharness-security`, `jharness-net`, part of `jharness-process` |
-| Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | report only |
-| Soak test (spec 159, [docs/soak-test.md](docs/soak-test.md)) | nightly, 5 minutes on linux-amd64 and macos-aarch64; `soak-minutes` for a manual run | fails on memory, file descriptors, threads, child processes or temporary files that keep growing after warm-up, or anything left at exit |
-| Native images with `--future-defaults=all` (spec 108) | nightly: build, smoke binary, a headless session, on CI's native smoke host setup (spec 155) | report only: each outcome in the job summary and as a warning, the job stays green; shows what the next GraalVM would break |
-
-A failed property prints its try, seed and input; fix the bug, don't retry. `-Djharness.seed=N` runs the properties from another seed. Keep test dependencies that print instructions into build output out of the build (D-193). To fuzz, measure mutations or coverage locally:
-
-```sh
-JAZZER_FUZZ=1 mvn -pl jharness-config test -Dtest=SettingsFuzzTest
-mvn -Pmutation -pl jharness-security,jharness-net,jharness-process org.pitest:pitest-maven:mutationCoverage
-mvn -Pcoverage install && scripts/coverage-summary.py
-```
-
-A fuzz finding is saved as a file; copy it into the test's `Inputs` folder, then fix the bug, so it stays a regression test.
-
-### Chaos tests (spec 163, D-199)
-
-Fault-injection tests make each outside party fail the way real ones do and check that JHarness recovers: the documented retry, a message that says what failed, no hang, a valid session log, the prompt back, nothing left running.
-
-| Area | Tests | Fake |
-| --- | --- | --- |
-| Model server | `ModelChaosTest`, `SessionChaosTest` (`jharness-testkit`), `TuiChaosTest` (`jharness-cli`) | `ChaosServer` |
-| MCP server | `McpChaosTest` (`jharness-testkit`) | pipes, `ChaosServer` |
-| Egress proxy | `EgressProxyChaosTest` (`jharness-net`) | a socket upstream |
-| Processes | `ProcessChaosTest` (`jharness-process`) | shell fixtures in the OS sandbox |
-| Files | `SessionLogChaosTest` (`jharness-events`), `FileChaosTest` (`jharness-agent`) | a failing stream, `chmod`, blocked paths |
-| Subagents | `SubagentChaosTest` (`jharness-agent`) | a provider that throws, one that hangs |
-| Native binary | `scripts/chaos-check.py`, in the `native jharness` job | a Python fault server |
-
-`ChaosServer` and `LogCheck` are in `jharness-events`' test jar (`dev.jharness.testing`): queue a fault per connection (`Respond`, `DropAfter`, `StallAfter`, `Silent`, `Garbage`, `Flood`, `Reset`), point a profile or client at `baseUrl()`, and check the log with `LogCheck.valid(path)`. A new outside dependency, or a new way one fails, gets a row; a fault that finds a bug gets its failing test first. Every call that could hang runs under a deadline, so a regression fails instead of hanging the build.
-
-```sh
-mvn -pl jharness-cli,jharness-testkit -am test -Dtest='*ChaosTest' -Dsurefire.failIfNoSpecifiedTests=false
-python3 -I scripts/chaos-check.py jharness-cli/target/jharness      # after a native build
-```
+A new kind of test writes its doc into `docs/testing/` and adds its row to the index; `scripts/testing-docs-check.py` (in the `lint` job) fails when a CI job, a `scripts/*-check*` script or a file in `docs/testing/` isn't named there, or when the index names one that is gone.
 
 ### Code conventions (spec 103, D-136)
 
