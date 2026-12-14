@@ -321,7 +321,16 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
         }
     }
 
-    private synchronized void keep(String agent, String line) {
+    /** Guards {@code messages} and {@code dropped}; a lock of its own, not this object's. */
+    private final Object messageLock = new Object();
+
+    private void keep(String agent, String line) {
+        synchronized (messageLock) {
+            keepLocked(agent, line);
+        }
+    }
+
+    private void keepLocked(String agent, String line) {
         StringBuilder sb = messages.computeIfAbsent(agent, a -> new StringBuilder());
         if (sb.length() + line.length() + 1 > STEP_MESSAGE_CHARS) {
             dropped.merge(agent, 1, Integer::sum);
@@ -331,9 +340,13 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
     }
 
     @Override
-    public synchronized String messages(String agent) {
-        StringBuilder sb = messages.remove(agent);
-        Integer n = dropped.remove(agent);
+    public String messages(String agent) {
+        StringBuilder sb;
+        Integer n;
+        synchronized (messageLock) {
+            sb = messages.remove(agent);
+            n = dropped.remove(agent);
+        }
         if (sb == null && n == null) {
             return "";
         }

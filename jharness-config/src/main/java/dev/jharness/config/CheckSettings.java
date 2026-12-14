@@ -36,6 +36,17 @@ public record CheckSettings(List<Check> afterEdit, List<Check> beforeDone, boole
      */
     public record Check(String label, String tool, ObjectNode request, List<String> paths) {
 
+        public Check {
+            request = request.deepCopy();
+            paths = List.copyOf(paths);
+        }
+
+        /** A copy: the check's own request can't change. */
+        @Override
+        public ObjectNode request() {
+            return request.deepCopy();
+        }
+
         /** The request as JSON text. */
         public String requestJson() {
             return Json.write(request);
