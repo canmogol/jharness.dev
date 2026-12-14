@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-13
 
 - [x] `python3 -I scripts/soak-test.py`, `ruff check scripts/*.py`, `actionlint`, `python3 -I scripts/action-pins.py .`
 - [x] A short run (3 minutes, 560 turns) and a longer run (30 minutes, 5,426 turns) on Linux: both pass (spec, Findings)
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
