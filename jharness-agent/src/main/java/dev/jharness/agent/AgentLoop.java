@@ -50,7 +50,7 @@ public final class AgentLoop {
     private void turnsChanged() {
         turnList = List.copyOf(liveTurns.keySet());
     }
-    private Checkpoints checkpoints;
+    private volatile Checkpoints checkpoints;
     private volatile boolean interrupted;
     /** Set by {@link #cancel}: every turn of this loop stops at once, even one that hasn't started (spec 027). */
     private volatile boolean cancelled;

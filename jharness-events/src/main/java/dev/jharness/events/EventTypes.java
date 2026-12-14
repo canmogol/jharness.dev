@@ -122,6 +122,11 @@ public final class EventTypes {
         HOST.put("check.finished", List.of("check", "when", "tool", "outcome", "exitCode", "timedOut", "durationMs", "summary"));
         HOST.put("checks.still_failing", List.of("checks", "tries"));
         HOST.put("checks.toggled", List.of("on", "by"));
+        // Spec 167 (D-203): /hook-from-rule's steps: the model's draft, its test, then saved or not.
+        HOST.put("hook.proposed", List.of("rule", "scope", "hookable"));
+        HOST.put("hook.tested", List.of("name", "passed", "failed", "cases"));
+        HOST.put("hook.saved", List.of("name", "scope", "path"));
+        HOST.put("hook.declined", List.of("rule", "by", "reason"));
         // Spec 166: language servers and the diagnostics they give after a step.
         HOST.put("lsp.started", List.of("server", "command", "root", "durationMs"));
         HOST.put("lsp.stopped", List.of("server", "root", "reason", "message", "restarting", "disabled", "durationMs"));

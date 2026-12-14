@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sums each module's SpotBugs report (target/spotbugsXml.xml), FindSecBugs included, into Markdown (spec 107).
 
-The nightly workflow appends it to the job summary after `mvn spotbugs:spotbugs`. SpotBugs is a report, not a gate.
+CI's spotbugs job appends it to the job summary after `mvn spotbugs:check`, which fails on any finding that
+config/spotbugs-exclude.xml doesn't name (spec 160, D-196). The table lists the findings left after the filter.
 """
 import collections
 import glob
@@ -24,7 +25,11 @@ def main():
     if not modules:
         print("No SpotBugs reports found.")
         return 1
-    print(f"## SpotBugs and FindSecBugs: {sum(modules.values())} findings (report only)\n")
+    total = sum(modules.values())
+    print(f"## SpotBugs and FindSecBugs: {total} findings not in config/spotbugs-exclude.xml\n")
+    if total == 0:
+        print(f"None in {len(modules)} modules.")
+        return 0
     print("| Category | Findings |\n| --- | --- |")
     for c, n in categories.most_common():
         print(f"| {c} | {n} |")

@@ -185,7 +185,7 @@ A hook file defines any of three functions. Hooks run for every agent, main and 
 | `postTool(call)` | After each `api` call | `agent`, `api`, `kind`, `summary`, `status`, and `result` (up to 10,000 characters) or `error` | `{message: "text"}` to tell the agent something: it reads it with the step's result, under `Hook notes:` as `[hook] text` (at most 2,000 characters a message, 8,000 a step); or nothing |
 | `stop(turn)` | When an agent would finish | `agent`, `turn`, `steps`, `continued`, `reply`, `calls` (`api`, `kind`, `summary`, `status`) | `{continue: "message"}` to make it go on, at most 3 times a turn |
 
-A pre-tool hook that throws or hits a limit blocks the call. To run lint, a type check or the tests after edits and before the agent finishes, without a hook, use [checks](user-guide.md#checks): JHarness runs those calls itself and hands their failures to the agent. Hooks see the checks' calls too. `/extensions hooks` lists the hooks. Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
+A pre-tool hook that throws or hits a limit blocks the call. To run lint, a type check or the tests after edits and before the agent finishes, without a hook, use [checks](user-guide.md#checks): JHarness runs those calls itself and hands their failures to the agent. Hooks see the checks' calls too. `/extensions hooks` lists the hooks; `/hook-from-rule` drafts one from a rule in your instruction files ([below](#hooks-from-rules)). Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
 
 <!-- file: examples/.jharness/hooks/guard.js -->
 ```js
@@ -226,6 +226,32 @@ function stop(turn) {
   return null;
 }
 ```
+
+### Hooks from rules
+
+`/hook-from-rule` turns a rule written in an instruction file into a hook, so the host enforces it instead of the model remembering it.
+
+1. `/hook-from-rule` lists the rules of the instruction files in the prompt and `~/.jharness/JHARNESS.md`, numbered with their file: list items and sentences with never, always, must, don't or do not, or that start with only, avoid or no.
+2. `/hook-from-rule N` picks one; `/hook-from-rule TEXT` takes any rule. Add `--project` to save it in the project's `.jharness/hooks/` (a trusted project only); otherwise it goes to `~/.jharness/hooks/`.
+3. The model drafts it in one normal turn: the file in a block marked `hook` and a `json` block with calls the hook must block and calls it must allow. A rule a program can't check (style, taste) gets a plain answer and nothing more.
+4. JHarness runs the hook's `preTool` against each call in a hook sandbox, with every `api` call of the hook refused, and shows the results and the path:
+
+   ```
+   Hook no-lock-edits: 2 of 2 cases passed in the hook sandbox.
+     ✓ should block: writeFile {"path":"package-lock.json"} — blocked: package-lock.json is written by npm
+     ✓ should allow: writeFile {"path":"package.json"} — allowed
+   It would be saved to ~/.jharness/hooks/no-lock-edits.js (your hooks, for every project); it loads at the next start.
+   ```
+
+5. Only when every case passes, it asks, showing the whole file: `Allow saveHook: save hook no-lock-edits to ~/.jharness/hooks/no-lock-edits.js? [y] yes  [n] no`. A no writes nothing. A yes creates the file (never over another; a name taken gets `-2`). Hooks load only at start, so restart JHarness to use it.
+
+| Rule | Behaviour |
+| --- | --- |
+| During a turn | Not while another main turn runs; the drafting turn runs like any other, so the prompt stays live and messages wait for it |
+| A failing case | The hook isn't offered; run the command again for a new draft |
+| A hook that throws or runs too long | That case fails; after a sandbox limit the rest are skipped |
+| Untrusted project | `--project` is refused before the model is asked |
+| Events | `hook.proposed`, `hook.tested`, then `hook.saved` or `hook.declined` (`by`: `user`, `model`, `reply`, `tests`, `trust`, `error`); the browser view shows each as a step line |
 
 ## Plugins
 

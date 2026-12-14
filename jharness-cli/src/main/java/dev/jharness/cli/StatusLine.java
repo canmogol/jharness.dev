@@ -52,8 +52,9 @@ final class StatusLine implements AutoCloseable {
         state.contextTokens = c.tokens();
         state.contextWindow = c.window();
         state.compactAt = c.threshold();
-        state.workspace = session.workspace().root().getFileName() == null ? session.workspace().root().toString()
-                : session.workspace().root().getFileName().toString();
+        java.nio.file.Path root = session.workspace().root();
+        java.nio.file.Path rootName = root.getFileName();
+        state.workspace = rootName == null ? root.toString() : rootName.toString();
         var head = session.gitHead();
         state.branch = head == null ? null : head.name();
         state.detached = head != null && head.detached();
