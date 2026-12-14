@@ -12,7 +12,7 @@ import java.time.Duration;
  * @param maxTokens largest reply to ask for
  * @param retries how many times a failed request may be sent again (spec 020, D-058)
  * @param retryMaxWait the longest JHarness waits before one retry; a longer {@code retry-after} fails at once
- * @param responseTimeout how long to wait for the response to start
+ * @param responseTimeout how long to wait for the response to start, and the longest a streaming reply may send nothing (spec 163)
  * @param contextWindow the most tokens the model takes in one request, prompt and reply together (spec 039);
  *        32,768 for {@code openai-compatible} and 200,000 for {@code anthropic} unless set
  * @param promptCache whether requests mark the stable prefix for the provider's prompt cache (spec 040);

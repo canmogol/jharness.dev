@@ -126,6 +126,8 @@ final class SubagentRunner implements Subagents {
         final java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
         volatile long durationMs = -1;
         volatile String reply = "";
+        /** Why it ended in an error, or null. */
+        volatile String error;
         /** Spec 131: the latest api call's summary while it runs, for the browser's agent card; null before the first. */
         volatile String current;
         /** Spec 131: the first line of its last reply, one line and capped, for the browser's agent card. */
@@ -724,6 +726,7 @@ final class SubagentRunner implements Subagents {
         run.replyLine = firstLine(r.reply());
         run.current = null;
         run.reply = reply;
+        run.error = r.error();
         run.endedAt = System.nanoTime();
         // Spec 072: the reply and status are set before the event, so a listener (the TUI) can read them.
         run.status = stop;
@@ -1143,6 +1146,10 @@ final class SubagentRunner implements Subagents {
             r.collected = true;
             names.add(r.name);
             b.append("\n\n").append(r.name).append(" (").append(r.status).append(" after ").append(r.steps.get()).append(" steps): ").append(r.reply);
+            // Spec 163: a subagent that failed says why, so the main agent isn't left with an empty reply.
+            if (r.error != null) {
+                b.append(r.reply.isEmpty() ? "" : " ").append("[error: ").append(r.error).append(']');
+            }
         }
         bus.publish(parentTurns.get(), "subagent.delivered", Json.object().set("agents", names));
         return b.toString();

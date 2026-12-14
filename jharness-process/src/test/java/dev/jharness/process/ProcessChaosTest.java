@@ -1,0 +1,199 @@
+package dev.jharness.process;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+
+/**
+ * Spec 163: children that fail the way real tools do. Each run ends in bounded time with {@code process.completed},
+ * leaves nothing running, and keeps the output limits.
+ */
+class ProcessChaosTest {
+
+    @TempDir
+    Path tmp;
+
+    final EventBus bus = new EventBus("s-chaos");
+    final List<Event> events = new CopyOnWriteArrayList<>();
+
+    ProcessChaosTest() {
+        bus.subscribe(events::add);
+    }
+
+    private Executable fixture(String body) throws Exception {
+        Path f = tmp.resolve("fixture-" + System.nanoTime());
+        Files.writeString(f, "#!/bin/sh\n" + body + "\n");
+        Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rwx------"));
+        return new Executable("fixture", f);
+    }
+
+    private ProcessRunner runner(int chars) {
+        return new ProcessRunner(bus, () -> Origin.main(1), chars, TestSandboxes.in(tmp));
+    }
+
+    private List<String> types() {
+        return events.stream().map(Event::type).toList();
+    }
+
+    /** Runs and checks the run took less than {@code max}. */
+    private ProcessResult run(ProcessRunner r, Executable exe, Duration timeout, Duration max) {
+        long t0 = System.nanoTime();
+        ProcessResult res = r.run(exe, List.of(), tmp, timeout, Map.of());
+        long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        assertTrue(ms < max.toMillis(), "took " + ms + " ms");
+        assertEquals(List.of("process.started", "process.completed"), types());
+        return res;
+    }
+
+    @Test
+    void aChildKilledMidRunReportsTheSignal() throws Exception {
+        ProcessResult r = run(runner(10_000), fixture("echo before; kill -9 $$; echo after"), Duration.ofSeconds(10), Duration.ofSeconds(8));
+        assertEquals(137, r.exitCode(), "128 + SIGKILL");
+        assertFalse(r.timedOut());
+        assertEquals("before\n", r.output());
+        assertEquals(137, events.getLast().body().get("exitCode").asInt());
+    }
+
+    @Test
+    void aChildThatIgnoresSigtermIsStillKilledAtTheTimeout() throws Exception {
+        Path marker = tmp.resolve("survived");
+        ProcessResult r = run(runner(10_000), fixture("trap '' TERM INT HUP; echo ready; sleep 3; touch " + marker),
+                Duration.ofSeconds(1), Duration.ofSeconds(8));
+        assertTrue(r.timedOut());
+        assertEquals(-1, r.exitCode());
+        assertEquals("ready\n", r.output());
+        Thread.sleep(3500); // real time: past the moment it would have written its file
+        assertFalse(Files.exists(marker), "the child outlived the kill");
+    }
+
+    @Test
+    void hugeOutputKeepsItsLimits() throws Exception {
+        // 64 MiB with no newline, then a tail the agent should see.
+        ProcessResult r = run(runner(2000), fixture("head -c 67108864 /dev/zero | tr '\\0' x; echo; echo the-end"),
+                Duration.ofSeconds(60), Duration.ofSeconds(60));
+        assertEquals(0, r.exitCode());
+        assertEquals(2000, r.output().length());
+        assertTrue(r.truncated());
+        assertTrue(r.output().endsWith("x\nthe-end\n"), r.output().substring(1900));
+        assertEquals(ProcessRunner.FULL_OUTPUT_CHARS, r.full().length(), "the full copy is capped too");
+        assertTrue(r.fullTruncated());
+        assertEquals(ProcessRunner.FULL_OUTPUT_CHARS, events.getLast().body().get("output").asText().length());
+    }
+
+    @Test
+    void hugeOutputUntilTheTimeoutIsCutAndKilled() throws Exception {
+        ProcessResult r = run(runner(1000), fixture("while :; do echo spam; done"), Duration.ofSeconds(2), Duration.ofSeconds(10));
+        assertTrue(r.timedOut());
+        assertEquals(1000, r.output().length());
+        assertTrue(r.output().endsWith("spam\n") || r.output().endsWith("spa") || r.output().contains("spam"), r.output());
+    }
+
+    /**
+     * Linux only: bubblewrap's PID namespace ends every process in it when the child ends. macOS's sandbox-exec has no such
+     * namespace, so a grandchild left in the background there outlives its run (spec 163, open item).
+     */
+    private void assumePidNamespace() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(runner(1).sandbox().mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP,
+                "no PID namespace on " + runner(1).sandbox().mechanism().wire());
+    }
+
+    @Test
+    void aBackgroundGrandchildDoesNotOutliveARunThatEnded() throws Exception {
+        assumePidNamespace();
+        Path marker = tmp.resolve("orphan");
+        ProcessResult r = run(runner(10_000), fixture("(sleep 2; touch " + marker + ") > /dev/null 2>&1 & echo parent-done"),
+                Duration.ofSeconds(10), Duration.ofSeconds(8));
+        assertEquals(0, r.exitCode());
+        assertEquals("parent-done\n", r.output());
+        Thread.sleep(2500); // real time: past the moment the orphan would have written its file
+        assertFalse(Files.exists(marker), "a grandchild outlived its run");
+    }
+
+    @Test
+    void aGrandchildHoldingTheOutputDoesNotHoldTheRun() throws Exception {
+        assumePidNamespace();
+        Path marker = tmp.resolve("holder");
+        ProcessResult r = run(runner(10_000), fixture("(sleep 4; touch " + marker + ") & echo parent-done"),
+                Duration.ofSeconds(10), Duration.ofSeconds(8));
+        assertEquals(0, r.exitCode());
+        assertTrue(r.output().startsWith("parent-done"), r.output());
+        Thread.sleep(4500); // real time: past the moment it would have written its file
+        assertFalse(Files.exists(marker), "a grandchild outlived its run");
+    }
+
+    /** On every OS: a grandchild that keeps the output open holds the run at most the reader's 5 s wait. */
+    @Test
+    void aGrandchildHoldingTheOutputHoldsTheRunAtMostFiveSeconds() throws Exception {
+        ProcessResult r = run(runner(10_000), fixture("sleep 30 & echo parent-done"), Duration.ofSeconds(20), Duration.ofSeconds(10));
+        assertEquals(0, r.exitCode());
+        assertTrue(r.output().startsWith("parent-done"), r.output());
+    }
+
+    @Test
+    void aMissingExecutableFailsInsideTheSandboxWithAMessage() throws Exception {
+        Executable gone = new Executable("fixture", tmp.resolve("no-such-tool"));
+        ProcessResult r = run(runner(10_000), gone, Duration.ofSeconds(10), Duration.ofSeconds(8));
+        assertNotEquals(0, r.exitCode());
+        assertTrue(r.output().contains("no-such-tool"), r.output());
+    }
+
+    @Test
+    void anExecutableDeletedAfterItWasResolvedIsRefused() throws Exception {
+        Executable exe = fixture("echo hi");
+        Files.delete(exe.path());
+        assertThrows(OperationException.class, () -> runner(10_000).run(exe, List.of(), tmp, Duration.ofSeconds(5), Map.of()));
+        assertEquals(List.of("process.refused"), types());
+    }
+
+    @Test
+    void aWorkingFolderDeletedUnderTheAgentEndsTheRunWithAnEvent() throws Exception {
+        Path gone = Files.createDirectories(tmp.resolve("gone"));
+        Executable exe = fixture("echo hi");
+        Files.delete(gone);
+        assertThrows(UncheckedIOException.class, () -> runner(10_000).run(exe, List.of(), gone, Duration.ofSeconds(5), Map.of()));
+        assertEquals(List.of("process.started", "process.completed"), types(), "every start has its end");
+        Event done = events.getLast();
+        assertEquals(-1, done.body().get("exitCode").asInt());
+        assertTrue(done.body().get("error").asText().startsWith("cannot start fixture"), done.body().toString());
+    }
+
+    @Test
+    void aLiveChildKilledFromOutsideIsSeenAndClosedOnce() throws Exception {
+        ProcessRunner.Live live = runner(10_000).start(fixture("echo up; kill -9 $$"), List.of(), tmp, Map.of(), ChildSandbox.Grants.NONE);
+        assertEquals(137, live.awaitExit(Duration.ofSeconds(10)));
+        assertFalse(live.alive());
+        assertEquals(-1, live.stdout().read(new byte[64]) > 0 ? live.stdout().read() : -1, "stdout ends");
+        live.close();
+        live.close();
+        assertEquals(List.of("process.started", "process.completed"), types());
+        assertEquals(137, events.getLast().body().get("exitCode").asInt());
+    }
+
+    @Test
+    void aLiveChildThatIgnoresSigtermIsKilledOnClose() throws Exception {
+        Path marker = tmp.resolve("live-survived");
+        ProcessRunner.Live live = runner(10_000).start(fixture("trap '' TERM INT HUP; sleep 3; touch " + marker), List.of(), tmp, Map.of(),
+                ChildSandbox.Grants.NONE);
+        long t0 = System.nanoTime();
+        live.close();
+        assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(6).toNanos());
+        assertFalse(live.alive());
+        Thread.sleep(3500); // real time: past the moment it would have written its file
+        assertFalse(Files.exists(marker), "the child outlived close");
+    }
+}

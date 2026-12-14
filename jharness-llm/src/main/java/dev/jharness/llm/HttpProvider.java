@@ -300,6 +300,11 @@ abstract class HttpProvider implements ModelProvider {
             }
             String m = "cannot reach " + provider() + " at " + profile.baseUrl() + ": " + e.getClass().getSimpleName()
                     + (e.getMessage() == null ? "" : " " + e.getMessage());
+            Matcher tunnel = TUNNEL.matcher(String.valueOf(e.getMessage()));
+            if (tunnel.find() && tunnel.group(1).equals("502")) {
+                // Spec 163: the JDK drops the proxy's reason; say whose failure it is.
+                m += " (the egress proxy could not connect to the server)";
+            }
             throw new Failure(m, e, retryableIo(e), null, "connection: " + e.getClass().getSimpleName());
         }
         bus.publish(origin.get(), "model.response", response(resp, n, (System.nanoTime() - sent) / 1_000_000));
@@ -321,15 +326,16 @@ abstract class HttpProvider implements ModelProvider {
             boolean retry = h.firstValue("x-should-retry").map(v -> v.equalsIgnoreCase("true")).orElse(retryableStatus(code));
             throw new Failure(provider() + " returned HTTP " + code + ": " + msg, null, retry,
                     retryAfter(h.firstValue("retry-after-ms").orElse(null), h.firstValue("retry-after").orElse(null), Instant.now()),
-                    "HTTP " + code);
+                    code == 502 && h.firstValue("x-jharness-proxy").orElse("").equals("upstream") ? unreachable(text) : "HTTP " + code);
         }
         boolean[] streamed = {false};
-        try (InputStream in = resp.body()) {
+        IdleWatch watch = new IdleWatch(resp.body(), profile.responseTimeout());
+        try (InputStream in = watch) {
             current = in;
             if (cancelled) {
                 throw new ModelException("interrupted");
             }
-            return parse(in, t -> {
+            ChatReply reply = parse(in, t -> {
                 if (!t.isEmpty()) {
                     streamed[0] = true;
                     bus.publish(origin.get(), "model.delta", Json.object().put("text", t));
@@ -341,7 +347,14 @@ abstract class HttpProvider implements ModelProvider {
                     bus.publish(origin.get(), "model.thinking_delta", Json.object().put("text", t));
                 }
             });
+            if (watch.fired()) {
+                throw stalled();
+            }
+            return reply;
         } catch (ModelException e) {
+            if (watch.fired() && !cancelled) {
+                throw stalled();
+            }
             if (e.retryable() && !streamed[0] && !cancelled) {
                 throw new Failure(e.getMessage(), e, true, null, "stream error");
             }
@@ -350,12 +363,31 @@ abstract class HttpProvider implements ModelProvider {
             if (cancelled) {
                 throw new ModelException("interrupted", e);
             }
+            if (watch.fired()) {
+                throw stalled();
+            }
             String m = "the stream from " + provider() + " broke: " + e.getClass().getSimpleName()
                     + (e.getMessage() == null ? "" : " " + e.getMessage());
             throw new Failure(m, e, !streamed[0], null, "stream: " + e.getClass().getSimpleName());
         } finally {
             current = null;
         }
+    }
+
+    /** Spec 163: a stream that sent nothing for the response timeout; not retried, as a timed-out request isn't. */
+    private Failure stalled() {
+        return new Failure("no data from " + provider() + " at " + profile.baseUrl() + " for " + seconds(profile.responseTimeout())
+                + " (responseTimeout); the stream stalled", null, false, null, "stalled");
+    }
+
+    /**
+     * Spec 163: the egress proxy's 502 when it couldn't reach the server ({@code jharness egress proxy: cannot reach HOST:PORT:
+     * REASON}) is a connection failure, not the server's answer: {@code unreachable: REASON}.
+     */
+    static String unreachable(String body) {
+        int at = body.indexOf("cannot reach ");
+        int colon = at < 0 ? -1 : body.indexOf(": ", at);
+        return "unreachable: " + (colon < 0 ? "connection failed" : body.substring(colon + 2).strip());
     }
 
     /** Statuses worth sending again, as the official SDKs do: 408, 409, 429 and every 5xx (529 is Anthropic's "overloaded"). */
