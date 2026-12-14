@@ -500,7 +500,7 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        return new Prepared(exe, argv, env, grants(d, op(d, req), caches), route, dir);
+        return new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)), route, dir);
     }
 
     // --- Background processes (spec 092) -------------------------------------------------------
@@ -730,6 +730,20 @@ public final class BuildOperations {
         return d.userTemp(op) ? g.withUserTemp() : g;
     }
 
+    /** Spec 177: the hidden paths the user's own definition gives this tool back, read-only. */
+    ChildSandbox.Reads reads(ToolDefinition d) {
+        List<Path> h = new ArrayList<>();
+        List<String> w = new ArrayList<>();
+        for (String r : d.reads()) {
+            if (r.startsWith("~/")) {
+                h.add(home.resolve(r.substring(2)));
+            } else {
+                w.add(r);
+            }
+        }
+        return new ChildSandbox.Reads(h, w, false);
+    }
+
     /** Result as the JSON string {@code api.tool} returns. */
     public static String toJson(ProcessResult r) {
         return GitOperations.toJson(r);
@@ -745,13 +759,57 @@ public final class BuildOperations {
      */
     public String toJson(String tool, ProcessResult r) {
         String json = GitOperations.toJson(r);
-        String hint = writeHint(tool, r);
+        String hint = readHint(tool, r);
+        if (hint == null) {
+            hint = writeHint(tool, r);
+        }
         if (hint == null) {
             return json;
         }
         ObjectNode o = Json.parseObject(json);
         o.put("hint", hint);
         return Json.write(o);
+    }
+
+    /**
+     * Spec 177: a failed run whose output names a path the OS sandbox hid from it, home or workspace, gets a hint naming the
+     * file and the {@code reads} entry that gives it back. Only the user adds that entry.
+     */
+    String readHint(String tool, ProcessResult r) {
+        if (r.exitCode() == 0) {
+            return null;
+        }
+        ChildSandbox sandbox = runner.sandbox();
+        String out = r.output();
+        ToolDefinition d = definition(tool);
+        List<String> named = new ArrayList<>();
+        java.util.Set<String> given = new java.util.HashSet<>(d.reads());
+        for (String h : ChildSandbox.HOME_HIDDEN) {
+            String entry = "~/" + h;
+            if (!h.equals(".jharness") && !given.contains(entry) && (out.contains(home.resolve(h).toString()) || out.contains(entry))) {
+                named.add(entry);
+            }
+        }
+        Path ws = workspace.root();
+        try {
+            for (Path p : sandbox == null ? List.<Path>of() : ChildSandbox.deniedInWorkspace(sandbox.policy(), d.reads())) {
+                String rel = ws.relativize(p).toString().replace('\\', '/');
+                if (p.startsWith(ws) && (out.contains(p.toString()) || out.contains(rel))) {
+                    named.add(rel);
+                }
+            }
+        } catch (RuntimeException e) {
+            // Too many to list: the run itself said so.
+        }
+        if (named.isEmpty()) {
+            return null;
+        }
+        String list = String.join(", ", named.stream().distinct().limit(5).toList());
+        return "If this failed reading " + list + ": the OS sandbox hides " + (named.size() == 1 ? "it" : "them") + " from " + tool
+                + " (credential files under the home and the workspace's deny-listed files read as empty). No api call can change that."
+                + " Tell the user: if " + tool + " needs " + (named.size() == 1 ? "it" : "them") + ", they (not the agent) add \"reads\": ["
+                + String.join(", ", named.stream().distinct().limit(5).map(x -> "\"" + x + "\"").toList()) + "] to ~/.jharness/tools/" + tool
+                + ".json, which " + tool + " then reads read-only.";
     }
 
     String writeHint(String tool, ProcessResult r) {

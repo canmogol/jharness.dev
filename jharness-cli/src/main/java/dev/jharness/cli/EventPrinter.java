@@ -266,6 +266,10 @@ final class EventPrinter {
                 e.body().get("skipped").forEach(k -> tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ not attached: @" + k.get("mention").asText()
                         + ": " + k.get("reason").asText()))));
             }
+            // Spec 163: a full disk or a failed write, where --resume and the session log would otherwise fail unseen.
+            case "session.log_notice" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + e.body().path("notice").asText()))));
+            case "session.state_failed" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ cannot save the session for --resume: "
+                    + e.body().path("error").asText()))));
             case "context.compact_failed" -> tui.raw.println(tui.styler.error("▸ " + who + "compaction failed: " + e.body().get("error").asText()));
             case "review.verdict" -> {
                 if (e.body().get("outcome").asText().equals("deny")) {

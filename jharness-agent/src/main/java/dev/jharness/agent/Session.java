@@ -210,6 +210,10 @@ public final class Session implements AutoCloseable {
         SessionLog log = SessionLog.open(home, ws.root(), bus.session());
         bus.subscribe(log);
         TurnCounter turns = new TurnCounter("main");
+        // Spec 163: a log that can't write (a full disk) says so on screen; published off the bus's thread, as the notice
+        // comes from inside a publish.
+        log.onNotice(n -> Thread.ofVirtual().name("jharness-log-notice")
+                .start(() -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n))));
         EgressProxy proxy = startProxy(home, ws.root(), settings, access, bus, turns);
         ModelProvider provider = providers.create(bus, turns);
         AgentDefinition agent = access.agent();
@@ -235,7 +239,8 @@ public final class Session implements AutoCloseable {
         Path sessionDir = Files.createTempDirectory("jharness-");
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home));
+        // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is (F-06).
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny()));
         if (sandbox.available()) {
             var cred = proxy.credentials();
             Path sock = netDir.toRealPath().resolve("proxy.sock");
