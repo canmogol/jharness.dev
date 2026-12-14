@@ -1509,6 +1509,24 @@ class TuiTest {
         assertTrue(sc.contains("Instructions: CLAUDE.md, JHARNESS.md\n") || sc.contains("Instructions: CLAUDE.md, JHARNESS.md\r"), sc);
     }
 
+    /** Spec 165 AC-05, AC-06: a subfolder's files print one dim line when they load; /context lists them and the rule. */
+    @Test
+    void folderInstructionFilesLineAndContext() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws165"));
+        Files.createDirectories(ws.resolve("web"));
+        Files.writeString(ws.resolve("web/AGENTS.md"), "web notes");
+        Files.writeString(ws.resolve("web/a.txt"), "a");
+        Tui tui = new Tui(terminal("/context\nread it\n/context\n/exit\n"), null);
+        try (Session session = Session.open(tmp.resolve("home165"), ws, Settings.defaults(), Session.Access.prompter(tui.prompter()),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.readFile('web/a.txt')\n```", "Read."), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("Folder instructions (main): none yet; a subfolder's AGENTS.md and JHARNESS.md"), sc);
+        assertTrue(sc.contains("▸ instructions for web/: web/AGENTS.md (9 chars)"), sc);
+        assertTrue(sc.contains("Folder instructions (main): web/AGENTS.md · 9 of 65,536 chars"), sc);
+    }
+
     /** Spec 040 AC-04, AC-06: @path attaches a file and says so; a missing one is named; Tab completes paths. */
     @Test
     void mentionsAttachAndComplete() throws Exception {
