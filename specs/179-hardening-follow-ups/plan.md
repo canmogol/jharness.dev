@@ -37,7 +37,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 | Keychain case | `SecuritySuite` (`ESC-08`, `KNOWN`), `World.host` |
 | Plugins pane | `app.js` (`jharnessPluginsShown`, `drawPlugins`, `panels`), `app.css` (`.none`), `BrowserControl.panels` (`pluginsOn`); `ViewerPluginsTest`, `TuiBrowserControlTest` |
 | Viewer check | `scripts/viewer-check.mjs --only plugins-empty` |
-| Docs | `docs/threat-model.md` (T-26, T-45, T-63, F-07), `docs/security-suites.md`, `docs/extensions.md`, `docs/user-guide.md`, `docs/manual-checks.md`, `product/decisions.md` (D-215, D-186 and D-213 amended, Q226), `product/roadmap.md`, `CLAUDE.md` (the merge line) |
+| Docs | `docs/threat-model.md` (T-26, T-45, T-64, F-07), `docs/security-suites.md`, `docs/extensions.md`, `docs/user-guide.md`, `docs/manual-checks.md`, `product/decisions.md` (D-215, D-186 and D-213 amended, Q226), `product/roadmap.md`, `CLAUDE.md` (the merge line) |
 
 ## Keychain block (not applied)
 

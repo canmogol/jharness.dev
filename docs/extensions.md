@@ -393,6 +393,8 @@ MCP servers go in your own `~/.jharness/settings.json`; a project's `mcp` is ign
 - **Using them.** The agent lists tools with `api.mcp({list: true})` and calls one with `api.mcp({server, tool, input})`, which asks unless you answered "always". `/extensions mcp` lists the servers and their tools.
 - **Secrets.** They come from the environment or `~/.jharness/secrets`, never from the settings file.
 
+Language servers (jdtls, typescript-language-server, gopls, pyright, or your own) are set the same way, in `languageServers` in your settings, and run in the same sandbox without network; a trusted project may only turn them on or off. They aren't extensions the agent calls: their diagnostics come with each step that edits a file they check ([user guide](user-guide.md#language-servers)).
+
 ## Status line script
 
 `~/.jharness/statusline.js` defines `status(s)` and returns the line. It runs in its own sandbox with no `api`, after the events that change the line and at most every 250 ms.

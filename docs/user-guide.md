@@ -10,16 +10,17 @@ JHarness is a terminal coding agent in one native executable. The model never ru
 4. [Permissions and trust](#permissions-and-trust)
 5. [Files, undo and clear](#files-undo-and-clear)
 6. [Build tools](#build-tools)
-7. [The network](#the-network)
-8. [git](#git)
-9. [The web](#the-web)
-10. [MCP servers and the reviewer](#mcp-servers-and-the-reviewer)
-11. [Subagents](#subagents)
-12. [Sessions, logs and usage](#sessions-logs-and-usage)
-13. [Headless runs](#headless-runs)
-14. [Troubleshooting](#troubleshooting)
-15. [Remote access through Tailscale](#remote-access-through-tailscale)
-16. [Settings reference](#settings-reference)
+7. [Language servers](#language-servers)
+8. [The network](#the-network)
+9. [git](#git)
+10. [The web](#the-web)
+11. [MCP servers and the reviewer](#mcp-servers-and-the-reviewer)
+12. [Subagents](#subagents)
+13. [Sessions, logs and usage](#sessions-logs-and-usage)
+14. [Headless runs](#headless-runs)
+15. [Troubleshooting](#troubleshooting)
+16. [Remote access through Tailscale](#remote-access-through-tailscale)
+17. [Settings reference](#settings-reference)
 
 ## Install
 
@@ -322,6 +323,52 @@ In a trusted project the agent runs the tools defined in `~/.jharness/tools/`, e
 
 git and `rg` stay built in, since their rules don't fit a JSON file (D-068): git asks per operation and records its writes for undo, and `rg` gets your deny list.
 
+## Language servers
+
+In a trusted project, after a step that changes files a language server checks, the agent gets that server's errors and warnings for them with the step's result, before any test runs. The terminal shows a dim step line (`▸ lsp go: 1 error, 0 warnings in 1 file (0.4 s)`) and the browser view the same.
+
+| Server | Program on `PATH` | Files | Root markers |
+| --- | --- | --- | --- |
+| `java` | `jdtls` | `*.java` | `pom.xml`, `build.gradle`, `build.gradle.kts`, `settings.gradle`, `settings.gradle.kts` |
+| `typescript` | `typescript-language-server` (`--stdio`) | `*.ts`, `*.tsx`, `*.mts`, `*.cts`, `*.js`, `*.jsx`, `*.mjs`, `*.cjs` | `tsconfig.json`, `jsconfig.json`, `package.json` |
+| `go` | `gopls` | `*.go` | `go.work`, `go.mod` |
+| `python` | `pyright-langserver` (`--stdio`) | `*.py`, `*.pyi` | `pyproject.toml`, `pyrightconfig.json`, `setup.py`, `setup.cfg`, `requirements.txt` |
+
+- **Off until installed.** A shipped server is used only when its program is on your `PATH`; JHarness installs nothing. typescript-language-server also needs the project's `typescript` package (TypeScript 5: 7 has no `tsserver`), or `"initializationOptions": {"tsserver": {"path": "…/tsserver.js"}}`.
+- **When it starts.** On the first step that changes a file it checks, in the nearest folder above the file that holds a root marker (the workspace otherwise). It starts on a session thread: the step waits at most `wait` for it, and a server still starting reports with a later step. Nothing else waits for it.
+- **What the model gets.** The edited files' errors and warnings first, then other files the edit broke, at most `maxDiagnostics` lines, each cut to 300 characters; or "no errors or warnings". JHarness waits until each edited file has fresh diagnostics and the server has been quiet for `settle`, at most `wait`.
+- **The sandbox.** A server runs like every other child process (constitution Article IV): through `ProcessRunner` with an argument list, in the OS sandbox, unable to read the [hidden files](#build-tools), with no network unless its entry sets `"network": true` (then only through the proxy). It may write the workspace and its own cache, `~/.cache/jharness/lsp/NAME/`. Go's module proxy and toolchain downloads are off (`GOPROXY=off`, `GOTOOLCHAIN=local`), so it uses what is installed.
+- **Limits.** Each server's process tree is held to `memory` (resident) and `cpu` (CPU time); over either, it is stopped. A server unused for `idle` stops; the next edit starts it again.
+- **Crashes.** A server that ends by itself, fails to start or goes over a limit restarts once. A second time it is off for the rest of the session, and the agent and you are told why.
+- **Trust.** Servers may run the project's code (a project's own `typescript`, Gradle build scripts, a `.venv` Python), so none starts in an untrusted project. A trusted project's `.jharness/settings.json` may only turn servers on or off: `"languageServers": {"java": {"enabled": false}}`.
+- **`/lsp`.** Lists the servers, their state and their last diagnostics; `/lsp off` stops them for the session and `/lsp on` lets the next edit start them. Events: `lsp.started`, `lsp.stopped`, `lsp.diagnostics` and `lsp.toggled`.
+
+Change a shipped server or add one in `~/.jharness/settings.json`; an entry for a shipped name changes only the keys it sets:
+
+```json
+"languageServers": {
+  "go": {"memory": "1GB", "wait": "3s"},
+  "python": {"enabled": false},
+  "rust": {"command": "rust-analyzer", "files": ["*.rs"], "rootMarkers": ["Cargo.toml"], "programs": ["cargo"], "writable": ["~/.cargo/registry"]}
+}
+```
+
+| Key | Meaning | Default and range |
+| --- | --- | --- |
+| `command` | A program on `PATH`, never a path, a shell or a command runner | — |
+| `args` | Its arguments; `{cache}` is its cache folder | none |
+| `files` | Globs it checks; without `/` they match the file name at any depth | — |
+| `rootMarkers` | File names whose folder is its root | none: the workspace |
+| `programs` | Other programs it runs (`go`, `node`, `java`); their `PATH` folders are added to its `PATH` | none |
+| `env` | Variables for it; `{cache}` works here too | none |
+| `writable` | Folders below your home it may write, as `~/…` | none |
+| `network` | Reach the network through the proxy | false |
+| `languageId`, `initializationOptions` | The LSP language id (by file extension otherwise), and options sent in `initialize` | —, none |
+| `enabled` | Use it | true |
+| `settle`, `wait`, `start` | Quiet time before diagnostics count, longest wait in a step, longest wait for `initialize` | `500ms` (100ms–10s), `5s` (1s–1m), `60s` (5s–10m) |
+| `idle`, `memory`, `cpu` | Stop when unused this long; resident memory and CPU time limits | `15m` (1m–24h), `2GB` (64MB–32GB), `1h` (10s–24h) |
+| `maxDiagnostics` | Lines the model gets per server and step | 20 (1–200) |
+
 ## The network
 
 All traffic goes through a proxy inside JHarness that applies `~/.jharness/network.rules` and the project's `.jharness/network.rules`:
@@ -596,6 +643,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `plugins` | `enabled`, `disabled` (names), `minInterval`, `apiCallsPerRun`, `apiCallsPerMinute`, `eventsPerMinute`, `failuresToDisable` ([plugins](extensions.md#plugins)). Your settings only | true, none, `500ms` (100ms–60s), 20 (0–100), 60 (0–600), 120 (0–600), 3 (1–10) |
 | `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. `hosts`: a self-hosted host (with a port if not 443) to `github`, `gitlab`, `gitea` or `forgejo`, for pull requests. Your settings only; read at start | none |
 | `offline` | true denies every connection no rule allows | false |
+| `languageServers` | Server name to `{command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, enabled, settle, wait, start, idle, memory, cpu, maxDiagnostics}` ([language servers](#language-servers)). A trusted project may set only `enabled` | `java`, `typescript`, `go`, `python` when on `PATH`; `500ms`, `5s`, `60s`, `15m`, `2GB`, `1h`, 20 |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
 | `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `askBelowByKind`, `denyBelow`, `timeoutMs` (500–60000), `onError` (`ask`, `deny`), `checks`. Your settings only | off; 0.90, none, 0.20, 3000 (0.60, 0.15 for `write` and `build`, 0.02, 10000 for `local`), `ask`, `true` |
 

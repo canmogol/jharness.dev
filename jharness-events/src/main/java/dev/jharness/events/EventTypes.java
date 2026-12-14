@@ -117,6 +117,11 @@ public final class EventTypes {
         HOST.put("command.ran", List.of("name", "from", "kind", "outcome"));
         HOST.put("hooks.loaded", List.of("hooks"));
         HOST.put("hook.ran", List.of("hook", "event", "outcome"));
+        // Spec 166: language servers and the diagnostics they give after a step.
+        HOST.put("lsp.started", List.of("server", "command", "root", "durationMs"));
+        HOST.put("lsp.stopped", List.of("server", "root", "reason", "message", "restarting", "disabled", "durationMs"));
+        HOST.put("lsp.diagnostics", List.of("server", "root", "step", "files", "errors", "warnings", "shown", "waitedMs", "outcome"));
+        HOST.put("lsp.toggled", List.of("on", "by"));
         HOST.put("tools.loaded", List.of("tools", "projectTools"));
         HOST.put("tools.project_ignored", List.of("tools", "reason"));
         HOST.put("turn.started", List.of("prompt"));

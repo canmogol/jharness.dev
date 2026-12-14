@@ -17,7 +17,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 `pluginsOn` in the control state, `jharnessPluginsShown`, the empty pane's line and Reload; `ViewerPluginsTest`, `TuiBrowserControlTest` (AC-05)
 
 ## Group 3 — Docs and checks
-- [x] T009 `docs/threat-model.md` (T-26, T-45, T-63, F-07), `docs/security-suites.md`, `docs/extensions.md`, `docs/user-guide.md` (AC-03, AC-04, AC-06)
+- [x] T009 `docs/threat-model.md` (T-26, T-45, T-64, F-07), `docs/security-suites.md`, `docs/extensions.md`, `docs/user-guide.md` (AC-03, AC-04, AC-06)
 - [x] T010 D-215, D-186 and D-213 amended, Q226, roadmap, the CLAUDE.md merge line (AC-06)
 - [x] T011 `scripts/viewer-check.mjs --only plugins-empty`; run it with `plugins` on Chromium, Firefox and WebKit with a native build; `docs/manual-checks.md` (AC-05)
 - [x] T012 `mvn test` on the changed modules, the security suites and `ThreatModelTest`

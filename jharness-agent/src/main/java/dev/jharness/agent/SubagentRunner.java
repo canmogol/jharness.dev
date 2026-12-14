@@ -698,6 +698,8 @@ final class SubagentRunner implements Subagents {
             if (services.hooks() instanceof AgentLoop.StopHook stop) {
                 loop.useStopHook(stop);
             }
+            // Spec 166: language-server diagnostics for the files this subagent changes, from the session's servers.
+            loop.useStepFeedback(parent.stepFeedback());
             FolderInstructions ff = folderFiles;
             if (ff != null) {
                 java.util.List<String> listed = run.listed;

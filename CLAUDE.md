@@ -44,7 +44,7 @@ of truth**; nothing outside it (chat notes, older design docs) overrides them.
 
 - Agent JavaScript reaches the world only through the `api` facade; only strings and JSON cross the isolate boundary.
 - Isolates: `SandboxPolicy.UNTRUSTED`, `HostAccess.UNTRUSTED`, `engine.IsolateMode=internal`, one `Engine` per agent, a fresh `Context` per run, one thread. Limit values come from configuration; never remove a limit.
-- Processes start only through `ProcessRunner` with typed arguments: git, Maven, Gradle, npm, `rg`, and stdio MCP servers from user config. Never `sh -c`, never a command string.
+- Processes start only through `ProcessRunner` with typed arguments: git, Maven, Gradle, npm, `rg`, stdio MCP servers from user config, and language servers from user config or the shipped ones (trusted projects only, in the OS sandbox, no network by default, with limits; D-202). Never `sh -c`, never a command string.
 - All network traffic goes through the host egress proxy. Don't build an `HttpClient` or open a socket anywhere else.
 - Every new action emits a JSON event with a host-stamped envelope.
 - Every dependency must build and run under Native Image on Linux and macOS before it's adopted.
