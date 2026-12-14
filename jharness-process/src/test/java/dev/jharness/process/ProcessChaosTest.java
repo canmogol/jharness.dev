@@ -226,7 +226,7 @@ class ProcessChaosTest {
             Process p = new ProcessBuilder(command).directory(tmp.toFile()).start();
             Thread feeder = Thread.ofPlatform().start(() -> {
                 try (var in = p.getOutputStream()) {
-                    Thread.sleep(200);
+                    Thread.sleep(200); // real time: bwrap must still be starting when the kill comes
                     in.write(rest.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 } catch (Exception e) {
                     // The kill ended it first.
