@@ -906,6 +906,8 @@ class Run:
             json.dump(settings, f)
         jtmp = tempfile.mkdtemp(prefix="jhload-")
         argv = [binary, f"-Djava.io.tmpdir={jtmp}", "--home", home, "--cwd", ws, "--mode", "auto"]
+        # macOS checks a new binary the first time it runs (about 5 s); run it once so startup_s times JHarness only.
+        subprocess.run([binary, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=False)
         self.start = time.time()
         self.pid, fd = pty.fork()
         if self.pid == 0:

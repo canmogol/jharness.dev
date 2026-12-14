@@ -27,6 +27,10 @@ Measured on the Linux VPS (4 runs: 3 rounds three times, 10 rounds once). Time b
 value for single steps and 3 times for bursts, so a slower runner passes and a real slowdown doesn't. The bounds are
 `BOUNDS` at the top of `scripts/load.py`; `scripts/load-test.py` checks the analysis (CI's `lint` job runs it).
 
+On macOS arm64 (3 runs of 3 rounds) every measurement is within its bound, most well below Linux: start-up 0.53 s,
+burst round 4.15 s, echo p95 71 ms, burst RSS 1.5 GB, viewer round ratio 1.05. macOS checks a new binary the first time
+it runs (about 5 s), so the driver runs `BINARY --version` once before it times start-up.
+
 | Measurement | Measured | Bound | Catches |
 | --- | --- | --- | --- |
 | `startup_s`: start to the prompt with 500 MCP tools and 5 plugins | 0.56–0.66 s | 5 s | start-up 8 times slower |
