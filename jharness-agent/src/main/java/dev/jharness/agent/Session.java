@@ -1240,6 +1240,165 @@ public final class Session implements AutoCloseable {
         return out;
     }
 
+    /**
+     * Spec 167 (D-203): the rules {@code /hook-from-rule} lists: those in the instruction files in the prompt now, then in
+     * {@code ~/.jharness/JHARNESS.md}.
+     */
+    public List<HookFromRule.Rule> instructionRules() {
+        List<InstructionFiles.File> fs = new java.util.ArrayList<>(instructions().files());
+        String userMd = promptParts == null ? null : promptParts.userMd();
+        if (userMd != null && !userMd.isBlank()) {
+            fs.add(new InstructionFiles.File("~/.jharness/JHARNESS.md", userMd));
+        }
+        return HookFromRule.rules(fs);
+    }
+
+    /** Spec 167: why a drafted hook can't go to the project's hooks here (an untrusted project loads none), or null. */
+    public String projectHookProblem() {
+        return trusted ? null : "this project isn't trusted, so its hooks never load; leave out --project to save it to your own hooks";
+    }
+
+    /**
+     * Spec 167: reads the model's reply to {@link HookFromRule#prompt}, tests the hook it drafted in a hook's sandbox (each
+     * of its api calls refused) and says where it would be saved. Publishes {@code hook.proposed}, {@code hook.tested} and,
+     * when it can't be saved, {@code hook.declined}. Writes nothing.
+     */
+    public HookFromRule.Draft draftHook(String rule, String file, String reply, boolean project) {
+        HookFromRule.Reply r = HookFromRule.parse(reply);
+        String scope = project ? "project" : "user";
+        var proposed = Json.object().put("rule", rule).put("file", file).put("scope", scope);
+        if (r.cannot() != null || r.problem() != null) {
+            proposed.put("hookable", r.cannot() == null);
+            proposed.put("reason", r.cannot() != null ? r.cannot() : r.problem());
+            bus.publish(turns.get(), "hook.proposed", proposed);
+            hookDeclined(rule, r.cannot() != null ? "model" : "reply", r.cannot() != null ? r.cannot() : r.problem());
+            return new HookFromRule.Draft(rule, null, null, scope, null, null, List.of(), r.cannot(), r.problem() == null ? null : "the model's reply: " + r.problem());
+        }
+        Path dir = project ? HookRunner.projectFolder(workspace.root()) : HookRunner.userFolder(home);
+        String name = r.name();
+        for (int i = 2; Files.exists(dir.resolve(name + ".js"), java.nio.file.LinkOption.NOFOLLOW_LINKS) && i < 100; i++) {
+            // A hook of that name is there already; the new one never replaces it.
+            name = r.name() + "-" + i;
+        }
+        String shown = (project ? ".jharness/hooks/" : "~/.jharness/hooks/") + name + ".js";
+        proposed.put("hookable", true).put("name", name).put("path", shown).put("cases", r.cases().size()).put("chars", r.source().length());
+        bus.publish(turns.get(), "hook.proposed", proposed);
+        TurnCounter ht = TurnCounter.following("hook-" + name, turns);
+        ApiServices refused = new ApiServices(services.files(),
+                op -> dev.jharness.security.Decision.deny("a hook being tested can't call the api"), bus, ht, services.search(), services.git(),
+                null, null, null, null, null, null, null);
+        List<HookFromRule.CaseResult> results;
+        String problem = null;
+        try (AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, ht).create("hook-" + name, "subagent")) {
+            results = HookFromRule.test(name, r.source(), r.cases(), iso, refused);
+        } catch (IOException | RuntimeException e) {
+            results = List.of();
+            problem = "the hook doesn't load: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        }
+        long passed = results.stream().filter(HookFromRule.CaseResult::passed).count();
+        var tested = Json.object().put("name", name).put("passed", passed).put("failed", r.cases().size() - passed);
+        var cs = tested.putArray("cases");
+        for (HookFromRule.CaseResult c : results) {
+            var o = cs.addObject().put("expect", c.c().expect()).put("api", c.c().api()).put("outcome", c.outcome()).put("passed", c.passed());
+            o.set("detail", c.c().detail());
+            if (c.reason() != null) {
+                o.put("reason", c.reason());
+            }
+        }
+        if (problem != null) {
+            tested.put("error", problem);
+        } else if (passed < r.cases().size()) {
+            problem = (r.cases().size() - passed) + " of " + r.cases().size() + " cases failed";
+        }
+        bus.publish(turns.get(), "hook.tested", tested);
+        if (problem != null) {
+            hookDeclined(rule, "tests", problem);
+        }
+        return new HookFromRule.Draft(rule, name, r.source(), scope, dir.resolve(name + ".js"), shown, results, null, problem);
+    }
+
+    /** Spec 167: the question before a drafted hook is saved: the whole file, yes or no. */
+    public dev.jharness.security.Operation hookQuestion(HookFromRule.Draft d) {
+        return new dev.jharness.security.Operation("saveHook", dev.jharness.security.Operation.Kind.CONFIG, "save hook " + d.name() + " to " + d.shown(),
+                Json.object().put("name", d.name()).put("scope", d.scope()).put("file", d.shown()).put("text", d.source()));
+    }
+
+    /**
+     * Spec 167: saves a tested hook after the user's yes, never over a file: {@code hook.saved}, or {@code hook.declined}
+     * for a no, an untrusted project or a folder that isn't safe to write. Hooks load only at start (spec 175).
+     *
+     * @return what to tell the user
+     */
+    public String saveHook(HookFromRule.Draft d, boolean yes) {
+        if (!d.ready()) {
+            return "Nothing to save.";
+        }
+        if (!yes) {
+            hookDeclined(d.rule(), "user", "the user said no");
+            return "Not saved; nothing was written.";
+        }
+        String trouble = d.scope().equals("project") ? projectHookProblem() : null;
+        if (trouble != null) {
+            hookDeclined(d.rule(), "trust", trouble);
+            return "Not saved: " + trouble + ".";
+        }
+        try {
+            writeHook(d.path(), d.source(), d.scope().equals("user"));
+        } catch (IOException | UnsupportedOperationException e) {
+            String why = d.shown() + ": " + (e instanceof java.nio.file.FileAlreadyExistsException ? "a file is there already" : e.getMessage());
+            hookDeclined(d.rule(), "error", why);
+            return "Not saved: " + why + ".";
+        }
+        bus.publish(turns.get(), "hook.saved", Json.object().put("name", d.name()).put("scope", d.scope()).put("path", d.shown()).put("rule", d.rule()));
+        return "Saved " + d.shown() + ". Hooks load only at start, so restart jharness to use it.";
+    }
+
+    private void hookDeclined(String rule, String by, String reason) {
+        bus.publish(turns.get(), "hook.declined", Json.object().put("rule", rule).put("by", by).put("reason", reason));
+    }
+
+    /**
+     * Writes a new hook file: its folders made when missing and never links, the user's folder not writable by others
+     * (the loader refuses such files), the file created new (0600 for the user's, 0644 for a project's).
+     */
+    static void writeHook(Path file, String text, boolean user) throws IOException {
+        Path hooksDir = file.getParent();
+        Path base = hooksDir == null ? null : hooksDir.getParent();
+        if (base == null) {
+            throw new IOException("no hooks folder for " + file);
+        }
+        for (Path d : List.of(base, hooksDir)) {
+            if (Files.isSymbolicLink(d)) {
+                throw new IOException(d.getFileName() + " is a link; JHarness writes hooks only into a real folder");
+            }
+            if (!Files.exists(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                Files.createDirectory(d);
+            } else if (!Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException(d.getFileName() + " isn't a folder");
+            }
+        }
+        boolean posix = Files.getFileStore(hooksDir).supportsFileAttributeView("posix");
+        if (user && posix && Files.getPosixFilePermissions(hooksDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                .contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)) {
+            throw new IOException("others can write " + hooksDir + "; run chmod o-w on it");
+        }
+        if (posix) {
+            // Created with its mode from the start, so a user's hook is never readable by others, not even briefly.
+            Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(hookMode(user)));
+            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            Files.setPosixFilePermissions(file, hookMode(user));
+        } else {
+            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        }
+    }
+
+    /** A hook file's mode: the user's only to them; a project's readable by all, like the project's other files. */
+    private static java.util.Set<java.nio.file.attribute.PosixFilePermission> hookMode(boolean user) {
+        return java.nio.file.attribute.PosixFilePermissions.fromString(user ? "rw-------" : "rw-r--r--");
+    }
+
     /** The session's tools (spec 028): the user's and, when used, the project's. */
     public ToolDefinitions tools() {
         return tools;
