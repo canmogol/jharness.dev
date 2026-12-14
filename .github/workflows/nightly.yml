@@ -11,6 +11,10 @@ on:
         description: "Soak test: minutes of turns (the nightly sends 5; 30 to 60 for a long run)"
         type: number
         default: 5
+      load-rounds:
+        description: "Load test: burst rounds without and then with viewers (the nightly runs 3 each; 10 to 20 for a long run)"
+        type: number
+        default: 3
 
 permissions:
   contents: read
@@ -322,5 +326,71 @@ jobs:
             ${{ runner.temp }}/soak/result.json
             ${{ runner.temp }}/soak/summary.md
             ${{ runner.temp }}/soak/transcript.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Spec 169, D-205: one native TUI session under load (scripts/load.py): 16 background subagents at once and 2 the
+  # limit refuses, keys typed during each burst, large outputs (rg, git diff, a 20 MB file, 10 MB printed, a 2 MB
+  # reply), 8 viewers on the event stream and a ninth refused, an MCP server with 500 tools and 5 plugins. It fails on a
+  # measurement over its bound or a failed check. Three rounds each way a night; a manual run takes load-rounds.
+  load:
+    name: load (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: macos-aarch64
+            runner: macos-26
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # GraalVM, the Maven cache, rg (api.grep) and bubblewrap (the sandbox of git, rg and the MCP servers on Linux).
+      - uses: ./.github/actions/host-setup
+        with:
+          go: "false"
+
+      # Spec 138: on macOS, free the file cache before Native Image sizes its heap.
+      - name: Memory
+        if: runner.os == 'macOS'
+        run: |
+          scripts/runner-memory.sh
+          sudo mdutil -a -i off > /dev/null || true
+          sudo purge
+          scripts/runner-memory.sh
+
+      - name: Native jharness binary
+        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+
+      - name: Load
+        env:
+          ROUNDS: ${{ inputs.load-rounds || 3 }}
+        run: python3 -I scripts/load.py run jharness-cli/target/jharness --rounds "$ROUNDS" --out "$RUNNER_TEMP/load"
+
+      - name: Load summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/load/summary.md" ]; then
+            cat "$RUNNER_TEMP/load/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Load test (${{ matrix.target }}): no result (the binary didn't build or the run was stopped)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Load results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/load/samples.jsonl
+            ${{ runner.temp }}/load/result.json
+            ${{ runner.temp }}/load/summary.md
+            ${{ runner.temp }}/load/transcript.txt
           retention-days: 30
           if-no-files-found: ignore

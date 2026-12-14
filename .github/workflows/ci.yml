@@ -86,6 +86,10 @@ jobs:
       - name: soak analysis check
         run: python3 -I scripts/soak-test.py
 
+      # Spec 169: the load test's analysis (bounds, checks) and its model server's routing; the load test runs nightly.
+      - name: load analysis check
+        run: python3 -I scripts/load-test.py
+
   build:
     name: build (${{ matrix.target }})
     strategy:

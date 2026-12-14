@@ -141,6 +141,7 @@ def analyze(result, bounds=None):
         "the outputs' caps held": result.get("outputs_ok") is True,
         "8 viewers connected and a ninth refused": viewers.get("connected") == MAX_VIEWERS and viewers.get("ninth") == 503,
         "every reading viewer got every event": viewers.get("readers_complete") is True,
+        "a viewer that stopped reading was cut and its slot freed": viewers.get("stuck_slot_freed") is True,
         "every plugin ran and none failed or turned off": len(ran) == result.get("plugin_count", 0) and all(n > 0 for n in ran.values())
         and not plugins.get("failed") and not plugins.get("off"),
         "no failed model call": result.get("model_errors", 0) == 0,
@@ -802,18 +803,11 @@ class Run:
         v["readers_complete"] = all(x.types.get(t, 0) >= c for x in readers for t, c in want.items()) and not any(x.closed for x in readers)
         v["reader_lines"] = [x.lines for x in readers]
         self.result["measured"]["viewer_lag_s"] = round(max(x.lag for x in readers), 3)
-        # The stalled one: still holding its slot, or cut off by the server when its queue filled.
-        try:
-            stalled.sock.setblocking(False)
-            v["stalled_open"] = stalled.sock.recv(1, socket.MSG_PEEK) != b""
-        except BlockingIOError:
-            v["stalled_open"] = True
-        except OSError:
-            v["stalled_open"] = False
+        # The one that never reads is cut once a write to it has been stuck for 15 s (spec 169), so with the 7 readers
+        # still connected an eighth viewer gets its slot.
+        v["stuck_slot_freed"] = refused_status(port, key) == 200
         for x in readers + [stalled]:
             x.close()
-        time.sleep(1.0)
-        v["after_close"] = refused_status(port, key)
 
     def go(self):
         os.makedirs(self.out, exist_ok=True)
