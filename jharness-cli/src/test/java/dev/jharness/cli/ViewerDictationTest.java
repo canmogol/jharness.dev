@@ -190,7 +190,7 @@ class ViewerDictationTest {
         assertFalse(app.contains("keycap.addEventListener(\"keydown\""));
         assertTrue(app.contains("window.isSecureContext"));
         assertTrue(app.contains("\"Content-Type\": \"application/octet-stream\""));
-        assertTrue(app.contains("dictationKeyField(document.querySelector(\"#menu section\"))"), "the menu's View section, for now");
+        assertTrue(app.contains("dictationKeyField(setDictation);"), "spec 174: in the Settings panel's Dictation section");
         assertTrue(worklet.contains("sampleRate / 16000"), "resampled to 16 kHz");
         assertTrue(worklet.contains("new Int16Array"), "16-bit");
         // Nothing sends the dictated text: stop only fills the message box.

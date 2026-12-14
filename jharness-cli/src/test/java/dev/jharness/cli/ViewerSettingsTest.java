@@ -110,9 +110,9 @@ class ViewerSettingsTest {
         String dialog = between("<dialog id=\"settings\"", "</dialog>");
         int settings = dialog.split("<div class=\"setting\">", -1).length - 1;
         int notes = dialog.split("<p class=\"set-note\" id=\"", -1).length - 1;
-        assertEquals(6, settings, "four selects and two reset buttons");
+        assertEquals(7, settings, "five selects (spec 174: Text width) and two reset buttons");
         assertEquals(settings, notes, "a note under each setting");
-        for (String id : List.of("themeNote", "fontNote", "sizeNote", "spacingNote", "resetPrefsNote", "resetWidthsNote")) {
+        for (String id : List.of("themeNote", "fontNote", "sizeNote", "spacingNote", "widthNote", "resetPrefsNote", "resetWidthsNote")) {
             assertTrue(dialog.contains("aria-describedby=\"" + id + "\""), id + " describes its control");
         }
         assertTrue(dialog.contains("<section class=\"set-section\" id=\"setLook\""));
@@ -123,14 +123,15 @@ class ViewerSettingsTest {
     /** AC-04: the reset clears only the panel's preferences, back to the same defaults; widths only on their own button. */
     @Test
     void resetKeysArePure() {
-        assertEquals("jharness.theme,jharness.font,jharness.size,jharness.spacing", eval("jharnessResetKeys('prefs').remove.join()"));
+        assertEquals("jharness.theme,jharness.font,jharness.size,jharness.spacing,jharness.width,jharness.dictationKey,jharness.sections",
+                eval("jharnessResetKeys('prefs').remove.join()"), "spec 174 adds the text width, the dictation key and the open sections");
         assertEquals("jharness.menuWidth,jharness.pluginsWidth", eval("jharnessResetKeys('widths').remove.join()"));
         assertEquals("", eval("jharnessResetKeys('everything').remove.join()"));
         assertEquals("", eval("jharnessResetKeys().remove.join()"));
         String values = "(v => [JSON.stringify(v.theme), v.font, v.size, v.spacing].join())(jharnessResetKeys('prefs').values)";
         assertEquals("\"\",system,medium,normal", eval(values));
-        assertEquals(eval("(d => [d.font, d.size, d.spacing].join())(jharnessTextStyle())"),
-                eval("(v => [v.font, v.size, v.spacing].join())(jharnessResetKeys('prefs').values)"), "jharnessTextStyle's defaults");
+        assertEquals(eval("(d => [d.font, d.size, d.spacing, d.width].join())(jharnessTextStyle())"),
+                eval("(v => [v.font, v.size, v.spacing, v.width].join())(jharnessResetKeys('prefs').values)"), "jharnessTextStyle's defaults");
         for (String kept : List.of("jharness.details", "jharness.menu", "jharness.pluginsHidden")) {
             assertEquals("false", eval("String(jharnessResetKeys('prefs').remove.concat(jharnessResetKeys('widths').remove).includes('" + kept + "'))"),
                     kept + " is a working control, not reset");
