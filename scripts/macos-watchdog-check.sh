@@ -39,6 +39,12 @@ next() {
   echo $((n + 1)) > "$FAKE/$1.n"
   echo "$FAKE/$name.json"
 }
+# A fixture named error.json stands for a failed call: gh prints the error body and exits 1.
+fail_if_error() {
+  case "$1" in
+    */error.json) echo '{"message": "Server Error", "status": "502"}'; exit 1 ;;
+  esac
+}
 case "$1" in
   api)
     case "$2" in
@@ -50,6 +56,7 @@ case "$1" in
       */actions/workflows/*/runs*) f=$FAKE/newest.json ;;
       *) echo "stand-in gh: unexpected $2" >&2; exit 1 ;;
     esac
+    fail_if_error "$f"
     jq -r "$4" "$f"
     ;;
   run) echo "$*" >> "$FAKE/calls" ;;
@@ -78,19 +85,21 @@ jobs "$f/all-ran.json" "$(job "build (macos-aarch64) / JVM tests" macos-26 compl
 echo '{"workflow_runs": [{"id": 7}]}' > "$f/runs.json"
 echo '{"workflow_runs": [{"id": 42}, {"id": 8}]}' > "$f/queued-runs.json"
 
-# watchdog CASE MINE-SEQ OTHERS-SEQ EXPECT-CANCELS [MIN-POLLS]
+# watchdog CASE MINE-SEQ OTHERS-SEQ EXPECT-CANCELS [MIN-POLLS [OUTPUT]]: the watchdog must also exit 0.
 watchdog() {
   rm -f "$f"/*.n "$f/calls"
   echo "$2" > "$f/mine.seq"
   echo "$3" > "$f/others.seq"
-  PATH="$work/bin:$PATH" FAKE=$f REPO=o/r RUN=42 WAIT=3 STEP=1 GH_TOKEN=x sh "$root/scripts/macos-watchdog.sh" > "$f/out" 2>&1 || true
+  code=0
+  PATH="$work/bin:$PATH" FAKE=$f REPO=o/r RUN=42 WAIT=3 STEP=1 PAUSE=0 GH_TOKEN=x sh "$root/scripts/macos-watchdog.sh" > "$f/out" 2>&1 || code=$?
   got=0
   [ ! -f "$f/calls" ] || got=$(grep -c "run cancel 42" "$f/calls" || true)
   polls=$(cat "$f/mine.n")
-  if [ "$got" = "$4" ] && [ "$polls" -ge "${5:-0}" ]; then
+  if [ "$got" = "$4" ] && [ "$polls" -ge "${5:-0}" ] && [ "$code" = 0 ] && ! grep -q "Illegal number\|unexpected" "$f/out" &&
+    { [ -z "${6:-}" ] || grep -q "$6" "$f/out"; }; then
     echo "ok   watchdog: $1"
   else
-    echo "FAIL watchdog: $1 (cancels $got, wanted $4; polls $polls)"
+    echo "FAIL watchdog: $1 (cancels $got, wanted $4; polls $polls; exit $code)"
     cat "$f/out"
     fails=$((fails + 1))
   fi
@@ -100,6 +109,11 @@ watchdog "a job that starts exits without cancelling" "queued queued one-started
 watchdog "a job placed at the limit is seen by the last check" "queued queued queued one-started" "idle" 0
 watchdog "a job GitHub cancelled unplaced isn't a start" "unplaced-done" "idle" 1
 watchdog "slots held by other runs don't count" "queued" "busy busy busy busy busy busy busy busy busy busy busy busy idle" 1 9
+# Spec 162: a failed API call is tried again, then reported as unknown; it never fails the check or cancels the run.
+watchdog "an API error is tried three times, then unknown and no cancel" "error error error queued" "idle" 0 3 "is unknown"
+watchdog "an API error that clears on a retry goes on" "error queued" "idle" 1 2
+watchdog "a job seen after an API error exits without cancelling" "queued error one-started" "idle" 0
+watchdog "an API error counting other runs' jobs counts as not busy" "queued" "error" 1
 
 # rerun CASE EVENT CONCLUSION ATTEMPT BRANCH NEWEST MINE EXPECT (none, all or failed)
 rerun() {
