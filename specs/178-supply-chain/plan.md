@@ -1,4 +1,4 @@
-# Plan 178 — Supply chain: install attestation and pinned Maven artifacts
+# Plan 178 — Supply chain: install attestation, pinned Maven artifacts, reproducible jars
 
 Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 
@@ -39,6 +39,8 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 | `update`, `check`, `selftest` | `scripts/maven-pins.py` |
 | Its cases | `scripts/maven-pins-test.py` |
 | CI | `ci.yml` (`lint` steps, `Maven pins` job), host setup `read-build` input |
+| Jar time | `pom.xml` (`project.build.outputTimestamp`) |
+| Two builds compared | `scripts/reproducible-check.py`, `scripts/reproducible-check-test.py`, a step in the `Maven pins` job |
 | Docs | `docs/threat-model.md`, `docs/user-guide.md`, `README.md`, `docs/releasing.md`, `CONTRIBUTING.md`, `product/decisions.md`, `product/roadmap.md` |
 
 ## Checks
@@ -48,6 +50,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 - [x] `python3 -I scripts/maven-pins-test.py`, `maven-pins.py check` and `selftest` on Maven 3.10.1 and 3.9.11
 - [x] `maven-pins.py update --native` records the native builds
 - [x] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] `reproducible-check.py`: 14 identical jars at HEAD (255 s locally), and already at the commit before the explicit timestamp (the jar plugin's default)
 - [x] shellcheck, ruff, actionlint, `action-pins.py`
 - [ ] CI green (Linux and macOS builds resolve only pinned artifacts)
 
@@ -59,4 +62,5 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 | A pin is missing for a rarely run job (nightly, weekly) | `update` runs those tools' plugins; a failure names the artifact and the command |
 | A Dependabot pull request fails until someone refreshes | Expected: the `Maven pins` job says what to run; the added lines are reviewed with the bump |
 | `gh` not logged in on most machines, so most installs don't check | The line says so and how; `--require-attestation` for those who want it |
+| A later change writes a time or path into a jar | The check names the entry; CONTRIBUTING says where to take a time from |
 | An old `gh` without `attestation` | Treated as no `gh`, with a line naming the version needed |

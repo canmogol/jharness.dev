@@ -1,4 +1,4 @@
-# Tasks 178 — Supply chain: install attestation and pinned Maven artifacts
+# Tasks 178 — Supply chain: install attestation, pinned Maven artifacts, reproducible jars
 
 Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-14
 
@@ -17,6 +17,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T006 `scripts/maven-pins.py` `update`, `check`, `selftest` (AC-04)
 - [x] T007 `.mvn/maven.config`, the clean plugin's version, `spike/.mvn/maven.config`; record the pins with `update --native` (AC-03)
 - [x] T008 `check` and `selftest` pass on Maven 3.10.1 and 3.9.11 (AC-03, AC-04)
+
+## Group 3b — Reproducible jars
+- [x] T015 `scripts/reproducible-check-test.py`: changed entry, timestamp, order, one build only (AC-07)
+- [x] T016 `scripts/reproducible-check.py`; `project.build.outputTimestamp` made explicit (the jars already matched); a step in the `Maven pins` job (AC-07)
 
 ## Group 4 — CI and docs
 - [x] T009 `ci.yml`: `install-check.sh` and `maven-pins-test.py` in `lint`; the `Maven pins` job; host setup `read-build` (AC-05)
@@ -38,3 +42,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-04 | T005, T006, T008 |
 | AC-05 | T009, T013, T014 |
 | AC-06 | T010, T011, T012 |
+| AC-07 | T015, T016, T014 |

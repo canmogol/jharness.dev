@@ -46,6 +46,7 @@ Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per
 | ruff (`ruff.toml`) | CI `lint` job | `scripts/*.py` |
 | `scripts/action-pins.py` (spec 156) | CI `lint` job, after its own cases (`scripts/action-pins-test.py`) | a `uses:` in `.github/` not pinned to a full commit SHA with a `# vX.Y.Z` comment; local `./` actions are exempt |
 | Maven trusted checksums (spec 178) | every Maven build (`.mvn/maven.config`); CI `Maven pins` job | an artifact missing from `.mvn/checksums/checksums.sha256` or not matching it |
+| `scripts/reproducible-check.py` (spec 178) | CI `Maven pins` job, its comparison checked in `lint` (`scripts/reproducible-check-test.py`) | a jar that differs between two builds of the same commit |
 | `scripts/install-check.sh` (spec 178) | CI `lint` job | `install.sh` installing after a failed attestation, or without one under `--require-attestation` |
 | CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
 | Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
@@ -60,7 +61,7 @@ shellcheck -S warning scripts/*.sh
 SHELLCHECK_OPTS="-S warning" actionlint
 ruff check scripts/*.py
 python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
-python3 -I scripts/maven-pins-test.py && scripts/install-check.sh
+python3 -I scripts/maven-pins-test.py && python3 -I scripts/reproducible-check-test.py && scripts/install-check.sh
 mvn spotbugs:spotbugs && scripts/spotbugs-summary.py      # after mvn install
 NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD API key makes the first download minutes, not hours
 ```
@@ -88,6 +89,12 @@ After a dependency or plugin change (a Dependabot pull request, a new dependency
 4. If `update` says a pinned artifact changed, it wrote nothing. A released artifact never changes on Maven Central; find out why (a mirror, a corrupt file in `~/.m2`) before you delete its line.
 
 `python3 -I scripts/maven-pins.py check` resolves CI's builds against the pins; `selftest` shows that a changed or missing pin fails a build. Old versions' lines stay until someone deletes them; they trust nothing the build uses. A one-off plugin that isn't in the build, such as `help:effective-pom`, has no pin: run it with `-Daether.artifactResolver.postProcessor.trustedChecksums=false`, never in CI. The spike (`spike/`) has its own empty `.mvn/maven.config` and isn't pinned.
+
+### Reproducible jars (spec 178, D-214)
+
+Two builds of one commit give byte-identical jars. `project.build.outputTimestamp` in the root `pom.xml` fixes every entry's time (the jar plugin's own default did too); the jar plugin sorts the entries. The `Maven pins` CI job runs `python3 -I scripts/reproducible-check.py`: two `mvn package -DskipTests` builds in two copies of the commit, two seconds apart, and every `*/target/*.jar` compared; a jar that differs fails the job with each differing entry named (content, timestamp, order, in one build only). About 4 minutes; locally it checks `HEAD`, so commit first.
+
+A change that breaks it usually writes the time, the build folder or a random value into a resource; take it from `project.build.outputTimestamp` or leave it out. Native images aren't byte-stable from build to build (GraalVM's image layout), so they aren't compared.
 
 ### Property tests, fuzzing and mutation testing (spec 103, D-136)
 
