@@ -1,0 +1,29 @@
+{
+ "comment": "Spec 170: what may differ between two differential runs after normalising. pairs: runtime (JVM vs native), os (Linux vs macOS), repeat (the same build twice). An entry masks field (dotted; * drops the event) of events of type (a trailing * is a prefix) that match where, agent and run. Every entry says why.",
+ "entries": [
+  {
+   "type": "process.completed",
+   "where": {
+    "executable": "python3"
+   },
+   "field": "exitCode",
+   "pairs": [
+    "runtime",
+    "os",
+    "repeat"
+   ],
+   "reason": "The MCP test server ends when the session closes its stdin or is killed at the end, whichever comes first: 0 or 137"
+  },
+  {
+   "type": "log.line",
+   "match": "process.completed  executable=python3 exitCode=",
+   "field": "text",
+   "pairs": [
+    "runtime",
+    "os",
+    "repeat"
+   ],
+   "reason": "The same MCP server exit, as jharness log prints it"
+  }
+ ]
+}
