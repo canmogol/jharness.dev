@@ -46,6 +46,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-14
 - [x] `mvn -B -ntp -pl jharness-config,jharness-lsp,jharness-agent,jharness-cli -am test`
 - [x] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=ArchitectureTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] Native build of `jharness-cli` on Linux
+- [x] macOS arm64: the lsp and session tests pass, `RealServersTest` with pyright and typescript-language-server (gopls and jdtls not installed, skipped), and the native build succeeds
 - [x] CI green
 
 ## Risks
