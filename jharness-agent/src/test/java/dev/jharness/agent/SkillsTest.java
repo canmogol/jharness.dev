@@ -366,4 +366,30 @@ class SkillsTest {
         assertTrue(p.waitFor(30, TimeUnit.SECONDS));
         assertEquals(0, p.exitValue(), new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
     }
+
+    /** Spec 177 AC-05, F-03: a user skill whose files or folders others can write isn't loaded; fixed, it loads again. */
+    @Test
+    void aUserSkillOthersCanWriteIsRefused() throws Exception {
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws"));
+        Path skills = home.resolve(".jharness/skills");
+        for (String n : List.of("md", "helpers", "folder", "fine")) {
+            write(skills.resolve(n + "/SKILL.md"), "---\ndescription: Use for " + n + "\n---\nDo " + n + ".\n");
+        }
+        write(skills.resolve("helpers/helpers.js"), "function h() { return 1; }\n");
+        var rw = java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-");
+        Files.setPosixFilePermissions(skills.resolve("md/SKILL.md"), rw);
+        Files.setPosixFilePermissions(skills.resolve("helpers/helpers.js"), rw);
+        Files.setPosixFilePermissions(skills.resolve("folder"), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        var lib = new SkillLibrary(home, ws, true, null, null);
+        assertEquals(java.util.Set.of("fine"), lib.skills().keySet(), lib.errors().toString());
+        for (String n : List.of("md", "helpers", "folder")) {
+            assertTrue(lib.errors().get("~/.jharness/skills/" + n + "/").contains("others can write it or its folder; run chmod o-w on them"),
+                    n + ": " + lib.errors());
+        }
+        Files.setPosixFilePermissions(skills.resolve("md/SKILL.md"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        assertTrue(lib.skills().containsKey("md"), "a chmod reloads it: " + lib.errors());
+        Files.setPosixFilePermissions(skills, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        assertTrue(lib.skills().isEmpty(), "the skills folder counts too: " + lib.skills());
+    }
 }

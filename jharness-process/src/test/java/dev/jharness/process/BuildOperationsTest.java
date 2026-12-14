@@ -222,6 +222,25 @@ class BuildOperationsTest {
         assertThrows(OperationException.class, () -> g.args("gofmt", req("{\"op\":\"check-folder\",\"folder\":\"-w\"}")));
     }
 
+    /** Spec 177 AC-04: a failed run whose output names a hidden home or workspace path gets a hint with the reads entry. */
+    @Test
+    void aHiddenFileGetsAReadsHint() throws Exception {
+        BuildOperations g = goOps(false);
+        var npmrc = new ProcessResult(1, "npm ERR! 401 Unauthorized; config from " + home.resolve(".npmrc") + "\n", false, "", false, false, 5);
+        String hint = Json.parse(g.toJson("go", npmrc)).get("hint").asText();
+        assertTrue(hint.contains("If this failed reading ~/.npmrc: the OS sandbox hides it from go"), hint);
+        assertTrue(hint.contains("they (not the agent) add \"reads\": [\"~/.npmrc\"] to ~/.jharness/tools/go.json"), hint);
+        assertTrue(Json.parse(g.toJson("go", new ProcessResult(1, "Could not read ~/.m2/settings.xml\n", false, "", false, false, 5)))
+                .get("hint").asText().contains("\"~/.m2/settings.xml\""), "the ~/ form counts too");
+        Files.writeString(root.resolve(".env"), "K=v\n");
+        String env = Json.parse(g.toJson("go", new ProcessResult(1, "panic: missing K in .env\n", false, "", false, false, 5))).get("hint").asText();
+        assertTrue(env.contains("If this failed reading .env") && env.contains("\"reads\": [\".env\"]"), env);
+        assertFalse(g.toJson("go", new ProcessResult(0, "read " + home.resolve(".npmrc") + "\n", false, "", false, false, 5)).contains("hint"), "success");
+        assertFalse(g.toJson("go", new ProcessResult(1, "x.go:3: undefined: y\n", false, "", false, false, 5)).contains("hint"), "other failures");
+        assertFalse(g.toJson("go", new ProcessResult(1, home.resolve(".jharness/secrets") + "\n", false, "", false, false, 5)).contains("reads"),
+                "never a reads entry for ~/.jharness");
+    }
+
     /** Spec 060: a failed run whose output reads like a refused write gets a hint with the folders it may write. */
     @Test
     void aRefusedWriteGetsAHint() {

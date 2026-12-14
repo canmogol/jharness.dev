@@ -141,7 +141,7 @@ public final class ToolDefinition {
     static final int MIN_PORT = 1024;
 
     private static final Set<String> KEYS = Set.of("description", "executable", "wrapper", "proxy", "javaHome", "env", "writable",
-            "loopback", "args", "offline", "folder", "operations", "fields", "conflicts", "checks", "disabled");
+            "loopback", "args", "offline", "folder", "operations", "fields", "conflicts", "checks", "disabled", "reads");
     private static final Set<String> FIELD_KEYS = Set.of("type", "pattern", "values", "min", "max", "required", "default", "check", "args",
             "description");
     private static final Set<String> RESERVED_FIELDS = Set.of("op", "timeoutMs", PROXY_SETTINGS);
@@ -160,6 +160,7 @@ public final class ToolDefinition {
     private final boolean javaHome;
     private final Map<String, String> env;
     private final List<String> writable;
+    private final List<String> reads;
     private final boolean loopback;
     private final List<String> args;
     private final List<String> offlineArgs;
@@ -186,6 +187,7 @@ public final class ToolDefinition {
         this.javaHome = b.javaHome;
         this.env = Collections.unmodifiableMap(b.env);
         this.writable = List.copyOf(b.writable);
+        this.reads = List.copyOf(b.reads);
         this.loopback = b.loopback;
         this.args = List.copyOf(b.args);
         this.offlineArgs = List.copyOf(b.offlineArgs);
@@ -213,6 +215,7 @@ public final class ToolDefinition {
         boolean javaHome;
         Map<String, String> env = new LinkedHashMap<>();
         List<String> writable = new ArrayList<>();
+        List<String> reads = new ArrayList<>();
         boolean loopback;
         List<String> args = new ArrayList<>();
         List<String> offlineArgs = new ArrayList<>();
@@ -330,6 +333,17 @@ public final class ToolDefinition {
             }
             for (JsonNode n : wr) {
                 b.writable.add(writable(n, where));
+            }
+        }
+        JsonNode rd = root.get("reads");
+        if (rd != null) {
+            // Spec 177, D-213: hidden paths this tool reads back, read-only; only the user's own files may give them.
+            userOnly(source, "reads", where);
+            if (!rd.isArray()) {
+                throw new DefinitionException(where + ": \"reads\" must be a list, such as [\"~/.m2/settings.xml\", \".env\"]");
+            }
+            for (JsonNode n : rd) {
+                b.reads.add(read(n, where));
             }
         }
         JsonNode lb = root.get("loopback");
@@ -696,6 +710,49 @@ public final class ToolDefinition {
         }
     }
 
+    /**
+     * One {@code reads} entry: {@code ~/PATH}, a path on {@link ChildSandbox#HOME_HIDDEN} or inside a folder on it (never
+     * {@code ~/.jharness}), or a deny glob of workspace files, such as {@code .env} or {@code config/*.pem}.
+     */
+    private static String read(JsonNode n, String where) throws DefinitionException {
+        String at = where + ": reads";
+        if (!n.isTextual() || n.asText().isBlank() || n.asText().length() > 300) {
+            throw new DefinitionException(at + " entries are paths such as ~/.m2/settings.xml, or deny globs such as .env");
+        }
+        String v = n.asText();
+        if (v.startsWith("/") || v.contains("\\") || v.contains("\0") || v.equals("~")) {
+            throw new DefinitionException(at + ": " + v + " must be ~/PATH under your home or a glob of workspace files, such as .env");
+        }
+        boolean home = v.startsWith("~/");
+        String rel = home ? v.substring(2) : v;
+        for (String part : rel.split("/", -1)) {
+            if (part.equals("..") || home && (part.equals(".") || part.isEmpty())) {
+                throw new DefinitionException(at + ": " + v + " can't hold .., . or empty parts");
+            }
+        }
+        if (!home) {
+            if (v.startsWith("~") || rel.equals(".git") || rel.startsWith(".git/")) {
+                throw new DefinitionException(at + ": " + v + " must be ~/PATH or a workspace glob; .git is never hidden");
+            }
+            try {
+                java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + v);
+            } catch (IllegalArgumentException e) {
+                throw new DefinitionException(at + ": " + v + " is not a valid glob: " + e.getMessage());
+            }
+            return v;
+        }
+        if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
+            throw new DefinitionException(at + ": ~/.jharness holds JHarness's own settings and secrets; no tool reads it");
+        }
+        for (String h : ChildSandbox.HOME_HIDDEN) {
+            if (rel.equals(h) || rel.startsWith(h + "/")) {
+                return v;
+            }
+        }
+        throw new DefinitionException(at + ": " + v + " isn't hidden from tools, so it needs no entry (hidden: ~/"
+                + String.join(", ~/", ChildSandbox.HOME_HIDDEN.subList(1, ChildSandbox.HOME_HIDDEN.size())) + ")");
+    }
+
     private static String writable(JsonNode n, String where) throws DefinitionException {
         if (!n.isTextual() || !n.asText().startsWith("~/")) {
             throw new DefinitionException(where + ": writable entries are folders in your home, written as ~/…, such as ~/.m2/repository");
@@ -823,6 +880,10 @@ public final class ToolDefinition {
         if (folder != null) {
             o.putObject(FOLDER).put("type", Type.FOLDER.wire()).put("description", folder.description());
         }
+        if (!reads.isEmpty()) {
+            var r = o.putArray("reads");
+            reads.forEach(r::add);
+        }
         if (!conflicts.isEmpty()) {
             var c = o.putArray("conflicts");
             for (List<String> g : conflicts) {
@@ -898,6 +959,11 @@ public final class ToolDefinition {
     /** Writable folders relative to the home. */
     public List<String> writable() {
         return writable;
+    }
+
+    /** Spec 177: the hidden paths this tool reads back, as written: {@code ~/PATH} or a workspace deny glob. */
+    public List<String> reads() {
+        return reads;
     }
 
     /** Spec 101: whether {@code op} may write the user's temp folder on macOS. */
