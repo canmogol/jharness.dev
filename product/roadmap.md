@@ -232,6 +232,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
 - [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
+- [x] `/hook-from-rule`: a rule from the instruction files becomes a hook the model drafts, the host tests against its cases in the hook sandbox and saves after the user's yes; project hooks only when trusted (D-203, spec 167)
 - [ ] Model errors in plain words: one retry line in place, `/model` during a failing request's retries switches at once, a queued `/model` after a turn, a stop notice for every state Esc stops, the unanswered message kept (D-207, spec 171)
 - [x] Browser view: every menu section collapses the same way, closed until opened and remembered per browser; the dictation key in Settings; a cog for the gear; a Todos list per running agent with icon buttons; a Text width setting (D-210, spec 174)
 - [x] Extensions changed while running: `/plugins reload` and `/extensions reload` (plugins, MCP servers, tools, instruction files, the status line script; after the turn where needed), "not loaded yet" messages that say why and what loads it, `/c-` commands read when their folder changes, a Reload button in the browser's plugins pane (D-211, spec 175)

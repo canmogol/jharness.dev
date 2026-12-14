@@ -236,6 +236,24 @@ function jharnessWhere(w) {
     .filter(Boolean).join(" · ");
 }
 
+// Spec 167 (D-203): the step line for one of /hook-from-rule's events, as text and its class ("", "ask" or "bad").
+function jharnessHookStep(ev) {
+  const cut = (s, n) => { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  switch (ev.type) {
+    case "hook.proposed":
+      return ev.hookable && ev.name
+        ? {text: "hook " + ev.name + " drafted for: " + cut(ev.rule, 200) + " (" + ev.cases + (ev.cases === 1 ? " case, " : " cases, ") + ev.path + ")", cls: ""}
+        : {text: "no hook for: " + cut(ev.rule, 200) + (ev.reason ? " — " + cut(ev.reason, 200) : ""), cls: ev.hookable ? "bad" : "ask"};
+    case "hook.tested":
+      return {text: "hook " + ev.name + " tested: " + ev.passed + " of " + (ev.passed + ev.failed) + " cases passed" + (ev.error ? " — " + cut(ev.error, 200) : ""),
+        cls: ev.failed === 0 && !ev.error ? "" : "bad"};
+    case "hook.saved":
+      return {text: "hook " + ev.name + " saved to " + ev.path + "; it loads at the next start", cls: ""};
+    default:
+      return {text: "hook not saved (" + ev.by + "): " + cut(ev.reason, 200), cls: ev.by === "user" || ev.by === "model" ? "ask" : "bad"};
+  }
+}
+
 // Spec 130: a pane's width in pixels: the wanted width (a number or the stored text), or the fallback when there's none,
 // kept between min and max; a window too narrow for both gets min.
 function jharnessPaneWidth(wanted, fallback, min, max) {
@@ -1021,6 +1039,15 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "hook.ran":
         if (ev.outcome !== "ok") step(ev, "hook " + ev.hook + ": " + ev.outcome + (ev.reason ? " — " + ev.reason : ""), ev.outcome === "block" ? "bad" : "ask");
         break;
+      // Spec 167 (D-203): /hook-from-rule's steps.
+      case "hook.proposed":
+      case "hook.tested":
+      case "hook.saved":
+      case "hook.declined": {
+        const h = jharnessHookStep(ev);
+        step(ev, h.text, h.cls);
+        break;
+      }
       case "todo.updated":
         todoList(ev);
         break;

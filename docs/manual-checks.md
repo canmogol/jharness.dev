@@ -162,6 +162,8 @@ Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9, with
 
 Then, at each size, it checks a plugin added while JHarness runs (spec 175): in a trusted, empty project it copies `examples/.jharness/plugins/changes` into `.jharness/plugins/`; `/plugins changes` and `/extensions plugins` show `New plugin changes (project) added after start, not loaded yet; /plugins reload loads it.` (never `No plugin changes.`), `/plugins reload` shows `new plugin changes (project), loaded`, the row `changes · no git · 0 files changed` sits right between the prompt and the status line, and `/plugins` ends with `1 plugin runs now: changes.`
 
+Then, at each size, it checks `/hook-from-rule` (spec 167) with a recorded reply: in a project whose `AGENTS.md` has `- Never edit package-lock.json by hand.`, `/hook-from-rule` lists it as rule 1 (and not `Use clear names.`), `/hook-from-rule 1` shows `Hook no-lock-edits: 2 of 2 cases passed in the hook sandbox.` and `It would be saved to ~/.jharness/hooks/no-lock-edits.js`, the `[y] yes  [n] no:` question takes the prompt, `y` prints `Saved … restart jharness to use it.` and writes the file, `/extensions hooks` names it for a restart, and the status line stays on the last row.
+
 Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `cat` one to see it) and as text. It needs `tmux` (`apt install tmux`, `brew install tmux`).
 
 ```bash
@@ -171,7 +173,7 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --only plugins --repeat 3
 scripts/tui-tmux-check.py jharness-cli/target/jharness --only model-errors
 ```
 
-`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
+`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`, `hook-from-rule`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
 ## Results
 

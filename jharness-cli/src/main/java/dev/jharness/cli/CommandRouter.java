@@ -136,6 +136,7 @@ final class CommandRouter {
                 }
             }
             case "/extensions" -> tui.commands.extensions(session, parts.length > 1 ? parts[1].strip() : "");
+            case "/hook-from-rule" -> tui.commands.hookFromRule(session, parts.length > 1 ? parts[1].strip() : "");
             case "/mode" -> tui.commands.mode(session, parts.length > 1 ? parts[1].strip() : "");
             case "/agents", "/stop", "/follow", "/switch", "/answer", "/close" -> {
                 // Spec 072: a custom agent's name stands for the subagent running as it, such as /follow jack.
