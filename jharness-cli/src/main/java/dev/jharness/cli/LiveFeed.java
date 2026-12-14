@@ -63,7 +63,8 @@ final class LiveFeed {
             }
             for (JsonNode line : lines.subList(from, lines.size())) {
                 if (logged.add(line.path("id").asText())) {
-                    sink.accept(Json.write(line));
+                    // Spec 176: a line logged before levels gets one, as a live event has.
+                    sink.accept(Json.write(line instanceof com.fasterxml.jackson.databind.node.ObjectNode o ? dev.jharness.events.EventLevel.stamp(o) : line));
                 }
             }
             List<Event> early = held;
