@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "23 2 * * *"
   workflow_dispatch:
+    inputs:
+      soak-minutes:
+        description: "Soak test: minutes of turns (the nightly sends 5; 30 to 60 for a long run)"
+        type: number
+        default: 5
 
 permissions:
   contents: read
@@ -207,3 +212,69 @@ jobs:
           for o in "smoke binary build=$SMOKE_BUILD" "smoke binary run=$SMOKE_RUN" "jharness build=$CLI_BUILD" "headless session=$CLI_RUN"; do
             case "$o" in *=failure) echo "::warning title=future defaults::${o%=*} failed with --future-defaults=all" ;; esac
           done
+
+  # Spec 159, D-195: one long TUI session of the native binary with recorded replies (scripts/soak.py), sampled for
+  # memory, file descriptors, threads, child processes, session log and temporary files; it fails on sustained growth
+  # in the second half of the run, a child process or temporary file left at exit, or a turn that failed. Five minutes
+  # a night; a manual run takes soak-minutes. A scheduled run waits for a macOS runner (no watchdog: that's for PRs).
+  soak:
+    name: soak (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: macos-aarch64
+            runner: macos-26
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # GraalVM, the Maven cache, rg (api.grep) and bubblewrap (the MCP server's sandbox on Linux).
+      - uses: ./.github/actions/host-setup
+        with:
+          go: "false"
+
+      # Spec 138: on macOS, free the file cache before Native Image sizes its heap.
+      - name: Memory
+        if: runner.os == 'macOS'
+        run: |
+          scripts/runner-memory.sh
+          sudo mdutil -a -i off > /dev/null || true
+          sudo purge
+          scripts/runner-memory.sh
+
+      - name: Native jharness binary
+        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+
+      - name: Soak
+        env:
+          MINUTES: ${{ inputs.soak-minutes || 5 }}
+        run: python3 -I scripts/soak.py run jharness-cli/target/jharness --minutes "$MINUTES" --out "$RUNNER_TEMP/soak"
+
+      - name: Soak summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/soak/summary.md" ]; then
+            cat "$RUNNER_TEMP/soak/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Soak test (${{ matrix.target }}): no result (the binary didn't build or the run was stopped)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Soak samples
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soak-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/soak/samples.jsonl
+            ${{ runner.temp }}/soak/result.json
+            ${{ runner.temp }}/soak/summary.md
+            ${{ runner.temp }}/soak/transcript.txt
+          retention-days: 30
+          if-no-files-found: ignore

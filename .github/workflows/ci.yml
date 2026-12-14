@@ -78,6 +78,10 @@ jobs:
       - name: macOS watchdog check
         run: scripts/macos-watchdog-check.sh
 
+      # Spec 159: the soak test's analysis (slope, warm-up window, bounds, exit checks); the soak itself runs nightly.
+      - name: soak analysis check
+        run: python3 -I scripts/soak-test.py
+
   # Spec 107, D-141; spec 160, D-196: SpotBugs with FindSecBugs on every module, as a gate: a finding that
   # config/spotbugs-exclude.xml doesn't name fails the job. About 2.5 minutes, beside build jobs that take 10.
   spotbugs:
