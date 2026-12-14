@@ -202,6 +202,18 @@ final class EventPrinter {
                 tui.out.println();
                 tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + count(e.body().get("lines").asInt(), "line")));
             }
+            case "instructions.loaded" -> {
+                // Spec 165: a subfolder's instruction files went into the agent's conversation; at start the event has no folder.
+                if (steps && e.body().has("folder")) {
+                    String line = folderInstructionsLine(e.body());
+                    if (line != null) {
+                        tui.out.println();
+                        tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + line)));
+                    }
+                    e.body().path("refused").forEach(r -> tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ " + who
+                            + new dev.jharness.agent.InstructionFiles.Refused(r.path("path").asText(), r.path("reason").asText()).line()))));
+                }
+            }
             case "instructions.changed" -> {
                 // Spec 144: a profile switch changed the instruction files; one line, and a warning for each refused path.
                 if (flushed) {
@@ -235,6 +247,29 @@ final class EventPrinter {
                     int line = e.body().path("line").asInt(0);
                     // Spec 123 (F-07): wrapped at word boundaries for the window.
                     tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()))));
+                }
+            }
+            case "lsp.diagnostics" -> {
+                // Spec 166: what the language servers found after a step; the model reads the diagnostics themselves.
+                if (steps) {
+                    tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + lspLine(e.body()))));
+                }
+            }
+            case "lsp.started" -> {
+                if (steps) {
+                    tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ lsp " + e.body().path("server").asText() + " started ("
+                            + e.body().path("command").asText() + ") in " + secs(e.body().path("durationMs").asLong()))));
+                }
+            }
+            case "lsp.stopped" -> {
+                String reason = e.body().path("reason").asText();
+                String text = "▸ lsp " + e.body().path("server").asText() + " stopped: " + e.body().path("message").asText()
+                        + (e.body().path("restarting").asBoolean(false) ? "; restarting it"
+                        : e.body().path("disabled").asBoolean(false) ? "; it is off for this session (/lsp shows the servers)" : "");
+                if (reason.equals("crashed") || reason.equals("limit") || reason.equals("start_failed")) {
+                    tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text(text))));
+                } else if (steps && reason.equals("idle")) {
+                    tui.raw.println(tui.styler.dim(TerminalSafe.escape(text)));
                 }
             }
             case "process.started" -> {
@@ -572,5 +607,34 @@ final class EventPrinter {
     private static String cutLine(String s, int n) {
         String one = s.strip().replaceAll("\\s+", " ");
         return one.length() > n ? one.substring(0, n) + "…" : one;
+    }
+
+    /** Spec 166: one server's diagnostics after a step, as the step line shows it: {@code lsp go: 1 error, 0 warnings in 1 file (0.4 s)}. */
+    static String lspLine(com.fasterxml.jackson.databind.JsonNode b) {
+        String head = "lsp " + b.path("server").asText() + ": ";
+        String time = " (" + secs(b.path("waitedMs").asLong()) + ")";
+        return switch (b.path("outcome").asText()) {
+            case "starting" -> head + "still starting; diagnostics come with a later step";
+            case "stopped" -> head + "stopped while checking";
+            default -> {
+                int errors = b.path("errors").asInt();
+                int warnings = b.path("warnings").asInt();
+                String files = count(b.path("files").asInt(), "file");
+                yield head + (errors + warnings == 0 ? "no errors or warnings in " + files : count(errors, "error") + ", " + count(warnings, "warning")
+                        + " in " + files) + (b.path("late").asBoolean(false) ? " (earlier edits)" : "") + time;
+            }
+        };
+    }
+
+    private static String secs(long ms) {
+        return String.format(java.util.Locale.ROOT, "%.1f s", ms / 1000.0);
+    }
+
+    /** Spec 165: {@code instructions for web/: web/AGENTS.md (1,204 chars)}, or null when the event loaded no file. */
+    static String folderInstructionsLine(com.fasterxml.jackson.databind.JsonNode body) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        body.path("sizes").forEach(x -> parts.add(x.path("path").asText() + String.format(" (%,d chars%s)", x.path("chars").asInt(),
+                x.path("cut").asBoolean(false) ? ", cut" : "")));
+        return parts.isEmpty() ? null : "instructions for " + body.path("folder").asText() + ": " + String.join(", ", parts);
     }
 }

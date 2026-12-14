@@ -1,0 +1,12 @@
+{
+  "target": "linux-amd64",
+  "source": "CI run 49150524899, -Ob build",
+  "metrics": {
+    "startup_ms": 7.5,
+    "turn_ms": 46.7,
+    "turn_rss_mb": 133.9,
+    "isolate_create_ms": 1.9,
+    "isolate_first_ms": 5.4,
+    "isolate_run_ms": 0.6
+  }
+}

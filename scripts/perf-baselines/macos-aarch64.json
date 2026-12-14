@@ -1,0 +1,12 @@
+{
+  "target": "macos-aarch64",
+  "source": "CI run 49150524826, -Ob build",
+  "metrics": {
+    "startup_ms": 44.6,
+    "turn_ms": 116.4,
+    "turn_rss_mb": 75.7,
+    "isolate_create_ms": 1.6,
+    "isolate_first_ms": 11.1,
+    "isolate_run_ms": 1.3
+  }
+}

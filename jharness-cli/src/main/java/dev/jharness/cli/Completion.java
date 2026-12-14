@@ -123,6 +123,9 @@ final class Completion {
             case "/mode" -> {
                 return n == 0 ? Tui.MODES : List.of();
             }
+            case "/lsp" -> {
+                return n == 0 ? List.of("off", "on") : List.of();
+            }
             case "/processes" -> {
                 // Spec 092: stop, then the ids.
                 if (n == 0) {
