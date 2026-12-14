@@ -22,7 +22,7 @@ final class StatusLine implements AutoCloseable {
 
     private final Session session;
     private final List<String> items;
-    private final StatusScript script;
+    private volatile StatusScript script;
     private final Consumer<String> painter;
     private final Consumer<String> notice;
     final StatusState state = new StatusState();
@@ -158,10 +158,11 @@ final class StatusLine implements AutoCloseable {
             state.plan = mode.equals("plan");
         }
         String line = TerminalSafe.escape(state.line(items));
-        if (script == null || script.off() && lastFailure != null) {
+        StatusScript sc = script;
+        if (sc == null || sc.off() && lastFailure != null) {
             return line;
         }
-        StatusScript.Outcome o = script.run(state.snapshot(items));
+        StatusScript.Outcome o = sc.run(state.snapshot(items));
         if (o.ok()) {
             lastFailure = null;
             return o.line();
@@ -175,12 +176,33 @@ final class StatusLine implements AutoCloseable {
         return line;
     }
 
+    /** Spec 175: the script's text, or null when the built-in line shows. */
+    String scriptSource() {
+        StatusScript s = script;
+        return s == null ? null : s.source();
+    }
+
+    /** Spec 175: another script (or none) from now on; the old one's isolate closes and the line is drawn again. */
+    void useScript(StatusScript next) {
+        StatusScript old;
+        synchronized (paintLock) {
+            old = script;
+            script = next;
+            lastFailure = null;
+        }
+        if (old != null) {
+            old.close();
+        }
+        refreshNow();
+    }
+
     @Override
     public void close() {
         closed = true;
         timer.shutdownNow();
-        if (script != null) {
-            script.close();
+        StatusScript sc = script;
+        if (sc != null) {
+            sc.close();
         }
     }
 }

@@ -68,6 +68,50 @@ final class TuiScreen {
     /** A status script's load failure, printed with the other start-up lines. */
     String statusProblem;
 
+    /**
+     * Spec 175: how {@code ~/.jharness/statusline.js} on disk differs from the script the status line runs; null when it
+     * doesn't, or when there is no status line to run one.
+     */
+    dev.jharness.agent.ExtensionChange statusScriptChange(Session session) {
+        StatusLine sl = statusLine;
+        if (sl == null || session.settings().ui().statusLine().isEmpty()) {
+            return null;
+        }
+        java.nio.file.Path f = StatusScript.file(session.home());
+        String now;
+        try {
+            now = java.nio.file.Files.exists(f, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? java.nio.file.Files.readString(f) : null;
+        } catch (IOException | RuntimeException e) {
+            now = "";
+        }
+        String was = sl.scriptSource();
+        if (java.util.Objects.equals(was, now)) {
+            return null;
+        }
+        return new dev.jharness.agent.ExtensionChange("statusline", "~/.jharness/statusline.js", "user", was == null ? "added" : now == null ? "removed" : "changed", "");
+    }
+
+    /** Spec 175: {@code /extensions reload} loads the status line script again when it changed; what it did, or null. */
+    dev.jharness.agent.ExtensionChange reloadStatusScript(Session session) {
+        dev.jharness.agent.ExtensionChange c = statusScriptChange(session);
+        if (c == null) {
+            return null;
+        }
+        StatusScript next;
+        try {
+            next = StatusScript.load(session.home(), session.settings().sandbox());
+        } catch (IOException | RuntimeException e) {
+            String why = "~/.jharness/statusline.js " + e.getMessage();
+            session.bus().publish(dev.jharness.events.Origin.main(0), "statusline.failed",
+                    dev.jharness.events.Json.object().put("reason", "file").put("error", why));
+            return new dev.jharness.agent.ExtensionChange("statusline", c.name(), c.scope(), "broken", String.valueOf(e.getMessage()));
+        }
+        statusLine.useScript(next);
+        session.bus().publish(dev.jharness.events.Origin.main(0), "statusline.reloaded",
+                dev.jharness.events.Json.object().put("from", next != null ? "script" : "default"));
+        return c;
+    }
+
     void startStatus(Session session) {
         List<String> items = session.settings().ui().statusLine();
         // Spec 068: with ui.statusLine off the status area still starts, for the row of waiting questions; its line is empty.
@@ -124,7 +168,8 @@ final class TuiScreen {
         if (session.settings().ui().waitingLine()) {
             waiting = new WaitingLine(session.settings().ui().thinking().equals("show"));
         }
-        if (!session.plugins().isEmpty()) {
+        // Spec 175: whenever plugins may load, so a plugin /plugins reload starts gets its row too.
+        if (!session.plugins().isEmpty() || session.pluginsOff() == null) {
             PluginRows pr = new PluginRows(session.settings().ui().pluginRows());
             plugins = pr;
             // A plugin's init may have shown its line before these rows existed, and that event isn't sent again.

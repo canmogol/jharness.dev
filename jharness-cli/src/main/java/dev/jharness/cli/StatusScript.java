@@ -90,6 +90,11 @@ final class StatusScript implements AutoCloseable {
         return new StatusScript(text, iso);
     }
 
+    /** Spec 175: the script's text as loaded. */
+    String source() {
+        return source;
+    }
+
     /** Whether a timeout turned the script off for the rest of the session. */
     boolean off() {
         return off;

@@ -97,6 +97,12 @@ final class SubagentRunner implements Subagents {
         this.userMd = userMd;
     }
 
+    /** Spec 175: after {@code /extensions reload}, the memory and the tools text the next subagent's prompt gets. */
+    void usePromptText(String userMd, String toolsText) {
+        this.userMd = userMd;
+        this.toolsText = toolsText;
+    }
+
     /** The session's current model profile, so a subagent gets its own client for it; null shares the session's provider. */
     void profile(String name) {
         this.profile = name;
