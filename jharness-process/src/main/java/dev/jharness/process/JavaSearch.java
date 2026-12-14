@@ -102,7 +102,8 @@ public final class JavaSearch implements Search {
     }
 
     private static boolean hidden(Path p) {
-        return p.getFileName() != null && p.getFileName().toString().startsWith(".");
+        Path name = p.getFileName();
+        return name != null && name.toString().startsWith(".");
     }
 
     @Override

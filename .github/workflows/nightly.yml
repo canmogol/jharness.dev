@@ -1,5 +1,6 @@
 # Spec 103, D-136: the slow tests, once a night and by hand. Fuzzing runs each fuzz test for a few minutes and keeps
 # what it finds as an artifact; mutation testing measures how many planted bugs the security modules' tests catch.
+# Spec 160, D-196: SpotBugs left for ci.yml, where it is a gate on every pull request.
 name: nightly
 
 on:
@@ -126,53 +127,6 @@ jobs:
         with:
           name: mutation
           path: "*/target/pit-reports/"
-          retention-days: 30
-
-  # Spec 107, D-141: SpotBugs with FindSecBugs on every module, as a report (it never fails the run).
-  spotbugs:
-    name: spotbugs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
-        with:
-          java-version: "25"
-          distribution: graalvm
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
-      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
-      - name: Maven cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Read the build
-        run: scripts/maven-resolve.sh
-
-      - name: Build
-        run: mvn -B -ntp install -DskipTests
-
-      - name: SpotBugs
-        run: mvn -B -ntp spotbugs:spotbugs
-
-      - name: SpotBugs summary
-        if: always()
-        run: python3 -I scripts/spotbugs-summary.py . >> "$GITHUB_STEP_SUMMARY"
-
-      - name: SpotBugs reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: spotbugs
-          path: "*/target/spotbugsXml.xml"
           retention-days: 30
 
   # Spec 108, D-143: the native images built with the defaults a later GraalVM will switch on (--future-defaults=all),

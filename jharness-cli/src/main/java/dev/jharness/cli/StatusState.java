@@ -16,7 +16,7 @@ import dev.jharness.events.Json;
  */
 final class StatusState {
 
-    String profile;
+    volatile String profile;
     String provider;
     String model;
     int contextTokens;
@@ -29,7 +29,7 @@ final class StatusState {
     /** Spec 152: the name {@link #agent} goes by in the line (a named subagent's), or null to show {@link #agent}. */
     volatile String agentLabel;
     boolean plan;
-    int turn;
+    volatile int turn;
     boolean busy;
     /** Spec 078: when the main turn started, and when its model request went out with no reply yet (0: none waits). */
     long busySince;

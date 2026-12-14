@@ -62,7 +62,7 @@ final class TuiScreen {
     private long frame;
     private boolean waitingShown;
     /** The window's rows at the last resize, and whether the last resize made it taller (spec 123). */
-    private int statusRows;
+    private volatile int statusRows;
     private volatile boolean taller;
 
     /** A status script's load failure, printed with the other start-up lines. */

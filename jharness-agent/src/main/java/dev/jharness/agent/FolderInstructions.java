@@ -48,6 +48,12 @@ public final class FolderInstructions {
      * @param names the names looked for
      */
     public record Found(String folder, List<String> names, List<Loaded> files, List<InstructionFiles.Refused> refused, int totalChars) {
+        public Found {
+            names = List.copyOf(names);
+            files = List.copyOf(files);
+            refused = List.copyOf(refused);
+        }
+
         /** The {@code instructions.loaded} event's body. */
         public ObjectNode event() {
             var ev = Json.object().put("folder", folder + "/");
@@ -66,6 +72,10 @@ public final class FolderInstructions {
 
     /** One step's take: the text to add to the result, and what to report per folder. */
     public record Take(String text, List<Found> found) {
+        public Take {
+            found = List.copyOf(found);
+        }
+
         static final Take NONE = new Take("", List.of());
     }
 
