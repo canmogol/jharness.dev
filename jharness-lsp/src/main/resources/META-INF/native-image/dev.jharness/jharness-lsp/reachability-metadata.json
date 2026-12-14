@@ -1,0 +1,15 @@
+{
+  "comment": "Spec 166: a language server's resident memory on macOS through proc_pid_rusage, with the foreign function API.",
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "int",
+        "parameterTypes": [
+          "int",
+          "int",
+          "void*"
+        ]
+      }
+    ]
+  }
+}

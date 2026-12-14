@@ -235,6 +235,21 @@ final class TuiCommands {
         ReviewerStatus.of(events).lines().forEach(l -> tui.out.println(TerminalSafe.escape(l)));
     }
 
+    /** {@code /lsp [on|off]} (spec 166): the language servers, their state and last diagnostics, or on and off for this session. */
+    void lsp(Session session, String arg) {
+        switch (arg) {
+            case "" -> session.describeLanguageServers().forEach(l -> tui.out.println(TerminalSafe.escape(l)));
+            case "on", "off" -> {
+                boolean on = arg.equals("on");
+                session.languageServersOn(on);
+                tui.out.println(on ? "Language servers are on; each starts when the agent edits a file it checks."
+                        : "Language servers are off for this session; /lsp on turns them on again.");
+            }
+            default -> tui.out.println("Usage: /lsp [on|off]");
+        }
+        tui.out.flush();
+    }
+
     /** Undo would race a running background subagent's writes (spec 027 AC-06). */
     boolean busy(Session session, String what) {
         List<String> running = session.runningSubagents();

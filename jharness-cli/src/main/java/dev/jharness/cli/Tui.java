@@ -43,6 +43,7 @@ final class Tui {
               /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
               /help           show this help (or type / and press Tab)
               /hook-from-rule [N|TEXT] [--project]  turn a rule into a hook: without one, list your instruction files' rules; the model drafts it, JHarness tests it and asks before saving it
+              /lsp [on|off]   show the language servers, their state and last diagnostics; or turn them off or on for this session
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
               /model          list model profiles
               /model NAME     switch to another profile

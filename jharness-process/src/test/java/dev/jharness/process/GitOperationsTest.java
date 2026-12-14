@@ -165,7 +165,8 @@ class GitOperationsTest {
         String pr = "{\"op\":\"pr\",\"title\":\"Move the docs\",\"body\":\"Why\",\"base\":\"main\"}";
         GitOperations gh = withToken(false);
         assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)), "no remote");
-        sh(exe.path().toString(), "remote", "add", "origin", "https://gitlab.com/o/r.git");
+        // Spec 172: gitlab.com is a known host now; a host nobody named is still refused, saying which remotes work.
+        sh(exe.path().toString(), "remote", "add", "origin", "https://git.example.org/o/r.git");
         OperationException other = assertThrows(OperationException.class, () -> gh.pullRequest(req(pr)));
         assertTrue(other.getMessage().contains("https://github.com/OWNER/REPO"), other.getMessage());
         sh(exe.path().toString(), "remote", "set-url", "origin", "https://github.com/canmogol/menu.stream.git");
