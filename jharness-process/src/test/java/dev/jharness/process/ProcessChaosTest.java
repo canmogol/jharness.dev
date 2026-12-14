@@ -196,4 +196,53 @@ class ProcessChaosTest {
         Thread.sleep(3500); // real time: past the moment it would have written its file
         assertFalse(Files.exists(marker), "the child outlived close");
     }
+
+    /**
+     * The race behind the linux-aarch64 failure of the test above. Bubblewrap clones its sandbox child shortly after it
+     * starts, and that child sets no parent-death signal until its setup is done; the tree's snapshot takes milliseconds.
+     * A kill whose snapshot missed the fresh child, landing during that setup, left it running the program to its end.
+     * Here the window is wide every time: bubblewrap reads its arguments from stdin ({@code --args 0}), so it clones only
+     * once they arrive, 200 ms in; 1,000 extra mounts make the child's setup slow; and the kill sends its signals as soon as
+     * the child exists. Without waiting for the child before the snapshot, every run's snapshot misses it.
+     */
+    @Test
+    void aKillWhileBubblewrapIsStillStartingStopsTheSandboxedProgram() throws Exception {
+        ChildSandbox sandbox = TestSandboxes.in(tmp);
+        org.junit.jupiter.api.Assumptions.assumeTrue(sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "bubblewrap only");
+        List<Path> markers = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            Path marker = tmp.resolve("killed-early-" + i);
+            markers.add(marker);
+            Executable exe = fixture("trap '' TERM INT HUP; sleep 1; touch " + marker);
+            List<String> argv = new java.util.ArrayList<>(sandbox.wrap(List.of(exe.launchPath().toString()), tmp));
+            for (int m = 0; m < 1000; m++) {
+                argv.addAll(argv.indexOf("--"), List.of("--tmpfs", "/tmp/slow-" + m));
+            }
+            StringBuilder rest = new StringBuilder();
+            int split = argv.indexOf("--");
+            argv.subList(1, split).forEach(a -> rest.append(a).append('\0'));
+            List<String> command = new java.util.ArrayList<>(List.of(argv.getFirst(), "--args", "0"));
+            command.addAll(argv.subList(split, argv.size()));
+            Process p = new ProcessBuilder(command).directory(tmp.toFile()).start();
+            Thread feeder = Thread.ofPlatform().start(() -> {
+                try (var in = p.getOutputStream()) {
+                    Thread.sleep(200);
+                    in.write(rest.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (Exception e) {
+                    // The kill ended it first.
+                }
+            });
+            ProcessRunner.killTree(p, true, () -> {
+                while (p.isAlive() && p.children().findAny().isEmpty()) {
+                    Thread.onSpinWait();
+                }
+            });
+            feeder.join();
+            assertFalse(p.isAlive());
+        }
+        Thread.sleep(1500); // real time: past the moment the last one would have written its file
+        for (Path m : markers) {
+            assertFalse(Files.exists(m), "the sandboxed program outlived the kill: " + m.getFileName());
+        }
+    }
 }
