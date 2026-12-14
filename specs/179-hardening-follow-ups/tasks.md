@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T010 D-215, D-186 and D-213 amended, Q226, roadmap, the CLAUDE.md merge line (AC-06)
 - [x] T011 `scripts/viewer-check.mjs --only plugins-empty`; run it with `plugins` on Chromium, Firefox and WebKit with a native build; `docs/manual-checks.md` (AC-05)
 - [x] T012 `mvn test` on the changed modules, the security suites and `ThreatModelTest`
-- [ ] T013 CI green
+- [x] T013 CI green
 
 ## Traceability
 

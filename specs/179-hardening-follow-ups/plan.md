@@ -61,8 +61,9 @@ Applied only after `ESC-08`'s result on the Mac, in its own commit, with these c
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-agent,jharness-cli -am test`
 - [x] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=SecuritySuiteTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] `node scripts/viewer-check.mjs jharness-cli/target/jharness --only plugins,plugins-empty` on Chromium, Firefox and WebKit (Linux)
-- [ ] `ESC-08` on the Mac
-- [ ] CI green
+- [x] `ESC-08` on CI's macOS runner (native smoke, PR #283): `exception`, all three reached: `findItem`, `loginInfo`, `readLogin`; `list-keychains` worked too
+- [ ] `ESC-08` on the reference Mac
+- [x] CI green
 
 ## Risks
 
