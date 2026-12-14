@@ -419,7 +419,9 @@ public final class Main implements Callable<Integer> {
                     }
                     for (var line : logged.subList(from, logged.size())) {
                         if (seen.add(line.path("id").asText())) {
-                            out.println(TerminalSafe.escapeJson(dev.jharness.events.Json.write(line)));
+                            // Spec 176: a logged line without a level gets one, as in the browser's feed.
+                            out.println(TerminalSafe.escapeJson(dev.jharness.events.Json.write(line instanceof com.fasterxml.jackson.databind.node.ObjectNode o
+                                    ? dev.jharness.events.EventLevel.stamp(o) : line)));
                         }
                     }
                 }

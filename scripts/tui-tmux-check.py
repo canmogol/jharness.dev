@@ -44,8 +44,13 @@ the prompt takes typing, `/model good` during the retry wait switches at once an
 during a turn applies after Esc with a notice of where the turn stood, and running out of retries says what failed and keeps
 the message for the up arrow (spec 171).
 
+At each size, `/events` lists the four levels (none, steps, details, all) and Tab offers them, Tab after `/follow ` offers
+main and all, and `/follow all` during a turn shows main's reply untagged and a background subagent's steps and reply
+tagged `[sub-1]` while the prompt takes typing; Esc goes back to the main view; `/events details` then adds the api call
+lines (spec 176).
+
 `--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
-branch, reviewer, instructions, named-agent, model-errors), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
+branch, reviewer, instructions, named-agent, model-errors, events), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
 151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
@@ -980,6 +985,100 @@ def check_named_agent(args, w, h, tmp):
     return fails
 
 
+def check_events(args, w, h, tmp):
+    """Spec 176: /events' four levels and Tab; /follow's Tab choices; /follow all during a turn, the prompt live, Esc back
+    to the main view; /events details adds the api call lines."""
+    fails = []
+    home = os.path.join(tmp, "home-events-%dx%d" % (w, h))
+    ws = os.path.join(tmp, "ws-events-%dx%d" % (w, h))
+    os.makedirs(home)
+    os.makedirs(ws)
+    replay = os.path.join(tmp, "events-%dx%d.jsonl" % (w, h))
+    # Main starts a background subagent and works 5 s; meanwhile the subagent takes the next two replies (a 1 s step, then
+    # its answer), and main the last two.
+    replies = [
+        "```js\napi.spawnAgent({task: 'count to two', background: true});\nconst t = Date.now(); while (Date.now() - t < 5000) {}\n'ok'\n```",
+        "```js\nconst t = Date.now(); while (Date.now() - t < 1000) {}\n'slept'\n```",
+        "Sub says hi.\nAll done.",
+        "Main done.",
+        "```js\napi.readFile('a.txt')\n```",
+        "Read it.",
+    ]
+    with open(os.path.join(ws, "a.txt"), "w", encoding="utf-8") as f:
+        f.write("hello\n")
+    with open(replay, "w", encoding="utf-8") as f:
+        for r in replies:
+            f.write(json.dumps({"reply": r}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "n", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "=t:", "/events", "Enter")
+        if not flat_wait("Events: steps (none, steps, details, all).", 10):
+            fails.append("/events doesn't list the four levels")
+        tmux("send-keys", "-t", "=t:", "/events ", "Tab")
+        if not flat_wait("details", 5) or not re.search(r"none\s+steps\s+details\s+all|all\s+details\s+none\s+steps", capture(False)):
+            save(args.out, "events-tab", w, h)
+            fails.append("Tab after /events doesn't offer none, steps, details, all")
+        tmux("send-keys", "-t", "=t:", "C-u")
+        tmux("send-keys", "-t", "=t:", "/follow ", "Tab")
+        time.sleep(0.5)
+        if not re.search(r"\ball\s+main\b|\bmain\s+all\b", capture(False)):
+            save(args.out, "events-follow-tab", w, h)
+            fails.append("Tab after /follow doesn't offer main and all")
+        tmux("send-keys", "-t", "=t:", "C-u")
+        time.sleep(0.3)
+        tmux("send-keys", "-t", "=t:", "go", "Enter")
+        if not flat_wait("[sub-1] started in the background", 15):
+            save(args.out, "events-nostart", w, h)
+            return fails + ["no subagent start line"]
+        tmux("send-keys", "-t", "=t:", "/follow all", "Enter")
+        if not flat_wait("Following all agents", 10):
+            save(args.out, "events-nofollow", w, h)
+            return fails + ["/follow all didn't start during the turn"]
+        tmux("send-keys", "-t", "=t:", "typed meanwhile")
+        if not flat_wait("[sub-1] Sub says hi.", 20) or not flat_wait("[sub-1] All done.", 5):
+            save(args.out, "events-noreply", w, h)
+            fails.append("the subagent's reply didn't show tagged")
+        if not flat_wait("[sub-1] step 1: ok", 5):
+            fails.append("the subagent's step didn't show tagged")
+        if not flat_wait("Main done.", 20):
+            fails.append("main's reply didn't show")
+        time.sleep(0.5)
+        save(args.out, "events-follow-all", w, h)
+        text = "\n".join(conversation())
+        if "[main]" in text or re.search(r"\[sub-1\]\s*Main done", text):
+            fails.append("main's lines are tagged")
+        plain = rows(capture(False), h)
+        if not any(r.startswith("> typed meanwhile") for r in plain):
+            fails.append("the prompt didn't keep what was typed while following all")
+        status_row_ok(h, fails, "while following all")
+        tmux("send-keys", "-t", "=t:", "C-u")
+        tmux("send-keys", "-t", "=t:", "Escape")
+        if not flat_wait("Stopped following all agents; back to the main view", 10):
+            save(args.out, "events-noesc", w, h)
+            fails.append("Esc didn't go back to the main view")
+        tmux("send-keys", "-t", "=t:", "/events details", "Enter")
+        if not flat_wait("Events: details", 10):
+            fails.append("/events details didn't apply")
+        tmux("send-keys", "-t", "=t:", "read it", "Enter")
+        if not flat_wait("Read it.", 20):
+            fails.append("the second turn didn't end")
+        elif not flat_wait("▸ api readFile", 5):
+            save(args.out, "events-nodetails", w, h)
+            fails.append("details doesn't show the api call line")
+        save(args.out, "events-details", w, h)
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def flat_wait(text, seconds):
     """Waits for text on the screen or in the scrollback, ignoring every space and line break: the TUI wraps notices at word
     boundaries for the window, so a long one may span rows at any width."""
@@ -1097,7 +1196,7 @@ def check_model_errors(args, w, h, tmp):
 
 
 CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "branch", "reviewer", "instructions", "named-agent",
-          "model-errors"]
+          "model-errors", "events"]
 
 
 def run_checks(args, sizes, only, tmp, run):
@@ -1187,6 +1286,14 @@ def run_checks(args, sizes, only, tmp, run):
             fails = [str(e)]
         failed = failed or bool(fails)
         print("named agent %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "events" in only:
+        for ew, eh in sizes:
+            try:
+                fails = check_events(args, ew, eh, tmp)
+            except RuntimeError as e:
+                fails = [str(e)]
+            failed = failed or bool(fails)
+            print("events %dx%d %s%s" % (ew, eh, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     if "model-errors" in only:
         for mw, mh in sizes:
             try:

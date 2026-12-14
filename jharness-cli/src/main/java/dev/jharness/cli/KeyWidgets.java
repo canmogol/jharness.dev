@@ -59,6 +59,12 @@ final class KeyWidgets {
                 // Spec 111: Esc while dictating cancels the dictation only.
                 return true;
             }
+            if (FollowAll.ALL.equals(tui.following)) {
+                // Spec 176: while following all, Esc goes back to the main view; the next Esc stops a running turn. Not on
+                // this thread, as below: it holds JLine's lock, and the event printer holds the Tui's while printing above.
+                Thread.ofPlatform().daemon().name("esc").start(tui.talk::unfollowAll);
+                return true;
+            }
             Session s = Completion.current;
             if (tui.busy && s != null) {
                 // Not on this thread: it holds JLine's lock, and stopping the isolate waits for the turn, which may be

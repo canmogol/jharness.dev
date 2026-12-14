@@ -2,6 +2,7 @@ package dev.jharness.cli;
 
 import java.util.List;
 import dev.jharness.events.Event;
+import dev.jharness.events.EventLevel;
 
 /** Part of {@link Tui} (spec 105). */
 final class EventPrinter {
@@ -23,6 +24,11 @@ final class EventPrinter {
     /** Spec 123 (release test F-10): {@code 1 line}, {@code 2 lines}. */
     static String count(int n, String noun) {
         return n + " " + noun + (n == 1 ? "" : "s");
+    }
+
+    /** Spec 176 (D-212): whether the terminal at {@code choice} shows {@code e}: only by the level the host stamped on it. */
+    static boolean shown(String choice, Event e) {
+        return EventLevel.shows(choice, e.level());
     }
 
     /** Called only by {@link Tui#onEvent}, which holds the Tui's lock, as before the split. */
@@ -48,22 +54,35 @@ final class EventPrinter {
         }
         if (e.agent().equals("dictation")) {
             // Spec 111: dictation says what it does in the status area and its own notices; its whisper-cli run isn't a step.
+            // Spec 176: at all, its events are lines too, as in the browser.
+            aboveOrHere(tui.events.equals("all") && !streamed(e) ? shownEventLine(e) : null);
             return;
         }
         // The subagent being followed is shown like the main loop: its reply streams, then its steps (spec 030). Spec 141: the
         // main view shows only main's own output, as the browser's "main" filter does; a subagent there gets a start line and
-        // what the user must act on.
-        boolean followed = e.agent().equals(tui.following);
-        if (!followed && !e.agent().equals("main")) {
+        // what the user must act on. Spec 176: /follow all shows every agent so, each subagent's reply a tagged line at a time.
+        boolean all = FollowAll.ALL.equals(tui.following);
+        boolean sub = !e.agent().equals("main");
+        boolean followed = all || e.agent().equals(tui.following);
+        if (!followed && sub) {
             subagentOnMain(e);
             return;
         }
+        boolean tagged = all && sub;
         if (followed && e.type().equals("model.delta")) {
+            if (tagged) {
+                tui.followAll.stream(e.agent(), e.body().get("text").asText());
+                return;
+            }
             tui.closeThinking();
             tui.stream(e.body().get("text").asText());
             return;
         }
         if (e.type().equals("model.thinking_delta")) {
+            if (tagged) {
+                // Spec 176: thinking streams for main only; /follow NAME shows a subagent's.
+                return;
+            }
             if (tui.showThinking) {
                 if (!tui.thinkingOpen) {
                     tui.out.println();
@@ -78,40 +97,63 @@ final class EventPrinter {
         if (e.type().equals("model.delta")) {
             return;
         }
-        boolean flushed = tui.flushPending();
-        boolean steps = !tui.events.equals("none");
-        if (steps) {
+        // Spec 176: a tagged subagent's partial line ends here; main's stays where it is.
+        boolean flushed = tagged ? tui.followAll.flush(e.agent()) : tui.flushPending();
+        if (tagged && e.type().equals("model.completed")) {
+            tui.followAll.replyEnded(e.agent());
+        }
+        // Spec 176 (D-212): the host's level decides; the terminal doesn't classify events.
+        if (!shown(tui.events, e)) {
+            tui.out.flush();
+            return;
+        }
+        if (!tui.events.equals("none")) {
             // Step lines start on a line of their own, as they did before spec 113.
             tui.lineOpen = false;
         }
-        // A subagent's lines say whose they are (spec 026).
-        String who = e.agent().equals("main") ? "" : "[" + e.agent() + "] ";
+        // A subagent's lines say whose they are (spec 026), by its custom agent's name when it has one (spec 152).
+        String who = sub ? FollowAll.tag(e.agent()) + " " : "";
         switch (e.type()) {
             case "subagent.started" -> {
-                if (steps) {
-                    String task = e.body().get("task").asText().strip().replaceAll("\\s+", " ");
-                    String agent = e.body().get("customAgent").asText();
-                    tui.out.println();
-                    tui.raw.println(tui.styler.step("▸ " + who + "started" + (agent.equals("default") ? "" : " as " + agent) + ": "
-                            + (task.length() > 100 ? task.substring(0, 100) + "…" : task)));
-                }
+                String task = e.body().get("task").asText().strip().replaceAll("\\s+", " ");
+                String agent = e.body().get("customAgent").asText();
+                tui.out.println();
+                tui.raw.println(tui.styler.step("▸ " + who + "started" + (agent.equals("default") ? "" : " as " + agent) + ": "
+                        + (task.length() > 100 ? task.substring(0, 100) + "…" : task)));
             }
             case "subagent.continued" -> {
-                if (steps) {
-                    String msg = e.body().get("message").asText().strip().replaceAll("\\s+", " ");
-                    tui.out.println();
-                    tui.raw.println(tui.styler.step(TerminalSafe.escape("▸ " + who + "continued: " + (msg.length() > 100 ? msg.substring(0, 100) + "…" : msg))));
-                }
+                String msg = e.body().get("message").asText().strip().replaceAll("\\s+", " ");
+                tui.out.println();
+                tui.raw.println(tui.styler.step(TerminalSafe.escape("▸ " + who + "continued: " + (msg.length() > 100 ? msg.substring(0, 100) + "…" : msg))));
             }
             case "subagent.completed" -> {
-                if (steps) {
-                    if (flushed) {
-                        tui.out.println();
-                    }
-                    String stop = e.body().get("stopReason").asText();
-                    String text = "▸ " + who + stop + " after " + count(e.body().get("steps").asInt(), "step");
-                    tui.raw.println(stop.equals("done") ? tui.styler.step(text) : tui.styler.error(text));
+                if (flushed) {
+                    tui.out.println();
                 }
+                String stop = e.body().get("stopReason").asText();
+                String text = "▸ " + who + stop + " after " + count(e.body().get("steps").asInt(), "step");
+                tui.raw.println(stop.equals("done") ? tui.styler.step(text) : tui.styler.error(text));
+            }
+            case "subagent.closed" -> {
+                // Spec 176: in a followed view; the main view keeps a close quiet (spec 148).
+                String by = e.body().path("by").asText();
+                String reason = e.body().path("reason").asText("");
+                tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + "closed by " + (by.equals("user") ? "you" : by.equals("agent") ? "the agent" : "JHarness")
+                        + (reason.isEmpty() ? "" : " (" + cutLine(reason, 100) + ")"))));
+            }
+            case "api.call" -> {
+                // Spec 176: details. Each api call, its summary and a status other than ok.
+                String status = e.body().path("status").asText("ok");
+                String text = "▸ " + who + "api " + e.body().path("api").asText() + (e.body().hasNonNull("summary") ? ": " + cutLine(e.body().path("summary").asText(), 200) : "")
+                        + (status.equals("ok") ? "" : " (" + status + ")");
+                tui.raw.println(status.equals("ok") ? tui.styler.dim(TerminalSafe.escape(text)) : tui.styler.error(TerminalSafe.escape(text)));
+            }
+            case "permission.decided" -> {
+                boolean allowed = e.body().path("allowed").asBoolean();
+                String reason = e.body().path("reason").asText("");
+                String text = "▸ " + who + (allowed ? "allowed: " : "denied: ") + cutLine(e.body().path("summary").asText(e.body().path("api").asText()), 200)
+                        + (reason.isEmpty() ? "" : " (" + cutLine(reason, 100) + ")");
+                tui.raw.println(allowed ? tui.styler.dim(TerminalSafe.escape(text)) : tui.styler.error(TerminalSafe.escape(text)));
             }
             case "subagent.waiting", "subagent.wait_ended" -> {
                 String text = waitingLine(e, who);
@@ -133,17 +175,13 @@ final class EventPrinter {
             }
             case "loop.nudged" -> {
                 // Spec 083: the reply's code didn't run; the model is asked once to send it in a js block.
-                if (steps) {
-                    tui.out.println();
-                    tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + "that code didn't run (" + e.body().path("reason").asText()
-                            + "); asking for it in a js block")));
-                }
+                tui.out.println();
+                tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + "that code didn't run (" + e.body().path("reason").asText()
+                        + "); asking for it in a js block")));
             }
             case "loop.code" -> {
-                if (steps) {
-                    tui.out.println();
-                    tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + count(e.body().get("lines").asInt(), "line")));
-                }
+                tui.out.println();
+                tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + count(e.body().get("lines").asInt(), "line")));
             }
             case "instructions.changed" -> {
                 // Spec 144: a profile switch changed the instruction files; one line, and a warning for each refused path.
@@ -171,12 +209,10 @@ final class EventPrinter {
             case "loop.result" -> {
                 String status = e.body().get("status").asText();
                 String limit = e.body().has("limit") ? " (" + e.body().get("limit").asText() + ")" : "";
-                if (steps) {
-                    String text = "▸ " + who + "step " + e.body().get("step").asInt() + ": " + status + limit;
-                    tui.raw.println(status.equals("ok") ? tui.styler.step(text) : tui.styler.error(text));
-                }
+                String text = "▸ " + who + "step " + e.body().get("step").asInt() + ": " + status + limit;
+                tui.raw.println(status.equals("ok") ? tui.styler.step(text) : tui.styler.error(text));
                 // Spec 113: at none the step and its code don't show, so neither does its error; the agent reads it.
-                if (steps && e.body().has("error")) {
+                if (e.body().has("error")) {
                     int line = e.body().path("line").asInt(0);
                     // Spec 123 (F-07): wrapped at word boundaries for the window.
                     tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()))));
@@ -184,7 +220,7 @@ final class EventPrinter {
             }
             case "process.started" -> {
                 // Spec 092: a background process; foreground runs show as their step.
-                if (steps && e.body().path("background").asBoolean(false)) {
+                if (e.body().path("background").asBoolean(false)) {
                     tui.out.println();
                     tui.raw.println(tui.styler.step(TerminalSafe.escape("▸ " + who + "started " + e.body().path("process").asText() + " in the background: "
                             + e.body().path("executable").asText() + " " + String.join(" ", e.body().path("args").valueStream().map(com.fasterxml.jackson.databind.JsonNode::asText).toList())
@@ -193,7 +229,13 @@ final class EventPrinter {
                 }
             }
             case "process.completed" -> {
-                if (e.body().has("process")) {
+                if (!e.body().has("process")) {
+                    // Spec 176: details. A foreground run; its step shows what it returned.
+                    boolean ok = e.body().path("exitCode").asInt() == 0 && !e.body().path("timedOut").asBoolean(false);
+                    String text = "▸ " + who + e.body().path("executable").asText() + " exited " + e.body().path("exitCode").asInt() + " in "
+                            + e.body().path("durationMs").asLong() + " ms" + (e.body().path("timedOut").asBoolean(false) ? " (timed out)" : "");
+                    tui.raw.println(ok ? tui.styler.dim(TerminalSafe.escape(text)) : tui.styler.error(TerminalSafe.escape(text)));
+                } else {
                     String id = e.body().path("process").asText();
                     tui.out.println();
                     String text = "▸ " + who + id + " (" + e.body().path("executable").asText() + ") "
@@ -274,13 +316,10 @@ final class EventPrinter {
             }
             case "review.check" -> tui.raw.println(tui.styler.dim("▸ rule check " + e.body().get("check").asText() + " asks about "
                     + e.body().get("api").asText()));
-            case "review.skipped" -> {
-                if (steps) {
-                    // Spec 132: says why the reviewer didn't look at this call.
-                    tui.raw.println(tui.styler.dim("▸ " + who + e.body().get("api").asText() + ": " + e.body().get("reason").asText()
-                            + ", reviewer's model skipped"));
-                }
-            }
+            case "review.skipped" ->
+                // Spec 132: says why the reviewer didn't look at this call.
+                tui.raw.println(tui.styler.dim("▸ " + who + e.body().get("api").asText() + ": " + e.body().get("reason").asText()
+                        + ", reviewer's model skipped"));
             case "git.credentials_needed" ->
                 // Spec 134: a missing or refused token, with what the user does about it; names keys and secrets, never a token.
                 tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + e.body().path("notice").asText()))));
@@ -386,7 +425,8 @@ final class EventPrinter {
      */
     private void subagentOnMain(Event e) {
         String who = "[" + e.agent() + "] ";
-        boolean steps = !tui.events.equals("none");
+        // Spec 176: the host's level (steps for a start or a follow-up).
+        boolean steps = shown(tui.events, e);
         String text = switch (e.type()) {
             case "subagent.started" -> {
                 boolean background = e.body().path("background").asBoolean(false);
@@ -462,10 +502,17 @@ final class EventPrinter {
             case "plugins.limited" -> tui.styler.dim(TerminalSafe.escape("▸ plugin " + name + " reached plugins." + e.body().path("limit").asText()));
             default -> null;
         };
+        // Plugins run beside the prompt: their lines go above it, as a background subagent's do. Spec 176: at all, each of
+        // their events is a line too, as in the browser.
+        aboveOrHere(text);
+        aboveOrHere(tui.events.equals("all") && !streamed(e) ? shownEventLine(e) : null);
+    }
+
+    /** A line from beside the prompt: above it while it reads, else here; nothing for null. */
+    private void aboveOrHere(String text) {
         if (text == null) {
             return;
         }
-        // Plugins run beside the prompt: their lines go above it, as a background subagent's do.
         if (tui.reader.isReading()) {
             tui.reader.printAbove(text);
         } else {

@@ -84,8 +84,12 @@ final class Completion {
             case "/model" -> {
                 return n == 0 && s != null ? List.copyOf(s.models().all().keySet()) : List.of();
             }
-            case "/agents", "/follow" -> {
+            case "/agents" -> {
                 return n == 0 ? subagentNames(s) : List.of();
+            }
+            case "/follow" -> {
+                // Spec 176: as the browser's Agent select: main, each subagent, all.
+                return n == 0 ? plus(plus(List.of("main"), subagentNames(s)), FollowAll.ALL) : List.of();
             }
             case "/answer" -> {
                 if (n > 0 || s == null) {
