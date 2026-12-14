@@ -61,4 +61,16 @@ class GitRemoteTest {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> GitRemote.parse("http://github.com/a/b")).getMessage()
                 .contains("https://, ssh:// or USER@HOST:PATH"));
     }
+
+    @Test
+    void anAdversarialHostIsRefusedQuickly() {
+        // SpotBugs REDOS on the host pattern: labels of digits and dashes that never end well must not backtrack for long.
+        String host = "a" + "-a".repeat(1000) + "-";
+        long start = System.nanoTime();
+        assertThrows(IllegalArgumentException.class, () -> GitRemote.parse("https://" + host + "/a/b"));
+        assertThrows(IllegalArgumentException.class, () -> GitRemote.parse("https://" + "a.".repeat(1000) + "-/a/b"));
+        assertTrue(System.nanoTime() - start < 1_000_000_000L, "parsing took over a second");
+        assertEquals("a-b.example.org", GitRemote.parse("https://A-B.example.org/a/b").host());
+        assertEquals("x".repeat(64) + ".org", GitRemote.parse("https://" + "x".repeat(64) + ".org/a/b").host());
+    }
 }

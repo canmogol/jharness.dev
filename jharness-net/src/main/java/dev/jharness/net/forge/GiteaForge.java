@@ -33,7 +33,7 @@ public final class GiteaForge implements Forge {
     private GiteaForge(String kind, String product, Set<String> hosts) {
         this.kind = kind;
         this.product = product;
-        this.hosts = hosts;
+        this.hosts = Set.copyOf(hosts);
     }
 
     @Override

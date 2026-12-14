@@ -34,7 +34,7 @@ public final class LogTail implements AutoCloseable {
         return t;
     }
 
-    private long position;
+    private volatile long position;
     private final java.io.ByteArrayOutputStream partial = new java.io.ByteArrayOutputStream();
 
     /** Reads what was appended since {@code from}; returns the new position. */

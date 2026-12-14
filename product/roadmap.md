@@ -232,6 +232,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
 - [x] Performance benchmarks in CI: start-up, isolate creation and run, a replayed turn's time and peak RSS against a baseline per target; fails on a clear regression or a product limit (D-194, spec 158)
 - [x] Soak test: a long native TUI session with recorded replies, sampled for memory, file descriptors, threads, child processes, session log and temporary files; fails on growth after warm-up or leftovers at exit; nightly on Linux and macOS (D-195, spec 159)
+- [x] SpotBugs and FindSecBugs as a gate on every pull request: each finding fixed or excluded with its reason; the requirements check and the code-line check bounded (D-196, spec 160)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
 - [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
 - [x] Instruction files in subfolders: read once per agent when it first works in a folder, as a labelled message with that step's result; the root files' checks and caps; `/context` lists them; `folderInstructions` turns it off (D-201, spec 165)

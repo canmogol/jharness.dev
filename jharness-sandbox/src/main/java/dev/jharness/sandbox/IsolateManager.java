@@ -24,6 +24,7 @@ public final class IsolateManager {
     static final String MEMORY_PROTECTION_OPTION = "engine.IsolateMemoryProtection";
 
     private static volatile Boolean protectionAvailable;
+    private static final Object PROBE = new Object();
 
     private final SandboxSettings settings;
     private final EventBus bus;
@@ -82,27 +83,32 @@ public final class IsolateManager {
         }
     }
 
-    /** One probe per process: build an engine with protection on and run one context (D-036). */
-    private synchronized boolean memoryProtectionAvailable(SandboxSettings.Profile p) {
-        if (protectionAvailable == null) {
-            boolean ok;
-            String detail;
-            try (Engine e = newEngine(p, true);
-                    Context c = Context.newBuilder("js").engine(e).sandbox(SandboxPolicy.UNTRUSTED)
-                            .allowHostAccess(HostAccess.UNTRUSTED).out(OutputStream.nullOutputStream())
-                            .err(OutputStream.nullOutputStream()).option("sandbox.MaxThreads", "1")
-                            .options(p.contextOptions()).build()) {
-                c.eval("js", "1");
-                ok = true;
-                detail = "available";
-            } catch (RuntimeException ex) {
-                ok = false;
-                detail = String.valueOf(ex.getMessage());
+    /**
+     * One probe per process: build an engine with protection on and run one context (D-036). The lock is the class's, as the
+     * result is (spec 160), so two agents starting at once probe once.
+     */
+    private boolean memoryProtectionAvailable(SandboxSettings.Profile p) {
+        synchronized (PROBE) {
+            if (protectionAvailable == null) {
+                boolean ok;
+                String detail;
+                try (Engine e = newEngine(p, true);
+                        Context c = Context.newBuilder("js").engine(e).sandbox(SandboxPolicy.UNTRUSTED)
+                                .allowHostAccess(HostAccess.UNTRUSTED).out(OutputStream.nullOutputStream())
+                                .err(OutputStream.nullOutputStream()).option("sandbox.MaxThreads", "1")
+                                .options(p.contextOptions()).build()) {
+                    c.eval("js", "1");
+                    ok = true;
+                    detail = "available";
+                } catch (RuntimeException ex) {
+                    ok = false;
+                    detail = String.valueOf(ex.getMessage());
+                }
+                protectionAvailable = ok;
+                bus.publish(origin.get(), "sandbox.memory_protection", dev.jharness.events.Json.object()
+                        .put("available", ok).put("detail", detail));
             }
-            protectionAvailable = ok;
-            bus.publish(origin.get(), "sandbox.memory_protection", dev.jharness.events.Json.object()
-                    .put("available", ok).put("detail", detail));
+            return protectionAvailable;
         }
-        return protectionAvailable;
     }
 }

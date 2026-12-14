@@ -226,8 +226,8 @@ final class PluginRunner implements AutoCloseable {
     /** By name, in load order; replaced whole on a reload (spec 175), so readers never see it change under them. */
     private volatile Map<String, P> plugins = Map.of();
     private volatile Map<String, String> errors;
-    /** Spec 175: what the plugins' calls go through, kept for a reload. */
-    private ApiServices base;
+    /** Spec 175: what the plugins' calls go through, kept for a reload; set once by {@link #start}, read by reloads on other threads. */
+    private volatile ApiServices base;
     private final Object attention = new Object();
     private volatile boolean closed;
     /** Tests: a shorter question wait than settings allow. */
@@ -240,7 +240,8 @@ final class PluginRunner implements AutoCloseable {
         this.settings = settings;
         this.engine = engine;
         this.hold = hold && settings.agent().backgroundQuestions().equals("wait");
-        this.workspace = workspace.getFileName() == null ? workspace.toString() : workspace.getFileName().toString();
+        Path wsName = workspace.getFileName();
+        this.workspace = wsName == null ? workspace.toString() : wsName.toString();
         this.errors = java.util.Collections.unmodifiableMap(new java.util.TreeMap<>(errors));
     }
 

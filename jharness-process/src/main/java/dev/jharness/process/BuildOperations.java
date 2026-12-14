@@ -515,8 +515,8 @@ public final class BuildOperations {
 
     private final Map<String, Started> processes = new java.util.LinkedHashMap<>();
     private int nextProcess = 1;
-    private int maxProcesses = 4;
-    private int keepChars = 200_000;
+    private volatile int maxProcesses = 4;
+    private volatile int keepChars = 200_000;
     private volatile java.util.function.Consumer<Started> onProcessExit;
     private volatile boolean closed;
 

@@ -145,7 +145,7 @@ final class PluginLibrary {
 
     /** Spec 175: the plugin folder names on disk in {@code dir}, read before anything is trusted; nothing runs. */
     static List<String> names(Path dir) {
-        return folders(dir).stream().map(p -> p.getFileName().toString()).toList();
+        return folders(dir).stream().map(p -> String.valueOf(p.getFileName())).toList();
     }
 
     private static String read(Path f, long max, boolean user) throws IOException {
