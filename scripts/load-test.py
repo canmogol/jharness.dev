@@ -69,9 +69,9 @@ class StatsTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_many_retries_fail(self):
-        v = load.analyze(clean(model_retries=7))
+        v = load.analyze(clean(model_retries=40))
         self.assertFalse(v["pass"])
-        self.assertIn("model_retries", [r["metric"] for r in v["rows"] if not r["pass"]])
+        self.assertIn("model_retries_pct", [r["metric"] for r in v["rows"] if not r["pass"]])
 
     def test_a_clean_run_passes(self):
         v = load.analyze(CLEAN)

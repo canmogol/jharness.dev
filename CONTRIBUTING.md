@@ -85,6 +85,7 @@ Dependabot (`github-actions`, weekly, for `/` and `/.github/actions/*`) moves th
 | Mutation testing (PIT) | nightly; fails below a module's `mutation.threshold`, so new code there needs tests that kill its mutants (spec 155) | `jharness-security`, `jharness-net`, part of `jharness-process` |
 | Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | report only |
 | Soak test (spec 159, [docs/soak-test.md](docs/soak-test.md)) | nightly, 5 minutes on linux-amd64 and macos-aarch64; `soak-minutes` for a manual run | fails on memory, file descriptors, threads, child processes or temporary files that keep growing after warm-up, or anything left at exit |
+| Load test (spec 169, [docs/load-test.md](docs/load-test.md)) | nightly, 3 rounds on linux-amd64 and macos-aarch64; `load-rounds` for a manual run | fails on a cap that gives, a hang, a measurement over its bound (latency, typed-key echo, RSS, threads, file descriptors) or a failed check: subagent limit, viewers, MCP tools, plugins, leftovers |
 | Native images with `--future-defaults=all` (spec 108) | nightly: build, smoke binary, a headless session, on CI's native smoke host setup (spec 155) | report only: each outcome in the job summary and as a warning, the job stays green; shows what the next GraalVM would break |
 
 A failed property prints its try, seed and input; fix the bug, don't retry. `-Djharness.seed=N` runs the properties from another seed. Keep test dependencies that print instructions into build output out of the build (D-193). To fuzz, measure mutations or coverage locally:

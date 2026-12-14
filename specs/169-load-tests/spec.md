@@ -71,4 +71,11 @@ Bugs the load test found, each fixed with its test first:
 
 The viewer issues raised before the spec: the overflow cut-off without notice (3, and the page now says when it reconnected), a never-reading viewer holding a slot (5) and `LiveFeed`'s `seen` set (7) were all real.
 
-Measurements and the bounds set from them: `docs/load-test.md`.
+Not fixed:
+
+| # | Finding | Why not fixed | Covered by |
+| --- | --- | --- | --- |
+| 9 | About 1 in 100 subagents' first model call fails at once with "HTTP/1.1 header parser received no bytes": always a fresh client's first request through the egress proxy (its 407 challenge), only under a burst in the native binary. The profile's retries recover it | Not reproduced in the JVM (960 fresh clients' first POSTs through the proxy, 48 at once, all passed), so there is no failing test to fix it against | `model_retries_pct` bound; with `retries: 0` every one fails the run |
+| 10 | 16 subagents peak at 2.0–2.8 GB RSS: each has its own `Engine` (D-071) | By design; the bound catches an engine kept after close | `burst_rss_mb` |
+
+Measurements and the bounds set from them: `docs/load-test.md`. The bounds come from Linux runs; the macOS runs (nightly, and by hand on arm64) may move the time bounds.

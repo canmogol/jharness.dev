@@ -42,9 +42,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 
 ## Checks
 
-- [ ] `python3 -I scripts/load-test.py`, `ruff check scripts/*.py`, `actionlint`, `python3 -I scripts/action-pins.py .`
-- [ ] `mvn -B -ntp -pl jharness-cli -am test`
-- [ ] A nightly-length run and a longer run on Linux: both pass (spec, Findings)
+- [x] `python3 -I scripts/load-test.py`, `ruff check scripts/*.py`, `actionlint`, `python3 -I scripts/action-pins.py .`
+- [x] `mvn -B -ntp -pl jharness-cli -am test`
+- [x] A nightly-length run and a longer run on Linux: both pass (spec, Findings)
 - [ ] A run on macOS arm64
 - [ ] CI green
 

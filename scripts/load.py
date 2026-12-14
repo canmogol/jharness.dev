@@ -51,31 +51,32 @@ _spec = importlib.util.spec_from_file_location("soak", os.path.join(HERE, "soak.
 soak = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(soak)
 
-# metric: (most allowed, unit, what it is). Set from runs on the Linux VPS and the Mac mini with margin; the load
-# test's doc gives the measurements and what size of regression each catches.
+# metric: (most allowed, unit, what it is). Set from runs on the Linux VPS (docs/load-test.md has the measurements):
+# about 4x the measured time for the single steps and 3x for the burst times, so a slower runner (macOS) passes and
+# a real slowdown doesn't; caps a little over the product's own; resources with room for the garbage collector.
 BOUNDS = {
-    "startup_s": (15.0, "s", "start to the prompt, with the MCP tools and plugins"),
-    "mcp_turn_s": (10.0, "s", "list every MCP tool and call the last one"),
-    "main_request_kb": (256, "KB", "largest main-agent request before the long reply (the prompt with the tools)"),
-    "grep_s": (20.0, "s", "api.grep over the generated tree (tens of MB of rg output)"),
-    "diff_s": (30.0, "s", "a 9.5 MB file rewritten, then api.git diff (about 19 MB of output)"),
-    "write_s": (20.0, "s", "api.writeFile of 9.5 MB, 19 MB refused, readFile refused and read in parts"),
-    "print_s": (20.0, "s", "a JS run printing 10 MB"),
-    "long_reply_s": (30.0, "s", "a streamed model reply of 2 MB"),
-    "result_chars": (40000, "chars", "largest step result sent to the model in the outputs phase"),
-    "log_line_kb": (2560, "KB", "largest session-log line"),
-    "outputs_rss_mb": (1600, "MB", "peak RSS in the outputs phase"),
-    "round_s": (45.0, "s", "median burst round, spawn to the last subagent's delivery, no viewers"),
-    "sub_turn_p95_s": (30.0, "s", "95th percentile subagent run, start to end"),
-    "echo_p95_ms": (500, "ms", "95th percentile echo of a key typed during a burst"),
-    "echo_max_ms": (2000, "ms", "slowest echo of a key typed during a burst"),
-    "model_retries": (6, "", "model calls retried (a fresh client's first call through the proxy, under load)"),
-    "burst_rss_mb": (2400, "MB", "peak RSS in the bursts"),
-    "burst_threads": (400, "", "peak threads in the bursts"),
-    "viewer_round_ratio": (1.6, "x", "median round with 8 viewers over the median without"),
-    "viewer_lag_s": (5.0, "s", "most a reading viewer lagged behind an event's timestamp"),
-    "threads_left": (12, "", "threads at the end over the idle count after the first round"),
-    "fds_left": (12, "", "file descriptors at the end over the idle count after the first round"),
+    "startup_s": (5.0, "s", "start to the prompt, with the MCP tools and plugins"),
+    "mcp_turn_s": (3.0, "s", "list every MCP tool and call the last one"),
+    "main_request_kb": (64, "KB", "largest main-agent request before the long reply (the prompt with the tools)"),
+    "grep_s": (5.0, "s", "api.grep over the generated tree (tens of MB of rg output)"),
+    "diff_s": (6.0, "s", "a 9.5 MB file rewritten, then api.git diff (about 19 MB of output)"),
+    "write_s": (6.0, "s", "api.writeFile of 9.5 MB, 19 MB refused, readFile refused and read in parts"),
+    "print_s": (3.0, "s", "a JS run printing 10 MB"),
+    "long_reply_s": (4.0, "s", "a streamed model reply of 2 MB"),
+    "result_chars": (32000, "chars", "largest step result sent to the model in the outputs phase"),
+    "log_line_kb": (1536, "KB", "largest session-log line"),
+    "outputs_rss_mb": (900, "MB", "peak RSS in the outputs phase"),
+    "round_s": (25.0, "s", "median burst round, spawn to the last subagent's delivery, no viewers"),
+    "sub_turn_p95_s": (25.0, "s", "95th percentile subagent run, start to end"),
+    "echo_p95_ms": (750, "ms", "95th percentile echo of a key typed during a burst"),
+    "echo_max_ms": (2500, "ms", "slowest echo of a key typed during a burst"),
+    "model_retries_pct": (6.0, "%", "model calls retried per 100 subagents started (a fresh client's first call, under load)"),
+    "burst_rss_mb": (3500, "MB", "peak RSS in the bursts"),
+    "burst_threads": (450, "", "peak threads in the bursts"),
+    "viewer_round_ratio": (1.5, "x", "median round with 8 viewers over the median without"),
+    "viewer_lag_s": (3.0, "s", "most a reading viewer lagged behind an event's timestamp"),
+    "threads_left": (24, "", "threads at the end over the idle count after the first round"),
+    "fds_left": (24, "", "file descriptors at the end over the idle count after the first round"),
 }
 MAX_VIEWERS = 8
 # Event types every reading viewer must have each of, as the session log has them.
@@ -121,8 +122,9 @@ def measurements(result):
     if echoes:
         m["echo_p95_ms"] = pct(echoes, 95)
         m["echo_max_ms"] = max(echoes)
-    if "model_retries" in result:
-        m["model_retries"] = result["model_retries"]
+    started = sum(r.get("started", 0) for r in result.get("rounds", []))
+    if "model_retries" in result and started:
+        m["model_retries_pct"] = round(100.0 * result["model_retries"] / started, 2)
     return m
 
 
