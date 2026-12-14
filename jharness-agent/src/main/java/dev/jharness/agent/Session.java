@@ -1363,7 +1363,11 @@ public final class Session implements AutoCloseable {
      */
     static void writeHook(Path file, String text, boolean user) throws IOException {
         Path hooksDir = file.getParent();
-        for (Path d : List.of(hooksDir.getParent(), hooksDir)) {
+        Path base = hooksDir == null ? null : hooksDir.getParent();
+        if (base == null) {
+            throw new IOException("no hooks folder for " + file);
+        }
+        for (Path d : List.of(base, hooksDir)) {
             if (Files.isSymbolicLink(d)) {
                 throw new IOException(d.getFileName() + " is a link; JHarness writes hooks only into a real folder");
             }
@@ -1378,11 +1382,21 @@ public final class Session implements AutoCloseable {
                 .contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)) {
             throw new IOException("others can write " + hooksDir + "; run chmod o-w on it");
         }
-        Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW,
-                java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS);
         if (posix) {
-            Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString(user ? "rw-------" : "rw-r--r--"));
+            // Created with its mode from the start, so a user's hook is never readable by others, not even briefly.
+            Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(hookMode(user)));
+            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            Files.setPosixFilePermissions(file, hookMode(user));
+        } else {
+            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS);
         }
+    }
+
+    /** A hook file's mode: the user's only to them; a project's readable by all, like the project's other files. */
+    private static java.util.Set<java.nio.file.attribute.PosixFilePermission> hookMode(boolean user) {
+        return java.nio.file.attribute.PosixFilePermissions.fromString(user ? "rw-------" : "rw-r--r--");
     }
 
     /** The session's tools (spec 028): the user's and, when used, the project's. */
