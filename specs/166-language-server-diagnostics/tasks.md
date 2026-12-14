@@ -33,7 +33,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Checks
 - [x] T019 `mvn test` on the changed modules, `ArchitectureTest`, lint
 - [x] T020 Native build of `jharness-cli` on Linux (AC-02)
-- [ ] T021 CI green
+- [x] T021 CI green
 
 ## Traceability
 
