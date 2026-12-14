@@ -230,6 +230,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Nightly green again: the future-defaults job on CI's native smoke host setup, reporting each outcome; tests for the permission gate's and the egress proxy's newer code (D-191, spec 155)
 - [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
+- [x] Soak test: a long native TUI session with recorded replies, sampled for memory, file descriptors, threads, child processes, session log and temporary files; fails on growth after warm-up or leftovers at exit; nightly on Linux and macOS (D-195, spec 159)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
 - [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
 - [x] `/hook-from-rule`: a rule from the instruction files becomes a hook the model drafts, the host tests against its cases in the hook sandbox and saves after the user's yes; project hooks only when trusted (D-203, spec 167)
