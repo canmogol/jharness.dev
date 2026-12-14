@@ -688,7 +688,7 @@ public final class Session implements AutoCloseable {
 
     /** {@code /model NAME}: use another profile for the rest of the session; the conversation is kept (D-032). */
     public synchronized void switchModel(String name) throws ConfigException {
-        var _ = switchModel(name, false);
+        switchModel(name, false);
     }
 
     /**

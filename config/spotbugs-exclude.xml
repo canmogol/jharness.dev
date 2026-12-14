@@ -480,6 +480,7 @@
     <Or>
       <Method name="commands"/>
       <Method name="switchModel"/>
+      <Method name="switchModelNow"/>
     </Or>
     <Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/>
   </Match>
