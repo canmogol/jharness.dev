@@ -1,0 +1,12 @@
+{
+  "target": "linux-aarch64",
+  "source": "CI run 49150524899, -Ob build",
+  "metrics": {
+    "startup_ms": 7.4,
+    "turn_ms": 62.6,
+    "turn_rss_mb": 130.6,
+    "isolate_create_ms": 1.8,
+    "isolate_first_ms": 5.0,
+    "isolate_run_ms": 1.2
+  }
+}

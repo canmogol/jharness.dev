@@ -45,6 +45,7 @@ Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per
 | actionlint, with shellcheck on `run:` blocks | CI `lint` job | `.github/workflows/` |
 | ruff (`ruff.toml`) | CI `lint` job | `scripts/*.py` |
 | `scripts/action-pins.py` (spec 156) | CI `lint` job, after its own cases (`scripts/action-pins-test.py`) | a `uses:` in `.github/` not pinned to a full commit SHA with a `# vX.Y.Z` comment; local `./` actions are exempt |
+| `scripts/perf-bench.py` (spec 158, `docs/benchmarks.md`) | `native smoke` and `native jharness` jobs, every target; its cases in the `lint` job | a start-up, isolate or replayed-turn median over 1.5× the target's baseline in `scripts/perf-baselines/` and more than its floor above it; start-up at 2 s or isolate creation at 300 ms |
 | CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
 | Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
 | OWASP dependency-check (spec 107) | `dependencies.yml`: nightly, and on pull requests that change a pom | a dependency with a known vulnerability at CVSS 7 or higher |
@@ -59,6 +60,7 @@ shellcheck -S warning scripts/*.sh
 SHELLCHECK_OPTS="-S warning" actionlint
 ruff check scripts/*.py
 python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
+python3 -I scripts/perf-bench-test.py
 mvn -DskipTests package spotbugs:check && scripts/spotbugs-summary.py
 NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD API key makes the first download minutes, not hours
 ```
