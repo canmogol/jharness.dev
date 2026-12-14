@@ -228,10 +228,19 @@ class ModelContractTest {
             Path portFile = tmp.resolve(s.script() + ".port");
             List<String> cmd = new ArrayList<>(List.of("python3", "-I", res.resolve(s.script()).toString(), portFile.toString()));
             cmd.addAll(s.args());
-            Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            Path log = tmp.resolve(s.script() + ".log");
+            Process p = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile()).start();
             try {
-                dev.jharness.testing.Await.until(s.script() + " to listen", Duration.ofSeconds(20),
-                        () -> Files.exists(portFile) && !Contracts.text(portFile).isBlank());
+                try {
+                    // A loaded CI runner can take long to start Python; a server that died says why.
+                    dev.jharness.testing.Await.until(s.script() + " to listen", Duration.ofSeconds(60),
+                            () -> !p.isAlive() || Files.exists(portFile) && !Contracts.text(portFile).isBlank());
+                } catch (AssertionError e) {
+                    throw new AssertionError(e.getMessage() + "; its output: " + Files.readString(log), e);
+                }
+                if (!p.isAlive()) {
+                    fail(s.script() + " exited " + p.exitValue() + ": " + Files.readString(log));
+                }
                 HttpClient http = HttpClients.create();
                 HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + Contracts.text(portFile).strip()
                         + s.path())).timeout(Duration.ofSeconds(20)).header("content-type", "application/json")
