@@ -58,7 +58,7 @@ Last updated: 2026-12-13
 | D-045 | The P1 gate passes on a local model; the live Claude run moves to the v0.1 release checks | Accepted |
 | D-046 | Streamed deltas stay off the session log; `model.completed` carries the reply and the thinking text, which is never run or sent back | Accepted |
 | D-047 | Phase 2 order: proxy and rules, then the OS sandbox, then build tools; in-house proxy in `jharness-net`; "always" network answers go to the project rules file | Accepted |
-| D-048 | Every child process runs in an OS sandbox (Seatbelt; bubblewrap on Linux): writes only to the workspace and a private temp folder, credential folders hidden, no network until spec 013; no sandbox, no process | Accepted; amended by D-134 (a private `/tmp` on Linux; the user's temp folder on macOS for `userTemp` operations) |
+| D-048 | Every child process runs in an OS sandbox (Seatbelt; bubblewrap on Linux): writes only to the workspace and a private temp folder, credential folders hidden, no network until spec 013; no sandbox, no process | Accepted; amended by D-134 (a private `/tmp` on Linux; the user's temp folder on macOS for `userTemp` operations) and D-213 (more credential files and the deny-listed workspace files hidden) |
 | D-049 | Build tools: typed Maven, Gradle and npm operations in trusted projects; network only to the proxy port (Seatbelt rule on macOS, an in-binary bridge over a Unix socket on Linux); writes to their caches only | Accepted |
 | D-050 | Gradle on macOS may use any loopback port, for its daemon, and so can also accept LAN connections: a recorded exception to Article V | Accepted; amended by D-066 (`loopback` in a user-folder definition) |
 | D-051 | Shift+Enter for a new line through xterm `modifyOtherKeys` (on only while the prompt reads); `agent.maxSteps` 100 by default, at most 500 | Accepted |
@@ -209,7 +209,9 @@ Last updated: 2026-12-13
 | D-193 | Property tests are plain JUnit tests over a seeded helper (`Tries`, in `jharness-events`' test jar): edge cases first, then a fixed number of tries from a fixed seed printed on failure; jqwik is removed because it prints instructions addressed to coding agents into test output. Amends D-136 | Accepted |
 | D-194 | CI benchmarks on every target: start-up to first output, isolate creation, the first isolate and one isolate run, a replayed turn's time and peak RSS, as medians in the native jobs; a run fails when a median is over 1.5× the target's checked-in baseline and more than a floor above it, or at the product's limits (start-up 2 s, isolate creation 300 ms); results in the job summary, baselines updated by a documented command. The reference numbers stay the Mac's (D-030) | Accepted |
 | D-197 | A written threat model, `docs/threat-model.md`: assets, trust boundaries B1–B11, six attackers, and threats `T-NN` that each name the tests proving their mitigation (`Class#method`, a suite case or `path#text`) or `Gap F-NN` with a follow-up; `ThreatModelTest` fails on a reference that no longer exists, a row with neither, or a suite case left out. Cheap gaps got tests (others-writable hooks and commands, the viewer's CSP and loopback binding, TLS checks left to the JDK, workflow permissions and `run:` blocks) | Accepted |
+| D-199 | Chaos tests in every PR build make model servers, MCP servers, the egress proxy's upstreams, children, the disk and subagents fail at the socket, pipe, process and file (`ChaosServer` and `LogCheck` in `jharness-events`' test jar), with a native pass (`scripts/chaos-check.py`) in the `native jharness` job; a fault that finds a bug gets its failing test first. Their fixes: `responseTimeout` also bounds a stream's silence; a stream that ends before any text is retried; model lines capped at 4 MiB and MCP lines at 8 MiB; MCP answers parsed or refused and their bodies inside the call's timeout; the proxy's 502 says why and never lands inside a relayed body; a child that can't start still gets `process.completed`; a session log that can't write cuts its half line, keeps the bus going and says so (`session.log_notice`), and a torn last line is cut on open; any exception below the loop ends the turn as an error; a failed subagent's delivery says why | Accepted |
 | D-207 | Model failures in plain words: the profile and the server (`qwen at localhost:1234`), what happened per cause, the status in parentheses. Retries show as one line in the waiting line, in place; a line each without it and on stderr in `-p`. `/model NAME` during a failed request's retry wait sends the next attempt to that profile at once; during the rest of a turn it is queued for the turn's end or Esc. Other commands that can't run during a turn say so and aren't queued. `[interrupted]` is replaced by a notice of where the turn stood and what is left (`turn.completed` carries it); a message the model never answered leaves the conversation and stays in the history; a partial reply stays. The retry policy is unchanged. Extends D-058 | Accepted |
+| D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
 
 ---
 
@@ -3566,6 +3568,30 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-13: a written, checked threat model with the tests behind each mitigation, gaps marked honestly, cheap gaps covered now, linked from `SECURITY.md` and `docs/security-suites.md`. Specifying 161-threat-model.
 
+## D-199 — Chaos tests
+
+**Decision.** Spec 163.
+
+| Part | Choice |
+| --- | --- |
+| Fakes | `ChaosServer`: a raw socket on 127.0.0.1 that gives each connection the next queued fault (a response, a reset after a prefix, a stall after a prefix, silence, garbage, a flood without a newline, a reset); `refusedUrl()`. `LogCheck.valid`: every line a JSON event with its envelope, ids rising, each agent's turns started and completed. Both in `jharness-events`' test jar |
+| Where | Every PR build: a `*ChaosTest` per area in its module. Native: `scripts/chaos-check.py` in `build.yml`'s `native jharness` job on every target, one `jharness -p` per model fault |
+| Rule | A fault that finds a bug gets its failing test first; every call that could hang runs under a deadline |
+| Model | `responseTimeout` is the wait for the response to start and the longest a stream may send nothing; a stall isn't retried, as a timeout isn't. A stream that ends or drops before any text is retried. A line or an event over 4 MiB ends the request. A stall's `reason` is `stalled` (D-207: "stopped sending for longer than responseTimeout") |
+| MCP | An answer that isn't JSON, an HTTP error or an event over 8 MiB is an `McpException` that says so; the body of an HTTP answer gets what is left of the call's timeout; a stdio line over 8 MiB is dropped as it arrives |
+| Proxy | A 502 carries `X-JHarness-Proxy: upstream` and `jharness egress proxy: cannot reach HOST:PORT: REASON`; none is written once a response head or a tunnel's 200 went out. A model request's 502 with that header has `reason` `unreachable: REASON` on `model.retry` and `model.error`, which D-207's wording reads as a server that can't be reached |
+| Processes | A child that can't start (its folder deleted) gets `process.completed` with `exitCode` -1 and `error` |
+| Session log | A failed write is cut back to the last whole line; the event still reaches the other subscribers; `session.log_notice` (shown on screen) on the first failure and on recovery, with the events lost; opening a log cuts a torn last line, and reading skips one |
+| Loop | Any exception below the loop ends the turn with `stopReason` `error` and the exception's class and message; a failed background subagent's delivery adds `[error: …]` |
+| Screen | `session.log_notice` and `session.state_failed` are shown |
+| Known gaps | On macOS a grandchild left in the background outlives its run (sandbox-exec has no PID namespace; Linux's bubblewrap ends them). File writes stay in place (a write cut midway is restored by `/undo`). Proxy tunnels and relays have no idle limit |
+
+**Why.** The user asked for proof that JHarness recovers cleanly when the world fails. Running each fault found eleven bugs, among them a model stream that stalls after its headers hanging the turn (and a background subagent) for ever, an MCP HTTP answer that hung past its timeout, a full disk that failed every operation through the bus and left a half line that broke `--resume` and `jharness log`, and a proxy that wrote a 502 into a body it was relaying. Faults injected at the socket and the stream are deterministic, need no privileges, and run on every runner.
+
+**Rejected.** A tmpfs to fill (needs privileges on Linux CI and doesn't exist on macOS). Toxiproxy or another fault proxy (a dependency and a process for what a 300-line test server does). A separate idle setting for streams (one more knob; the user guide already tells slow local models to raise `responseTimeout`). Throwing from the session log (the publisher's operation already happened; failing it hides the event from the screen). Fixing the macOS orphan here: it needs a process group or a supervisor for sandbox-exec, a design of its own.
+
+**Source.** User, 2026-12-13: chaos and fault-injection tests that prove JHarness recovers when the model provider, processes, MCP servers, the proxy, the file system or subagents fail; fix the bugs they find. Specifying 163-chaos-tests.
+
 ## D-207 — Model failures, retries and stops in plain words
 
 **Decision.** Spec 171. Extends D-058 (retries) and spec 055's waiting commands.
@@ -3586,6 +3612,25 @@ The name drops control, format and space characters and is cut to 20 characters 
 **Rejected.** Queueing every waiting command (a `/clear` or `/rewind` that runs later surprises; `/switch` and `/follow` would take the prompt at an odd moment). Cutting a request in flight on `/model` (it may be about to answer). Keeping the unanswered message in the conversation (sending it again would send it twice). Pre-filling the prompt with it (the prompt is live during the turn and may hold other typing). Changing the retry policy (spec 163 tests it).
 
 **Source.** User, 2026-12-13: the TUI output of a failing local server; make it friendlier, name the profile and server, one retry line, a clear final message, `/model` during retries, a meaningful Esc message for every state. Specifying 171-friendly-model-errors.
+
+## D-213 — Sandbox hardening: more hidden files, workspace secrets, user-file checks
+
+**Decision.** Spec 177. Amends D-048 (what children can't read). Closes F-02, F-03 and F-06 of D-197's threat model.
+
+| Part | Choice |
+| --- | --- |
+| Home list | D-048's six plus `~/.git-credentials`, `~/.config/gh`, `~/.config/hub`, `~/.config/glab-cli`, `~/.docker/config.json`, `~/.kube/config`, `~/.npmrc`, `~/.yarnrc.yml`, `~/.m2/settings.xml`, `~/.m2/settings-security.xml`, `~/.gradle/gradle.properties`, `~/.cargo/credentials`, `~/.cargo/credentials.toml`, `~/.pypirc`, `~/.gem/credentials`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.config/op`, `~/.vault-token`, `~/.pgpass`, `~/.my.cnf`, `~/.s3cfg`, `~/.boto`, `~/.oci`, `~/.composer/auth.json`, `~/.config/composer/auth.json`, `~/.huggingface/token`, `~/.cache/huggingface/token`. Hidden from every child; Seatbelt also denies writes to them |
+| Workspace | Each run walks the workspace (no links followed, `.git` skipped) and hides what the session's deny list matches: an empty read-only file or an empty folder on Linux, a read and write deny on macOS. More than 2,000 matches refuse the run |
+| git | Sees deny-listed workspace files (it runs no repository program, D-052; hiding a tracked `.env.example` would show it changed and could commit it empty). The home list stays hidden from it; JHarness's tokens reach git through `git.credentials` (spec 134) |
+| Giving back | `"reads"` in a tool definition, the user's own files only: `~/PATH` on the list or inside a listed folder (never `~/.jharness`), or a deny glob of workspace files. Read-only on both systems |
+| Hint | A failed run whose output names a hidden path gets a `hint` with the file and the `reads` entry |
+| User files | Agents, skills and functions in `~/.jharness` refuse a file or folder others can write, or a file another user owns, with the tools' wording; group write is allowed, as for hooks and tools |
+
+**Why.** The threat model showed trusted projects' builds and MCP servers reading tokens other tools keep under the home and the workspace's `.env`, which the agent's own `api` can't read; and agents, skills and functions, which reach the prompt or run as code, missing the check every other user extension has. A wider list with an explicit, user-only way back keeps most builds working while closing the common token files.
+
+**Rejected.** Hiding the whole home and granting what each tool needs (most builds read their own configuration; every tool would need a list). Hiding `.git` (builds and `go` read it). Refusing group-writable files (user private groups make it the default for many users; hooks and tools allow it). A `reads` setting for MCP servers and plugins' processes (not needed yet; they get the defaults).
+
+**Source.** User, 2026-12-13: fix F-06 (wider hidden list, a user tool may give one file back read-only, a hint naming the file), F-02 (hide deny-listed workspace files from children, a per-tool exception in the user's own settings) and F-03 (refuse others-writable agents, skills and functions), regression tests first. Specifying 177-sandbox-hardening.
 
 ## Questions and answers
 
@@ -3799,7 +3844,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q204 | Should the property tests keep jqwik? | No: plain JUnit tests over a seeded helper with the edge cases written out, the same properties and tries, a fixed seed printed on failure | jqwik prints instructions addressed to coding agents into test output | D-193 |
 | Q205 | How does CI catch a performance slowdown without failing pull requests on runner noise? | Medians of repeated runs of start-up, isolate creation and run, and a replayed turn's time and peak RSS, in the native jobs of each target; fail when over 1.5× a checked-in baseline and more than a floor above it, or at the product's limits; a table in the job summary and an update command for deliberate changes | The P0 numbers were measured once by hand, and nothing failed when they regressed | D-194 |
 | Q208 | Which threats does JHarness defend against, which test proves each mitigation, and how does that stay true? | A threat model in `docs/threat-model.md` whose threats name their tests or a gap with a follow-up, checked by `ThreatModelTest` so a renamed or removed test fails the build; cheap gaps get tests now | Security rested on many layers with tests, but nothing showed which threat a test answered or which threats had none | D-197 |
+| Q210 | Does JHarness recover cleanly when the model server, an MCP server, the network, a child process, the disk or a subagent fails? | Mostly, with eleven bugs: fault tests at the socket, pipe, process and file in every build, a native pass, and fixes for a stalled stream, unretried early ends, unbounded lines, MCP answers that weren't JSON or hung, empty or misplaced proxy 502s, an unended failed start, a session log that failed every publish and tore lines, unended turns and a silent subagent crash | Hangs, lost logs and swallowed errors show only when something fails, which the tests never made happen | D-199 |
 | Q218 | How should a failing model, its retries, `/model` during a turn and Esc read in the terminal? | Name the profile and server and say what happened per cause; one retry line in place; `/model` switches at once during a retry wait, else is queued for the turn's end or Esc; other commands say they can't run and how to go on; Esc says where the turn stood and what is left; an unanswered message is taken back and stays in the history | A local server's 502s showed a provider type, a bare code, four lines, a refused `/model` and `[interrupted]` | D-207 |
+| Q224 | Which other credential files should the OS sandbox hide, how does a build that needs one get it, should children see deny-listed workspace files, and should agents, skills and functions refuse files others can write? | A wider home list for every child; `reads` in the user's own tool file gives one back read-only; deny-listed workspace files are hidden from every child but git; others-writable or foreign agents, skills and functions are refused | Builds and MCP servers of trusted projects could read tokens under the home and `.env`; a shared machine's other users could change agents, skills and functions | D-213 |
 
 ---
 

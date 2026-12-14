@@ -302,4 +302,18 @@ class CommandExecutionTest {
         assertEquals(0, p.waitFor());
         return o;
     }
+
+    /** Spec 177 AC-02: git alone sees deny-listed files, so a tracked .env.example is unchanged and its diff is real. */
+    @Test
+    void gitSeesDenyListedFilesThatOtherChildrenDont() throws Exception {
+        Files.writeString(ws.resolve(".env.example"), "KEY=example\n");
+        sh(git.toString(), "add", ".env.example");
+        sh(git.toString(), "commit", "-q", "-m", "init");
+        ProcessResult st = gitOps().run(Json.parseObject("{\"op\":\"status\"}"));
+        assertEquals(0, st.exitCode(), st.output());
+        assertFalse(st.output().contains(".env.example"), "unchanged: " + st.output());
+        Files.writeString(ws.resolve(".env.example"), "KEY=changed\n");
+        ProcessResult d = gitOps().run(Json.parseObject("{\"op\":\"diff\"}"));
+        assertTrue(d.output().contains("+KEY=changed"), d.output());
+    }
 }

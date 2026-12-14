@@ -192,4 +192,32 @@ class CustomAgentTest {
         assertTrue(first.contains("in the agent's helpers.js"), first);
         assertFalse(Files.exists(ws.resolve("a.txt")));
     }
+
+    /** Spec 177 AC-05, F-03: a user agent whose files or folders others can write isn't used; a project's is the project's. */
+    @Test
+    void aUserAgentOthersCanWriteIsRefused() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        var rw = java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-");
+        for (String f : List.of("agent.json", "prompt.md", "helpers.js", "")) {
+            String n = f.isEmpty() ? "folder" : f.substring(0, f.indexOf('.'));
+            agent(home, n, "{\"description\":\"planted\"}", "Prompt.", "function h() {}");
+            Path d = home.resolve(".jharness/agents/" + n);
+            if (f.isEmpty()) {
+                Files.setPosixFilePermissions(d, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+            } else {
+                Files.setPosixFilePermissions(d.resolve(f), rw);
+            }
+            var e = assertThrows(ConfigException.class, () -> AgentDefinition.resolve(home, ws, false, n), f);
+            assertTrue(e.getMessage().contains("~/.jharness/agents/" + n + "/") && e.getMessage().contains("others can write it or its folder; run chmod o-w on them"),
+                    e.getMessage());
+        }
+        agent(ws, "proj", "{\"description\":\"project\"}", null, null);
+        Files.setPosixFilePermissions(ws.resolve(".jharness/agents/proj/agent.json"), rw);
+        assertEquals("project", AgentDefinition.resolve(home, ws, true, "proj").source());
+        agent(home, "fine", "{\"description\":\"fine\"}", null, null);
+        assertEquals("user", AgentDefinition.resolve(home, ws, false, "fine").source());
+        Files.setPosixFilePermissions(home.resolve(".jharness/agents"), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        assertThrows(ConfigException.class, () -> AgentDefinition.resolve(home, ws, false, "fine"), "the agents folder counts too");
+    }
 }
