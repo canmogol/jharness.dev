@@ -51,9 +51,18 @@ final class PluginLibrary {
         }
     }
 
-    /** One plugin's checked files. */
-    record Plugin(String name, String scope, Path folder, Manifest manifest, String code) {
+    /** One plugin's checked files; {@code json} is {@code plugin.json} as read, so a reload sees a change (spec 175). */
+    record Plugin(String name, String scope, Path folder, Manifest manifest, String json, String code) {
         String shown() {
+            return shown(scope, name);
+        }
+
+        /** Whether the other has the same files: same scope, same {@code plugin.json} and {@code plugin.js}. */
+        boolean sameFiles(Plugin o) {
+            return scope.equals(o.scope) && json.equals(o.json) && code.equals(o.code);
+        }
+
+        static String shown(String scope, String name) {
             return (scope.equals("user") ? "~/.jharness/plugins/" : ".jharness/plugins/") + name + "/";
         }
     }
@@ -105,7 +114,7 @@ final class PluginLibrary {
     private static void read(Path dir, String scope, List<String> disabled, List<Plugin> into, Map<String, String> errors) {
         for (Path f : folders(dir)) {
             String name = f.getFileName().toString();
-            String shown = (scope.equals("user") ? "~/.jharness/plugins/" : ".jharness/plugins/") + name + "/";
+            String shown = Plugin.shown(scope, name);
             if (disabled.contains(name)) {
                 continue;
             }
@@ -124,13 +133,19 @@ final class PluginLibrary {
                     throw new IOException("at most " + MAX_PLUGINS + " plugins load");
                 }
                 boolean user = scope.equals("user");
-                Manifest m = manifest(read(f.resolve("plugin.json"), MAX_MANIFEST_BYTES, user));
+                String json = read(f.resolve("plugin.json"), MAX_MANIFEST_BYTES, user);
+                Manifest m = manifest(json);
                 String code = read(f.resolve("plugin.js"), MAX_CODE_BYTES, user);
-                into.add(new Plugin(name, scope, f, m, code));
+                into.add(new Plugin(name, scope, f, m, json, code));
             } catch (IOException | RuntimeException e) {
                 errors.put(shown, e.getMessage());
             }
         }
+    }
+
+    /** Spec 175: the plugin folder names on disk in {@code dir}, read before anything is trusted; nothing runs. */
+    static List<String> names(Path dir) {
+        return folders(dir).stream().map(p -> p.getFileName().toString()).toList();
     }
 
     private static String read(Path f, long max, boolean user) throws IOException {
