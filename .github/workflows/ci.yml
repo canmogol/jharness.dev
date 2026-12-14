@@ -90,6 +90,38 @@ jobs:
       - name: load analysis check
         run: python3 -I scripts/load-test.py
 
+  # Spec 107, D-141; spec 160, D-196: SpotBugs with FindSecBugs on every module, as a gate: a finding that
+  # config/spotbugs-exclude.xml doesn't name fails the job. About 2.5 minutes, beside build jobs that take 10.
+  spotbugs:
+    name: spotbugs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/host-setup
+        with:
+          tools: "false"
+          go: "false"
+
+      - name: SpotBugs
+        run: mvn -B -ntp -DskipTests package spotbugs:check
+
+      - name: SpotBugs summary
+        if: always()
+        run: python3 -I scripts/spotbugs-summary.py . >> "$GITHUB_STEP_SUMMARY"
+
+      - name: SpotBugs reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spotbugs
+          path: "*/target/spotbugsXml.xml"
+          retention-days: 30
+
   build:
     name: build (${{ matrix.target }})
     strategy:

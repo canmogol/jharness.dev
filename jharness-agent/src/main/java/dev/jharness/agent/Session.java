@@ -58,7 +58,7 @@ public final class Session implements AutoCloseable {
     private final Settings settings;
     private EgressProxy proxy;
     private Path sessionDir;
-    private Secrets secrets;
+    private volatile Secrets secrets;
     private String profile;
     private AgentDefinition agent;
     private volatile ToolDefinitions tools;
@@ -70,7 +70,7 @@ public final class Session implements AutoCloseable {
     private String pluginsOff;
     /** Spec 128: the session's plugins; null when none may load. */
     private PluginRunner plugins;
-    private ApiServices services;
+    private volatile ApiServices services;
     private PlanState plans;
     private dev.jharness.mcp.McpServers mcp;
     private dev.jharness.lsp.LanguageServers lsp;
@@ -298,7 +298,8 @@ public final class Session implements AutoCloseable {
         String reviewerMissing = null;
         if (engine != null && settings.reviewer().enabled()) {
             var rs = settings.reviewer();
-            String wsName = ws.root().getFileName() == null ? ws.root().toString() : ws.root().getFileName().toString();
+            Path rootName = ws.root().getFileName();
+            String wsName = rootName == null ? ws.root().toString() : rootName.toString();
             if (rs.local()) {
                 // Spec 075: Laya in jharness-model-helper, loaded in the background so the load overlaps the start.
                 var store = new dev.jharness.net.models.ModelStore(dev.jharness.net.models.ModelStore.folder(home));
@@ -740,7 +741,7 @@ public final class Session implements AutoCloseable {
 
     /** {@code /model NAME}: use another profile for the rest of the session; the conversation is kept (D-032). */
     public synchronized void switchModel(String name) throws ConfigException {
-        var _ = switchModel(name, false);
+        switchModel(name, false);
     }
 
     /**
@@ -1545,8 +1546,8 @@ public final class Session implements AutoCloseable {
             return;
         }
         try (var ls = Files.list(dir)) {
-            for (Path f : ls.filter(p -> p.getFileName().toString().endsWith(".js")).sorted().toList()) {
-                String fn = f.getFileName().toString();
+            for (Path f : ls.filter(p -> String.valueOf(p.getFileName()).endsWith(".js")).sorted().toList()) {
+                String fn = String.valueOf(f.getFileName());
                 try {
                     into.put(scope + ":" + fn.substring(0, fn.length() - 3), Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
                 } catch (IOException | RuntimeException e) {
@@ -1648,7 +1649,11 @@ public final class Session implements AutoCloseable {
      * tool definitions, instruction files and the system prompt built from them) ends with an {@code extensions.reloaded}
      * event.
      */
-    public record Reload(List<ExtensionChange> now, boolean waits) {}
+    public record Reload(List<ExtensionChange> now, boolean waits) {
+        public Reload {
+            now = List.copyOf(now);
+        }
+    }
 
     /**
      * {@code /extensions reload} (spec 175, AC-03). Plugins reload at once, as {@code /plugins reload}; hooks are only named,
