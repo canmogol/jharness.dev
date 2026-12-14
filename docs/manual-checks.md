@@ -242,6 +242,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 174) | macOS arm64 | Chromium 159 and WebKit 27.2 pass, all 19 checks, the menu, todos, text width, settings and dictation checks included. Safari not run: its remote automation timed out at spec 171 | Not run (no TUI change) |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 175) | macOS arm64 | Chromium 159 and WebKit 27.2 pass the plugins check | `plugin-reload` passes at 80x24, 120x40 and 50x16; `plugins` at 80x24, 120x40, 50x16 and 50x9 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass `plugins` and the new `plugins-empty`: with no plugin the control link's pane shows `No plugins loaded. …` and Reload plugins; the example plugin copied in loads with the click, its section appears and the terminal notes it. The first run failed in WebKit only on the CSP error Playwright's element screenshot causes; the check now leaves those out while it shoots | Not run: no TUI change |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `plugins` and `plugins-empty` | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 reached the keychain item and the login keychain file (F-07) |
 
 Notes:
 

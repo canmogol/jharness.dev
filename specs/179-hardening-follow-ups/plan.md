@@ -62,7 +62,7 @@ Applied only after `ESC-08`'s result on the Mac, in its own commit, with these c
 - [x] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=SecuritySuiteTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] `node scripts/viewer-check.mjs jharness-cli/target/jharness --only plugins,plugins-empty` on Chromium, Firefox and WebKit (Linux)
 - [x] `ESC-08` on CI's macOS runner (native smoke, PR #283): `exception`, all three reached: `findItem`, `loginInfo`, `readLogin`; `list-keychains` worked too
-- [ ] `ESC-08` on the reference Mac
+- [x] `ESC-08` on the reference Mac: a sandboxed npm script read the throwaway keychain's item and the login keychain file; `show-keychain-info` on the login keychain was refused ("User interaction is not allowed"). The block stays unapplied (F-07)
 - [x] CI green
 
 ## Risks
