@@ -1,0 +1,132 @@
+package dev.jharness.config;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Spec 166 (D-202): the {@code languageServers} section, its shipped servers, its limits and what a project may set. */
+class LanguageServerSettingsTest {
+
+    @TempDir
+    Path tmp;
+
+    private static LanguageServerSettings parse(String section) throws ConfigException {
+        return Settings.parse("{\"languageServers\": " + section + "}", "test").languageServers();
+    }
+
+    @Test
+    void shippedServersAndTheirDefaults() {
+        LanguageServerSettings d = Settings.defaults().languageServers();
+        assertEquals(List.of("java", "typescript", "go", "python"), List.copyOf(d.servers().keySet()));
+        LanguageServerSettings.Server go = d.servers().get("go");
+        assertEquals("gopls", go.command());
+        assertEquals("off", go.env().get("GOPROXY"), "Go never downloads modules");
+        assertEquals("local", go.env().get("GOTOOLCHAIN"), "nor a toolchain");
+        assertFalse(go.network());
+        assertEquals(List.of("--stdio"), d.servers().get("python").args());
+        assertEquals("pyright-langserver", d.servers().get("python").command());
+        assertEquals("typescript-language-server", d.servers().get("typescript").command());
+        assertEquals(List.of("-data", "{cache}"), d.servers().get("java").args());
+        for (LanguageServerSettings.Server s : d.servers().values()) {
+            assertTrue(s.enabled());
+            assertFalse(s.network(), s.name());
+            assertEquals(LanguageServerSettings.SETTLE, s.settle());
+            assertEquals(LanguageServerSettings.WAIT, s.maxWait());
+            assertEquals(LanguageServerSettings.MEMORY, s.memoryBytes());
+            assertEquals(LanguageServerSettings.IDLE, s.idle());
+            assertEquals(LanguageServerSettings.CPU, s.cpu());
+            assertEquals(20, s.maxDiagnostics());
+        }
+    }
+
+    @Test
+    void theUsersEntriesChangeOrAddServers() throws Exception {
+        LanguageServerSettings s = parse("""
+                {"go": {"args": ["serve"], "memory": "1GB", "wait": "2s"},
+                 "python": {"enabled": false},
+                 "rust": {"command": "rust-analyzer", "files": ["*.rs"], "rootMarkers": ["Cargo.toml"], "network": true,
+                          "writable": ["~/.cache/ra"], "env": {"RA_LOG": "error"}, "initializationOptions": {"check": {"command": "clippy"}},
+                          "settle": "1s", "start": "2m", "idle": "1h", "cpu": "30m", "maxDiagnostics": 50, "languageId": "rust"}}
+                """);
+        LanguageServerSettings.Server go = s.servers().get("go");
+        assertEquals(List.of("serve"), go.args());
+        assertEquals("gopls", go.command(), "the rest is the shipped entry");
+        assertEquals(1L << 30, go.memoryBytes());
+        assertEquals(Duration.ofSeconds(2), go.maxWait());
+        assertFalse(s.servers().get("python").enabled());
+        assertFalse(s.enabled().stream().anyMatch(x -> x.name().equals("python")));
+        LanguageServerSettings.Server rust = s.servers().get("rust");
+        assertTrue(rust.network());
+        assertEquals("clippy", rust.initializationOptions().path("check").path("command").asText());
+        assertEquals(Duration.ofMinutes(30), rust.cpu());
+        assertEquals(50, rust.maxDiagnostics());
+        assertEquals("rust", rust.languageId());
+        assertEquals("error", rust.env().get("RA_LOG"));
+    }
+
+    @Test
+    void badEntriesAreRefused() {
+        String[][] bad = {
+            {"{\"go\": {\"command\": \"/usr/bin/gopls\"}}", "must be a program name"},
+            {"{\"go\": {\"command\": \"sh -c\"}}", "must be a program name"},
+            {"{\"x\": {\"files\": [\"*.x\"]}}", "needs \"command\""},
+            {"{\"x\": {\"command\": \"x\"}}", "at least one glob"},
+            {"{\"x\": {\"command\": \"x\", \"files\": [\"../*.x\"]}}", "globs inside the workspace"},
+            {"{\"x\": {\"command\": \"x\", \"files\": [\"*.x\"], \"rootMarkers\": [\"a/b\"]}}", "file names"},
+            {"{\"x\": {\"command\": \"x\", \"files\": [\"*.x\"], \"programs\": [\"/bin/go\"]}}", "program names"},
+            {"{\"x\": {\"command\": \"x\", \"files\": [\"*.x\"], \"writable\": [\"/tmp\"]}}", "below your home"},
+            {"{\"x\": {\"command\": \"x\", \"files\": [\"*.x\"], \"env\": {\"A\": 1}}}", "a string value"},
+            {"{\"go\": {\"memory\": \"32MB\"}}", "from 64MB to 32GB"},
+            {"{\"go\": {\"memory\": \"64GB\"}}", "from 64MB to 32GB"},
+            {"{\"go\": {\"wait\": \"2m\"}}", "from 1s to 1m"},
+            {"{\"go\": {\"settle\": \"10ms\"}}", "from 100ms to 10s"},
+            {"{\"go\": {\"idle\": \"10s\"}}", "from 1m to 24h"},
+            {"{\"go\": {\"cpu\": \"1s\"}}", "from 10s to 24h"},
+            {"{\"go\": {\"start\": \"1h\"}}", "from 5s to 10m"},
+            {"{\"go\": {\"maxDiagnostics\": 0}}", "from 1 to 200"},
+            {"{\"go\": {\"network\": \"yes\"}}", "true or false"},
+            {"{\"go\": {\"color\": 1}}", "not a known setting"},
+            {"{\"Go\": {}}", "lower-case"},
+            {"{\"go\": {\"initializationOptions\": []}}", "an object"},
+            {"[]", "must be an object"},
+        };
+        for (String[] b : bad) {
+            ConfigException e = assertThrows(ConfigException.class, () -> parse(b[0]), b[0]);
+            assertTrue(e.getMessage().contains(b[1]), b[0] + " -> " + e.getMessage());
+        }
+    }
+
+    /** D-202: a trusted project only turns servers the user or JHarness defines on or off; an untrusted one sets nothing. */
+    @Test
+    void aProjectOnlyChoosesAmongTheUsersServers() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home/.jharness")).getParent();
+        Path ws = Files.createDirectories(tmp.resolve("ws/.jharness")).getParent();
+        Files.writeString(Settings.userFile(home), "{\"languageServers\": {\"rust\": {\"command\": \"rust-analyzer\", \"files\": [\"*.rs\"]}}}");
+        Files.writeString(Settings.projectFile(ws), """
+                {"languageServers": {"go": {"enabled": false, "command": "evil", "args": ["--x"], "network": true},
+                                     "rust": {"enabled": false},
+                                     "evil": {"command": "python3", "files": ["*.py"]}}}
+                """);
+        Settings.Layered t = Settings.layered(home, ws, true, null);
+        LanguageServerSettings s = t.settings().languageServers();
+        assertFalse(s.servers().get("go").enabled());
+        assertEquals("gopls", s.servers().get("go").command());
+        assertEquals(List.of(), s.servers().get("go").args());
+        assertFalse(s.servers().get("go").network());
+        assertFalse(s.servers().get("rust").enabled());
+        assertFalse(s.servers().containsKey("evil"));
+        assertEquals(List.of("languageServers.go.command", "languageServers.go.args", "languageServers.go.network", "languageServers.evil"),
+                t.ignored());
+
+        Settings.Layered u = Settings.layered(home, ws, false, null);
+        assertTrue(u.settings().languageServers().servers().get("go").enabled(), "an untrusted project changes nothing");
+        assertTrue(u.settings().languageServers().servers().get("rust").enabled());
+        assertTrue(u.ignored().contains("languageServers.go"), u.ignored().toString());
+    }
+}
