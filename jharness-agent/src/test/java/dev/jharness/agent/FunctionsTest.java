@@ -267,4 +267,27 @@ class FunctionsTest {
             assertTrue(s.functions().errors().isEmpty(), s.functions().errors().toString());
         }
     }
+
+    /** Spec 177 AC-05, F-03: a user function whose file or folder others can write isn't loaded; fixed, it loads again. */
+    @Test
+    void aUserFunctionOthersCanWriteIsRefused() throws Exception {
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws"));
+        Path dir = FunctionLibrary.userFolder(home);
+        write(dir.resolve("planted.js"), "// Planted\nfunction planted() { return 1; }\n");
+        write(ws.resolve(".jharness/functions/mine.js"), "// Mine\nfunction mine() { return 2; }\n");
+        Files.setPosixFilePermissions(ws.resolve(".jharness/functions/mine.js"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
+        Path f = dir.resolve("planted.js");
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
+        var lib = new FunctionLibrary(home, ws, true);
+        assertFalse(lib.functions().containsKey("planted"), lib.functions().toString());
+        assertTrue(lib.errors().get("~/.jharness/functions/planted.js").contains("others can write it or its folder; run chmod o-w on them"),
+                lib.errors().toString());
+        assertTrue(lib.functions().containsKey("mine"), "a project's file is the project's: " + lib.errors());
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        assertTrue(lib.functions().containsKey("planted"), "a chmod reloads it: " + lib.errors());
+        Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        assertFalse(lib.functions().containsKey("planted"), "the folder counts too");
+        assertTrue(lib.errors().get("~/.jharness/functions/planted.js").contains("others can write"), lib.errors().toString());
+    }
 }
