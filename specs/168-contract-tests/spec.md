@@ -75,7 +75,7 @@ JHarness's tests run against fakes: stub model servers, fake MCP servers, a fake
 ## Out of scope
 
 - Calling the real APIs. Fixtures are checked in; refreshing them is a manual step (`docs/contract-tests.md`).
-- GitLab and Gitea: spec 172 adds their adapters; the structure here takes their contracts without a change to the tests' code beyond a runner each.
+- GitLab, Gitea and Forgejo contracts: spec 172 landed their adapters (`GitLabForge`, `GiteaForge`) while this spec was open. Each is a follow-up of `contracts/forges/<forge>/contract.json` from its API docs and a runner in `ForgeContractTest.RUNNERS`; no other test code changes. Its `git.pr_created` event is in the event contract.
 - MCP over HTTP: restarting a session after a 404 (the transport's "session expired"), and refusing a server whose answered version JHarness doesn't support (the spec says the client SHOULD disconnect). Both are behaviour changes, left as candidates.
 - Moving `AnthropicProvider` to `anthropic-version` 2026-10-21, which the docs now show: 2023-06-01 is still accepted.
 - OpenAI's `max_completion_tokens`: `max_tokens` is deprecated for OpenAI's reasoning models but is what compatible servers (vLLM, Ollama, LM Studio) read.
