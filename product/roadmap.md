@@ -231,6 +231,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] SonarQube Cloud dropped; every action pinned to a commit SHA with a lint check; the hook isolate, Unix proxy socket, context probe interrupt and reviewer timeout fixes it found (D-192, spec 156)
 - [x] Property tests as plain JUnit tests with seeded tries; jqwik removed (D-193, spec 157)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
+- [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
 - [x] Instruction files in subfolders: read once per agent when it first works in a folder, as a labelled message with that step's result; the root files' checks and caps; `/context` lists them; `folderInstructions` turns it off (D-201, spec 165)
 - [ ] Model errors in plain words: one retry line in place, `/model` during a failing request's retries switches at once, a queued `/model` after a turn, a stop notice for every state Esc stops, the unanswered message kept (D-207, spec 171)
 - [x] The OS sandbox hides more credential files and the deny-listed workspace files from children; a user tool can give one back read-only; others-writable agents, skills and functions are refused (D-213, spec 177)

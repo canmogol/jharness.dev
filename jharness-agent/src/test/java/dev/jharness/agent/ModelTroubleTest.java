@@ -28,6 +28,9 @@ class ModelTroubleTest {
         assertEquals("can't be reached (IOException)", ModelTrouble.what("connection: IOException", null));
         assertEquals("cut the reply off (EOFException)", ModelTrouble.what("stream: EOFException", null));
         assertEquals("cut the reply off (stream error)", ModelTrouble.what("stream error", null));
+        assertEquals("can't be reached; is the server running? (connection refused)", ModelTrouble.what("unreachable: Connection refused", null));
+        assertEquals("can't be reached (Connection reset)", ModelTrouble.what("unreachable: Connection reset", null));
+        assertEquals("stopped sending for longer than responseTimeout (stream stalled)", ModelTrouble.what("stalled", null));
     }
 
     @Test
