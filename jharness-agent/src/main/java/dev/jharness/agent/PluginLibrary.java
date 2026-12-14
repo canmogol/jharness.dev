@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -17,6 +16,7 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import dev.jharness.events.Json;
+import dev.jharness.security.UserFiles;
 
 /**
  * Plugin folders (spec 128, D-167): {@code ~/.jharness/plugins/NAME/} and, in a trusted project,
@@ -159,8 +159,13 @@ final class PluginLibrary {
         if (Files.size(f) > max) {
             throw new IOException(fn + " is larger than " + max / 1024 + " KB");
         }
-        if (user && Files.getPosixFilePermissions(f, LinkOption.NOFOLLOW_LINKS).contains(PosixFilePermission.OTHERS_WRITE)) {
-            throw new IOException("others can write " + fn + "; run chmod o-w on it");
+        if (user) {
+            // Spec 179 (D-215): the shared check for the file, the plugin's folder and ~/.jharness/plugins.
+            try {
+                UserFiles.check(f.getParent().getParent(), f.getParent(), f);
+            } catch (IOException e) {
+                throw new IOException(fn + ": " + e.getMessage(), e);
+            }
         }
         return Files.readString(f, StandardCharsets.UTF_8);
     }

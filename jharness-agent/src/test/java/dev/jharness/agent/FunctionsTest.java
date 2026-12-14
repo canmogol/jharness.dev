@@ -290,4 +290,19 @@ class FunctionsTest {
         assertFalse(lib.functions().containsKey("planted"), "the folder counts too");
         assertTrue(lib.errors().get("~/.jharness/functions/planted.js").contains("others can write"), lib.errors().toString());
     }
+
+    /**
+     * Spec 179 (D-215): group write stays allowed, for shared-group setups; a file root owns loads too. Another owner doesn't.
+     */
+    @Test
+    void groupWritableUserFunctionsLoad() throws Exception {
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws"));
+        Path dir = FunctionLibrary.userFolder(home);
+        write(dir.resolve("shared.js"), "// Shared\nfunction shared() { return 1; }\n");
+        Files.setPosixFilePermissions(dir.resolve("shared.js"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-r--"));
+        Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxr-x"));
+        var lib = new FunctionLibrary(home, ws, true);
+        assertTrue(lib.functions().containsKey("shared"), lib.errors().toString());
+    }
 }

@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +24,7 @@ import dev.jharness.sandbox.ApiServices;
 import dev.jharness.sandbox.Hooks;
 import dev.jharness.sandbox.IsolateManager;
 import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.UserFiles;
 
 /**
  * JS hooks (spec 034, D-022, D-073): {@code ~/.jharness/hooks/NAME.js} and, in a trusted project,
@@ -145,8 +145,9 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
                 if (Files.size(f) > MAX_FILE_BYTES) {
                     throw new IOException("is larger than 64 KB");
                 }
-                if (source.equals("user") && Files.getPosixFilePermissions(f, LinkOption.NOFOLLOW_LINKS).contains(PosixFilePermission.OTHERS_WRITE)) {
-                    throw new IOException("others can write it; run chmod o-w on it");
+                if (source.equals("user")) {
+                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder writable by others.
+                    UserFiles.check(dir, f);
                 }
                 String code = Files.readString(f, StandardCharsets.UTF_8);
                 TurnCounter ht = TurnCounter.following("hook-" + name, parent);
