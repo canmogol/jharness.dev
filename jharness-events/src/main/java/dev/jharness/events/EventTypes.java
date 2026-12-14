@@ -144,6 +144,11 @@ public final class EventTypes {
 
     private EventTypes() {}
 
+    /** Spec 168: every host type and its required fields, in order, for the event contract's tests. */
+    static Map<String, List<String>> hostTypes() {
+        return java.util.Collections.unmodifiableMap(HOST);
+    }
+
     public static boolean isHostType(String type) {
         return HOST.containsKey(type);
     }
