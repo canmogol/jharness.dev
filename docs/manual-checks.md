@@ -225,6 +225,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 171) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass | 80x24, 120x40 and 50x16 pass, the model errors check included: the 502 retry line in place, the Retry-After wait, the out-of-retries message with the kept message, `/model` during a retry wait switching at once, and the Esc notices |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 171) | macOS arm64 | Chromium 159 and WebKit 27.2 pass (17 checks); Safari didn't start: safaridriver timed out creating a session | 80x24, 120x40 and 50x16 pass, the model errors check included |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 175) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass the plugins check, Reload plugins included (`from the browser: /plugins reload: nothing changed`, the section kept) | `plugin-reload` passes at 80x24, 120x40 and 50x16: the hint after copying the example in, `/plugins reload`, its row right above the status line; `plugins` passes at all four sizes. The first run found the waiting line showing `the model is running git` for the reloaded plugin's `git status` (its process events carry `main`); the waiting line now shows a process only inside the agent's code run |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 175) | macOS arm64 | Chromium 159 and WebKit 27.2 pass the plugins check | `plugin-reload` passes at 80x24, 120x40 and 50x16; `plugins` at 80x24, 120x40, 50x16 and 50x9 |
 
 Notes:
 
