@@ -1,18 +1,30 @@
 // JHarness read-only session viewer (spec 048). Text is only ever set with textContent: event text can't become markup.
 "use strict";
 
-// Spec 126: the routine lines the terminal doesn't show: an allowed decision nobody was asked about, a foreground
-// process's exit 0, or its exit 1 with no output (nothing found: git's config queries, rg), an api call that went fine. The menu's "details" shows them; everything that needs attention stays.
-function jharnessDetail(ev) {
-  // Spec 145: dictation's whisper-cli runs (a live pass every few seconds) are routine too; the strip shows what they do.
-  if (ev.agent === "dictation" && String(ev.type).startsWith("process.")) return true;
-  switch (ev.type) {
-    case "permission.decided": return !!ev.allowed && !ev.by;
-    case "process.completed":
-      return !ev.timedOut && !ev.process && (ev.exitCode === 0 || (ev.exitCode === 1 && !String(ev.output || "").trim()));
-    case "api.call": return !ev.status || ev.status === "ok";
-    default: return false;
-  }
+// Spec 176 (D-212): one list of event levels, as the terminal's /events. The host stamps each event's "level", the lowest
+// choice that shows it (none: replies and what needs you; steps; details: api calls, permissions, processes; all); the page
+// only compares it with this browser's choice. An unknown level counts as "all", as in the terminal.
+function jharnessShows(choice, level) {
+  const levels = ["none", "steps", "details", "all"];
+  const c = levels.indexOf(choice);
+  const l = levels.indexOf(level);
+  return (l < 0 ? 3 : l) <= (c < 0 ? 1 : c);
+}
+
+// Spec 176: this browser's Events choice: the stored one, else "details" for a browser that had spec 126's details on,
+// else "steps", the terminal's default.
+function jharnessEventsChoice(stored, oldDetails) {
+  if (["none", "steps", "details", "all"].indexOf(stored) >= 0) return stored;
+  return oldDetails === "on" ? "details" : "steps";
+}
+
+// Spec 176: the Agent select's choices, as /follow's: main, each subagent (by its custom agent's name and sub-N when it
+// runs as one), then all (value ""). Only subagents' names: plugins and dictation aren't agents there.
+function jharnessAgentChoices(subagents) {
+  const seen = new Set();
+  const subs = (Array.isArray(subagents) ? subagents : []).filter(a => a && /^sub-\d+$/.test(a.name) && !seen.has(a.name) && seen.add(a.name))
+    .map(a => ({ value: a.name, label: a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : a.name }));
+  return [{ value: "main", label: "main" }].concat(subs, [{ value: "", label: "all" }]);
 }
 
 // Spec 166: one language server's diagnostics after a step, as the TUI writes it: "lsp go: 1 error, 0 warnings in 1 file (0.4 s)".
@@ -381,9 +393,9 @@ function jharnessFollowing(following, y, lastY, gap) {
   const status = document.getElementById("status");
   const agentSel = document.getElementById("agent");
   const showThinking = document.getElementById("thinking");
-  const showRaw = document.getElementById("raw");
-  const showDetails = document.getElementById("details");
-  const agents = new Set();
+  const eventsSel = document.getElementById("events");
+  const agents = new Map(); // subagent -> its custom agent, from subagent.started
+  const tagNames = new Map(); // subagent -> the name its lines are tagged with, as in the terminal
   let turnBox = null;
   let turnNo = -1;
   const replies = new Map(); // agent -> element streaming its reply
@@ -415,8 +427,10 @@ function jharnessFollowing(following, y, lastY, gap) {
     return turnBox;
   }
 
-  function add(ev, node) {
+  // Spec 176: a node shows at the event's host-stamped level; an event line (raw) only at "all".
+  function add(ev, node, level) {
     node.dataset.agent = ev.agent || "main";
+    node.dataset.level = level || ev.level || "all";
     filterOne(node);
     box(ev).appendChild(node);
     if (!node.classList.contains("hidden")) arrived();
@@ -424,12 +438,12 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
 
   function who(ev, node) {
-    if (ev.agent && ev.agent !== "main") node.prepend(el("span", "who", "[" + ev.agent + "]"));
+    // Spec 176: a custom agent's subagent by that name, [jack], as the terminal tags it (spec 152).
+    if (ev.agent && ev.agent !== "main") node.prepend(el("span", "who", "[" + (tagNames.get(ev.agent) || ev.agent) + "]"));
     return node;
   }
 
   function step(ev, text, cls) {
-    if (jharnessDetail(ev)) cls = (cls ? cls + " " : "") + "detail";
     return add(ev, who(ev, el("div", "step" + (cls ? " " + cls : ""), "▸ " + text)));
   }
 
@@ -444,7 +458,7 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Spec 139: todo.updated as the terminal shows it: a step header, "▸ todos (1/3 done)", then the list.
   function todoList(ev) {
     const t = jharnessTodoRows(ev.items);
-    const node = el("div", "step todos" + (jharnessDetail(ev) ? " detail" : ""));
+    const node = el("div", "step todos");
     node.appendChild(who(ev, el("div", "todo-head", "▸ " + t.header)));
     const list = el("ul", "todo-rows");
     t.rows.forEach(r => list.appendChild(todoRow(r, "li", r.text)));
@@ -488,13 +502,24 @@ function jharnessFollowing(following, y, lastY, gap) {
     arrived();
   }
 
-  function noteAgent(a) {
-    if (a && !agents.has(a)) {
-      agents.add(a);
-      const o = el("option", null, a);
-      o.value = a;
-      agentSel.appendChild(o);
+  // Spec 176: the Agent select lists main, each subagent and all, as /follow does; a pick of an agent not seen yet stays.
+  function noteAgent(ev) {
+    const a = ev.agent;
+    if (!a || !/^sub-\d+$/.test(a)) return;
+    const custom = ev.type === "subagent.started" ? ev.customAgent : undefined;
+    if (agents.has(a) && custom === undefined) return;
+    agents.set(a, custom !== undefined ? custom : agents.get(a));
+    // The terminal's tag for it (spec 152): its custom agent's name, cut to 20 characters.
+    if (typeof custom === "string" && custom && custom !== "default" && custom !== "main" && custom !== "all" && !/^sub-\d+$/.test(custom)) {
+      tagNames.set(a, custom.length > 20 ? custom.slice(0, 19) + "…" : custom);
     }
+    const picked = agentSel.value;
+    agentSel.replaceChildren(...jharnessAgentChoices([...agents].map(([name, customAgent]) => ({ name, customAgent }))).map(c => {
+      const o = el("option", null, c.label);
+      o.value = c.value;
+      return o;
+    }));
+    agentSel.value = picked;
   }
 
   // Spec 141: "main" shows the main agent's own lines, plus a subagent's start line and what the user must act on (its
@@ -509,9 +534,8 @@ function jharnessFollowing(following, y, lastY, gap) {
 
   function filterOne(node) {
     const a = agentSel.value;
-    const hide = (a && node.dataset.agent !== a && !(a === "main" && node.dataset.onMain)) || (node.classList.contains("raw") && !showRaw.checked)
-      || (node.classList.contains("think") && !showThinking.checked)
-      || (node.classList.contains("detail") && !showDetails.checked);
+    const hide = (a && node.dataset.agent !== a && !(a === "main" && node.dataset.onMain)) || !jharnessShows(eventsSel.value, node.dataset.level)
+      || (node.classList.contains("think") && !showThinking.checked);
     node.classList.toggle("hidden", hide);
   }
 
@@ -520,7 +544,6 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
   agentSel.addEventListener("change", filterAll);
   showThinking.addEventListener("change", filterAll);
-  showRaw.addEventListener("change", filterAll);
 
   // Spec 133: the view follows the conversation as the terminal does. While the reader is at the bottom, any change in the
   // page's height (a streamed reply's Markdown, a diff, thinking, the message box) keeps the newest content in view: one
@@ -589,9 +612,10 @@ function jharnessFollowing(following, y, lastY, gap) {
   const narrow = window.matchMedia("(max-width: 860px)");
   const stored = key => { try { return window.localStorage.getItem(key); } catch (e) { return null; } };
   const store = (key, v) => { try { window.localStorage.setItem(key, v); } catch (e) { /* private windows may refuse */ } };
-  // Spec 126: the routine lines stay hidden until this browser turns "details" on; a change re-filters the lines shown.
-  showDetails.checked = stored("jharness.details") === "on";
-  showDetails.addEventListener("change", () => { store("jharness.details", showDetails.checked ? "on" : "off"); filterAll(); });
+  // Spec 176: the Events choice, per browser (a browser with spec 126's details on starts at "details"); a change
+  // re-filters the lines shown.
+  eventsSel.value = jharnessEventsChoice(stored("jharness.events"), stored("jharness.details"));
+  eventsSel.addEventListener("change", () => { store("jharness.events", eventsSel.value); filterAll(); });
   function menuOpen() {
     return narrow.matches ? document.body.classList.contains("menu-open") : !document.body.classList.contains("menu-closed");
   }
@@ -931,13 +955,17 @@ function jharnessFollowing(following, y, lastY, gap) {
     if (String(ev.agent || "").startsWith("plugin-") || String(ev.type).startsWith("plugins.")) {
       // Spec 128: a plugin's events feed its section in the pane; its steps stay out of the conversation.
       if (jharnessPluginApply(pluginData, ev)) drawPlugins();
-      if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") add(ev, el("div", "raw", (ev.ts || "").slice(11, 19) + "  t" + ev.turn + "  " + (ev.agent || "") + "  " + ev.type));
+      if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") add(ev, el("div", "raw", (ev.ts || "").slice(11, 19) + "  t" + ev.turn + "  " + (ev.agent || "") + "  " + ev.type), "all");
+      // Spec 176: what the terminal prints of a plugin (its failures, limits and a turn-off) shows here too.
+      if (ev.type === "plugins.failed") step(ev, "plugin " + ev.plugin + " failed (" + ev.entry + "): " + cut(ev.error, 200), "bad");
+      else if (ev.type === "plugins.toggled" && ev.level === "none") step(ev, "plugin " + ev.plugin + " is off: " + cut(ev.reason, 200), "bad");
+      else if (ev.type === "plugins.limited") step(ev, "plugin " + ev.plugin + " reached plugins." + ev.limit);
       return;
     }
-    noteAgent(ev.agent);
+    noteAgent(ev);
     if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") {
       const raw = el("div", "raw", (ev.ts || "").slice(11, 19) + "  t" + ev.turn + "  " + (ev.agent || "") + "  " + ev.type);
-      add(ev, raw);
+      add(ev, raw, "all");
     }
     switch (ev.type) {
       case "session.started":
@@ -1035,7 +1063,9 @@ function jharnessFollowing(following, y, lastY, gap) {
         if (ev.diff) add(ev, diff(ev.diff));
         break;
       case "process.completed":
-        step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""), ev.exitCode === 0 ? "" : "bad");
+        // Exit 1 with no output is an answer (nothing found: git's config queries, rg), not a failure (spec 126).
+        step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""),
+          !ev.timedOut && (ev.exitCode === 0 || (ev.exitCode === 1 && !String(ev.output || "").trim())) ? "" : "bad");
         break;
       case "subagent.started": {
         // Spec 140: the watch link names the model it runs, from the event's resolved profile and model id.
@@ -1090,6 +1120,59 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "result":
         step(ev, "result: " + ev.stopReason + ", exit " + ev.exitCode, ev.exitCode === 0 ? "" : "bad");
+        break;
+      // Spec 176: the lines the terminal prints that the page had none for, so both show the same events at each level.
+      case "folder.deleted":
+        step(ev, "deleted folder " + ev.path + "/ (" + count(ev.files, "file") + ")");
+        break;
+      case "plan.proposed": {
+        const node = el("div", "step plan");
+        node.appendChild(who(ev, el("div", null, "▸ Plan:")));
+        node.appendChild(el("div", "plan-text", ev.plan));
+        add(ev, node);
+        break;
+      }
+      case "plan.mode":
+        step(ev, "plan mode " + (ev.plan ? "on" : "off") + (ev.by === "plan" ? ": the plan was approved" : ""));
+        break;
+      case "permission.mode":
+        if (ev.mode !== "plan" && ev.before !== "plan") step(ev, "mode " + ev.mode);
+        break;
+      case "git.credentials_needed":
+        onMain(step(ev, ev.notice, "bad"));
+        break;
+      case "review.verdict":
+        if (ev.outcome === "deny") step(ev, "reviewer refused " + ev.api + " (confidence " + Number(ev.confidence).toFixed(2) + ")", "bad");
+        break;
+      case "review.failed":
+        step(ev, "reviewer failed on " + ev.api + ": " + ev.error + (ev.outcome === "deny" ? "; refused" : "; asking you"), "bad");
+        break;
+      case "review.check":
+        step(ev, "rule check " + ev.check + " asks about " + ev.api, "ask");
+        break;
+      case "review.skipped":
+        step(ev, ev.api + ": " + ev.reason + ", reviewer's model skipped");
+        break;
+      case "context.compact_failed":
+        step(ev, "compaction failed: " + ev.error, "bad");
+        break;
+      case "session.log_notice":
+        step(ev, ev.notice, "bad");
+        break;
+      case "session.state_failed":
+        step(ev, "cannot save the session for --resume: " + ev.error, "bad");
+        break;
+      case "session.crashed":
+        step(ev, "JHarness crashed: " + cut(ev.exception, 300) + (ev.report ? " (report: " + ev.report + ")" : ""), "bad");
+        break;
+      case "loop.nudged":
+        step(ev, "that code didn't run (" + ev.reason + "); asking for it in a js block");
+        break;
+      case "process.started":
+        if (ev.background) step(ev, "started " + ev.process + " in the background: " + ev.executable + " " + (Array.isArray(ev.args) ? ev.args.join(" ") : ""));
+        break;
+      case "question.wait_ended":
+        if (ev.outcome === "stopped") step(ev, "that question was denied", "bad");
         break;
       default:
         break;

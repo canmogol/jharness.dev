@@ -164,10 +164,11 @@ class SessionViewerTest {
         try (InputStream in = res.body(); BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             List<String> data = new ArrayList<>();
             readData(r, data, 2);
-            assertEquals(List.of("{\"type\":\"session.started\",\"n\":1}", "{\"type\":\"turn.started\",\"prompt\":\"a\\nb\"}"), data);
-            feed.add("{\"type\":\"model.delta\",\"text\":\"hi\"}");
+            // Spec 176: lines without a level (an older log's) get the host's.
+            assertEquals(List.of("{\"type\":\"session.started\",\"level\":\"all\",\"n\":1}", "{\"type\":\"turn.started\",\"level\":\"none\",\"prompt\":\"a\\nb\"}"), data);
+            feed.add("{\"type\":\"model.delta\",\"level\":\"none\",\"text\":\"hi\"}");
             readData(r, data, 3);
-            assertEquals("{\"type\":\"model.delta\",\"text\":\"hi\"}", data.get(2));
+            assertEquals("{\"type\":\"model.delta\",\"level\":\"none\",\"text\":\"hi\"}", data.get(2), "a stamped line stays as it is");
         }
     }
 
