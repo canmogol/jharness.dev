@@ -24,6 +24,23 @@
     "repeat"
    ],
    "reason": "The same MCP server exit, as jharness log prints it"
+  },
+  {
+   "type": "turn.completed",
+   "field": "contextTokens",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The system prompt names the OS, the architecture and the workspace path, so its estimated size differs by platform"
+  },
+  {
+   "type": "log.line",
+   "match": "turn.completed .*contextTokens=",
+   "field": "text",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The same context size, as jharness log prints it"
   }
  ]
 }
