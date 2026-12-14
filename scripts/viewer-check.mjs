@@ -12,7 +12,7 @@
 //   - no console errors, page errors or CSP violations;
 //   - no response of 400 or more (the favicon included) and no failed request;
 //   - the reply rendered as Markdown: <strong>, <pre>, <li>, <table>, and <a> with an https href;
-//   - the step's routine lines (spec 126) are hidden until "details" is checked, which the browser remembers;
+//   - the step's routine lines (spec 126) are hidden until Events is "details" (spec 176), which the browser remembers;
 //   - the menu's edge (spec 130) resizes it by mouse and keyboard, within its limits, remembered, reset by a double-click;
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
 // Spec 131: it then runs a live session in tmux (its own server) whose main agent starts a subagent that finishes and a
@@ -42,7 +42,7 @@
 // Spec 146: theme, font, size and line spacing are in the Settings panel (the checks above open it from the gear to pick
 // them). On a view of its own of the first session: the menu keeps its working controls; the gear (named "Settings") opens
 // a modal dialog with focus on its first setting; Tab and Shift+Tab go round inside it; Esc, a backdrop click and Close
-// close it and focus returns to the gear; Reset to defaults gives back the defaults (only the panel's keys; details and the
+// close it and focus returns to the gear; Reset to defaults gives back the defaults (only the panel's keys; Events and the
 // menu width stay) and Reset widths the menu's 280 px, both after a reload; at Largest in a 390 px window the panel fits and
 // scrolls; screenshots of the panel in Dracula and Solarized Light and at the phone width.
 // Spec 174: every menu section (View and Session too) and each plugin's section is closed until opened, so the checks above
@@ -51,6 +51,10 @@
 // after a reload and Reset to defaults closes them; everything open fits a 390 px window at Largest; the watch link shows
 // only View; the dictation key is in Settings (the dictation check); screenshots of the menu closed and open in Dracula and
 // Solarized Light, the header's gear included.
+// Spec 176: on a view of its own of the first session's log with every "level" taken out (a log from before levels): the
+// View's Events select has none, steps, details and all; at each one the lines shown are exactly those whose host-stamped
+// level it includes (an event line per event only at all); the choice is remembered after a reload; the Agent select is
+// main, all. The agents check also wants the Agent select to be main, sub-1, sub-2, all, as /follow's Tab offers.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -117,7 +121,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,follow,dictation]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,follow,dictation,events]");
   process.exit(2);
 }
 
@@ -221,11 +225,11 @@ function pageFacts() {
     link: a ? a.href : "",
     rawMarkdownLeft: md ? /\*\*|```/.test(md.textContent) : true,
     theme: document.body.dataset.theme || "",
-    // Spec 126: routine lines are there but hidden until "details" is on; the step lines show.
-    details: document.querySelectorAll(".step.detail").length,
-    detailsShown: [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length,
-    stepsShown: [...document.querySelectorAll(".step:not(.detail)")].filter(e => !e.classList.contains("hidden")).length,
-    detailsBox: !!(document.getElementById("details") || {}).checked,
+    // Spec 126: routine lines are there but hidden until Events is details (spec 176); the step lines show.
+    details: document.querySelectorAll(".step[data-level=details]").length,
+    detailsShown: [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length,
+    stepsShown: [...document.querySelectorAll(".step:not([data-level=details])")].filter(e => !e.classList.contains("hidden")).length,
+    detailsBox: (document.getElementById("events") || {}).value === "details",
     badShown: [...document.querySelectorAll(".step.bad")].filter(e => !e.classList.contains("hidden")).map(e => e.textContent),
     // Spec 127: the java block's "int" is a keyword span, in the user theme's step color (it gives no syntax colors).
     keyword: (() => { const k = md && md.querySelector("pre .tok-keyword"); return k ? k.textContent + " " + getComputedStyle(k).color : ""; })(),
@@ -314,23 +318,113 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     await pickSetting(page, "#theme", "");
     // Spec 126: "details" shows the routine lines at once, and the browser remembers it after a reload.
     await openSection(page, "pView");
-    await page.check("#details");
-    const on = await page.evaluate(() => [...document.querySelectorAll(".step.detail")].filter(e => e.classList.contains("hidden")).length);
+    await page.selectOption("#events", "details");
+    const on = await page.evaluate(() => [...document.querySelectorAll(".step[data-level=details]")].filter(e => e.classList.contains("hidden")).length);
     if (on) fails.push("details on left " + on + " routine lines hidden");
     // Spec 130: the menu's edge, dragged before this reload and checked after it. One reload for both: the server takes
     // 8 viewers, and the streams of a finished session's closed pages are only noticed when it writes again.
     const resize = await dragMenu(page);
     await page.reload();
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
-    const kept = await page.evaluate(() => [document.getElementById("details").checked,
-      [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length]);
+    const kept = await page.evaluate(() => [document.getElementById("events").value === "details",
+      [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length]);
     if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
-    await page.uncheck("#details");
+    await page.selectOption("#events", "steps");
     fails.push(...await afterReload(page, resize));
     // Playwright's WebKit screenshot injects a <style> (to hide the caret) that the page's CSP refuses, which would show
     // as a console error; the page is judged before the screenshot.
     const judged = [...fails];
     await page.screenshot({ path: shot, fullPage: true, caret: "initial" });
+    return { version: browser.version(), fails: judged };
+  } finally {
+    await browser.close();
+  }
+}
+
+// Spec 176: a copy of a recorded session's home whose logs have no "level" field, as a log from before levels.
+function withoutLevels(s, tmp) {
+  const home = path.join(tmp, "home-old-levels");
+  fs.cpSync(s.home, home, { recursive: true });
+  let lines = 0;
+  const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).forEach(d => {
+    const p = path.join(dir, d.name);
+    if (d.isDirectory()) walk(p);
+    else if (d.name.endsWith(".jsonl")) {
+      fs.writeFileSync(p, fs.readFileSync(p, "utf8").split("\n").map(l => {
+        if (!l.trim()) return l;
+        const o = JSON.parse(l);
+        if ("level" in o) lines++;
+        delete o.level;
+        return JSON.stringify(o);
+      }).join("\n"));
+    }
+  });
+  walk(path.join(home, ".jharness", "sessions"));
+  if (!lines) throw new Error("the recorded log had no level fields to take out");
+  return { home, ws: s.ws };
+}
+
+// Runs in the page: for one Events choice, the lines that show and hide, by their level; event lines apart.
+function levelFacts() {
+  const rank = l => ["none", "steps", "details", "all"].indexOf(l);
+  const choice = document.getElementById("events").value;
+  const nodes = [...document.querySelectorAll("#log [data-agent]")].filter(n => !n.classList.contains("think"));
+  const shown = n => !n.classList.contains("hidden");
+  return {
+    choice,
+    options: [...document.querySelectorAll("#events option")].map(o => o.value).join(","),
+    agents: [...document.querySelectorAll("#agent option")].map(o => o.textContent).join(","),
+    unlevelled: nodes.filter(n => rank(n.dataset.level) < 0).length,
+    wrong: nodes.filter(n => shown(n) !== (rank(n.dataset.level) <= rank(choice))).map(n => n.dataset.level + ": " + n.textContent.slice(0, 60)),
+    counts: ["none", "steps", "details", "all"].map(l => nodes.filter(n => n.dataset.level === l && shown(n)).length),
+    raw: nodes.filter(n => n.classList.contains("raw") && shown(n)).length,
+    checkboxes: !!document.getElementById("details") || !!document.getElementById("raw"),
+    stored: localStorage.getItem("jharness.events"),
+    csp: window.__cspViolations || [],
+  };
+}
+
+async function checkEvents(pw, name, url, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    await openSection(page, "pView");
+    let f = await page.evaluate(levelFacts);
+    if (f.options !== "none,steps,details,all") fails.push("Events offers " + f.options);
+    if (f.choice !== "steps") fails.push("Events starts at " + f.choice + ", not steps");
+    if (f.checkboxes) fails.push("the details or every-event checkbox is still there");
+    if (f.agents !== "main,all") fails.push("the Agent select offers " + f.agents + ", want main, all");
+    if (f.unlevelled) fails.push(f.unlevelled + " lines have no level: the feed didn't stamp the old log");
+    const counts = {};
+    for (const level of ["none", "steps", "details", "all"]) {
+      await page.selectOption("#events", level);
+      f = await page.evaluate(levelFacts);
+      counts[level] = f.counts;
+      for (const w of f.wrong.slice(0, 5)) fails.push(level + ": shown wrongly: " + w);
+      if ((level === "all") !== (f.raw > 0)) fails.push(level + ": " + f.raw + " event lines shown");
+      if (f.stored !== level) fails.push(level + ": stored " + f.stored);
+    }
+    // Each level shows something more than the one before.
+    if (!(counts.steps[1] > 0 && counts.details[2] > 0 && counts.all[3] > 0 && counts.none[0] > 0)) fails.push("counts per level " + JSON.stringify(counts));
+    await page.selectOption("#events", "details");
+    await page.reload();
+    await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    f = await page.evaluate(levelFacts);
+    if (f.choice !== "details" || f.wrong.length) fails.push("after a reload: " + f.choice + ", " + f.wrong.length + " shown wrongly");
+    for (const v of f.csp) fails.push("CSP violation: " + v);
+    // WebKit's screenshot adds a style the page's CSP refuses (a console error): the page is judged first.
+    const judged = [...new Set(fails)];
+    for (const level of ["none", "details"]) {
+      await page.selectOption("#events", level);
+      await page.screenshot({ path: path.join(out, "viewer-" + name + "-events-" + level + ".png"), fullPage: true, caret: "initial" });
+    }
     return { version: browser.version(), fails: judged };
   } finally {
     await browser.close();
@@ -594,7 +688,7 @@ function settingsFacts() {
   return {
     open: d.open, modal: d.matches(":modal"), active: a ? a.id || a.tagName : "", inside: d.contains(a),
     chosen: ["theme", "font", "size", "spacing", "width"].map(id => document.getElementById(id).value).join(","),
-    stored: ["theme", "font", "size", "spacing", "width", "menuWidth", "details"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
+    stored: ["theme", "font", "size", "spacing", "width", "menuWidth", "events"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
     theme: document.body.dataset.theme || "", size: prose ? parseFloat(getComputedStyle(prose).fontSize) : 0,
     family: prose ? getComputedStyle(prose).fontFamily : "",
     menu: Math.round(document.getElementById("menu").getBoundingClientRect().width),
@@ -625,12 +719,12 @@ async function checkSettings(pw, name, url, out, timeout) {
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     const facts = () => page.evaluate(settingsFacts);
     // The menu keeps its working controls; the panel's settings aren't in it.
-    const inMenu = await page.evaluate(() => ["agent", "details", "theme", "font"].map(id => !!document.querySelector("#menu #" + id)).join());
-    if (inMenu !== "true,true,false,false") fails.push("menu holds agent, details, theme, font: " + inMenu);
+    const inMenu = await page.evaluate(() => ["agent", "events", "theme", "font"].map(id => !!document.querySelector("#menu #" + id)).join());
+    if (inMenu !== "true,true,false,false") fails.push("menu holds agent, events, theme, font: " + inMenu);
     if (await page.getByRole("button", { name: "Settings", exact: true }).count() !== 1) fails.push("no single button named Settings");
-    // A working setting (details) and a width the reset must and mustn't touch.
+    // A working setting (Events) and a width the reset must and mustn't touch.
     await openSection(page, "pView");
-    await page.check("#details");
+    await page.selectOption("#events", "details");
     await page.locator("#menu + .resizer").focus();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
@@ -672,22 +766,22 @@ async function checkSettings(pw, name, url, out, timeout) {
     await page.click("#settingsBtn");
     for (const [sel, v] of [["#theme", "dracula"], ["#font", "georgia"], ["#size", "large"], ["#spacing", "relaxed"], ["#width", "wide"]]) await page.selectOption(sel, v);
     f = await facts();
-    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,wide,312,on") fails.push("picked: " + JSON.stringify(f));
+    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,wide,312,details") fails.push("picked: " + JSON.stringify(f));
     await page.click("#resetPrefs");
     f = await facts();
-    if (f.chosen !== ",system,medium,normal,normal" || f.stored !== "null,null,null,null,null,312,on" || f.theme !== "custom" || f.size !== 15
+    if (f.chosen !== ",system,medium,normal,normal" || f.stored !== "null,null,null,null,null,312,details" || f.theme !== "custom" || f.size !== 15
         || !f.family.includes("system-ui") || f.menu !== 312 || !f.open) {
       fails.push("Reset to defaults: " + JSON.stringify(f));
     }
     if (!/back to their defaults/.test(await page.textContent("#resetMsg"))) fails.push("no reset message");
     await page.click("#resetWidths");
     f = await facts();
-    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
+    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,details") fails.push("Reset widths: " + JSON.stringify(f));
     await page.keyboard.press("Escape");
     await page.reload();
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     f = await facts();
-    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") {
+    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,details") {
       fails.push("after a reload: " + JSON.stringify(f));
     }
     // A phone-width window at the largest size: the panel fits the screen and scrolls.
@@ -982,6 +1076,9 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     await page.waitForFunction(() => document.querySelectorAll("#agents .agent-card").length === 2, null, { timeout: timeout * 1000 });
     await page.waitForTimeout(300);
     fails.push(...judgeCards(await page.evaluate(cardFacts)));
+    // Spec 176: the Agent select offers what /follow's Tab does: main, each subagent, all.
+    const agentChoices = await page.evaluate(() => [...document.querySelectorAll("#agent option")].map(o => o.textContent + "=" + o.value).join(","));
+    if (agentChoices !== "main=main,sub-1=sub-1,sub-2=sub-2,all=") fails.push("the Agent select offers " + agentChoices + ", want main, sub-1, sub-2, all");
     // Spec 140: the log's started lines (the watch link's too) name the model from subagent.started.
     const started = await page.evaluate(() => document.getElementById("log") ? document.getElementById("log").textContent : document.body.textContent);
     if (!started.includes("started on replay: Read note.txt") || !started.includes("started in the background on replay: Save c.txt")) {
@@ -1698,7 +1795,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     if (w.titles.join() !== "View" || w.open.length || w.text.join() !== "View" || w.controls) fails.push("watch link: " + JSON.stringify(w));
     if (w.busy) fails.push("watch link: the header says " + w.busy);
     await openSection(watch, "pView");
-    if (!(await watch.evaluate(menuFacts)).text.includes("details")) fails.push("watch link: View doesn't open");
+    if (!(await watch.evaluate(menuFacts)).text.some(t => t.startsWith("Events"))) fails.push("watch link: View doesn't open");
     await watch.click("#pView > summary");
     for (const p of [page, watch]) for (const v of await p.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
     // Screenshots add a style WebKit's CSP refuses; the checks end before them. The page's top left: the header with the
@@ -1884,6 +1981,30 @@ async function main() {
         failed = true;
       } finally {
         if (textView) textView.child.kill();
+      }
+    }
+    // Spec 176: the Events select, on a view of its own of the first session's log without levels.
+    if (cardBrowsers.length && want("events")) {
+      let evView = null;
+      try {
+        evView = startView(args.bin, withoutLevels(s, tmp), args.timeout);
+        const evUrl = await evView.url;
+        for (const name of cardBrowsers) {
+          let r;
+          try {
+            r = await checkEvents(pw, name, evUrl, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("events " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } catch (e) {
+        console.log("events fail  " + String(e.message));
+        failed = true;
+      } finally {
+        if (evView) evView.child.kill();
       }
     }
     // Spec 146: the Settings panel, on a view of its own of the first session (each page and reload is a viewer).

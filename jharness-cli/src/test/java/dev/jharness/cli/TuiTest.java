@@ -239,8 +239,8 @@ class TuiTest {
         assertTrue(sc.contains("Session log: " + log), sc);
         assertTrue(sc.contains("▸ step 1: error"), sc);
         assertTrue(sc.contains("  line 2: ") && sc.contains("null"), sc);
-        assertTrue(sc.contains("Events: steps (none, steps or all). Session log: " + log), sc);
-        assertTrue(sc.contains("Usage: /events [none|steps|all]"), sc);
+        assertTrue(sc.contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
+        assertTrue(sc.contains("Usage: /events [none|steps|details|all]"), sc);
         assertFalse(sc.contains("\u001b["), "no color on a dumb terminal");
     }
 
@@ -1630,7 +1630,7 @@ class TuiTest {
                 (bus, turns) -> ReplayProvider.ofReplies(List.of("one", "two"), bus, turns))) {
             s.turn("a", d -> {});
             s.turn("b", d -> {});
-            assertEquals(List.of("none", "steps", "all"), Tui.argChoices("/events", List.of(), s));
+            assertEquals(List.of("none", "steps", "details", "all"), Tui.argChoices("/events", List.of(), s));
             assertEquals(List.of(), Tui.argChoices("/events", List.of("all"), s));
             assertEquals(java.util.Set.of("local", "claude"), java.util.Set.copyOf(Tui.argChoices("/model", List.of(), s)));
             assertEquals(List.of(), Tui.argChoices("/agents", List.of(), s), "no subagents yet");

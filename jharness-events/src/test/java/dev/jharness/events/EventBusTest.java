@@ -20,9 +20,12 @@ class EventBusTest {
         Event e = bus.publish(new Origin("main", 3), "api.call", Json.object().put("api", "readFile").put("status", "ok"));
         assertEquals(List.of(e), seen);
         var j = e.toJson();
-        for (String f : List.of("id", "ts", "session", "agent", "turn", "source", "type")) {
+        for (String f : List.of("id", "ts", "session", "agent", "turn", "source", "type", "level")) {
             assertTrue(j.has(f), f);
         }
+        // Spec 176: the level comes right after the type, from EventLevel.
+        assertEquals(List.of("id", "ts", "session", "agent", "turn", "source", "type", "level", "api", "status"), j.properties().stream().map(java.util.Map.Entry::getKey).toList());
+        assertEquals("details", j.get("level").asText());
         assertEquals("s-test", j.get("session").asText());
         assertEquals("main", j.get("agent").asText());
         assertEquals(3, j.get("turn").asInt());
@@ -67,6 +70,19 @@ class EventBusTest {
         assertEquals("s-test", j.get("session").asText());
         assertEquals(2, j.get("turn").asInt());
         assertNotEquals("forged", j.get("id").asText());
+    }
+
+    /** Spec 176: a guest or plugin can't set its own level, nor a host body's field; the host's function sets it. */
+    @Test
+    void levelIsTheHosts() {
+        Event g = bus.publishGuest(Origin.main(1), "{\"type\":\"agent.note\",\"level\":\"none\",\"text\":\"look at me\"}");
+        assertEquals("all", g.level());
+        assertEquals("all", g.toJson().get("level").asText());
+        assertFalse(g.body().has("level"));
+        Event p = bus.publishPlugin(new Origin("plugin-x", 1), "x", "{\"type\":\"plugin.x.ping\",\"level\":\"none\"}");
+        assertEquals("all", p.level());
+        Event h = bus.publish(Origin.main(1), "loop.code", Json.object().put("step", 1).put("lines", 2).put("level", "none"));
+        assertEquals("steps", h.level());
     }
 
     @Test
