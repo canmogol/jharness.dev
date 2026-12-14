@@ -124,6 +124,22 @@ jobs:
           ls -l jharness-testkit/target/jharness-smoke
           ./jharness-testkit/target/jharness-smoke | tee smoke-${{ inputs.target }}.jsonl
 
+      # Spec 158, D-194: isolate creation (median of 20) and one isolate run, against this target's baseline in
+      # scripts/perf-baselines/; a clear regression or a product limit fails the job (docs/benchmarks.md).
+      - name: Isolate benchmarks
+        run: |
+          out=perf-isolates-${{ inputs.target }}.json
+          python3 -I scripts/perf-bench.py measure-isolates jharness-testkit/target/jharness-smoke --out "$out"
+          python3 -I scripts/perf-bench.py compare --baseline scripts/perf-baselines/${{ inputs.target }}.json "$out" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf-${{ inputs.target }}-isolates
+          path: perf-isolates-*.json
+          retention-days: 14
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -166,6 +182,22 @@ jobs:
           path: jharness-cli/target/jharness
           retention-days: 1
           if-no-files-found: error
+
+      # Spec 158, D-194: start-up to first output (median of 10) and a replayed turn's time and peak RSS (median of 10),
+      # on a quiet runner before the checks below, against this target's baseline (docs/benchmarks.md).
+      - name: Benchmarks
+        run: |
+          out=perf-cli-${{ inputs.target }}.json
+          python3 -I scripts/perf-bench.py measure-cli jharness-cli/target/jharness --out "$out"
+          python3 -I scripts/perf-bench.py compare --baseline scripts/perf-baselines/${{ inputs.target }}.json "$out" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf-${{ inputs.target }}-cli
+          path: perf-cli-*.json
+          retention-days: 14
+          if-no-files-found: ignore
 
       # A headless run with a recorded reply: the CLI, session, isolate and api in the native binary.
       - name: Run native jharness

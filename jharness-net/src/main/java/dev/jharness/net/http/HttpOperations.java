@@ -121,6 +121,11 @@ public final class HttpOperations {
         return new GitHubPulls(client, GitHubPulls.API);
     }
 
+    /** Spec 172: every git host's pull request API ({@link dev.jharness.net.forge.Forges}), through this session's client. */
+    public dev.jharness.net.forge.ForgeClient forges() {
+        return new dev.jharness.net.forge.ForgeClient(client, api -> api);
+    }
+
     // --- Checking (AC-01, AC-02) ---------------------------------------------------------------
 
     /** Checks an {@code api.http} request; throws {@link IllegalArgumentException} naming the rule. */

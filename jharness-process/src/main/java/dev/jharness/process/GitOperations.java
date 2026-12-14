@@ -13,6 +13,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import dev.jharness.config.GitCredentials;
+import dev.jharness.net.forge.Forge;
+import dev.jharness.net.forge.ForgeRepo;
+import dev.jharness.net.forge.Forges;
+import dev.jharness.net.forge.GitHubForge;
+import dev.jharness.net.forge.GitRemote;
+import dev.jharness.net.forge.Proposal;
 import dev.jharness.events.Json;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Workspace;
@@ -77,8 +83,6 @@ public final class GitOperations {
 
     /** Spec 114: the host whose {@code git.credentials} token opens pull requests, and the API it is sent to. */
     public static final String GITHUB = "github.com";
-    /** A GitHub owner or repository name. */
-    private static final String GITHUB_NAME = "[A-Za-z0-9_.-]{1,100}";
     static final int TITLE_MAX = 256;
     static final int BODY_MAX = 65_536;
 
@@ -123,6 +127,8 @@ public final class GitOperations {
     /** Spec 134: each key's secret name, for messages; never a token. */
     private final Map<String, String> secretNames;
     private final List<Map.Entry<String, String>> extraConfig;
+    /** Spec 172: which pull request adapter serves a remote's host. */
+    private final Forges forges;
 
     public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout) {
         this(runner, git, workspace, timeout, Duration.ofMinutes(10));
@@ -157,6 +163,13 @@ public final class GitOperations {
      */
     public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
             Map<String, String> tokens, List<Map.Entry<String, String>> extraConfig, Map<String, String> secretNames) {
+        this(runner, git, workspace, timeout, max, offline, tokens, extraConfig, secretNames, Forges.builtIn());
+    }
+
+    /** @param forges spec 172: the built-in git hosts and the user's {@code git.hosts}, for pull requests */
+    public GitOperations(ProcessRunner runner, Executable git, Workspace workspace, Duration timeout, Duration max, boolean offline,
+            Map<String, String> tokens, List<Map.Entry<String, String>> extraConfig, Map<String, String> secretNames, Forges forges) {
+        this.forges = forges;
         this.offline = offline;
         this.tokens = Map.copyOf(tokens);
         Map<GitCredentials.Key, String> keys = new java.util.LinkedHashMap<>();
@@ -346,16 +359,37 @@ public final class GitOperations {
         return t.asText();
     }
 
-    /** Spec 114: a pull request to open, checked, with the repository from the remote's push URL. */
-    public record PullRequest(String owner, String repo, String title, String body, String base, String head, boolean draft) {
+    /**
+     * Spec 114: a pull request to open, checked, with the repository from the remote's push URL. Spec 172: {@code forge} is
+     * the adapter for the remote's host and {@code where} the repository on it; {@code owner} is everything before the
+     * repository's name (a GitLab group and its subgroups).
+     */
+    public record PullRequest(String owner, String repo, String title, String body, String base, String head, boolean draft, Forge forge,
+            ForgeRepo where) {
+
+        /** A pull request on github.com. */
+        public PullRequest(String owner, String repo, String title, String body, String base, String head, boolean draft) {
+            this(owner, repo, title, body, base, head, draft, GitHubForge.INSTANCE, new ForgeRepo(GITHUB, List.of(owner, repo)));
+        }
+
         public String repository() {
             return owner + "/" + repo;
+        }
+
+        /** The checked request, for the adapter. */
+        public Proposal proposal() {
+            return new Proposal(title, body, base, head, draft);
+        }
+
+        /** The repository as the approval prompt names it: with its host unless the host is built in. */
+        public String shown() {
+            return forge.builtInHosts().contains(where.host()) ? repository() : where.host() + "/" + repository();
         }
     }
 
     /**
-     * Spec 114: checks a {@code pr} request and finds its repository and head branch. The remote's push URL must be
-     * {@code https://github.com/OWNER/REPO(.git)}; the head defaults to the current branch.
+     * Spec 114: checks a {@code pr} request and finds its repository and head branch. Spec 172: the remote's push URL is
+     * https, ssh or scp-like, on a host {@link Forges} knows; the head defaults to the current branch.
      */
     public PullRequest pullRequest(ObjectNode req) {
         if (!op(req).equals("pr")) {
@@ -365,18 +399,24 @@ public final class GitOperations {
         refuseOffline("pr");
         Duration t = CallTimeout.of(req, timeout, max);
         String remote = remote(req);
-        URI url = uri(remote, remoteUrl(remote, true, t));
-        String path = url.getRawPath() == null ? "" : url.getRawPath().replaceAll("/+$", "").replaceAll("\\.git$", "");
-        String[] parts = path.startsWith("/") ? path.substring(1).split("/") : new String[0];
-        if (!GITHUB.equalsIgnoreCase(url.getHost()) || url.getPort() != -1 || parts.length != 2 || !parts[0].matches(GITHUB_NAME)
-                || !parts[1].matches(GITHUB_NAME) || parts[1].equals(".") || parts[1].equals("..")) {
-            throw new OperationException("remote \"" + remote + "\" is " + url + "; pull requests need a https://github.com/OWNER/REPO remote");
+        String raw = pullRequestUrl(remote, t);
+        Forges.Found found;
+        try {
+            found = forges.find(GitRemote.parse(raw));
+        } catch (IllegalArgumentException e) {
+            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
+        }
+        Forge forge = found.forge();
+        ForgeRepo where = found.repo();
+        if (bool(req, "draft") && !forge.drafts()) {
+            throw new OperationException(forge.noDrafts());
         }
         // Spec 134: the token for this repository (HOST/OWNER/REPO, then HOST/OWNER, then HOST); none means a message that says how.
-        GitCredentials.Target target = GitCredentials.Target.of(url);
+        // Spec 172: always the git host's key, whatever host the adapter's API is on.
+        GitCredentials.Target target = where.target();
         if (GitCredentials.best(byKey, target) == null) {
-            throw new OperationException(setup("opening a pull request on " + parts[0] + "/" + parts[1] + " needs a GitHub token", target,
-                    "Pull requests: read and write, and Contents: read and write (for the push before it)"));
+            throw new OperationException(setup("opening a " + forge.noun() + " on " + where.fullName() + " needs a " + forge.product() + " token",
+                    target, forge.tokenNeeds(), true));
         }
         String head = branch(req, "head", false);
         if (head == null) {
@@ -390,8 +430,23 @@ public final class GitOperations {
         if (head.equals(base)) {
             throw new OperationException("\"head\" and \"base\" are both " + base + "; push the work to another branch first");
         }
-        return new PullRequest(parts[0], parts[1], text(req, "title", TITLE_MAX, true), text(req, "body", BODY_MAX, false), base, head,
-                bool(req, "draft"));
+        return new PullRequest(where.namespace(), where.name(), text(req, "title", TITLE_MAX, true), text(req, "body", BODY_MAX, false), base,
+                head, bool(req, "draft"), forge, where);
+    }
+
+    /**
+     * Spec 172: the push URL a pull request's repository comes from. An https remote is checked as for push; an ssh or
+     * scp-like one is read too, as no git runs over it here: only the host and path are used.
+     */
+    private String pullRequestUrl(String remote, Duration t) {
+        List<String> argv = new ArrayList<>(HARDENING);
+        argv.addAll(List.of("remote", "get-url", "--push", remote));
+        ProcessResult r = runner.run(git, argv, workspace.root(), t, env(), LOCAL);
+        if (r.exitCode() != 0) {
+            throw new OperationException("no remote named \"" + remote + "\" (" + r.output().strip() + ")");
+        }
+        String url = r.full().strip();
+        return url.regionMatches(true, 0, "https://", 0, 8) ? remoteUrl(remote, true, t) : url;
     }
 
     /** The time a request may take: its {@code timeoutMs}, within the limit, or the default. */
@@ -645,13 +700,26 @@ public final class GitOperations {
      * {@code github.com/OWNER}, then {@code github.com}), for the pull request API only; null without one.
      */
     public String githubToken(PullRequest p) {
-        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, new GitCredentials.Target(GITHUB, p.owner(), p.repo()));
-        return e == null ? null : e.getValue();
+        return token(p);
     }
 
     /** Spec 134: which secret and key gave this pull request's token, for GitHub's 401 and 403 messages; never the token. */
     public String githubTokenSource(PullRequest p) {
-        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, new GitCredentials.Target(GITHUB, p.owner(), p.repo()));
+        return tokenSource(p);
+    }
+
+    /**
+     * Spec 172: the token for this pull request's repository, by its git host's keys ({@code HOST/OWNER/REPO}, then
+     * {@code HOST/OWNER}, then {@code HOST}), for its adapter's API only; null without one.
+     */
+    public String token(PullRequest p) {
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, p.where().target());
+        return e == null ? null : e.getValue();
+    }
+
+    /** Spec 172: which secret and key gave this pull request's token, for the 401 and 403 messages; never the token. */
+    public String tokenSource(PullRequest p) {
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, p.where().target());
         return e == null ? "no token" : source(e.getKey());
     }
 
@@ -662,7 +730,7 @@ public final class GitOperations {
     }
 
     /** The secret name to suggest for a host: GITHUB_TOKEN for github.com, GITLAB_TOKEN for gitlab.com. */
-    static String suggestedSecret(String host) {
+    public static String suggestedSecret(String host) {
         String first = host.contains(".") ? host.substring(0, host.indexOf('.')) : host.replaceAll(":.*", "");
         return first.toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]", "_") + "_TOKEN";
     }
@@ -672,6 +740,11 @@ public final class GitOperations {
      * permissions and the restart.
      */
     static String setup(String what, GitCredentials.Target t, String permissions) {
+        return setup(what, t, "A fine-grained GitHub token needs " + permissions + " on the repository.", true);
+    }
+
+    /** Spec 172: as above; {@code needs} is the whole sentence on what the token needs. */
+    static String setup(String what, GitCredentials.Target t, String needs, boolean sentence) {
         List<String> keys = t.keys();
         String secret = suggestedSecret(t.host());
         StringBuilder b = new StringBuilder(what).append(", and none is mapped for ").append(t.text())
@@ -683,16 +756,26 @@ public final class GitOperations {
                     .append(")");
         }
         b.append("; 2. put ").append(secret).append("=<the token> in ~/.jharness/secrets (mode 0600) or in the environment; 3. restart JHarness,"
-                + " which reads settings and secrets only at start. A fine-grained GitHub token needs ").append(permissions).append(" on the repository.");
+                + " which reads settings and secrets only at start. ").append(needs);
         return b.toString();
     }
 
-    private static final java.util.regex.Pattern UNMAPPED = java.util.regex.Pattern.compile("needs a GitHub token, and none is mapped for (\\S+?)\\. ");
+    private static final java.util.regex.Pattern UNMAPPED = java.util.regex.Pattern.compile(
+            "^opening a (pull request|merge request) on \\S+ needs a (\\S+) token, and none is mapped for (\\S+?)\\. ");
 
-    /** Spec 134: the target a pull request's "no token" message names ({@code github.com/OWNER/REPO}), or null for any other message. */
+    /** Spec 134: the target a GitHub pull request's "no token" message names ({@code github.com/OWNER/REPO}), or null for any other message. */
     public static String unmappedGithubTarget(String message) {
+        Unmapped u = unmapped(message);
+        return u != null && u.product().equals("GitHub") ? u.target() : null;
+    }
+
+    /** Spec 172: a pull request's "no token" message: what it is called, the product and the target. */
+    public record Unmapped(String noun, String product, String target) {}
+
+    /** Spec 172: the parts of a pull request's "no token" message, or null for any other message. */
+    public static Unmapped unmapped(String message) {
         java.util.regex.Matcher m = UNMAPPED.matcher(message == null ? "" : message);
-        return m.find() ? m.group(1) : null;
+        return m.find() ? new Unmapped(m.group(1), m.group(2), m.group(3)) : null;
     }
 
     /** Spec 134: a git failure that looks like a missing or refused token: the message for the agent and a short one for the user. */
@@ -856,7 +939,8 @@ public final class GitOperations {
             }
             case "pr" -> {
                 PullRequest p = pullRequest(req);
-                yield "GitHub pull request on " + p.repository() + ": " + p.head() + " → " + p.base() + (p.draft() ? " (draft)" : "") + ": " + p.title();
+                yield p.forge().product() + " " + p.forge().noun() + " on " + p.shown() + ": " + p.head() + " → " + p.base() + (p.draft() ? " (draft)" : "")
+                        + ": " + p.title();
             }
             default -> "git " + op;
         };

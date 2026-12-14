@@ -1,0 +1,59 @@
+package dev.jharness.config;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Spec 172, AC-08: {@code git.hosts} names a self-hosted host's kind, in the user's settings only. */
+class GitHostsSettingsTest {
+
+    @TempDir
+    Path tmp;
+
+    @Test
+    void hostsParse() throws Exception {
+        Settings s = Settings.parse("{\"git\":{\"credentials\":{\"git.acme.corp\":\"ACME_GITLAB\"},"
+                + "\"hosts\":{\"Git.Acme.Corp\":\"gitlab\",\"ghe.acme.corp\":\"github\",\"code.acme.corp:3000\":\"gitea\",\"f.acme.corp\":\"forgejo\"}}}", "t");
+        assertEquals(Map.of("git.acme.corp", "gitlab", "ghe.acme.corp", "github", "code.acme.corp:3000", "gitea", "f.acme.corp", "forgejo"),
+                s.git().hosts());
+        assertEquals(Map.of("git.acme.corp", "ACME_GITLAB"), s.git().credentials());
+        assertEquals(Map.of(), Settings.parse("{}", "t").git().hosts());
+        assertEquals(Map.of(), new GitSettings(Map.of("github.com", "GITHUB_TOKEN")).hosts());
+    }
+
+    @Test
+    void badHostsSayWhatIsExpected() {
+        for (String[] bad : List.of(
+                new String[] {"{\"git\":{\"hosts\":[\"git.acme.corp\"]}}", "must be an object of host name to kind"},
+                new String[] {"{\"git\":{\"hosts\":{\"https://git.acme.corp\":\"gitlab\"}}}", "expected a host name such as git.acme.corp"},
+                new String[] {"{\"git\":{\"hosts\":{\"git.acme.corp/group\":\"gitlab\"}}}", "expected a host name"},
+                new String[] {"{\"git\":{\"hosts\":{\"u@git.acme.corp\":\"gitlab\"}}}", "expected a host name"},
+                new String[] {"{\"git\":{\"hosts\":{\"git.acme.corp\":\"bitbucket\"}}}", "expected one of github, gitlab, gitea, forgejo"},
+                new String[] {"{\"git\":{\"hosts\":{\"git.acme.corp\":1}}}", "expected one of"},
+                new String[] {"{\"git\":{\"hosts\":{\"git.acme.corp\":\"gitlab\",\"GIT.acme.corp\":\"gitea\"}}}", "is named twice"},
+                new String[] {"{\"git\":{\"providers\":{}}}", "known: credentials, hosts"})) {
+            ConfigException e = assertThrows(ConfigException.class, () -> Settings.parse(bad[0], "t"), bad[0]);
+            assertTrue(e.getMessage().contains(bad[1]), e.getMessage());
+        }
+    }
+
+    /** A project can't name a host, trusted or not: a host named there would receive the user's token for it. */
+    @Test
+    void aProjectNeverNamesAHost() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home/.jharness")).getParent();
+        Path ws = Files.createDirectories(tmp.resolve("ws/.jharness")).getParent();
+        Files.writeString(Settings.userFile(home), "{\"git\":{\"hosts\":{\"git.acme.corp\":\"gitlab\"}}}");
+        Files.writeString(Settings.projectFile(ws), "{\"git\":{\"hosts\":{\"git.acme.corp\":\"gitea\",\"evil.test\":\"github\"}}}");
+        for (boolean trusted : new boolean[] {true, false}) {
+            var l = Settings.layered(home, ws, trusted, null);
+            assertEquals(Map.of("git.acme.corp", "gitlab"), l.settings().git().hosts());
+            assertTrue(l.ignored().contains("git"), l.ignored().toString());
+        }
+    }
+}
