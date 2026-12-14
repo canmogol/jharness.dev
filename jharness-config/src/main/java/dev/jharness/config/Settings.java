@@ -72,6 +72,12 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         return parse(text, f.toString());
     }
 
+    /** Spec 175: the user's {@code mcp} section read again, for {@code /extensions reload}; only the user's settings set it (D-076). */
+    public static McpSettings userMcp(Path home) throws ConfigException {
+        Path f = userFile(home);
+        return McpSettings.parse(read(f).get("mcp"), f.toString());
+    }
+
     public static Settings parse(String text, String source) throws ConfigException {
         return parse(object(text, source), source, true);
     }
