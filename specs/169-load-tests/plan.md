@@ -8,7 +8,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 - A local OpenAI-compatible model server instead of `--replay`. A recording is one queue shared by every agent, so background subagents running at once would take each other's replies (159 left them out for that reason). The server picks each recorded reply by a `[[load:ID]]` marker in the request's last prompt and the steps since, so every agent's replies are fixed whatever order the calls come in. It keeps each step's result (the next request's last message) for the checks.
 - Responsiveness is measured where the user feels it: letters typed at the main prompt while 16 subagents run, timed until they show on the screen.
 - Viewers are sockets on 127.0.0.1 with the watch token the session prints after `/view`: seven read and count, one never reads (a stuck tab), a ninth must be refused.
-- Bounds are set from runs on the Linux VPS and the Mac mini with margin (spec, Findings); `docs/load-test.md` says what size of regression each catches.
+- Bounds are set from Linux runs with margin and checked on macOS arm64 (spec, Findings); `docs/load-test.md` says what size of regression each catches.
 - A bug the load finds gets its JVM test first, then the fix; the load test then checks it in the native binary too.
 
 ## Constitution check
@@ -54,4 +54,4 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 | --- | --- |
 | A slow runner makes the time bounds flaky | Bounds are several times the measured values; the ratio with and without viewers compares the runner with itself |
 | Echo detection misses letters the TUI echoes between redraws | The letters come from a small set; the screen's other characters and escape codes are dropped before looking for them |
-| 16 subagents need more memory than a runner has | Measured on the VPS and the Mac mini (16 GB); `--running` lowers it for a small machine |
+| 16 subagents need more memory than a runner has | Measured on Linux (22 GB); a 16 GB macOS arm64 machine is the smallest target; `--running` lowers it for a small machine |
