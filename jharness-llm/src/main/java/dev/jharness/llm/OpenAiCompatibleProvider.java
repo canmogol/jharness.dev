@@ -179,7 +179,8 @@ public final class OpenAiCompatibleProvider extends HttpProvider {
         });
         split.finish();
         if (!done && stop[0] == null) {
-            throw new ModelException("the stream from " + profile.baseUrl() + " ended before the reply was complete");
+            // Spec 163: retryable, so a stream that ended before any text is sent again; text the user saw never is.
+            throw new ModelException("the stream from " + profile.baseUrl() + " ended before the reply was complete", null, true);
         }
         return new ChatReply(text.toString(), thinking.toString(), stop[0] == null ? "stop" : stop[0], usage[0], usage[1], usage[2], 0);
     }

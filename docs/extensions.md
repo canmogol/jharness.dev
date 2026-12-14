@@ -23,7 +23,7 @@ Rules that hold for all of them:
 
 ## Custom agents
 
-A custom agent is a folder with up to three files. Start one with `jharness --agent NAME`, or in the background on a task with `/a-NAME TASK` (its reply goes to you, not the main agent); `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
+A custom agent is a folder with up to three files. In `~/.jharness/agents/`, an agent whose files or folders others can write, or that another user owns, isn't used: starting it says why (`chmod o-w` fixes it). Start one with `jharness --agent NAME`, or in the background on a task with `/a-NAME TASK` (its reply goes to you, not the main agent); `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
 
 | File | Holds |
 | --- | --- |
@@ -101,7 +101,7 @@ function run(args) {
 
 Functions are code the agent writes once and reuses. Commands are yours; functions are the agent's. It saves one with `api.saveFunction({name, description, code, scope})` (`api.functions()` lists them as `{functions, errors}`, and `api.deleteFunction(name)` finds one in the project or your folder), and from the next block on, every block of the main agent and of every subagent can call it as `fn.NAME(...)`, in this session and later ones. The system prompt lists them, so the agent knows what it already has. `/extensions functions` lists them for you.
 
-- **A file per function.** `NAME.js`: the first line is a `//` comment that says what it does, the rest declares `function NAME(...)`. Names are a lower-case letter, then letters and digits. At most 16 KB a file and 50 functions; `/extensions functions` lists files that don't load, with the reason.
+- **A file per function.** `NAME.js`: the first line is a `//` comment that says what it does, the rest declares `function NAME(...)`. Names are a lower-case letter, then letters and digits. At most 16 KB a file and 50 functions; `/extensions functions` lists files that don't load, with the reason. In `~/.jharness/functions/`, a file that others can write, in a folder others can write, or that another user owns doesn't load; after `chmod o-w` it loads at the next block.
 - **Who decides.** A project function (`.jharness/functions/`, the default, only in a trusted project) is decided like a file write: `accept-edits` and `auto` allow it, `ask` shows you the diff. A user function (`scope: "user"`, `~/.jharness/functions/`) works in every project, so it always asks, as commands do. Before you're asked, the code runs once with every change refused, to check that it loads.
 - **The same sandbox.** A function runs inside the block that calls it, with the same gate, hooks and limits, so it can do nothing the block couldn't. Its file runs the first time a block uses it; one that fails to load throws `fn.NAME failed to load: …` when used, and a name that isn't saved throws `there is no fn.NAME`. A project function hides a user one of the same name.
 - **They chain.** The `api` returns JSON strings; functions return plain values, so they chain like a shell pipe. With the three examples in `examples/.jharness/functions/`, `ls | grep TODO | wc -l` over Java files is `fn.matches("TODO", fn.files("*.java")).length`, and `head` is `.slice(0, 10)`.
@@ -137,6 +137,7 @@ A skill is a folder of instructions for one kind of task, with optional helpers 
 | `helpers.js` | Functions defined before each of the agent's blocks once it has loaded the skill, from its next block on. At most 32 KB |
 | Anything else | References and templates the instructions point to; the agent reads them with `api.skill("NAME", {file: "template.md"})` |
 
+- **Your skills are yours.** In `~/.jharness/skills/`, a skill whose `SKILL.md`, `helpers.js` or folder others can write, or that another user owns, doesn't load; `/extensions skills` says why, and after `chmod o-w` it loads again.
 - **The listing.** The system prompt lists at most 20 skills, by name, each description cut at 120 characters; past that it says how many more there are, and `api.skills()` lists them all. At most 100 skills load; `/extensions skills` lists folders that don't, with the reason.
 - **Reading.** `api.skill("NAME")` returns `{name, scope, description, path, body, files, helpers}`; `files` are the paths inside the folder. A file is read only from inside the skill's folder: no `..`, no hidden names, no links, and up to 1 MB of UTF-8 text, as `api.readFile`; the result is cut at `timeouts.outputChars` like any other. Each load is a `skill.loaded` event, and each call goes through the gate and hooks as a read.
 - **Only instructions.** A skill approves nothing. Its text tells the model what to do, and every call that follows is decided as usual; its helpers run in the block's own sandbox. A project skill hides a user one of the same name.
@@ -348,6 +349,7 @@ Top-level keys:
 | `env` | Variables to set. `~/` at the start means your home. Loader, shell, path, proxy and `GIT_`/`SSH_` variables are refused |
 | `writable` | Home folders it may write besides the workspace, such as `~/.npm`. Your files only; `.ssh`, `.config`, `.jharness` and other sensitive folders are refused |
 | `loopback` | `"macos"`: allow loopback on macOS (Gradle's daemon). Your files only |
+| `reads` | Hidden files this tool reads anyway, read-only (spec 177): `~/PATH` for a credential file the OS sandbox hides, or one inside a hidden folder, such as `"~/.m2/settings.xml"` for a private Maven mirror; or a deny glob of workspace files, such as `".env"` for a test run that needs it. Your files only; never `~/.jharness`; a path the sandbox doesn't hide is refused. The user guide lists what is hidden |
 | `args` | Fixed arguments before every operation's |
 | `offline` | `{"args": [...], "env": {...}}` used in offline mode |
 | `folder` | `{"description": "..."}`: every operation also takes a `folder` field, the workspace folder it runs in (default the root), such as `api.tool("go", {op: "vet", folder: "api"})`. The folder must exist inside the workspace (symlinks are followed and checked), and can't be in `.git/` or `.jharness/` or on the deny list. The wrapper is looked up in that folder, then each folder above it up to the root, and its `checksum` path is relative to where it was found; `check: "npm-script"` reads that folder's `package.json`, `check: "pip-requirements"` resolves the file there, `yarn-plugins` checks each `.yarnrc.yml` from there up to the root, and `folder` fields are relative to it. With it, no field may be named `folder`. The sandbox still lets the tool write the whole workspace and its `writable` folders (D-185) |

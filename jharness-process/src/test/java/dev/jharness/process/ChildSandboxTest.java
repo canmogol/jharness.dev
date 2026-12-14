@@ -387,6 +387,173 @@ class ChildSandboxTest {
         assertTrue(r.output().contains("PUBLIC"), "other reads work: " + r.output());
     }
 
+    /** Spec 177, F-06: the credential files of other tools, besides D-048's folders. */
+    static final List<String> MORE_CREDENTIALS = List.of(".git-credentials", ".config/gh/hosts.yml", ".config/hub", ".config/glab-cli/config.yml",
+            ".docker/config.json", ".kube/config", ".npmrc", ".yarnrc.yml", ".m2/settings.xml", ".m2/settings-security.xml",
+            ".gradle/gradle.properties", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc", ".gem/credentials",
+            ".terraform.d/credentials.tfrc.json", ".azure/msal_token_cache.json", ".config/op/config", ".vault-token", ".pgpass", ".my.cnf",
+            ".s3cfg", ".boto", ".oci/config", ".composer/auth.json", ".config/composer/auth.json", ".huggingface/token",
+            ".cache/huggingface/token");
+
+    private void plantCredentials() throws IOException {
+        for (String c : MORE_CREDENTIALS) {
+            Path f = home.resolve(c);
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, "SECRET-" + c + "\n");
+        }
+        Files.createDirectories(home.resolve(".m2/repository"));
+        Files.writeString(home.resolve(".m2/repository/cached.pom"), "PUBLIC-POM\n");
+    }
+
+    /** Spec 177 AC-01: a child reads none of the widened list, changes none of it, and reads the rest of the home still. */
+    @Test
+    void everyCredentialFileOnTheListIsHidden() throws Exception {
+        plantCredentials();
+        ChildSandbox s = sandbox();
+        StringBuilder b = new StringBuilder();
+        for (String c : MORE_CREDENTIALS) {
+            b.append("cat ").append(home.resolve(c)).append(" 2>/dev/null\n");
+            b.append("echo x > ").append(home.resolve(c)).append(" 2>/dev/null && echo wrote-").append(c).append('\n');
+        }
+        b.append("cat ").append(home.resolve(".m2/repository/cached.pom")).append('\n');
+        ProcessResult r = run(s, b.toString());
+        assertFalse(r.output().contains("SECRET"), r.output());
+        assertTrue(r.output().contains("PUBLIC-POM"), "the rest of the home is readable: " + r.output());
+        for (String c : MORE_CREDENTIALS) {
+            assertEquals("SECRET-" + c + "\n", Files.readString(home.resolve(c)), c);
+        }
+    }
+
+    /** Spec 177 AC-02, F-02: deny-listed workspace files are empty and read-only to a child; .git and other files are not. */
+    @Test
+    void denyListedWorkspaceFilesAreHidden() throws Exception {
+        Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
+        Files.createDirectories(ws.resolve("config/deep"));
+        Files.writeString(ws.resolve("config/deep/.env.local"), "SECRET-LOCAL\n");
+        Files.createDirectories(ws.resolve("certs"));
+        Files.writeString(ws.resolve("certs/server.pem"), "SECRET-PEM\n");
+        Files.createDirectories(ws.resolve(".git"));
+        Files.writeString(ws.resolve(".git/config"), "[core]\nPUBLIC-GIT\n");
+        Files.writeString(ws.resolve("App.java"), "PUBLIC-APP\n");
+        ChildSandbox s = sandbox();
+        ProcessResult r = run(s, String.join("\n",
+                "cat .env config/deep/.env.local certs/server.pem 2>/dev/null",
+                "echo x > .env 2>/dev/null && echo wrote-env",
+                "cat .git/config App.java"));
+        assertFalse(r.output().contains("SECRET"), r.output());
+        assertFalse(r.output().contains("wrote-env"), r.output());
+        assertTrue(r.output().contains("PUBLIC-GIT") && r.output().contains("PUBLIC-APP"), r.output());
+        assertEquals("SECRET-ENV\n", Files.readString(ws.resolve(".env")));
+    }
+
+    private ProcessResult run(ChildSandbox s, String body, ChildSandbox.Grants g) throws Exception {
+        return new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s).run(script(body), List.of(), ws,
+                Duration.ofSeconds(20), Map.of(), g);
+    }
+
+    /** Spec 177 AC-02: the session's own deny globs count, folders become empty, and git alone still sees the files. */
+    @Test
+    void userDenyGlobsAndGitsException() throws Exception {
+        Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
+        Files.createDirectories(ws.resolve("vault/inner"));
+        Files.writeString(ws.resolve("vault/inner/token.txt"), "SECRET-VAULT\n");
+        Files.writeString(ws.resolve("notes.secret"), "SECRET-NOTES\n");
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home, List.of("vault/**", "*.secret")));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        String read = "cat .env vault/inner/token.txt notes.secret 2>/dev/null; ls vault";
+        assertFalse(run(s, read).output().contains("SECRET"), "hidden from every other child");
+        String git = run(s, read, GitOperations.LOCAL).output();
+        assertTrue(git.contains("SECRET-ENV") && git.contains("SECRET-VAULT") && git.contains("SECRET-NOTES"), "git sees them: " + git);
+        List<String> b = ChildSandbox.bubblewrapArgs(s.policy(), ws, ChildSandbox.Grants.NONE, null);
+        String j = String.join(" ", b);
+        assertTrue(j.contains("--ro-bind /dev/null " + ws.resolve(".env")) && j.contains("--tmpfs " + ws.resolve("vault")), j);
+        assertFalse(j.contains("vault/inner"), "a hidden folder is one entry: " + j);
+        assertFalse(String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, GitOperations.LOCAL, null)).contains(ws.resolve(".env").toString()));
+    }
+
+    /** Spec 177 AC-02: .git is never hidden, and more deny-listed files than the sandbox can hide refuse the run. */
+    @Test
+    void gitFoldersStayAndTooManyFilesFailClosed() throws Exception {
+        Files.createDirectories(ws.resolve(".git/objects"));
+        Files.writeString(ws.resolve(".git/objects/x.key"), "PUBLIC\n");
+        Files.createDirectories(ws.resolve("sub/.git"));
+        assertEquals(List.of(), ChildSandbox.deniedInWorkspace(policy(), List.of()), "built-in .git/** and keys inside .git stay");
+        Path certs = Files.createDirectories(ws.resolve("certs"));
+        for (int i = 0; i <= ChildSandbox.MAX_HIDDEN_FILES; i++) {
+            Files.writeString(certs.resolve("c" + i + ".pem"), "x");
+        }
+        var e = assertThrows(OperationException.class, () -> ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null));
+        assertTrue(e.getMessage().contains("more than " + ChildSandbox.MAX_HIDDEN_FILES + " files on the deny list") && e.getMessage().contains("nothing runs"),
+                e.getMessage());
+        assertThrows(OperationException.class, () -> ChildSandbox.seatbeltProfile(policy()));
+        assertDoesNotThrow(() -> ChildSandbox.bubblewrapArgs(policy(), ws, GitOperations.LOCAL, null), "git doesn't hide them");
+        ChildSandbox s = ChildSandbox.detect(policy());
+        assertTrue(s.available() || !s.reason().contains("deny list"), "the probe isn't refused for them: " + s.reason());
+    }
+
+    /** Spec 177 AC-03: a tool's reads give back a hidden home file, one inside a hidden folder and a workspace file, read-only. */
+    @Test
+    void readsGiveFilesBackReadOnly() throws Exception {
+        plantCredentials();
+        Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
+        Files.writeString(ws.resolve("other.key"), "SECRET-KEY\n");
+        var reads = new ChildSandbox.Reads(List.of(home.resolve(".m2/settings.xml"), home.resolve(".config/gh/hosts.yml")), List.of(".env"), false);
+        var g = ChildSandbox.Grants.NONE.withReads(reads);
+        ChildSandbox s = sandbox();
+        String o = run(s, String.join("\n",
+                "cat " + home.resolve(".m2/settings.xml") + " " + home.resolve(".config/gh/hosts.yml") + " .env",
+                "cat " + home.resolve(".npmrc") + " other.key 2>/dev/null",
+                "echo x > " + home.resolve(".m2/settings.xml") + " 2>/dev/null && echo wrote-m2",
+                "echo x > .env 2>/dev/null && echo wrote-env"), g).output();
+        assertTrue(o.contains("SECRET-.m2/settings.xml") && o.contains("SECRET-.config/gh/hosts.yml") && o.contains("SECRET-ENV"), o);
+        assertFalse(o.contains("SECRET-.npmrc") || o.contains("SECRET-KEY"), "the rest stays hidden: " + o);
+        assertFalse(o.contains("wrote-"), "read-only: " + o);
+        assertEquals("SECRET-ENV\n", Files.readString(ws.resolve(".env")));
+        String j = String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, g, null));
+        assertTrue(j.contains("--tmpfs " + home.resolve(".config/gh")) && j.contains("--ro-bind " + home.resolve(".config/gh/hosts.yml") + " "
+                + home.resolve(".config/gh/hosts.yml")), j);
+        assertFalse(j.contains("/dev/null " + home.resolve(".m2/settings.xml")) || j.contains("/dev/null " + ws.resolve(".env")), j);
+        assertTrue(j.contains("--ro-bind " + ws.resolve(".env") + " " + ws.resolve(".env")), "read-only over the writable workspace: " + j);
+        assertFalse(o.contains("SECRET-.config/gh/other"));
+    }
+
+    /** Spec 177 AC-01, AC-02, AC-03 on macOS: the profile denies reads and writes of every hidden path and allows reads back. */
+    @Test
+    void theSeatbeltProfileHidesTheListAndDeniedFiles() throws Exception {
+        Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
+        Files.createDirectories(ws.resolve("vault"));
+        Path link = Files.createSymbolicLink(ws.resolve("prod.key"), outside.resolve("real.key"));
+        Files.writeString(outside.resolve("real.key"), "SECRET\n");
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of("vault/**"));
+        String prof = ChildSandbox.seatbeltProfile(p);
+        int deny = prof.indexOf("(deny file-read*");
+        int write = prof.indexOf("(allow file-write*");
+        int denyWrite = prof.indexOf("(deny file-write*", prof.indexOf("(deny file-write* (subpath \"" + ws.resolve(".jharness")) + 1);
+        assertTrue(deny > 0 && deny < write && write < denyWrite, prof);
+        for (String h : ChildSandbox.HOME_HIDDEN) {
+            assertTrue(prof.substring(deny, write).contains("(subpath \"" + home.resolve(h) + "\")"), h + ": " + prof);
+            assertTrue(prof.substring(denyWrite).contains("(subpath \"" + home.resolve(h) + "\")"), "no writes either: " + h);
+        }
+        for (Path x : List.of(ws.resolve(".env"), ws.resolve("vault"), outside.resolve("real.key"))) {
+            assertTrue(prof.substring(deny, write).contains("(subpath \"" + x + "\")"), x + ": " + prof);
+        }
+        assertFalse(prof.contains(link.toString()), "a link is hidden where it leads, which Seatbelt matches: " + prof);
+        var g = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(home.resolve(".npmrc")), List.of(".env"), false));
+        String back = ChildSandbox.seatbeltProfile(p, g, null);
+        int backRead = back.indexOf("(deny file-read*");
+        assertFalse(back.substring(backRead, back.indexOf("(allow file-write*")).contains(ws.resolve(".env").toString()), back);
+        assertTrue(back.substring(back.lastIndexOf("(deny file-write*")).contains("(subpath \"" + ws.resolve(".env") + "\")"), "read-only: " + back);
+        assertFalse(back.substring(back.indexOf("(deny file-read*"), back.indexOf("(allow file-write*")).contains(home.resolve(".npmrc").toString()), back);
+        var inside = ChildSandbox.Grants.NONE.withReads(new ChildSandbox.Reads(List.of(home.resolve(".config/gh/hosts.yml")), List.of(), false));
+        String in = ChildSandbox.seatbeltProfile(p, inside, null);
+        int allow = in.indexOf("(allow file-read* (subpath \"" + home.resolve(".config/gh/hosts.yml") + "\"))");
+        assertTrue(allow > in.indexOf("(deny file-read*") && allow < in.indexOf("(allow file-write*"), "read back after the deny: " + in);
+        assertTrue(in.substring(in.lastIndexOf("(deny file-write*")).contains(home.resolve(".config/gh").toString()), "still not written: " + in);
+        String git = ChildSandbox.seatbeltProfile(p, GitOperations.LOCAL, null);
+        assertFalse(git.contains(ws.resolve(".env").toString()), git);
+        assertTrue(git.contains(home.resolve(".git-credentials").toString()), "git doesn't read the home's credential files either: " + git);
+    }
+
     @Test
     void noNetworkNotEvenLoopback() throws Exception {
         ChildSandbox s = sandbox();

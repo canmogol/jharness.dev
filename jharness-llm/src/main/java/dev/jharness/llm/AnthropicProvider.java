@@ -201,7 +201,8 @@ public final class AnthropicProvider extends HttpProvider {
             return true;
         });
         if (!stopped[0]) {
-            throw new ModelException("the stream from Anthropic ended before message_stop");
+            // Spec 163: retryable, so a stream that ended before any text is sent again; text the user saw never is.
+            throw new ModelException("the stream from Anthropic ended before message_stop", null, true);
         }
         return new ChatReply(text.toString(), thinking.toString(), stop[0] == null ? "end_turn" : stop[0],
                 usage[0] + usage[2] + usage[3], usage[1], usage[2], usage[3]);

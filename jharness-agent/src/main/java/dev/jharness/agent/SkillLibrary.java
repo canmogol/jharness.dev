@@ -309,17 +309,19 @@ public final class SkillLibrary {
         if (!Files.isDirectory(root)) {
             return "-";
         }
-        StringBuilder b = new StringBuilder();
+        // Spec 177: and the modes, so a chmod that fixes a refused skill reloads it.
+        StringBuilder b = new StringBuilder(UserFiles.mode(root)).append('|');
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(root)) {
             List<Path> dirs = new ArrayList<>();
             ds.forEach(dirs::add);
             dirs.sort(null);
             for (Path d : dirs) {
-                b.append(d.getFileName()).append(':');
+                b.append(d.getFileName()).append(':').append(UserFiles.mode(d)).append(':');
                 for (String f : new String[] {"SKILL.md", "helpers.js"}) {
                     Path p = d.resolve(f);
                     if (Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
-                        b.append(Files.size(p)).append('/').append(Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis());
+                        b.append(Files.size(p)).append('/').append(Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis())
+                                .append('/').append(UserFiles.mode(p));
                     }
                     b.append(',');
                 }
@@ -369,6 +371,10 @@ public final class SkillLibrary {
         Path md = dir.resolve("SKILL.md");
         if (!Files.exists(md, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("has no SKILL.md");
+        }
+        if (scope.equals("user")) {
+            // Spec 177, F-03: another user's change to a skill would reach the prompt and its helpers would run.
+            UserFiles.check(dir.getParent(), dir, md, dir.resolve("helpers.js"));
         }
         String text = regular(md, "SKILL.md", MAX_SKILL_BYTES);
         Front f = front(text);

@@ -36,6 +36,12 @@ class RetryRulesTest {
     }
 
     @Test
+    void theProxysUpstream502IsAnUnreachableServer() {
+        assertEquals("unreachable: Connection refused", HttpProvider.unreachable("jharness egress proxy: cannot reach 127.0.0.1:8080: Connection refused\n"));
+        assertEquals("unreachable: connection failed", HttpProvider.unreachable(""));
+    }
+
+    @Test
     void retryAfterHeaders() {
         Instant now = Instant.parse("2026-11-23T10:00:00Z");
         assertEquals(Duration.ofSeconds(7), HttpProvider.retryAfter(null, "7", now));
