@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 viewer-check `events` check; run in Chromium, Firefox and WebKit (AC-04, AC-08)
 - [x] T009 User guide, README, `guide.md`, `docs/manual-checks.md` (checks and a results row), D-212, Q223, roadmap (AC-08)
 - [x] T010 `mvn test` on the changed modules, `ruff check`
-- [ ] T011 CI green
+- [x] T011 CI green
 
 ## Traceability
 
