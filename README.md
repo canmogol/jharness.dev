@@ -28,7 +28,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
 | `/events [LEVEL]` | Show or set the event level (none: replies only; steps; all) and the session log file |
-| `/extensions [KIND]` | List custom agents, slash commands, skills, hooks, plugins, MCP servers and git tokens (keys only), or one kind |
+| `/extensions [KIND]` | List custom agents, slash commands, skills, hooks, plugins, MCP servers and git tokens (keys only), or one kind; `/extensions reload` picks up extensions changed since start |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
 | `/follow [NAME]` | Watch a background subagent live |
 | `/help` | Show the commands |
@@ -43,7 +43,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/theme [NAME]` | List the color themes, or switch to one and save it (`ui.theme`) |
 | `/thinking` | Show or hide the model's thinking |
 | `/todos` | Show or change an agent's todo list (`/todos sub-2`, `/todos add TEXT`, `done N`, `remove N`) |
-| `/plugins [NAME]` | List the plugins or show one; `/plugins NAME ACTION` picks an action (a "send" one only fills the input), `/plugins off\|on NAME` |
+| `/plugins [NAME]` | List the plugins or show one; `/plugins NAME ACTION` picks an action (a "send" one only fills the input), `/plugins off\|on NAME`, `/plugins reload` |
 | `/processes` | List the background processes the agent started, or stop them (`/processes stop ID\|all`) |
 | `/reviewer` | Show the action reviewer, its state and this session's reviews: counts, times, the last failure (read-only) |
 | `/undo` | Undo the last turn's file changes and remove it from the conversation |

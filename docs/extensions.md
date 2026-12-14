@@ -243,7 +243,7 @@ A result is `{state, display: {line, badge, rows}, emit, actions}`, each optiona
 | `emit` | Up to 10 events of type `plugin.NAME.*`; the host stamps them as the plugin's |
 | `actions` | Up to 5 `{id, label, send?}`; `send` (up to 4,000 characters) fills your input when picked |
 
-Its `api` calls follow your permission mode, as the agent's do. Plan mode refuses them all. A question it asks waits like a background subagent's (`/answer plugin-NAME`), takes only yes or no, and is refused after `agent.backgroundQuestionWait`. Hooks see it as agent `plugin-NAME`. Limits under `plugins` in settings cap its calls and events; 3 failed runs in a row turn it off. `--no-plugins` loads none, and `-p` never does.
+Plugins load at start; one added or changed later loads with `/plugins reload`. Its `api` calls follow your permission mode, as the agent's do. Plan mode refuses them all. A question it asks waits like a background subagent's (`/answer plugin-NAME`), takes only yes or no, and is refused after `agent.backgroundQuestionWait`. Hooks see it as agent `plugin-NAME`. Limits under `plugins` in settings cap its calls and events; 3 failed runs in a row turn it off. `--no-plugins` loads none, and `-p` never does.
 
 - **Where to call `api`.** Call it from `init`, `onEvents` or `onAction`. JHarness first runs `plugin.js` once to see which functions it defines, and refuses every `api` call in that run.
 - **Network.** A connection a plugin opens with `api.http`, `api.fetch` or a process it starts (`api.git`, `api.tool`) that no rule allows asks as `connect HOST:PORT (for plugin-NAME)`, held like its other questions, yes or no only. A refusal counts toward the 3.
@@ -252,8 +252,8 @@ Its `api` calls follow your permission mode, as the agent's do. Plan mode refuse
 
 | Where | What you do |
 | --- | --- |
-| Terminal | Rows under the input; `/plugins` lists them, `/plugins NAME` shows one, `/plugins NAME ACTION` picks, `/plugins off\|on NAME` |
-| Browser | The control link's Plugins pane, at the right: rows, actions, questions, off and on. The watch link shows the rows only |
+| Terminal | Rows under the input; `/plugins` lists them, `/plugins NAME` shows one, `/plugins NAME ACTION` picks, `/plugins off\|on NAME`, `/plugins reload` reads the folders again ([Changing extensions while running](#changing-extensions-while-running)) |
+| Browser | The control link's Plugins pane, at the right: rows, actions, questions, off and on, and Reload plugins. The watch link shows the rows only |
 
 Copy the example to `~/.jharness/plugins/changes/` or a project's `.jharness/plugins/changes/`:
 
@@ -433,3 +433,33 @@ function status(s) {
 - `line`, the default line.
 
 If it throws, hits a limit or returns something other than a string, the default line shows and the TUI says why once. A run over 1 second turns it off for the session.
+
+## Changing extensions while running
+
+Some kinds pick up a change by themselves; the rest load at start, and a reload picks most of them up without a restart. Trust is the same as at the start: an untrusted project's files never load.
+
+| Kind | A change while JHarness runs |
+| --- | --- |
+| Custom agents | Used at the next `/a-NAME` or `api.spawnAgent`; the session's own `--agent` stays |
+| Slash commands | Used at once: the folders are read again when a file changes |
+| Functions, skills | Used at once (`fn.NAME`, `api.skill`); the list in the system prompt follows after `/extensions reload` |
+| Plugins | `/plugins reload` or `/extensions reload` |
+| Tool definitions | `/extensions reload`, after the turn. A project's tools reload only while each is the one you confirmed; a new or changed one waits for the next start's question |
+| MCP servers | `/extensions reload`, after the turn: new servers start, changed ones restart, removed ones stop; the others keep running |
+| Instruction files, `~/.jharness/JHARNESS.md` | `/extensions reload`, after the turn; the next request misses the prompt cache once |
+| Status line script | `/extensions reload` |
+| Hooks | Only at start: restart JHarness. They guard every call, so none appears or goes mid-session |
+
+- **`/plugins reload`.** Reads both plugin folders again. A new plugin starts (its `init` runs), a changed one (`plugin.json` or `plugin.js`) starts again with fresh state, and a removed or broken one stops; the others keep running with their state. It prints a line for each: `new plugin changes (project), loaded`. The browser's plugins pane has **Reload plugins** for the same.
+- **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. MCP servers, tool definitions and instruction files reload after the main agent's turn when one runs (`… reload when this turn ends`); the prompt stays live, and a line says what changed when it's done.
+- **Not loaded yet.** `/plugins NAME`, `/plugins`, `/extensions KIND` and `/extensions` say what differs from the files and what picks it up:
+
+  ```
+  New plugin changes (project) added after start, not loaded yet; /plugins reload loads it.
+  Plugin notes (user) can't load: plugin.json is not JSON: …. Fix it, then /plugins reload.
+  Plugin changes (project) isn't loaded: this project isn't trusted.
+  Hook guard (user) changed since start; hooks load only at start, so restart jharness to use it.
+  ```
+
+- **A plugin added after trust.** In a trusted project it loads at the reload without a new question, and the reload names it. `--no-plugins` and `-p` load none, and say so.
+- **Settings.** Only `mcp` is read again; other settings, `plugins.disabled` among them, take a restart.
