@@ -182,6 +182,38 @@ public final class AgentLoop {
         stepNotes = n;
     }
 
+    /** Spec 165: instruction files of the subfolders this agent works in; null for none. */
+    private volatile FolderInstructions folderFiles;
+
+    /** Spec 165: loads folder instruction files with the results of the steps that first work in a folder. */
+    void useFolderInstructions(FolderInstructions f) {
+        folderFiles = f;
+    }
+
+    FolderInstructions folderInstructions() {
+        return folderFiles;
+    }
+
+    /** Spec 165: the folder files the last block's calls reached, as text for its result; an event per folder. */
+    private String folderText() {
+        FolderInstructions f = folderFiles;
+        if (f == null) {
+            return "";
+        }
+        FolderInstructions.Take t = f.take(turns.agent());
+        for (FolderInstructions.Found x : t.found()) {
+            bus.publish(turns.get(), "instructions.loaded", x.event());
+        }
+        return t.text();
+    }
+
+    private void forgetFolders() {
+        FolderInstructions f = folderFiles;
+        if (f != null) {
+            f.forget(turns.agent());
+        }
+    }
+
     private String withStepNotes(String result) {
         String n = stepNotes.get();
         return n.isEmpty() ? result : result + "\n\n" + n;
@@ -313,6 +345,12 @@ public final class AgentLoop {
             compactedThrough = Math.max(compactedThrough, current);
         }
         knownTokens = 0;
+        // Spec 165: the summary drops the folder files; those in the kept messages stay known.
+        forgetFolders();
+        FolderInstructions ff = folderFiles;
+        if (ff != null) {
+            ff.restored(turns.agent(), conversation);
+        }
         int after = tokensNow();
         bus.publish(turns.get(), "context.compacted", Json.object().put("by", by).put("tokensBefore", before).put("tokensAfter", after)
                 .put("messagesBefore", size).put("messagesAfter", conversation.size()).put("summaryChars", summary.length())
@@ -428,6 +466,7 @@ public final class AgentLoop {
         clearedThrough = Math.max(clearedThrough, turns.current());
         firstPrompt = null;
         knownTokens = 0;
+        forgetFolders();
         bus.publish(turns.get(), "conversation.cleared", Json.object().put("messages", n).put("clearedThrough", clearedThrough));
         saveState();
         return n;
@@ -690,11 +729,16 @@ public final class AgentLoop {
                 codeEvent.put("ignoredBlocks", ignored);
             }
             bus.publish(turns.get(), "loop.code", codeEvent);
+            FolderInstructions ff = folderFiles;
+            if (ff != null) {
+                ff.clearMarks(turns.agent());
+            }
             StepFeedback fb = stepFeedback;
             if (fb != null) {
                 fb.beginStep(turns.agent());
             }
             RunResult r = isolate.run(code.get().code(), services);
+            String folderText = folderText();
             var result = Json.object().put("step", steps).put("status", r.status());
             if (r.limit() != null) {
                 result.put("limit", r.limit());
@@ -706,17 +750,17 @@ public final class AgentLoop {
             }
             bus.publish(turns.get(), "loop.result", result);
             if (interrupted) {
-                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc.")));
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc." + folderText)));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            // Spec 166: language-server diagnostics for the files this step changed, after the cap so they are never cut.
+            // Spec 165 folder files, then spec 166 language-server diagnostics: after the cap, so they are never cut.
             String feedback = fb == null ? "" : fb.afterStep(turns.get(), steps, () -> interrupted);
             if (interrupted) {
-                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + feedback
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback
                         + "\n\nThe user stopped this turn with Esc.")));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + feedback)));
+            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback)));
         }
     }
 
@@ -778,6 +822,10 @@ public final class AgentLoop {
         knownSize = 0;
         retryAbove = 0;
         firstPrompt = s.firstPrompt();
+        FolderInstructions f = folderFiles;
+        if (f != null) {
+            f.restored(turns.agent(), s.conversation());
+        }
     }
 
     void saveState() {

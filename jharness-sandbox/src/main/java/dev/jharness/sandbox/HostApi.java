@@ -42,6 +42,11 @@ public final class HostApi {
 
     private final ApiServices s;
     private final RunClock clock;
+    /**
+     * Spec 165: the workspace folders the call being made works in, set while its paths are resolved and put on its
+     * {@code api.call} as {@code folders}; cleared by {@link #call} and {@link #reject}. One run is on one thread.
+     */
+    private final java.util.Set<String> touching = new java.util.LinkedHashSet<>();
 
     HostApi(ApiServices services, RunClock clock) {
         this.s = services;
@@ -54,6 +59,8 @@ public final class HostApi {
 
     /** Asks the gate (not counted toward the wall clock), runs the body, emits events, wraps the result. */
     private String call(String api, Operation.Kind kind, String summary, ObjectNode detail, Body body) {
+        List<String> folders = List.copyOf(touching);
+        touching.clear();
         Hooks hooks = s.hooks();
         String agent = s.origin().get().agent();
         if (hooks != null) {
@@ -93,13 +100,16 @@ public final class HostApi {
         }
         try {
             String v = asCaller(body);
-            s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "ok").put("summary", summary));
+            var ok = Json.object().put("api", api).put("status", "ok").put("summary", summary);
+            putFolders(ok, folders);
+            s.bus().publish(s.origin().get(), "api.call", ok);
             post(hooks, agent, api, kind, summary, "ok", v, null);
             return Json.write(Json.object().put("value", v));
         } catch (Exception e) {
             String msg = message(e);
-            s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "error")
-                    .put("summary", summary).put("error", msg));
+            var failed = Json.object().put("api", api).put("status", "error").put("summary", summary).put("error", msg);
+            putFolders(failed, folders);
+            s.bus().publish(s.origin().get(), "api.call", failed);
             post(hooks, agent, api, kind, summary, "error", null, msg);
             return error(msg);
         }
@@ -160,9 +170,40 @@ public final class HostApi {
 
     /** For failures before the gate (bad arguments, paths outside the workspace). */
     private String reject(String api, Exception e) {
+        touching.clear();
         String msg = message(e);
         s.bus().publish(s.origin().get(), "api.call", Json.object().put("api", api).put("status", "error").put("summary", api).put("error", msg));
         return error(msg);
+    }
+
+    /**
+     * Spec 165: marks the folder a call works in: a file's parent, or the folder itself. Only workspace subfolders, as real
+     * paths; never a mount or the root.
+     */
+    private void touch(FilePolicy.Target t, boolean folder) {
+        if (t == null || t.mounted()) {
+            return;
+        }
+        touchFolder(folder ? t.relative() : parentOf(t.relative()));
+    }
+
+    private void touchFolder(String rel) {
+        if (rel != null && !rel.isEmpty() && !rel.equals(".") && !rel.startsWith("..") && !rel.startsWith("/")) {
+            touching.add(rel);
+        }
+    }
+
+    private static String parentOf(String rel) {
+        int i = rel == null ? -1 : rel.lastIndexOf('/');
+        return i <= 0 ? null : rel.substring(0, i);
+    }
+
+    /** Spec 165: the marked folders on the call's event. */
+    private void putFolders(ObjectNode event, List<String> folders) {
+        if (!folders.isEmpty()) {
+            var a = event.putArray("folders");
+            folders.forEach(a::add);
+        }
     }
 
     private static String message(Exception e) {
@@ -295,6 +336,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().read(path);
             p = t.path();
             rel = t.display();
+            touch(t, false);
             o = args(json);
             Reads.checkTextOptions(o);
         } catch (RuntimeException e) {
@@ -332,6 +374,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().read(path);
             p = t.path();
             rel = t.display();
+            touch(t, false);
             o = args(json);
             Reads.checkByteOptions(o);
         } catch (RuntimeException e) {
@@ -353,6 +396,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().write(path);
             p = t.path();
             rel = t.display();
+            touch(t, false);
             if (content == null) {
                 throw new IllegalArgumentException("content is missing");
             }
@@ -383,6 +427,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().write(path);
             p = t.path();
             rel = t.display();
+            touch(t, false);
             if (oldText == null || oldText.isEmpty() || newText == null) {
                 throw new IllegalArgumentException("editFile needs a non-empty oldText and a newText");
             }
@@ -437,6 +482,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().read(path);
             p = t.path();
             rel = t.display();
+            touch(t, Files.isDirectory(p));
         } catch (RuntimeException e) {
             return reject("stat", e);
         }
@@ -476,6 +522,8 @@ public final class HostApi {
             dst = b.path();
             relFrom = a.display();
             relTo = b.display();
+            touch(a, false);
+            touch(b, false);
             if (Files.isDirectory(src, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException(relFrom + " is a folder; moveFile moves one file");
             }
@@ -523,6 +571,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().delete(path);
             p = t.path();
             rel = t.display();
+            touch(t, false);
             if (Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException(rel + " is a folder; use api.deleteFolder");
             }
@@ -561,6 +610,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().delete(path);
             p = t.path();
             rel = t.display();
+            touch(t, false);
             if (!Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new IllegalArgumentException(Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)
                         ? rel + " is not a folder; use api.deleteFile" : "no such folder: " + rel);
@@ -642,6 +692,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().read(a.has("path") ? optText(a, "path") : ".");
             dir = t.path();
             rel = t.display();
+            touch(t, true);
             glob = optText(a, "glob");
             max = max(a);
         } catch (RuntimeException e) {
@@ -675,6 +726,7 @@ public final class HostApi {
             FilePolicy.Target t = s.files().read(a.has("path") ? optText(a, "path") : ".");
             dir = t.path();
             rel = t.display();
+            touch(t, Files.isDirectory(dir));
             glob = optText(a, "glob");
             max = max(a);
             JsonNode ic = a.get("ignoreCase");
@@ -856,6 +908,8 @@ public final class HostApi {
             }
             detail = s.builds().detail(tool, a);
             summary = s.builds().summary(tool, a);
+            // Spec 165: a tool run in a folder (spec 150) works in it.
+            touchFolder(detail.path("folder").asText(null));
             if (background) {
                 detail.put("background", true);
                 summary = summary + ", in the background";
