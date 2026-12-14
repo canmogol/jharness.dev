@@ -1,9 +1,7 @@
 package dev.jharness.mcp;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -128,8 +126,11 @@ public final class McpClient implements AutoCloseable {
             r = transport.request(m, timeout);
         } catch (TimeoutException e) {
             throw new McpException(method + " took longer than " + timeout.toSeconds() + " s");
+        } catch (BadAnswer e) {
+            throw new McpException(e.getMessage());
         } catch (IOException e) {
-            throw new McpException("the server closed the connection: " + e.getMessage());
+            throw new McpException("the server closed the connection: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new McpException("interrupted");
@@ -146,6 +147,13 @@ public final class McpClient implements AutoCloseable {
         transport.close();
     }
 
+    /** Spec 163: the server answered, but not with what MCP expects: an HTTP error, text that isn't JSON, a line too long. */
+    static final class BadAnswer extends IOException {
+        BadAnswer(String message) {
+            super(message);
+        }
+    }
+
     /** Newline-delimited JSON over pipes; a reader thread matches responses to requests by id. */
     static final class Stdio implements Transport {
         private final OutputStream out;
@@ -158,10 +166,11 @@ public final class McpClient implements AutoCloseable {
         }
 
         private void read(InputStream in) {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            try (in) {
+                Lines r = new Lines(in, MAX_MESSAGE);
                 String line;
-                while ((line = r.readLine()) != null) {
-                    if (line.isBlank() || line.length() > MAX_MESSAGE) {
+                while ((line = r.next()) != null) {
+                    if (r.tooLong() || line.isBlank()) {
                         continue;
                     }
                     JsonNode m;
@@ -220,6 +229,12 @@ public final class McpClient implements AutoCloseable {
             CompletableFuture<JsonNode> f = new CompletableFuture<>();
             long id = message.get("id").asLong();
             waiting.put(id, f);
+            // Spec 163: the reader may have ended between the check above and the put; it completes only what it saw.
+            IOException gone = closed;
+            if (gone != null) {
+                waiting.remove(id);
+                throw gone;
+            }
             send(message);
             try {
                 return f.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -277,6 +292,7 @@ public final class McpClient implements AutoCloseable {
 
         @Override
         public JsonNode request(ObjectNode message, Duration timeout) throws IOException, TimeoutException, InterruptedException {
+            long deadline = System.nanoTime() + timeout.toNanos();
             HttpResponse<InputStream> r;
             try {
                 r = client.send(post(message, timeout).build(), HttpResponse.BodyHandlers.ofInputStream());
@@ -289,28 +305,64 @@ public final class McpClient implements AutoCloseable {
             }
             if (r.statusCode() / 100 != 2) {
                 r.body().close();
-                throw new IOException("HTTP " + r.statusCode() + " from " + url);
+                throw new BadAnswer("the server answered HTTP " + r.statusCode() + " (" + url + ")");
             }
             String type = r.headers().firstValue("Content-Type").orElse("");
-            try (InputStream in = r.body()) {
+            // Spec 163: the request timeout ends at the headers; the body gets what is left of the call's time.
+            InputStream body = r.body();
+            java.util.concurrent.atomic.AtomicBoolean late = new java.util.concurrent.atomic.AtomicBoolean();
+            Thread timer = Thread.ofVirtual().name("mcp-http-deadline").start(() -> {
+                long left;
+                while ((left = deadline - System.nanoTime()) > 0) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(left);
+                    if (Thread.interrupted()) {
+                        return;
+                    }
+                }
+                late.set(true);
+                try {
+                    body.close();
+                } catch (IOException e) {
+                    // Closing ends the blocked read.
+                }
+            });
+            try (InputStream in = body) {
                 if (type.startsWith("text/event-stream")) {
                     return events(in, message.get("id").asLong());
                 }
-                byte[] body = in.readNBytes(MAX_MESSAGE);
-                return Json.parse(new String(body, StandardCharsets.UTF_8));
+                return parse(new String(in.readNBytes(MAX_MESSAGE), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                if (late.get()) {
+                    throw new TimeoutException("no answer in time");
+                }
+                throw e;
+            } finally {
+                timer.interrupt();
+            }
+        }
+
+        private static JsonNode parse(String text) throws BadAnswer {
+            try {
+                return Json.parse(text);
+            } catch (IllegalArgumentException e) {
+                String shown = text.length() > 80 ? text.substring(0, 80) + "…" : text;
+                throw new BadAnswer("the server's answer is not JSON: " + shown.replaceAll("\\p{Cntrl}", " "));
             }
         }
 
         /** The first event whose data is the response to {@code id}. */
         private static JsonNode events(InputStream in, long id) throws IOException {
-            BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            Lines r = new Lines(in, MAX_MESSAGE);
             StringBuilder data = new StringBuilder();
             String line;
-            while ((line = r.readLine()) != null) {
+            while ((line = r.next()) != null) {
+                if (r.tooLong() || data.length() + line.length() > MAX_MESSAGE) {
+                    throw new BadAnswer("the server sent an event longer than " + (MAX_MESSAGE >> 20) + " MiB");
+                }
                 if (line.startsWith("data:")) {
                     data.append(line.substring(5).strip());
                 } else if (line.isEmpty() && !data.isEmpty()) {
-                    JsonNode m = Json.parse(data.toString());
+                    JsonNode m = parse(data.toString());
                     data.setLength(0);
                     if (!m.has("method") && m.path("id").asLong(-1) == id) {
                         return m;
@@ -318,7 +370,7 @@ public final class McpClient implements AutoCloseable {
                 }
             }
             if (!data.isEmpty()) {
-                JsonNode m = Json.parse(data.toString());
+                JsonNode m = parse(data.toString());
                 if (m.path("id").asLong(-1) == id) {
                     return m;
                 }
@@ -330,7 +382,7 @@ public final class McpClient implements AutoCloseable {
         public void notify(ObjectNode message) throws IOException, InterruptedException {
             HttpResponse<Void> r = client.send(post(message, Duration.ofSeconds(30)).build(), HttpResponse.BodyHandlers.discarding());
             if (r.statusCode() / 100 != 2) {
-                throw new IOException("HTTP " + r.statusCode() + " from " + url);
+                throw new BadAnswer("the server answered HTTP " + r.statusCode() + " (" + url + ")");
             }
         }
 

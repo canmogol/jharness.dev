@@ -3,6 +3,7 @@ package dev.jharness.events;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -36,10 +37,22 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     private final Path path;
     /** A plain stream, not a FileChannel: an interrupted thread (Esc) must not close the log. */
     private final FileOutputStream out;
+    /** The length of the file up to the last line written whole. */
+    private long good;
+    /** Events not written since the last failure began, or -1 while writes work. */
+    private long failing = -1;
+    private long lost;
+    private Consumer<String> notices = n -> {};
 
-    private SessionLog(Path path, FileOutputStream out) {
+    private SessionLog(Path path, FileOutputStream out, long good) {
         this.path = path;
         this.out = out;
+        this.good = good;
+    }
+
+    /** A log over an open stream, for tests that make its writes fail (spec 163). */
+    static SessionLog over(Path file, FileOutputStream out) throws IOException {
+        return new SessionLog(file, out, Files.size(file));
     }
 
     /** Longest slug part of a project folder name. */
@@ -94,7 +107,41 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
         if (posix) {
             Files.setPosixFilePermissions(file, FILE);
         }
-        return new SessionLog(file, new FileOutputStream(file.toFile(), true));
+        long good = cutTornTail(file);
+        return new SessionLog(file, new FileOutputStream(file.toFile(), true), good);
+    }
+
+    /**
+     * Spec 163: a log that ends inside a line (a crash or power loss mid-write) is cut back to its last whole line, so the
+     * next event starts a line of its own instead of joining the torn one.
+     *
+     * @return the length of the file after the cut
+     */
+    private static long cutTornTail(Path file) throws IOException {
+        try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "rw")) {
+            long len = f.length();
+            long end = len;
+            byte[] buf = new byte[8192];
+            while (end > 0) {
+                int n = (int) Math.min(buf.length, end);
+                f.seek(end - n);
+                f.readFully(buf, 0, n);
+                for (int i = n - 1; i >= 0; i--) {
+                    if (buf[i] == '\n') {
+                        long whole = end - n + i + 1;
+                        if (whole != len) {
+                            f.setLength(whole);
+                        }
+                        return whole;
+                    }
+                }
+                end -= n;
+            }
+            if (len > 0) {
+                f.setLength(0);
+            }
+            return 0;
+        }
     }
 
     private static boolean posix() {
@@ -124,6 +171,23 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
         return path;
     }
 
+    /**
+     * Spec 163: where the log says it can't write (a full disk, say) and when it writes again. Called on the publishing
+     * thread, inside the bus, so it must not publish there itself.
+     */
+    public synchronized void onNotice(Consumer<String> notices) {
+        this.notices = notices;
+    }
+
+    /** Events that could not be written. */
+    public synchronized long lost() {
+        return lost;
+    }
+
+    /**
+     * Writes the event as one line. Spec 163: a write that fails is cut back off the file, so no half line stays; the
+     * event still reaches the bus's other subscribers, and {@link #onNotice} hears of the first failure and the recovery.
+     */
     @Override
     public synchronized void accept(Event event) {
         if (LIVE_ONLY.contains(event.type())) {
@@ -134,16 +198,52 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
             out.write(line);
             out.getFD().sync();
         } catch (IOException e) {
-            throw new UncheckedIOException("cannot write session log " + path, e);
+            failed(e);
+            return;
+        }
+        good += line.length;
+        if (failing >= 0) {
+            long n = failing;
+            failing = -1;
+            notices.accept("the session log is written again; " + n + (n == 1 ? " event was" : " events were") + " lost");
         }
     }
 
-    /** Reads a session log back, one JSON object per line. */
+    private void failed(IOException e) {
+        lost++;
+        // RandomAccessFile, not a channel: an interrupted thread must not close the file.
+        try (RandomAccessFile f = new RandomAccessFile(path.toFile(), "rw")) {
+            if (f.length() > good) {
+                f.setLength(good);
+            }
+        } catch (IOException ignored) {
+            // The next write that works starts after whatever is left; read skips a torn line at the end.
+        }
+        if (failing < 0) {
+            failing = 1;
+            notices.accept("cannot write the session log " + path + ": " + e.getMessage() + "; events are not being saved");
+        } else {
+            failing++;
+        }
+    }
+
+    /** Reads a session log back, one JSON object per line; a torn last line (a crash mid-write) is skipped. */
     public static List<JsonNode> read(Path file) throws IOException {
         List<JsonNode> out = new ArrayList<>();
-        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-            if (!line.isBlank()) {
+        String text = Files.readString(file, StandardCharsets.UTF_8);
+        List<String> lines = text.lines().toList();
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.isBlank()) {
+                continue;
+            }
+            try {
                 out.add(Json.parse(line));
+            } catch (IllegalArgumentException e) {
+                if (i == lines.size() - 1 && !text.endsWith("\n")) {
+                    break;
+                }
+                throw e;
             }
         }
         return out;
