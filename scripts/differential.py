@@ -661,7 +661,7 @@ def classpath():
     """The CLI's runtime class path from Maven: its own classes and every dependency (reactor modules as target/classes)."""
     with tempfile.TemporaryDirectory() as t:
         cp = os.path.join(t, "cp.txt")
-        subprocess.run(["mvn", "-q", "-B", "-ntp", "-o", "-pl", "jharness-cli", "-am", "compile", "dependency:build-classpath",
+        subprocess.run(["mvn", "-q", "-B", "-ntp", "-pl", "jharness-cli", "-am", "compile", "dependency:build-classpath",
                         "-Dmdep.includeScope=runtime", f"-Dmdep.outputFile={cp}", "-Dcheckstyle.skip", "-Dspotbugs.skip"],
                        cwd=REPO, check=True)
         with open(cp) as f:

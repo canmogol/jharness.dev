@@ -129,7 +129,7 @@ class SessionLogGoldenTest {
         assertEquals(expected, actual, name + " changed: if that's deliberate, rerun with -Djharness.golden.update=true and review the diff");
     }
 
-    /** AC-08: every earlier release's log, and the hand-written edge cases, render as their goldens say. */
+    /** AC-06: every earlier release's log, and the hand-written edge cases, render as their goldens say. */
     @ParameterizedTest
     @ValueSource(strings = {"v0.0.1", "v0.0.2", "v0.0.3", "v0.1.0-dev", "edge"})
     void oldLogsRenderAsBefore(String name) throws Exception {
