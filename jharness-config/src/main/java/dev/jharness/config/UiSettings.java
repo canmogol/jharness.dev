@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * The {@code ui} section: {@code events}, what the TUI shows of the event stream ({@code none}, {@code steps},
- * {@code all}); {@code thinking}, whether it shows the model's thinking text ({@code hide}, {@code show});
+ * {@code details}, {@code all}; spec 176); {@code thinking}, whether it shows the model's thinking text ({@code hide}, {@code show});
  * {@code statusLine}, the status line's items in order (spec 042): {@code true} for all of them, {@code false}
  * (an empty list) for no status line, or a list of item names; {@code waitingLine}, whether the animated line that
  * says what the agent waits for shows above the status line (spec 110); {@code theme}, the colors of the TUI and the browser
@@ -21,7 +21,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 public record UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme, int pluginRows,
         String dictationKey) {
 
-    public static final List<String> EVENT_LEVELS = List.of("none", "steps", "all");
+    /** Spec 176: the host's levels, fewest events first ({@code none}, {@code steps}, {@code details}, {@code all}). */
+    public static final List<String> EVENT_LEVELS = dev.jharness.events.EventLevel.LEVELS;
     public static final List<String> THINKING = List.of("hide", "show");
     /** The status line's built-in items, in their default order. */
     public static final List<String> STATUS_ITEMS = List.of("model", "context", "agent", "mode", "agents", "cache", "cost", "turn", "workspace");

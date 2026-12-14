@@ -44,6 +44,7 @@ details { margin: 6px 0; }
 summary { cursor: pointer; color: var(--dim); font-size: calc(13rem / 15); }
 .thinking { color: var(--dim); white-space: pre-wrap; font-size: calc(13rem / 15); }
 .raw { color: var(--dim); font-family: ui-monospace, monospace; font-size: calc(12rem / 15); line-height: normal; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0; }
+.step .plan-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0 6px 1.2em; color: var(--fg); }
 .hidden { display: none; }
 #questions { max-height: 50vh; overflow-y: auto; }
 .question { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
