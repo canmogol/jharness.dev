@@ -58,6 +58,10 @@ final class PluginRows {
                 lines.put(plugin, new Row(plugin, "failed: " + e.body().path("error").asText(""), "error"));
                 return true;
             }
+            case "plugins.unloaded" -> {
+                // Spec 175: a reload stopped it; a restarted one shows its line again after its init.
+                return lines.remove(plugin) != null;
+            }
             case "plugins.toggled" -> {
                 if (!e.body().path("on").asBoolean(true)) {
                     lines.put(plugin, new Row(plugin, "off" + (e.body().path("by").asText("").equals("host") ? ": " + e.body().path("reason").asText("") : ""), "dim"));
