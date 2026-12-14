@@ -804,7 +804,7 @@ final class Tui {
                 out.flush();
                 return;
             }
-            autoRun = 0;
+            autoRun.set(0);
             autoCapped = false;
             startJob(session, () -> hookDraft(session, rule, file, project));
         }
