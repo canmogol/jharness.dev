@@ -155,11 +155,24 @@ class ViewerTextStyleTest {
     /** AC-04, AC-05: remembered per browser, set as properties on the root; no markup, attributes or style text. */
     @Test
     void storedAndSetSafely() {
-        assertTrue(app.contains("jharnessTextStyle(stored(\"jharness.font\"), stored(\"jharness.size\"), stored(\"jharness.spacing\"))"));
+        assertTrue(app.contains("jharnessTextStyle(stored(\"jharness.font\"), stored(\"jharness.size\"), stored(\"jharness.spacing\"), stored(\"jharness.width\"))"));
         assertTrue(app.contains("store(\"jharness.\" + k, applyText()[k])"), "stores the validated name");
         assertTrue(app.contains("document.documentElement.style.setProperty(k, v)"));
         assertFalse(app.contains("innerHTML"));
         assertFalse(app.contains("setAttribute"));
         assertFalse(app.contains(".style.cssText"));
+    }
+
+    /** Spec 174: the text width: Narrow, Normal (as before), Wide, Full; anything else gives Normal. */
+    @Test
+    void textWidth() {
+        assertEquals("normal|980px", eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle())"));
+        for (String[] w : new String[][] {{"narrow", "760px"}, {"normal", "980px"}, {"wide", "1280px"}, {"full", "none"}}) {
+            assertEquals(w[0] + "|" + w[1], eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle('', '', '', '" + w[0] + "'))"));
+        }
+        for (String bad : List.of("'huge'", "'Full'", "'toString'", "'__proto__'", "1", "null", "{}")) {
+            assertEquals("normal|980px", eval("(t => t.width + '|' + t.vars['--text-width'])(jharnessTextStyle('', '', '', " + bad + "))"), bad);
+        }
+        assertTrue(css.contains("main, .control { width: 100%; max-width: var(--text-width, 980px);"), "the conversation and the message box share it");
     }
 }
