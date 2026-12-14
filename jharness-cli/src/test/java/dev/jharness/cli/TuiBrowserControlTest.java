@@ -371,19 +371,22 @@ class TuiBrowserControlTest {
         List<JsonNode> got = new java.util.concurrent.CopyOnWriteArrayList<>();
         live("/view\r", shows("Control: "),
                 browser(() -> {
+                    // Spec 179: with no plugin loaded the state says plugins may load, so the pane offers Reload plugins.
+                    got.add(state().path("pluginsOn"));
                     Path d = Files.createDirectories(tmp.resolve("home-plugins/.jharness/plugins/late"));
                     Files.writeString(d.resolve("plugin.json"), "{\"description\": \"late\", \"events\": [\"turn.completed\"]}");
                     Files.writeString(d.resolve("plugin.js"), "function init() { return {display: {line: 'here'}}; }\nfunction onEvents() { return {}; }");
                     got.add(act("{\"action\":\"plugins.reload\"}"));
                     got.add(act("{\"action\":\"plugins.reload\"}"));
                 }),
-                (BooleanSupplier) () -> got.size() >= 2, "/exit\r");
+                (BooleanSupplier) () -> got.size() >= 3, "/exit\r");
         try (Session s = open("plugins")) {
             tui[0].run(s);
             assertEquals(List.of("late"), s.plugins().stream().map(Session.Plugin::name).toList());
         }
-        assertEquals("{\"ok\":true,\"message\":\"new plugin late (user), loaded.\"}", got.get(0).toString());
-        assertEquals("{\"ok\":true,\"message\":\"Plugins: nothing changed since they loaded.\"}", got.get(1).toString());
+        assertEquals("true", got.get(0).toString());
+        assertEquals("{\"ok\":true,\"message\":\"new plugin late (user), loaded.\"}", got.get(1).toString());
+        assertEquals("{\"ok\":true,\"message\":\"Plugins: nothing changed since they loaded.\"}", got.get(2).toString());
         String sc = screen();
         assertTrue(sc.contains("▸ from the browser: /plugins reload"), sc);
         assertTrue(sc.contains("▸ from the browser:   new plugin late (user), loaded"), sc);

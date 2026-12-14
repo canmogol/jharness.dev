@@ -23,7 +23,9 @@
 // Spec 128: a live session with the example plugin (examples/.jharness/plugins/changes): on the control link the plugins
 // pane opens and closes from the header, its left edge drags and takes keys and its width is remembered after a reload;
 // the section shows the line, the rows, the pill and the calls; "Review changes" fills the message box and sends nothing;
-// "Turn off" turns it off; screenshots of the pane in a dark and a light theme.
+// "Turn off" turns it off; screenshots of the pane in a dark and a light theme. Spec 179 (plugins-empty): a session with no
+// plugin, one per browser: the control link's pane shows "No plugins loaded." and Reload plugins; the example plugin is
+// copied into the home, the click loads it, its section appears and the terminal notes it; screenshots of the empty pane.
 // Spec 133: a second live session, whose replay streams long replies a line every 25 ms ("deltaMs"), checks that the page
 // follows the conversation: on the control link in a wide window and the watch link in a narrow one with the menu open over
 // it, the reply's newest line stays in view while it streams; a wheel or PageUp stops following and the page stays put while
@@ -117,7 +119,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,follow,dictation]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,plugins-empty,follow,dictation]");
   process.exit(2);
 }
 
@@ -763,18 +765,20 @@ function startLive(bin, tmp, timeout, tag, lines, prompt, until, opts = {}) {
   return { urls, stop, ws, screen };
 }
 
-// Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks).
-function startLivePlugins(bin, tmp, timeout) {
-  const home = path.join(tmp, "home-plugins");
-  const ws = path.join(tmp, "ws-plugins");
+// Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks). Spec 179: with
+// empty, no plugin at the start and no turn; tag keeps each browser's session apart.
+const EXAMPLE_PLUGIN = path.join(ROOT, "examples", ".jharness", "plugins", "changes");
+function startLivePlugins(bin, tmp, timeout, empty = false, tag = "") {
+  const home = path.join(tmp, "home-plugins" + tag);
+  const ws = path.join(tmp, "ws-plugins" + tag);
   fs.mkdirSync(path.join(home, ".jharness", "plugins"), { recursive: true });
-  fs.cpSync(path.join(ROOT, "examples", ".jharness", "plugins", "changes"), path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
+  if (!empty) fs.cpSync(EXAMPLE_PLUGIN, path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "a.txt"), "old\n");
-  const replay = path.join(tmp, "plugins.jsonl");
+  const replay = path.join(tmp, "plugins" + tag + ".jsonl");
   fs.writeFileSync(replay, ["```js\napi.writeFile('a.txt', 'new');\n'ok'\n```", "Changed a.txt."].map(r => JSON.stringify({ reply: r })).join("\n") + "\n");
-  const sock = "jharness-viewer-plugins-" + process.pid;
-  const name = "vp" + process.pid;
+  const sock = "jharness-viewer-plugins" + tag + "-" + process.pid;
+  const name = "vp" + tag + process.pid;
   const tmux = (...a) => spawnSync("tmux", ["-u", "-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8" });
   const screen = () => tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=" + name + ":").stdout || "";
   const waitFor = async (text) => {
@@ -793,13 +797,88 @@ function startLivePlugins(bin, tmp, timeout) {
     if (!await waitFor("[y] trust")) throw new Error("no trust question:\n" + screen().trim().slice(-400));
     tmux("send-keys", "-t", "=" + name + ":", "n", "Enter");
     if (!await waitFor("/help for commands")) throw new Error("no banner");
-    tmux("send-keys", "-t", "=" + name + ":", "change a.txt", "Enter");
-    if (!await waitFor("Changed a.txt.")) throw new Error("the agent didn't answer:\n" + screen().trim().slice(-600));
+    if (!empty) {
+      tmux("send-keys", "-t", "=" + name + ":", "change a.txt", "Enter");
+      if (!await waitFor("Changed a.txt.")) throw new Error("the agent didn't answer:\n" + screen().trim().slice(-600));
+    }
     tmux("send-keys", "-t", "=" + name + ":", "/view", "Enter");
     if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
     return /Control: (http\S+)/.exec(screen())[1];
   })();
-  return { url, stop, screen };
+  return { url, stop, screen, home };
+}
+
+// Spec 179: with no plugin loaded, the control link's pane says so and offers Reload plugins; a plugin copied in after the
+// start loads with a click and its section appears; the terminal notes it.
+async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    // WebKit logs the style that Playwright's element screenshots add as a CSP error; those, while shooting, are left out.
+    let shooting = false;
+    page.on("console", m => {
+      if (m.type() === "error" && !(shooting && /Content Security Policy/.test(m.text()))) fails.push("console error: " + m.text());
+    });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    try {
+      await page.waitForFunction(() => document.querySelector("#plugins button.reload"), null, { timeout: timeout * 1000 });
+    } catch (e) {
+      throw new Error("no Reload plugins with no plugin loaded; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
+    const facts = await page.evaluate(() => ({
+      pane: !document.getElementById("plugins").classList.contains("hidden"),
+      button: !document.getElementById("pluginsBtn").classList.contains("hidden"),
+      none: (document.querySelector("#plugins .none") || {}).textContent || "",
+      sections: document.querySelectorAll("#plugins details.plugin").length,
+      reload: document.querySelector("#plugins button.reload").getBoundingClientRect().height > 0,
+    }));
+    if (!facts.pane) fails.push("the plugins pane is hidden with no plugin loaded");
+    if (!facts.button) fails.push("the header's Plugins button is hidden with no plugin loaded");
+    if (facts.none !== "No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.") fails.push("the line is " + JSON.stringify(facts.none));
+    if (facts.sections) fails.push(facts.sections + " plugin sections before any plugin loaded");
+    if (!facts.reload) fails.push("Reload plugins isn't visible");
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "no plugins: " + x));
+    // Playwright's element screenshots add a style WebKit's CSP refuses: the violations they cause are left out.
+    const cspBefore = await page.evaluate(() => (window.__cspViolations || []).length);
+    const shots = [];
+    shooting = true;
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "plugins-empty-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#plugins").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await pickSetting(page, "#theme", "");
+    await page.waitForTimeout(200);
+    shooting = false;
+    const cspAfterShots = await page.evaluate(() => (window.__cspViolations || []).length);
+    // A plugin copied in while JHarness runs; the click loads it.
+    fs.cpSync(EXAMPLE_PLUGIN, path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
+    await page.click("#plugins button.reload");
+    try {
+      await page.waitForFunction(() => {
+        const s = document.querySelector("#plugins details.plugin > summary");
+        return s && s.firstChild.textContent === "changes";
+      }, null, { timeout: timeout * 1000 });
+    } catch (e) {
+      fails.push("after Reload plugins no section for changes; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
+    if (await page.evaluate(() => document.querySelector("#plugins .none"))) fails.push("the no-plugins line stayed after the plugin loaded");
+    if (!await page.evaluate(() => document.querySelector("#plugins button.reload"))) fails.push("Reload plugins went away after the plugin loaded");
+    const end = Date.now() + timeout * 1000;
+    while (!/from the browser: +new plugin changes \(user\), loaded/.test(screen()) && Date.now() < end) await page.waitForTimeout(200);
+    if (!/from the browser: +new plugin changes \(user\), loaded/.test(screen())) fails.push("the terminal didn't note the load: " + screen().trim().slice(-300));
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp.slice(0, cspBefore).concat(csp.slice(cspAfterShots))) fails.push("CSP violation: " + v);
+    return { version: browser.version(), fails, shots };
+  } finally {
+    await browser.close();
+  }
 }
 
 async function checkPlugins(pw, name, url, out, timeout, screen, last) {
@@ -1991,6 +2070,25 @@ async function main() {
         }
       } finally {
         live.stop();
+      }
+    }
+    // Spec 179: the plugins pane with no plugin loaded, a session of its own per browser (a click loads the plugin for good).
+    if (cardBrowsers.length && want("plugins-empty")) {
+      for (const name of cardBrowsers) {
+        const live = startLivePlugins(args.bin, tmp, args.timeout, true, "-empty-" + name);
+        let r;
+        try {
+          const url = await live.url;
+          r = await checkPluginsEmpty(pw, name, url, live.home, args.out, args.timeout, live.screen);
+        } catch (e) {
+          r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+        } finally {
+          live.stop();
+        }
+        const ok = r.fails.length === 0;
+        failed = failed || !ok;
+        console.log("plugins-empty " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+          + (ok ? "" : "\n  " + r.fails.join("\n  ")));
       }
     }
     // Spec 133: the page follows a streamed reply, on a live session's watch and control links.

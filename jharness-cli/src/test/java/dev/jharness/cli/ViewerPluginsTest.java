@@ -39,7 +39,8 @@ class ViewerPluginsTest {
                 .err(OutputStream.nullOutputStream()).build();
         js = Context.newBuilder("js").engine(engine).build();
         for (String f : new String[] {"jharnessPluginApply\\(plugins, ev\\)", "jharnessPluginTone\\(tone\\)",
-            "jharnessPolls\\(fetchState, controller, later\\)"}) {
+            "jharnessPolls\\(fetchState, controller, later\\)",
+            "jharnessPluginsShown\\(count, control, pluginsOn\\)"}) {
             Matcher m = Pattern.compile("(?s)\nfunction " + f + " \\{.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + f + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -108,6 +109,26 @@ class ViewerPluginsTest {
         String body = app.substring(draw, app.indexOf("\n  }\n", draw));
         assertTrue(body.contains("if (pluginActs) {\n      // Spec 175"), "Reload only on the control link");
         assertTrue(app.contains("reload: () => act(\"plugins.reload\", {}),"));
+    }
+
+    /**
+     * Spec 179 (D-215): the pane exists with no plugin on the control link while plugins may load, with a line and Reload
+     * plugins, so the first plugin loads from the browser; never on the watch link with none, nor with plugins off.
+     */
+    @Test
+    void reloadShowsWithNoPluginOnTheControlLink() {
+        assertTrue(js.eval("js", "jharnessPluginsShown(0, true, true)").asBoolean());
+        assertFalse(js.eval("js", "jharnessPluginsShown(0, false, true)").asBoolean(), "the watch link has no Reload");
+        assertFalse(js.eval("js", "jharnessPluginsShown(0, true, false)").asBoolean(), "plugins off: nothing would load");
+        assertFalse(js.eval("js", "jharnessPluginsShown(0, true, undefined)").asBoolean(), "an older state without pluginsOn");
+        assertTrue(js.eval("js", "jharnessPluginsShown(1, false, false)").asBoolean(), "a loaded plugin always shows");
+        int draw = app.indexOf("function drawPlugins()");
+        String body = app.substring(draw, app.indexOf("\n  }\n", draw));
+        assertTrue(body.contains("if (pluginActs && !sections.length) {")
+                && body.contains("\"No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.\""), body);
+        assertTrue(app.contains("const any = jharnessPluginsShown(Object.keys(pluginData).length, pluginActs !== null, pluginsOn);"));
+        assertTrue(app.contains("if ((st.pluginsOn === true) !== pluginsOn) {"), "the state says whether plugins may load");
+        assertTrue(css.contains("#plugins .none {"));
     }
 
     @Test

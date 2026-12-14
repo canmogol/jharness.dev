@@ -100,6 +100,8 @@ final class BrowserControl implements dev.jharness.web.Control {
     /** Spec 098: the model, agents, todos and background processes the panels show. */
     private void panels(com.fasterxml.jackson.databind.node.ObjectNode o) {
         o.put("model", session.profile());
+        // Spec 179: whether plugins may load, so the plugins pane offers Reload plugins with none loaded.
+        o.put("pluginsOn", session.pluginsOff() == null);
         var ms = o.putArray("models");
         session.models().all().keySet().forEach(ms::add);
         String t = tui.talking;
