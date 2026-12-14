@@ -73,6 +73,7 @@ public final class Session implements AutoCloseable {
     private ApiServices services;
     private PlanState plans;
     private dev.jharness.mcp.McpServers mcp;
+    private dev.jharness.lsp.LanguageServers lsp;
     private dev.jharness.net.review.DecisionReviewer reviewer;
     /** The local reviewer's model process (spec 075), or null. */
     private dev.jharness.process.ModelHelper modelHelper;
@@ -194,6 +195,7 @@ public final class Session implements AutoCloseable {
         // Before anything starts, so a missing secret leaves nothing running (spec 017).
         Secrets loaded = Secrets.load(home, Environment::get);
         Map<String, String> tokens = gitTokens(settings, loaded);
+        dev.jharness.net.forge.Forges forges = forges(settings);
         String reviewerKey = reviewerKey(settings, loaded);
         SessionState.Resume resume = access.resume();
         String id;
@@ -261,7 +263,7 @@ public final class Session implements AutoCloseable {
         ProcessRunner dictationRunner = new ProcessRunner(bus, () -> new dev.jharness.events.Origin("dictation", 0), settings.timeouts().outputChars(), sandbox);
         Optional<Executable> git = Executables.resolve("git", ws.root());
         GitOperations gitOps = git.map(g -> new GitOperations(runner, g, ws, settings.timeouts().process(), settings.timeouts().processMax(),
-                settings.offline(), tokens, List.of(), settings.git().credentials())).orElse(null);
+                settings.offline(), tokens, List.of(), settings.git().credentials(), forges)).orElse(null);
         // Spec 060: before seeding, so a first start, which writes every shipped tool, reports nothing. Spec 149: it also
         // replaces each unedited earlier shipped file with this version's.
         ToolDefinitions.Updates toolUpdates = ToolDefinitions.updates(home);
@@ -413,6 +415,20 @@ public final class Session implements AutoCloseable {
         // Spec 164: checks after edits and before done; an untrusted project's never reach these settings (D-043).
         Checks checks = settings.checks().any() ? new Checks(settings.checks(), bus, turns) : null;
         loop.useChecks(checks);
+        // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
+        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
+                access.trusted(), bus, turns);
+        loop.useStepFeedback(new AgentLoop.StepFeedback() {
+            @Override
+            public void beginStep(String agent) {
+                lsp.beginStep(agent);
+            }
+
+            @Override
+            public String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop) {
+                return lsp.afterStep(who, step, stop);
+            }
+        });
         subagents.bind(services, loop, contextJson,
                 p -> InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);
         loop.useNotes(() -> {
@@ -473,6 +489,7 @@ public final class Session implements AutoCloseable {
         s.services = services;
         s.plans = plans;
         s.mcp = mcp;
+        s.lsp = lsp;
         s.reviewer = reviewer;
         s.modelHelper = modelHelper;
         s.dictationRunner = dictationRunner;
@@ -576,6 +593,15 @@ public final class Session implements AutoCloseable {
             tokens.put(e.getKey(), v.strip());
         }
         return tokens;
+    }
+
+    /** Spec 172: the built-in git hosts and the user's {@code git.hosts}; a built-in host named as another kind stops start-up. */
+    static dev.jharness.net.forge.Forges forges(Settings settings) throws ConfigException {
+        try {
+            return dev.jharness.net.forge.Forges.of(settings.git().hosts());
+        } catch (IllegalArgumentException e) {
+            throw new ConfigException(e.getMessage() + " in ~/.jharness/settings.json");
+        }
     }
 
     public static Path generalNetworkRules(Path home) {
@@ -1040,8 +1066,18 @@ public final class Session implements AutoCloseable {
             }
             case "git" -> {
                 // Spec 134: the keys and secret names from the user's settings, as read at start; never a token.
-                new java.util.TreeMap<>(settings.git().credentials()).forEach((key, secret) -> rows.add(List.of(key, secret, "git: https://" + key + "/…"
-                        + (key.equals(GitOperations.GITHUB) || key.startsWith(GitOperations.GITHUB + "/") ? "; pull requests: api.github.com" : ""))));
+                // Spec 172: and where its pull requests go, for a host with an adapter.
+                dev.jharness.net.forge.Forges forges = dev.jharness.net.forge.Forges.of(settings.git().hosts());
+                new java.util.TreeMap<>(settings.git().credentials()).forEach((key, secret) -> {
+                    String host = key.split("/", 2)[0];
+                    dev.jharness.net.forge.Forge f = forges.forHost(host);
+                    String api = "";
+                    if (f != null) {
+                        java.net.URI u = f.api(new dev.jharness.net.forge.ForgeRepo(host, List.of("o", "r")));
+                        api = "; " + f.noun() + "s: " + u.getAuthority() + (u.getPath() == null ? "" : u.getPath());
+                    }
+                    rows.add(List.of(key, secret, "git: https://" + key + "/…" + api));
+                });
             }
             default -> throw new IllegalArgumentException("no extension kind " + kind);
         }
@@ -1850,6 +1886,18 @@ public final class Session implements AutoCloseable {
         return true;
     }
 
+    /** Spec 166: {@code /lsp}: the language servers, their state and their last diagnostics. */
+    public java.util.List<String> describeLanguageServers() {
+        return lsp == null ? java.util.List.of("Language servers aren't set up in this session.") : lsp.describe();
+    }
+
+    /** Spec 166: {@code /lsp on|off} for this session; off stops the running servers. */
+    public void languageServersOn(boolean on) {
+        if (lsp != null) {
+            lsp.turn(on, "user");
+        }
+    }
+
     public AgentLoop loop() {
         return loop;
     }
@@ -2027,6 +2075,10 @@ public final class Session implements AutoCloseable {
         }
         if (mcp != null) {
             mcp.close();
+        }
+        // Spec 166: every language server stops with the session, its process tree with it.
+        if (lsp != null) {
+            lsp.close();
         }
         isolate.close();
         if (proxy != null) {

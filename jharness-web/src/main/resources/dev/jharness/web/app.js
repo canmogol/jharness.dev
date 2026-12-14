@@ -27,6 +27,19 @@ function jharnessCheckLine(ev) {
   return "check " + ev.check + ": " + what + (summary ? " \u2014 " + (summary.length > 300 ? summary.slice(0, 300) + "\u2026" : summary) : "");
 }
 
+// Spec 166: one language server's diagnostics after a step, as the TUI writes it: "lsp go: 1 error, 0 warnings in 1 file (0.4 s)".
+function jharnessLspLine(ev) {
+  const head = "lsp " + ev.server + ": ";
+  const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
+  if (ev.outcome === "starting") return head + "still starting; diagnostics come with a later step";
+  if (ev.outcome === "stopped") return head + "stopped while checking";
+  const errors = Number(ev.errors) || 0;
+  const warnings = Number(ev.warnings) || 0;
+  const files = n(Number(ev.files) || 0, "file");
+  return head + (errors + warnings === 0 ? "no errors or warnings in " + files : n(errors, "error") + ", " + n(warnings, "warning") + " in " + files)
+    + (ev.late ? " (earlier edits)" : "") + " (" + ((Number(ev.waitedMs) || 0) / 1000).toFixed(1) + " s)";
+}
+
 // Spec 131: the Agents panel's cards. How long an agent ran, or has run so far: "0s", "45s", "2m", "1h 5m".
 function jharnessElapsed(ms) {
   const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -1035,6 +1048,18 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "context.compacted":
         step(ev, "context compacted: " + ev.tokensBefore + " → " + ev.tokensAfter + " tokens");
+        break;
+      case "lsp.diagnostics":
+        step(ev, jharnessLspLine(ev), ev.errors > 0 ? "bad" : "");
+        break;
+      case "lsp.started":
+        step(ev, "lsp " + ev.server + " started (" + ev.command + ") in " + ((Number(ev.durationMs) || 0) / 1000).toFixed(1) + " s");
+        break;
+      case "lsp.stopped":
+        if (ev.reason !== "exit" && ev.reason !== "off") {
+          step(ev, "lsp " + ev.server + " stopped: " + ev.message + (ev.restarting ? "; restarting it" : ev.disabled ? "; it is off for this session" : ""),
+            ev.reason === "idle" ? "" : "bad");
+        }
         break;
       case "hook.ran":
         if (ev.outcome !== "ok") step(ev, "hook " + ev.hook + ": " + ev.outcome + (ev.reason ? " — " + ev.reason : ""), ev.outcome === "block" ? "bad" : "ask");

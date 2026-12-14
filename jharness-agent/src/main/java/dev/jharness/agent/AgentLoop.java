@@ -120,7 +120,51 @@ public final class AgentLoop {
         stopHook = h;
     }
 
-    /** Spec 164: the {@code checks} setting; null for none. */
+    /**
+     * Spec 166: what JHarness adds to a step's result after its code ran: spec 164's afterEdit checks, then
+     * language-server diagnostics for the files it changed, each its own block.
+     */
+    interface StepFeedback {
+        /** Before a step's code runs. */
+        void beginStep(String agent);
+
+        /** After it ran: text to append to its result ("" for none); may wait a little, less once {@code stop} says so. */
+        String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop);
+
+        /** The parts in order, nulls left out; null when none is left. */
+        static StepFeedback all(StepFeedback... parts) {
+            List<StepFeedback> list = java.util.Arrays.stream(parts).filter(java.util.Objects::nonNull).toList();
+            if (list.size() <= 1) {
+                return list.isEmpty() ? null : list.getFirst();
+            }
+            return new StepFeedback() {
+                @Override
+                public void beginStep(String agent) {
+                    list.forEach(f -> f.beginStep(agent));
+                }
+
+                @Override
+                public String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop) {
+                    StringBuilder out = new StringBuilder();
+                    list.forEach(f -> out.append(f.afterStep(who, step, stop)));
+                    return out.toString();
+                }
+            };
+        }
+    }
+
+    private volatile StepFeedback stepFeedback;
+
+    /** Spec 166: the session's feedback, such as language servers; this loop's checks join it per step. */
+    void useStepFeedback(StepFeedback f) {
+        stepFeedback = f;
+    }
+
+    StepFeedback stepFeedback() {
+        return stepFeedback;
+    }
+
+    /** Spec 164: the {@code checks} setting; null for none. Its afterEdit checks run through {@link StepFeedback}. */
     private volatile Checks checks;
 
     void useChecks(Checks c) {
@@ -746,13 +790,14 @@ public final class AgentLoop {
                 codeEvent.put("ignoredBlocks", ignored);
             }
             bus.publish(turns.get(), "loop.code", codeEvent);
-            Checks ck = checks;
-            if (ck != null) {
-                ck.beginStep(turns.agent());
-            }
             FolderInstructions ff = folderFiles;
             if (ff != null) {
                 ff.clearMarks(turns.agent());
+            }
+            Checks ck = checks;
+            StepFeedback fb = StepFeedback.all(ck == null ? null : ck.feedback(turns, this::runCheck), stepFeedback);
+            if (fb != null) {
+                fb.beginStep(turns.agent());
             }
             RunResult r = isolate.run(code.get().code(), services);
             String folderText = folderText();
@@ -770,16 +815,16 @@ public final class AgentLoop {
                 conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc." + folderText + hookMessages())));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            // Spec 164: the afterEdit checks for the files this step changed, then what postTool hooks said; spec 165's
-            // folder instructions first, all after the cap, so none is cut by it.
-            String checked = ck == null ? "" : ck.afterStep(turns.agent(), steps, turns, this::runCheck, () -> interrupted);
+            // Spec 165 folder files, then spec 164's checks and spec 166's diagnostics (the step feedback), then what postTool
+            // hooks said: all after the cap, so none is cut by it.
+            String feedback = fb == null ? "" : fb.afterStep(turns.get(), steps, () -> interrupted);
             String said = hookMessages();
             if (interrupted) {
-                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + folderText + checked + said
-                        + "\n\nThe user stopped the checks with Esc.")));
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback + said
+                        + "\n\nThe user stopped this turn with Esc.")));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + checked + said)));
+            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback + said)));
         }
     }
 

@@ -32,6 +32,8 @@ public final class EventTypes {
         HOST.put("instructions.changed", List.of("profile", "before", "listed", "files", "missing", "refused"));
         HOST.put("api.call", List.of("api", "status"));
         HOST.put("github.pr_created", List.of("repository", "number", "url", "base", "head"));
+        // Spec 172: a pull or merge request opened on any other host (GitHub Enterprise Server, GitLab, Gitea, Forgejo).
+        HOST.put("git.pr_created", List.of("provider", "host", "repository", "number", "url", "base", "head"));
         // Spec 134: a git or GitHub call needed a token it didn't have, or had one refused; keys and secret names only.
         HOST.put("git.credentials_needed", List.of("op", "refused", "notice"));
         HOST.put("permission.decided", List.of("api", "kind", "allowed"));
@@ -120,6 +122,11 @@ public final class EventTypes {
         HOST.put("check.finished", List.of("check", "when", "tool", "outcome", "exitCode", "timedOut", "durationMs", "summary"));
         HOST.put("checks.still_failing", List.of("checks", "tries"));
         HOST.put("checks.toggled", List.of("on", "by"));
+        // Spec 166: language servers and the diagnostics they give after a step.
+        HOST.put("lsp.started", List.of("server", "command", "root", "durationMs"));
+        HOST.put("lsp.stopped", List.of("server", "root", "reason", "message", "restarting", "disabled", "durationMs"));
+        HOST.put("lsp.diagnostics", List.of("server", "root", "step", "files", "errors", "warnings", "shown", "waitedMs", "outcome"));
+        HOST.put("lsp.toggled", List.of("on", "by"));
         HOST.put("tools.loaded", List.of("tools", "projectTools"));
         HOST.put("tools.project_ignored", List.of("tools", "reason"));
         HOST.put("turn.started", List.of("prompt"));

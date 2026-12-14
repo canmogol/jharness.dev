@@ -119,7 +119,7 @@ final class Completion {
             case "/mode" -> {
                 return n == 0 ? Tui.MODES : List.of();
             }
-            case "/checks" -> {
+            case "/checks", "/lsp" -> {
                 return n == 0 ? List.of("off", "on") : List.of();
             }
             case "/processes" -> {

@@ -253,4 +253,32 @@ class ChecksTest {
         String code = Checks.code(c.afterEdit().getFirst());
         assertTrue(code.contains("api.tool(\"npm\", {\"op\":\"run\",\"script\":\"a'); x('\"})"), code);
     }
+
+    /** The step feedback parts run in order, each its own block: checks before language-server diagnostics (spec 166 seam). */
+    @Test
+    void stepFeedbackPartsRunInOrder() {
+        List<String> seen = new java.util.ArrayList<>();
+        AgentLoop.StepFeedback checks = part("checks", seen);
+        AgentLoop.StepFeedback lsp = part("lsp", seen);
+        assertNull(AgentLoop.StepFeedback.all(null, null));
+        assertSame(lsp, AgentLoop.StepFeedback.all(null, lsp));
+        AgentLoop.StepFeedback both = AgentLoop.StepFeedback.all(checks, lsp);
+        both.beginStep("main");
+        assertEquals("\n\n[checks 3]\n\n[lsp 3]", both.afterStep(null, 3, () -> false));
+        assertEquals(List.of("checks begin main", "lsp begin main"), seen);
+    }
+
+    private static AgentLoop.StepFeedback part(String name, List<String> seen) {
+        return new AgentLoop.StepFeedback() {
+            @Override
+            public void beginStep(String agent) {
+                seen.add(name + " begin " + agent);
+            }
+
+            @Override
+            public String afterStep(Origin who, int step, java.util.function.BooleanSupplier stop) {
+                return "\n\n[" + name + " " + step + "]";
+            }
+        };
+    }
 }

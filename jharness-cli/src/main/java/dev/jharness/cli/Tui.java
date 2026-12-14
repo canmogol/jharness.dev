@@ -43,6 +43,7 @@ final class Tui {
               /extensions reload  pick up extensions changed since start: plugins now; MCP servers, tools and instruction files when the turn ends
               /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
               /help           show this help (or type / and press Tab)
+              /lsp [on|off]   show the language servers, their state and last diagnostics; or turn them off or on for this session
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
               /model          list model profiles
               /model NAME     switch to another profile

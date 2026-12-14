@@ -165,6 +165,21 @@ final class Checks {
         return sb.isEmpty() ? "" : "\n\n" + AFTER_EDIT_HEAD + sb.toString().stripTrailing();
     }
 
+    /** Spec 164 on spec 166's seam: one loop's afterEdit checks, run with {@code run} in that loop's isolate. */
+    AgentLoop.StepFeedback feedback(TurnCounter turns, Runner run) {
+        return new AgentLoop.StepFeedback() {
+            @Override
+            public void beginStep(String agent) {
+                Checks.this.beginStep(agent);
+            }
+
+            @Override
+            public String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop) {
+                return Checks.this.afterStep(turns.agent(), step, turns, run, stop);
+            }
+        };
+    }
+
     /**
      * When a turn would end done: every {@code beforeDone} check, if the agent's files changed since they last ran or
      * {@code again} (an earlier run in this turn failed).
