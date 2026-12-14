@@ -711,12 +711,13 @@ public final class HostApi {
             try {
                 summary = s.git().summary(a);
             } catch (OperationException e) {
-                String target = GitOperations.unmappedGithubTarget(e.getMessage());
-                if (target != null) {
+                GitOperations.Unmapped u = GitOperations.unmapped(e.getMessage());
+                if (u != null) {
                     // Spec 134: a pull request with no token for its repository; the agent's message names the keys, the user's view the short form.
-                    credentialsNeeded("pr", target, null, null, false, "opening a pull request on " + target + " needs a GitHub token: add \"git\":"
-                            + " {\"credentials\": {\"" + target + "\": \"GITHUB_TOKEN\"}} to ~/.jharness/settings.json, put GITHUB_TOKEN in"
-                            + " ~/.jharness/secrets (0600) or the environment, and restart JHarness");
+                    String secret = GitOperations.suggestedSecret(u.target().split("/", 2)[0]);
+                    credentialsNeeded("pr", u.target(), null, null, false, "opening a " + u.noun() + " on " + u.target() + " needs a " + u.product()
+                            + " token: add \"git\": {\"credentials\": {\"" + u.target() + "\": \"" + secret + "\"}} to ~/.jharness/settings.json, put "
+                            + secret + " in ~/.jharness/secrets (0600) or the environment, and restart JHarness");
                 }
                 throw e;
             }
@@ -772,6 +773,7 @@ public final class HostApi {
      * Spec 114: {@code api.git({op: "pr"})} opens a GitHub pull request. The request was checked and its summary built
      * (repository, branches, title) before this; it asks as a git write, then posts through the session's HTTP client.
      * Spec 135: the result carries {@code exitCode} 0 and an {@code output} line, as other git results do; a refusal throws.
+     * Spec 172: the remote's host picks the adapter (GitHub, GitHub Enterprise Server, GitLab, Gitea, Forgejo).
      */
     private String pullRequest(ObjectNode a, Operation.Kind kind, String summary) {
         GitOperations.PullRequest p;
@@ -786,19 +788,24 @@ public final class HostApi {
         return call("git", kind, summary, a, () -> {
             ObjectNode r;
             try {
-                r = outsideRunClock(() -> s.http().github().create(
-                        new dev.jharness.net.http.GitHubPulls.Request(p.owner(), p.repo(), p.title(), p.body(), p.base(), p.head(), p.draft()),
-                        s.git().githubToken(p), s.git().githubTokenSource(p), s.git().timeout(a)));
+                r = outsideRunClock(() -> s.http().forges().open(p.forge(), p.where(), p.proposal(), s.git().token(p), s.git().tokenSource(p),
+                        s.git().timeout(a)));
             } catch (HttpException e) {
                 if (e.status() == 401 || e.status() == 403) {
-                    credentialsNeeded("pr", "github.com/" + p.repository(), null, null, true, "GitHub refused the pull request on " + p.repository()
-                            + " (HTTP " + e.status() + ") with " + s.git().githubTokenSource(p) + ": check it hasn't expired and has Pull requests:"
-                            + " read and write; after changing it, restart JHarness");
+                    credentialsNeeded("pr", p.where().host() + "/" + p.repository(), null, null, true, p.forge().product() + " refused the "
+                            + p.forge().noun() + " on " + p.repository() + " (HTTP " + e.status() + ") with " + s.git().tokenSource(p)
+                            + ": check it hasn't expired and has " + p.forge().permissions() + "; after changing it, restart JHarness");
                 }
                 throw e;
             }
-            s.bus().publish(s.origin().get(), "github.pr_created", Json.object().put("repository", r.get("repository").asText())
-                    .put("number", r.get("number").asInt()).put("url", r.get("url").asText()).put("base", p.base()).put("head", p.head()));
+            ObjectNode created = Json.object().put("repository", r.get("repository").asText())
+                    .put("number", r.get("number").asInt()).put("url", r.get("url").asText()).put("base", p.base()).put("head", p.head());
+            if (p.forge().kind().equals("github") && p.where().host().equals(GitOperations.GITHUB)) {
+                s.bus().publish(s.origin().get(), "github.pr_created", created);
+            } else {
+                // Spec 172: every other host, with its kind and host.
+                s.bus().publish(s.origin().get(), "git.pr_created", created.put("provider", p.forge().kind()).put("host", p.where().host()));
+            }
             return Json.write(r);
         });
     }

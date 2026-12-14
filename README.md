@@ -70,13 +70,24 @@ Command line:
 
 Settings live in `~/.jharness/settings.json`, and a trusted project can add `.jharness/settings.json`.
 
-Git tokens (credentials for push, private repositories and GitHub pull requests). Only the user sets them up; the agent can't, and a project's settings can't:
+Git tokens (credentials for push, private repositories and pull requests). Only the user sets them up; the agent can't, and a project's settings can't:
 
 1. Map a key to a secret name in `~/.jharness/settings.json`: `"git": {"credentials": {"github.com": "GITHUB_TOKEN"}}`. A key is `HOST` (every repository there), `HOST/OWNER` (`github.com/acme`) or `HOST/OWNER/REPO` (`github.com/acme/menu.stream`); the most specific key that matches the remote wins.
 2. Put the token in `~/.jharness/secrets` as `GITHUB_TOKEN=...` (mode 0600, `chmod 600 ~/.jharness/secrets`) or in the environment.
 3. Restart JHarness: settings and secrets are read only at start. `/extensions git` lists the keys.
 
 A fine-grained GitHub token needs Contents: read and write for push (read for fetch, pull and clone of a private repository), and Pull requests: read and write for `api.git({op: "pr"})`. git never asks for a password or runs a credential helper, so without a token a push fails with "could not read Username"; the result's `hint` then names the exact key to add.
+
+Pull requests (`api.git({op: "pr"})`) open on the remote's host:
+
+| Host | Setting | Token needs |
+| --- | --- | --- |
+| github.com | none | Pull requests: read and write |
+| GitHub Enterprise Server | `"git": {"hosts": {"ghe.example.com": "github"}}` | The same, on that server |
+| gitlab.com, self-managed GitLab | none for gitlab.com; `"gitlab"` for another host | The api scope and the Developer role |
+| Gitea, Forgejo (codeberg.org) | none for codeberg.org; `"gitea"` or `"forgejo"` for another host | The write:repository scope |
+
+`git.hosts` lives only in `~/.jharness/settings.json`. The token for the remote's host goes only to that host's API. GitLab drafts get a `Draft:` title; Gitea and Forgejo have no drafts.
 <!-- /guide -->
 
 This repository is planned with spec-driven development: product docs first, then one spec per feature, then code.
