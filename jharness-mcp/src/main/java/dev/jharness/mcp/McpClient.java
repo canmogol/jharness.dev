@@ -266,7 +266,8 @@ public final class McpClient implements AutoCloseable {
         private final URI url;
         private final String token;
         private volatile String session;
-        private volatile boolean initialized;
+        /** Spec 168: the protocol version the server answered to initialize, sent on every later request; null before. */
+        private volatile String version;
 
         Http(HttpClient client, URI url, String token) {
             this.client = client;
@@ -284,8 +285,8 @@ public final class McpClient implements AutoCloseable {
             if (session != null) {
                 b.header("Mcp-Session-Id", session);
             }
-            if (initialized) {
-                b.header("MCP-Protocol-Version", PROTOCOL);
+            if (version != null) {
+                b.header("MCP-Protocol-Version", version);
             }
             return b;
         }
@@ -300,9 +301,6 @@ public final class McpClient implements AutoCloseable {
                 throw new TimeoutException(e.getMessage());
             }
             r.headers().firstValue("Mcp-Session-Id").ifPresent(s -> session = s);
-            if (message.path("method").asText().equals("initialize")) {
-                initialized = true;
-            }
             if (r.statusCode() / 100 != 2) {
                 r.body().close();
                 throw new BadAnswer("the server answered HTTP " + r.statusCode() + " (" + url + ")");
@@ -327,10 +325,14 @@ public final class McpClient implements AutoCloseable {
                 }
             });
             try (InputStream in = body) {
-                if (type.startsWith("text/event-stream")) {
-                    return events(in, message.get("id").asLong());
+                JsonNode answer = type.startsWith("text/event-stream") ? events(in, message.get("id").asLong())
+                        : parse(new String(in.readNBytes(MAX_MESSAGE), StandardCharsets.UTF_8));
+                if (message.path("method").asText().equals("initialize")) {
+                    // Spec 168: later requests carry the version the server answered (the transport's MCP-Protocol-Version).
+                    JsonNode v = answer.path("result").path("protocolVersion");
+                    version = v.isTextual() && !v.asText().isBlank() ? v.asText() : PROTOCOL;
                 }
-                return parse(new String(in.readNBytes(MAX_MESSAGE), StandardCharsets.UTF_8));
+                return answer;
             } catch (IOException e) {
                 if (late.get()) {
                     throw new TimeoutException("no answer in time");
@@ -394,6 +396,9 @@ public final class McpClient implements AutoCloseable {
                     HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(5)).header("Mcp-Session-Id", s).DELETE();
                     if (token != null) {
                         b.header("Authorization", "Bearer " + token);
+                    }
+                    if (version != null) {
+                        b.header("MCP-Protocol-Version", version);
                     }
                     client.send(b.build(), HttpResponse.BodyHandlers.discarding());
                 } catch (IOException | RuntimeException e) {
