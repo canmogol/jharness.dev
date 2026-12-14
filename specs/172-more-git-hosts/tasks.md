@@ -24,7 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T012 User guide, README, `guide.md`, `api.d.ts` and `docs/api.md`, threat model, D-208, Q219, roadmap (AC-09)
 - [x] T013 `mvn test` on the changed modules; mutation score of the new `jharness-net` code
-- [ ] T014 CI green
+- [x] T014 CI green
 
 ## Traceability
 

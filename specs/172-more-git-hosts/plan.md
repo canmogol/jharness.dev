@@ -45,7 +45,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 - [x] `mvn -B -ntp -pl jharness-events,jharness-config,jharness-net,jharness-process,jharness-sandbox,jharness-agent,jharness-cli,jharness-testkit -am test`
 - [x] `scripts/api-reference.sh` (docs/api.md from api.d.ts)
 - [x] Mutation testing of the new `dev.jharness.net.forge` code and `GitHubPulls`: 87 % (jharness-net threshold 77 %; `GitOperations` is outside jharness-process's mutation targets)
-- [ ] CI green
+- [x] CI green
 
 No TUI change: no manual terminal or Mac check is needed.
 
