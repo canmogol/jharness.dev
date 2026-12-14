@@ -21,7 +21,16 @@ public final class DenyList {
     private final List<PathMatcher> byPath = new ArrayList<>();
 
     public DenyList(List<String> extra) {
-        List<String> all = new ArrayList<>(BUILT_IN);
+        this(extra, true);
+    }
+
+    /** Spec 177: these globs alone, without the built-in ones, read the same way; for what a tool may read back. */
+    public static DenyList only(List<String> globs) {
+        return new DenyList(globs, false);
+    }
+
+    private DenyList(List<String> extra, boolean builtIn) {
+        List<String> all = new ArrayList<>(builtIn ? BUILT_IN : List.of());
         all.addAll(extra);
         this.globs = List.copyOf(all);
         for (String g : globs) {
@@ -42,6 +51,28 @@ public final class DenyList {
 
     public List<String> globs() {
         return globs;
+    }
+
+    /**
+     * Spec 177: for a walk that stops at denied folders, whether this entry is denied, given that its parent folders
+     * aren't: its whole path against the path globs, and only its own name against the name globs.
+     */
+    public boolean deniedEntry(Path relative) {
+        Path name = relative.getFileName();
+        if (name == null) {
+            return false;
+        }
+        for (PathMatcher m : byName) {
+            if (m.matches(name)) {
+                return true;
+            }
+        }
+        for (PathMatcher m : byPath) {
+            if (m.matches(relative)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @param relative path relative to the workspace or mount root, '/'-separated */

@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import dev.jharness.security.DenyList;
+
 /**
  * The OS sandbox every child process runs in (D-048, spec 012): Seatbelt on macOS, bubblewrap on
  * Linux. Children may write only to the workspace (not its {@code .jharness/}) and a private temp
@@ -25,20 +27,65 @@ public final class ChildSandbox {
     static final Path TOUCH = Path.of("/usr/bin/touch");
 
     /**
+     * What every child can't read under the home, relative to it: D-048's credential folders, and since spec 177 (D-213,
+     * F-06) the credential files and folders other tools keep there. A user's own tool definition may give one back
+     * read-only ({@link Reads}), never {@code .jharness}.
+     */
+    public static final List<String> HOME_HIDDEN = List.of(".jharness", ".ssh", ".aws", ".gnupg", ".config/gcloud", ".netrc",
+            ".git-credentials", ".config/gh", ".config/hub", ".config/glab-cli", ".docker/config.json", ".kube/config", ".npmrc",
+            ".yarnrc.yml", ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".cargo/credentials",
+            ".cargo/credentials.toml", ".pypirc", ".gem/credentials", ".terraform.d/credentials.tfrc.json", ".azure", ".config/op",
+            ".vault-token", ".pgpass", ".my.cnf", ".s3cfg", ".boto", ".oci", ".composer/auth.json", ".config/composer/auth.json",
+            ".huggingface/token", ".cache/huggingface/token");
+
+    /** Spec 177: a run with more deny-listed workspace files than this is refused rather than run with some of them readable. */
+    static final int MAX_HIDDEN_FILES = 2000;
+
+    /**
      * @param workspace the project folder; writable except {@code .jharness/}
      * @param tmp a private temp folder; writable, passed as {@code TMPDIR}
      * @param hidden folders and files children can't read
+     * @param deny the session's deny list (spec 177, F-02): the workspace files it matches are hidden from children too
      */
-    public record Policy(Path workspace, Path tmp, List<Path> hidden) {
+    public record Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny) {
 
         public Policy {
             hidden = List.copyOf(hidden);
+            java.util.Objects.requireNonNull(deny, "deny");
         }
 
-        /** The D-048 hidden list under {@code home}. */
+        /** With the built-in deny list. */
+        public Policy(Path workspace, Path tmp, List<Path> hidden) {
+            this(workspace, tmp, hidden, new DenyList(List.of()));
+        }
+
+        /** {@link #HOME_HIDDEN} under {@code home}, and the built-in deny list. */
         public static Policy forSession(Path workspace, Path tmp, Path home) {
-            return new Policy(workspace, tmp, List.of(home.resolve(".jharness"), home.resolve(".ssh"), home.resolve(".aws"),
-                    home.resolve(".gnupg"), home.resolve(".config").resolve("gcloud"), home.resolve(".netrc")));
+            return forSession(workspace, tmp, home, List.of());
+        }
+
+        /** {@link #HOME_HIDDEN} under {@code home}, and the deny list with the session's {@code files.deny} globs. */
+        public static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny) {
+            return new Policy(workspace, tmp, HOME_HIDDEN.stream().map(home::resolve).toList(), new DenyList(deny));
+        }
+    }
+
+    /**
+     * Spec 177 (D-213): hidden paths one run may read anyway, read-only.
+     *
+     * @param home hidden home paths, or paths inside hidden folders, from the user's own tool definition ({@code "reads"})
+     * @param workspace deny globs of workspace files that stay readable, from the same place
+     * @param deniedFiles every deny-listed workspace file stays readable: git alone, which runs no repository program
+     *     (D-052) and would otherwise see tracked files as changed
+     */
+    public record Reads(List<Path> home, List<String> workspace, boolean deniedFiles) {
+
+        public static final Reads NONE = new Reads(List.of(), List.of(), false);
+        public static final Reads DENIED_FILES = new Reads(List.of(), List.of(), true);
+
+        public Reads {
+            home = List.copyOf(home);
+            workspace = List.copyOf(workspace);
         }
     }
 
@@ -98,9 +145,14 @@ public final class ChildSandbox {
      *     requests on stdin and needs only its weights, its kernel cache and its temp folder
      */
     public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
-            boolean userTemp, boolean noWorkspace) {
+            boolean userTemp, boolean noWorkspace, Reads reads) {
 
         public static final Grants NONE = new Grants(List.of(), false, false);
+
+        public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
+                boolean userTemp, boolean noWorkspace) {
+            this(writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, Reads.NONE);
+        }
 
         public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
                 boolean userTemp) {
@@ -121,6 +173,7 @@ public final class ChildSandbox {
 
         public Grants {
             writable = List.copyOf(writable);
+            java.util.Objects.requireNonNull(reads, "reads");
             if (loopback && !network) {
                 throw new IllegalArgumentException("loopback needs network");
             }
@@ -131,17 +184,22 @@ public final class ChildSandbox {
 
         /** The same grants, serving {@code port} through {@code socket}. */
         public Grants serving(int port, Path socket) {
-            return new Grants(writable, network, loopback, semaphores, port, socket, userTemp, noWorkspace);
+            return new Grants(writable, network, loopback, semaphores, port, socket, userTemp, noWorkspace, reads);
         }
 
         /** The same grants, without the workspace (spec 153). */
         public Grants withoutWorkspace() {
-            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, true);
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, true, reads);
         }
 
         /** The same grants, with the user's temp folder writable on macOS (spec 101, D-134). */
         public Grants withUserTemp() {
-            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, true, noWorkspace);
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, true, noWorkspace, reads);
+        }
+
+        /** The same grants, reading these hidden paths back (spec 177). */
+        public Grants withReads(Reads r) {
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, r);
         }
 
         public Grants(List<Path> writable, boolean network) {
@@ -254,7 +312,9 @@ public final class ChildSandbox {
             return unavailable(real, Mechanism.NONE, "no OS sandbox for " + osName + "; JHarness runs no processes here");
         }
         ChildSandbox s = new ChildSandbox(real, m, null);
-        ProcessRunner.Probe p = ProcessRunner.probe(s.wrap(List.of(TRUE.toString()), real.workspace()), real.workspace(), Duration.ofSeconds(15));
+        // The probes read nothing, so they skip the walk for deny-listed files (spec 177): too many of them refuse a run, not the sandbox.
+        Grants probing = Grants.NONE.withReads(Reads.DENIED_FILES);
+        ProcessRunner.Probe p = ProcessRunner.probe(s.wrap(List.of(TRUE.toString()), real.workspace(), probing), real.workspace(), Duration.ofSeconds(15));
         if (p.exitCode() != 0) {
             String why = m.wire() + " did not start a process (exit " + p.exitCode() + "): " + clip(p.output());
             if (m == Mechanism.BUBBLEWRAP) {
@@ -267,7 +327,7 @@ public final class ChildSandbox {
         // vanishes; the workspace's read-only .jharness folder is the write it must refuse there.
         String probe = "jharness-probe-" + Long.toHexString(System.nanoTime());
         Path outside = m == Mechanism.BUBBLEWRAP ? real.workspace().resolve(".jharness").resolve(probe) : real.tmp().getParent().resolve(probe);
-        ProcessRunner.Probe w = ProcessRunner.probe(s.wrap(List.of(TOUCH.toString(), outside.toString()), real.workspace()),
+        ProcessRunner.Probe w = ProcessRunner.probe(s.wrap(List.of(TOUCH.toString(), outside.toString()), real.workspace(), probing),
                 real.workspace(), Duration.ofSeconds(15));
         if (w.exitCode() == 0 || Files.exists(outside)) {
             try {
@@ -287,7 +347,7 @@ public final class ChildSandbox {
     private static Policy real(Policy p) {
         try {
             return new Policy(p.workspace().toRealPath(), p.tmp().toRealPath(),
-                    p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList());
+                    p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(), p.deny());
         } catch (IOException e) {
             throw new UncheckedIOException("sandbox folders must exist: " + e.getMessage(), e);
         }
@@ -363,7 +423,7 @@ public final class ChildSandbox {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
         }
         Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback(), g.semaphores(),
-                g.serves(), g.serveSocket(), g.userTemp(), g.noWorkspace());
+                g.serves(), g.serveSocket(), g.userTemp(), g.noWorkspace(), g.reads());
         boolean hide = hidesWorkspace(policy, real, argv, cwd);
         List<String> out = new ArrayList<>();
         switch (mechanism) {
@@ -375,7 +435,7 @@ public final class ChildSandbox {
             }
             case BUBBLEWRAP -> {
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
-                        real.serveSocket(), real.userTemp(), real.noWorkspace());
+                        real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads());
                 out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv), hide));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
@@ -394,6 +454,120 @@ public final class ChildSandbox {
         }
         out.addAll(argv);
         return out;
+    }
+
+    /**
+     * Spec 177: what one run can't read. {@code paths}: the home list without what the run reads back, and the deny-listed
+     * workspace files; {@code back}: paths the run reads back inside a hidden folder, bound or allowed again read-only;
+     * {@code readOnly}: deny-listed workspace files the run reads back, which it still can't write.
+     */
+    record Hidden(List<Path> paths, List<Path> back, List<Path> readOnly) {}
+
+    static Hidden hidden(Policy p, Grants g, boolean hideWorkspace) {
+        List<Path> reads = new ArrayList<>();
+        for (Path r : g.reads().home()) {
+            reads.add(r.toAbsolutePath().normalize());
+            reads.add(realOrAbsolute(r));
+        }
+        List<Path> paths = new ArrayList<>();
+        for (Path h : p.hidden()) {
+            if (!reads.contains(h)) {
+                paths.add(h);
+            }
+        }
+        List<Path> back = new ArrayList<>();
+        for (Path r : g.reads().home()) {
+            Path real = realOrAbsolute(r);
+            if (paths.stream().anyMatch(h -> real.startsWith(h) && !real.equals(h)) && !back.contains(real)) {
+                back.add(real);
+            }
+        }
+        List<Path> readOnly = new ArrayList<>();
+        if (!hideWorkspace && !g.reads().deniedFiles()) {
+            paths.addAll(deniedInWorkspace(p, g.reads().workspace(), readOnly));
+        }
+        return new Hidden(List.copyOf(paths), List.copyOf(back), List.copyOf(readOnly));
+    }
+
+    /**
+     * Spec 177, F-02: the workspace's files and folders on the deny list, except {@code keep} and {@code .git} (which builds
+     * and git read). Links are not followed; a folder on the list is one entry. More than {@link #MAX_HIDDEN_FILES} fail closed.
+     */
+    static List<Path> deniedInWorkspace(Policy p, List<String> keep) {
+        return deniedInWorkspace(p, keep, new ArrayList<>());
+    }
+
+    /** As above; the deny-listed files that {@code keep} leaves readable go to {@code kept}. */
+    static List<Path> deniedInWorkspace(Policy p, List<String> keep, List<Path> kept) {
+        DenyList readable = DenyList.only(keep);
+        Path ws = p.workspace();
+        List<Path> out = new ArrayList<>();
+        try {
+            Files.walkFileTree(ws, new java.nio.file.SimpleFileVisitor<>() {
+                @Override
+                public java.nio.file.FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes attrs) {
+                    if (dir.equals(ws)) {
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                    if (dir.getFileName().toString().equals(".git")) {
+                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
+                    }
+                    if (denied(dir)) {
+                        add(dir, isKept(dir) ? kept : out);
+                        return java.nio.file.FileVisitResult.SKIP_SUBTREE;
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes attrs) {
+                    if (!f.getFileName().toString().equals(".git") && denied(f)) {
+                        add(f, isKept(f) ? kept : out);
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException e) {
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                private boolean denied(Path x) {
+                    return p.deny().deniedEntry(ws.relativize(x));
+                }
+
+                private boolean isKept(Path x) {
+                    return readable.denied(ws.relativize(x).toString().replace('\\', '/'));
+                }
+
+                private void add(Path x, List<Path> to) {
+                    // A link is hidden where it leads, as the child would open it; one that leads nowhere has nothing to hide.
+                    Path real = realOrAbsolute(x);
+                    if (!Files.exists(real) || !real.equals(x) && real.startsWith(TMP) && !real.startsWith(ws) && !real.startsWith(p.tmp())) {
+                        return;
+                    }
+                    to.add(real);
+                    if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
+                        throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES + " files on the deny list (files.deny and the"
+                                + " built-in globs such as *.pem); the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or"
+                                + " move them out of the workspace");
+                    }
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list " + ws + " for its deny-listed files: " + e.getMessage(), e);
+        }
+        return out;
+    }
+
+    /** Seatbelt matches resolved paths: each path, and where it leads when that differs. */
+    private static List<Path> seatbeltPaths(List<Path> paths) {
+        java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
+        for (Path x : paths) {
+            out.add(x);
+            out.add(realOrAbsolute(x));
+        }
+        return List.copyOf(out);
     }
 
     static String seatbeltProfile(Policy p) {
@@ -446,13 +620,23 @@ public final class ChildSandbox {
                 (allow ipc-posix-shm-read-data)
                 (allow file-read*)
                 """);
-        if (!p.hidden().isEmpty() || hideWorkspace) {
+        Hidden hidden = hidden(p, g, hideWorkspace);
+        List<Path> named = seatbeltPaths(hidden.paths());
+        if (!named.isEmpty() || hideWorkspace) {
             sb.append("(deny file-read*");
-            for (Path h : p.hidden()) {
+            for (Path h : named) {
                 sb.append(" (subpath ").append(quote(h)).append(')');
             }
             if (hideWorkspace) {
                 sb.append(" (subpath ").append(quote(p.workspace())).append(')');
+            }
+            sb.append(")\n");
+        }
+        if (!hidden.back().isEmpty()) {
+            // Spec 177: what the user's own tool file gives back, read-only; the last matching rule wins.
+            sb.append("(allow file-read*");
+            for (Path b : seatbeltPaths(hidden.back())) {
+                sb.append(" (subpath ").append(quote(b)).append(')');
             }
             sb.append(")\n");
         }
@@ -468,6 +652,17 @@ public final class ChildSandbox {
         userTemp.ifPresent(t -> sb.append(" (subpath ").append(quote(t)).append(')'));
         sb.append(" (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n");
         sb.append("(deny file-write* (subpath ").append(quote(p.workspace().resolve(".jharness"))).append("))\n");
+        List<Path> unwritable = new ArrayList<>(named);
+        unwritable.addAll(seatbeltPaths(hidden.readOnly()));
+        if (!unwritable.isEmpty()) {
+            // Spec 177: a hidden path, or a deny-listed file read back, is never written, even inside a writable folder, as on
+            // Linux, where it is a read-only bind.
+            sb.append("(deny file-write*");
+            for (Path h : unwritable) {
+                sb.append(" (subpath ").append(quote(h)).append(')');
+            }
+            sb.append(")\n");
+        }
         sb.append("(allow file-ioctl (literal \"/dev/null\"))\n");
         if (g.network()) {
             // The only network rule: the proxy's port on loopback (D-049). Everything else stays denied.
@@ -629,12 +824,23 @@ public final class ChildSandbox {
             String dir = g.serveSocket().getParent().toString();
             a.addAll(List.of("--bind", dir, dir));
         }
-        for (Path h : p.hidden()) {
+        Hidden hidden = hidden(p, g, hideWorkspace);
+        for (Path h : hidden.paths()) {
             if (Files.isDirectory(h)) {
                 a.addAll(List.of("--tmpfs", h.toString()));
             } else if (Files.exists(h)) {
                 a.addAll(List.of("--ro-bind", "/dev/null", h.toString()));
             }
+        }
+        for (Path b : hidden.back()) {
+            // Spec 177: a path inside a hidden folder that the user's own tool file gives back, read-only.
+            if (Files.exists(b)) {
+                a.addAll(List.of("--ro-bind", b.toString(), b.toString()));
+            }
+        }
+        for (Path r : hidden.readOnly()) {
+            // Spec 177: a deny-listed workspace file the tool reads back, bound again read-only over the writable workspace.
+            a.addAll(List.of("--ro-bind", r.toString(), r.toString()));
         }
         a.addAll(List.of("--chdir", cwd.toString()));
         return a;
