@@ -67,6 +67,17 @@ class TuiPluginRowsTest {
         assertTrue(r.render(40, 80).isEmpty());
     }
 
+    /** Spec 175: a plugin a reload stopped loses its row. */
+    @Test
+    void anUnloadedPluginLosesItsRow() {
+        PluginRows r = new PluginRows(3);
+        r.onEvent(display("p", "here"));
+        assertTrue(r.onEvent(new Event("e", Instant.now(), "s", "plugin-p", 1, "host", "plugins.unloaded",
+                Json.object().put("plugin", "p").put("reason", "removed").put("by", "terminal"))));
+        assertTrue(r.render(40, 80).isEmpty());
+        assertFalse(r.onEvent(new Event("e", Instant.now(), "s", "plugin-q", 1, "host", "plugins.unloaded", Json.object().put("plugin", "q"))));
+    }
+
     @Test
     void controlCharactersInARowAreEscaped() throws Exception {
         PluginRows r = new PluginRows(3);
