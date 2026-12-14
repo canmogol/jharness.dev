@@ -52,6 +52,12 @@ Runs on the Linux VPS (8 cores, 22 GB) with the native binary of `master` at `72
 | 3 minutes | 560 | 755–769 MB (5.8 MB; 15 MB over the window, under the floor) | 24–26 | 56–64 | 4 | 7.0 KB | pass |
 | 30 minutes | 5,426 | 769–805 MB (1.8 MB) | 24 | 56–58 | 4 | 7.0 KB | pass |
 
+On macOS arm64 (Mac mini, 16 GB) with the native binary of this branch:
+
+| Run | Turns | RSS in the window (slope per 100 turns) | fds | threads | children | log per turn | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10 minutes | 1,990 | 546–559 MB (0.5 MB) | 21 | 55–59 | 1 | 7.0 KB | pass |
+
 | Finding | What | Done |
 | --- | --- | --- |
 | The check works | A wrapper that started `setsid sleep 300` before running the binary failed the run with `no child process left` and the sleep's pid; the bounds' tests plant each kind of growth in `soak-test.py` | — |
