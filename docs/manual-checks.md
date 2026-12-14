@@ -20,9 +20,15 @@ Both take a native binary and write what they saw under `target/`.
 | Markdown | No `<strong>`, `<pre>`, list items, `<table>`, or `<a>` with an `https` address; raw `**` or fences left |
 | Terminal | `jharness view` didn't print `session.started`, `turn.started`, `model.completed` and `turn.completed` |
 | Themes (spec 121) | The page doesn't follow the recorded session's user theme (`body[data-theme=custom]`, background `#fafaf0`); picking Dracula in Settings doesn't give `#282a36` (Playwright browsers only) |
-| Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with **details** off; checking it doesn't show them all, or a reload forgets it (Playwright browsers only) |
+| Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with Events at steps; Events at details (spec 176) doesn't show them all, or a reload forgets it (Playwright browsers only) |
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
+
+Then (spec 176) it opens a copy of the first session's log with every `level` taken out, as a log from before levels, with its own `jharness view`:
+
+| Check | Fails on |
+| --- | --- |
+| Events (spec 176) | View's Events select not `none, steps, details, all` or not at steps at first; the details or every-event checkbox still there; the Agent select not `main, all`; a line without a level (the feed didn't stamp the old log); at any of the four a line shown whose level the choice doesn't include, or hidden whose level it does; event lines shown at anything but all; the choice not stored as `jharness.events`, or forgotten after a reload; no line of each level shown at its own level; a console error. It saves the page at none and details (Playwright browsers only). The agents check also wants the Agent select to be `main, sub-1, sub-2, all` |
 
 Then (spec 139) it records a second session whose reply calls `api.todos` with a done, an in-progress and two pending items (one of about 180 characters), opens it with its own `jharness view` in a 1100 px window and checks, in Dracula and in Solarized Light:
 
@@ -40,7 +46,7 @@ Since spec 146, Theme, Font, Size and Line spacing are in the Settings panel; ev
 
 | Check | Fails on |
 | --- | --- |
-| Settings panel (spec 146) | The menu holds Theme or Font, or lacks Agent or details; no single button named Settings; the gear doesn't open a modal dialog named Settings with focus on Theme; nine Tabs don't go round Font, Size, Line spacing, Reset to defaults, Reset widths, Close and back, or leave the panel; Shift+Tab from Close doesn't reach Reset widths (Text width is the fourth stop since spec 174); Esc, a backdrop click or Close doesn't close it, or focus doesn't return to the gear; a click inside closes it; Reset to defaults doesn't give terminal's theme, System, Medium, Normal and Normal width at once, removes more than the four keys (details and the menu width stay) or shows no message; Reset widths doesn't give the menu 280 px and forget its width; a reload loses the defaults; at Largest in a 390 px window the panel doesn't fit, its box doesn't scroll, or the page overflows; a console error or CSP violation. It saves the panel in Dracula and Solarized Light and at 390 px (Playwright browsers only) |
+| Settings panel (spec 146) | The menu holds Theme or Font, or lacks Agent or details; no single button named Settings; the gear doesn't open a modal dialog named Settings with focus on Theme; nine Tabs don't go round Font, Size, Line spacing, Reset to defaults, Reset widths, Close and back, or leave the panel; Shift+Tab from Close doesn't reach Reset widths (Text width is the fourth stop since spec 174); Esc, a backdrop click or Close doesn't close it, or focus doesn't return to the gear; a click inside closes it; Reset to defaults doesn't give terminal's theme, System, Medium, Normal and Normal width at once, removes more than the four keys (Events and the menu width stay) or shows no message; Reset widths doesn't give the menu 280 px and forget its width; a reload loses the defaults; at Largest in a 390 px window the panel doesn't fit, its box doesn't scroll, or the page overflows; a console error or CSP violation. It saves the panel in Dracula and Solarized Light and at 390 px (Playwright browsers only) |
 
 Since spec 174 every menu section, View and Session included, and each plugin's section starts closed; every check that uses one opens it by its title first. Then it starts a live session in tmux (as below) whose reply does nothing, opens `/view`'s control link in a 1100 px window and checks:
 
@@ -100,7 +106,7 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, follow, dictation)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, follow, dictation, events)
 ```
 
 ### Dictation with a real microphone (spec 145)
@@ -158,6 +164,12 @@ At each size it checks model errors (spec 171), against `jharness-cli/src/test/r
 3. During a turn on the slow profile, `/model down` prints `/model down will apply when this turn ends; Esc stops the turn now.`; Esc prints `Stopped while waiting for slow to answer. Now using down.` and `Your message is kept: ↑ brings it back, Enter sends it again.`, and never `[interrupted]`.
 4. On the down profile the retries run out: `✗ down at 127.0.0.1:PORT isn't answering properly (HTTP 502), after 3 attempts. Check the server, or switch with /model NAME.`; ↑ brings `Fail now.` back into the prompt.
 
+At each size it checks event levels and `/follow all` (spec 176), with a replay whose main agent starts a background `sub-1` and works 5 s:
+
+1. `/events` prints `Events: steps (none, steps, details, all).`; Tab after `/events ` offers the four; Tab after `/follow ` offers `main` and `all`.
+2. `/follow all`, typed during the turn, prints `Following all agents: …`; `[sub-1] step 1: ok`, `[sub-1] Sub says hi.` and `[sub-1] All done.` show tagged and `Main done.` untagged; text typed meanwhile stays in the prompt, and the status line stays the last row.
+3. Esc prints `Stopped following all agents; back to the main view`; after `/events details` the next turn shows `▸ api readFile`.
+
 Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9, with two plugins in a temporary home: both rows (`alpha · alpha ready`) right between the prompt and the status line, one `+2 more · /plugins` row at 50x16, none at 50x9; the rows change after a turn while the prompt keeps working; `/plugins alpha ask` puts `Summarize the notes` in the input and sends nothing.
 
 Each screen is saved with its escape codes (`target/tui-check/tui-WxH-*.ansi`; `cat` one to see it) and as text. It needs `tmux` (`apt install tmux`, `brew install tmux`).
@@ -167,9 +179,10 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness
 scripts/tui-tmux-check.py jharness-cli/target/jharness --sizes 100x30,60x20
 scripts/tui-tmux-check.py jharness-cli/target/jharness --only plugins --repeat 30
 scripts/tui-tmux-check.py jharness-cli/target/jharness --only model-errors
+scripts/tui-tmux-check.py jharness-cli/target/jharness --only events
 ```
 
-`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
+`--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`, `events`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
 ## Results
 

@@ -991,8 +991,11 @@ def check_events(args, w, h, tmp):
     fails = []
     home = os.path.join(tmp, "home-events-%dx%d" % (w, h))
     ws = os.path.join(tmp, "ws-events-%dx%d" % (w, h))
-    os.makedirs(home)
+    os.makedirs(os.path.join(home, ".jharness"))
     os.makedirs(ws)
+    # No turn by itself when the subagent ends: the replies stay in order.
+    with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+        f.write('{"agent": {"autoTurns": 0}}\n')
     replay = os.path.join(tmp, "events-%dx%d.jsonl" % (w, h))
     # Main starts a background subagent and works 5 s; meanwhile the subagent takes the next two replies (a 1 s step, then
     # its answer), and main the last two.
@@ -1002,7 +1005,7 @@ def check_events(args, w, h, tmp):
         "Sub says hi.\nAll done.",
         "Main done.",
         "```js\napi.readFile('a.txt')\n```",
-        "Read it.",
+        "Read the file.",
     ]
     with open(os.path.join(ws, "a.txt"), "w", encoding="utf-8") as f:
         f.write("hello\n")
@@ -1054,6 +1057,8 @@ def check_events(args, w, h, tmp):
         text = "\n".join(conversation())
         if "[main]" in text or re.search(r"\[sub-1\]\s*Main done", text):
             fails.append("main's lines are tagged")
+        if "Main done.Main done." in text:
+            fails.append("main's reply printed twice")
         plain = rows(capture(False), h)
         if not any(r.startswith("> typed meanwhile") for r in plain):
             fails.append("the prompt didn't keep what was typed while following all")
@@ -1067,7 +1072,7 @@ def check_events(args, w, h, tmp):
         if not flat_wait("Events: details", 10):
             fails.append("/events details didn't apply")
         tmux("send-keys", "-t", "=t:", "read it", "Enter")
-        if not flat_wait("Read it.", 20):
+        if not flat_wait("Read the file.", 20):
             fails.append("the second turn didn't end")
         elif not flat_wait("▸ api readFile", 5):
             save(args.out, "events-nodetails", w, h)

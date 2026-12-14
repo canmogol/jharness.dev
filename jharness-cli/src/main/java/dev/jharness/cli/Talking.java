@@ -241,7 +241,11 @@ final class Talking {
         String named = nameOf(a.customAgent());
         tui.talkingName = named;
         tui.talking = name;
-        tui.following = name;
+        synchronized (tui) {
+            // Spec 176: from /follow all; the others' partial lines print first.
+            tui.followAll.stop();
+            tui.following = name;
+        }
         tui.showAgent(name, named);
         boolean running = session.runningSubagents().contains(name);
         // Spec 152: a named one goes by its name; an unnamed one by its task, as before.

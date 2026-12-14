@@ -157,6 +157,7 @@ class TuiEventLevelsTest {
         assertTrue(watched.contains("[sub-1] Sub says hi."), "a subagent's reply, a tagged line at a time: " + watched);
         assertTrue(watched.contains("[sub-1] All done."), watched);
         assertTrue(watched.contains("Started it."), "main's reply too: " + watched);
+        assertFalse(sc.contains("Started it.Started it."), "main's reply streams once, from its turn: " + watched);
         assertFalse(watched.contains("[main]"), "main's lines are untagged: " + watched);
         assertTrue(sc.contains("Stopped following all agents; back to the main view (/follow all to watch them again)."), sc);
         assertTrue(sc.contains("Showing the main view (/follow all shows every agent)."), "/follow main when already there: " + sc);

@@ -19,10 +19,10 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/context` | Show how full the model's context is |
 | `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
-| `/events [LEVEL]` | Show or set the event level (none: replies only; steps; all) and the session log file |
+| `/events [LEVEL]` | Show or set the event level (none: replies and questions; steps; details: also api calls, permissions, processes; all) and the session log file |
 | `/extensions [KIND]` | List custom agents, slash commands, skills, hooks, plugins, MCP servers and git tokens (keys only), or one kind |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
-| `/follow [NAME]` | Watch a background subagent live |
+| `/follow [NAME\|all\|main]` | Watch a background subagent live; `all` shows main and every subagent in one stream, the prompt still yours; `main` goes back |
 | `/help` | Show the commands |
 | `/mode [NAME]` | Show or switch the permission mode: ask, accept-edits, plan or auto |
 | `/model [NAME]` | List model profiles, or switch to one |

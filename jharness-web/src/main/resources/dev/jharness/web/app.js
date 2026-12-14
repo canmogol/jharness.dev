@@ -468,10 +468,10 @@ function jharnessFollowing(following, y, lastY, gap) {
     const custom = ev.type === "subagent.started" ? ev.customAgent : undefined;
     if (agents.has(a) && custom === undefined) return;
     agents.set(a, custom !== undefined ? custom : agents.get(a));
-    // The terminal's name for it: the custom agent's when no other subagent ran as that agent (spec 094).
-    const runs = c => [...agents.values()].filter(x => x === c).length;
-    tagNames.clear();
-    agents.forEach((c, n) => { if (c && c !== "default" && runs(c) === 1) tagNames.set(n, c); });
+    // The terminal's tag for it (spec 152): its custom agent's name, cut to 20 characters.
+    if (typeof custom === "string" && custom && custom !== "default" && custom !== "main" && custom !== "all" && !/^sub-\d+$/.test(custom)) {
+      tagNames.set(a, custom.length > 20 ? custom.slice(0, 19) + "…" : custom);
+    }
     const picked = agentSel.value;
     agentSel.replaceChildren(...jharnessAgentChoices([...agents].map(([name, customAgent]) => ({ name, customAgent }))).map(c => {
       const o = el("option", null, c.label);

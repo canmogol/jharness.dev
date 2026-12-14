@@ -64,12 +64,26 @@ final class EventPrinter {
         boolean all = FollowAll.ALL.equals(tui.following);
         boolean sub = !e.agent().equals("main");
         boolean followed = all || e.agent().equals(tui.following);
+        if (sub && e.type().equals("subagent.started") && e.body().path("background").asBoolean(false)) {
+            // Which background subagents run, and which the user started (their end and reply show on main): kept whichever
+            // view shows the start (spec 176: /follow all shows it on the followed path).
+            tui.background.add(e.agent());
+            if (e.body().path("by").asText().equals("user")) {
+                tui.router.userStarted.add(e.agent());
+            }
+        }
+        if (followed && sub && e.type().equals("subagent.completed")) {
+            // Its reply showed here as it streamed.
+            tui.background.remove(e.agent());
+            tui.router.userStarted.remove(e.agent());
+        }
         if (!followed && sub) {
             subagentOnMain(e);
             return;
         }
         boolean tagged = all && sub;
-        if (followed && e.type().equals("model.delta")) {
+        // Main's reply streams from its turn; a followed subagent's from here.
+        if (followed && sub && e.type().equals("model.delta")) {
             if (tagged) {
                 tui.followAll.stream(e.agent(), e.body().get("text").asText());
                 return;
@@ -430,12 +444,6 @@ final class EventPrinter {
         String text = switch (e.type()) {
             case "subagent.started" -> {
                 boolean background = e.body().path("background").asBoolean(false);
-                if (background) {
-                    tui.background.add(e.agent());
-                    if (e.body().path("by").asText().equals("user")) {
-                        tui.router.userStarted.add(e.agent());
-                    }
-                }
                 String task = cutLine(e.body().get("task").asText(), 100);
                 String agent = e.body().path("customAgent").asText("default");
                 // Spec 152: a named subagent goes by its name; the hint still says sub-N.
