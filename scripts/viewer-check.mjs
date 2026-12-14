@@ -45,6 +45,12 @@
 // close it and focus returns to the gear; Reset to defaults gives back the defaults (only the panel's keys; details and the
 // menu width stay) and Reset widths the menu's 280 px, both after a reload; at Largest in a 390 px window the panel fits and
 // scrolls; screenshots of the panel in Dracula and Solarized Light and at the phone width.
+// Spec 174: every menu section (View and Session too) and each plugin's section is closed until opened, so the checks above
+// open the one they use first (openSection). On a live session of its own: the control link's menu shows only the titles at
+// first, with "idle" in the header; Tab goes from title to title, Enter and Space open them; the open ones are remembered
+// after a reload and Reset to defaults closes them; everything open fits a 390 px window at Largest; the watch link shows
+// only View; the dictation key is in Settings (the dictation check); screenshots of the menu closed and open in Dracula and
+// Solarized Light, the header's gear included.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -111,7 +117,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,agents,plugins,follow,dictation]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,follow,dictation]");
   process.exit(2);
 }
 
@@ -258,6 +264,11 @@ function judge(f) {
   return fails;
 }
 
+// Spec 174: the menu's sections are closed until opened; a check that uses one opens it first, by its title.
+async function openSection(page, id) {
+  if (!await page.evaluate(i => document.getElementById(i).open, id)) await page.click("#" + id + " > summary");
+}
+
 // Spec 146: theme, font, size and line spacing are in the Settings panel: open it from the header's gear, pick, close it.
 async function pickSetting(page, sel, value) {
   await page.click("#settingsBtn");
@@ -302,6 +313,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     }
     await pickSetting(page, "#theme", "");
     // Spec 126: "details" shows the routine lines at once, and the browser remembers it after a reload.
+    await openSection(page, "pView");
     await page.check("#details");
     const on = await page.evaluate(() => [...document.querySelectorAll(".step.detail")].filter(e => e.classList.contains("hidden")).length);
     if (on) fails.push("details on left " + on + " routine lines hidden");
@@ -427,6 +439,18 @@ const TEXT_FONTS = { system: "system-ui", helvetica: "Helvetica", georgia: "Geor
 const TEXT_SIZES = { small: 13, medium: 15, large: 17, larger: 19, largest: 21 };
 const TEXT_SPACINGS = { compact: [1.3, 1.3], normal: [1.5, 1.45], relaxed: [1.75, 1.6] };
 
+// Spec 174: the text width's maximum for each choice, in px ("none" for Full).
+const TEXT_WIDTHS = { narrow: 760, normal: 980, wide: 1280, full: "none" };
+
+// Spec 174: runs in the page: the conversation's and the message box's maximum width, the conversation's width and the room
+// beside the menu.
+function widthFacts() {
+  const main = document.querySelector("main");
+  return { chosen: document.getElementById("width").value, max: getComputedStyle(main).maxWidth,
+    controlMax: getComputedStyle(document.getElementById("control")).maxWidth, main: Math.round(main.getBoundingClientRect().width),
+    room: Math.round(document.querySelector(".content").getBoundingClientRect().width) };
+}
+
 // Runs in the page: the reply's prose and code block, as computed.
 function textFacts() {
   const s = e => { const c = getComputedStyle(e); return { family: c.fontFamily, size: parseFloat(c.fontSize), lh: parseFloat(c.lineHeight) }; };
@@ -498,6 +522,19 @@ async function checkText(pw, name, url, out, timeout) {
       await pickSetting(page, "#spacing", spacing);
       fails.push(...judgeText(await page.evaluate(textFacts), "system", "largest", spacing, spacing));
     }
+    // Spec 174: the text width: each choice sets the conversation's and the message box's maximum (in px, whatever the size),
+    // measured in a 1800 px window; Wide is kept by the reload below (one reload: the server takes 8 viewers per session).
+    await page.setViewportSize({ width: 1800, height: 800 });
+    for (const [width, max] of Object.entries(TEXT_WIDTHS)) {
+      await pickSetting(page, "#width", width);
+      const w = await page.evaluate(widthFacts);
+      const want = max === "none" ? w.room : max;
+      if (w.max !== (max === "none" ? "none" : max + "px") || w.controlMax !== w.max || Math.abs(w.main - want) > 1) {
+        fails.push("width " + width + ": " + JSON.stringify(w) + ", want " + want + " px");
+      }
+    }
+    await pickSetting(page, "#width", "wide");
+    await page.setViewportSize({ width: 1100, height: 800 });
     // A reload keeps the choice; a stored value that isn't an option gets the default.
     await pickSetting(page, "#font", "georgia");
     await pickSetting(page, "#spacing", "relaxed");
@@ -507,6 +544,12 @@ async function checkText(pw, name, url, out, timeout) {
     await page.reload();
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     fails.push(...judgeText(await page.evaluate(textFacts), "georgia", "largest", "normal", "after a reload"));
+    if ((await page.evaluate(widthFacts)).chosen !== "wide") fails.push("a reload forgot Wide");
+    // Largest and Full: nothing overflows, wide or at 390 px (where every width uses the whole window).
+    await pickSetting(page, "#width", "full");
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.waitForTimeout(200);
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "Largest, Full: " + x));
     // The largest size in a phone-width window, with the menu open over the page.
     await page.setViewportSize({ width: 390, height: 800 });
     await page.waitForTimeout(200);
@@ -518,6 +561,15 @@ async function checkText(pw, name, url, out, timeout) {
     await page.setViewportSize({ width: 1100, height: 800 });
     // Screenshots add a style WebKit's CSP refuses; the checks end before them, as for the cards.
     const judged = [...fails];
+    await page.setViewportSize({ width: 1600, height: 800 });
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "text-" + name + "-largest-full-" + theme + "-" + os.platform() + ".png");
+      await page.screenshot({ path: shot, caret: "initial" });
+      shots.push(shot);
+    }
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await pickSetting(page, "#width", "normal");
     await pickSetting(page, "#font", "system");
     for (const size of ["small", "largest"]) {
       await pickSetting(page, "#size", size);
@@ -541,8 +593,8 @@ function settingsFacts() {
   const prose = document.querySelector(".reply .md p");
   return {
     open: d.open, modal: d.matches(":modal"), active: a ? a.id || a.tagName : "", inside: d.contains(a),
-    chosen: ["theme", "font", "size", "spacing"].map(id => document.getElementById(id).value).join(","),
-    stored: ["theme", "font", "size", "spacing", "menuWidth", "details"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
+    chosen: ["theme", "font", "size", "spacing", "width"].map(id => document.getElementById(id).value).join(","),
+    stored: ["theme", "font", "size", "spacing", "width", "menuWidth", "details"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
     theme: document.body.dataset.theme || "", size: prose ? parseFloat(getComputedStyle(prose).fontSize) : 0,
     family: prose ? getComputedStyle(prose).fontFamily : "",
     menu: Math.round(document.getElementById("menu").getBoundingClientRect().width),
@@ -577,6 +629,7 @@ async function checkSettings(pw, name, url, out, timeout) {
     if (inMenu !== "true,true,false,false") fails.push("menu holds agent, details, theme, font: " + inMenu);
     if (await page.getByRole("button", { name: "Settings", exact: true }).count() !== 1) fails.push("no single button named Settings");
     // A working setting (details) and a width the reset must and mustn't touch.
+    await openSection(page, "pView");
     await page.check("#details");
     await page.locator("#menu + .resizer").focus();
     await page.keyboard.press("ArrowRight");
@@ -595,7 +648,7 @@ async function checkSettings(pw, name, url, out, timeout) {
       seen.push(f.active);
       if (!f.inside) { fails.push("Tab left the panel after " + seen.join(",")); break; }
     }
-    const order = "font,size,spacing,resetPrefs,resetWidths,settingsClose,theme,font,size";
+    const order = "font,size,spacing,width,resetPrefs,resetWidths,settingsClose,theme,font";
     if (seen.join() !== order) fails.push("Tab order " + seen.join() + ", want " + order);
     await page.focus("#settingsClose");
     await page.keyboard.press("Shift+Tab");
@@ -617,24 +670,24 @@ async function checkSettings(pw, name, url, out, timeout) {
     if ((await facts()).open) fails.push("Close didn't close the panel");
     // Pick, then reset: back to the defaults, only the panel's keys; the width only with its own button.
     await page.click("#settingsBtn");
-    for (const [sel, v] of [["#theme", "dracula"], ["#font", "georgia"], ["#size", "large"], ["#spacing", "relaxed"]]) await page.selectOption(sel, v);
+    for (const [sel, v] of [["#theme", "dracula"], ["#font", "georgia"], ["#size", "large"], ["#spacing", "relaxed"], ["#width", "wide"]]) await page.selectOption(sel, v);
     f = await facts();
-    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,312,on") fails.push("picked: " + JSON.stringify(f));
+    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,wide,312,on") fails.push("picked: " + JSON.stringify(f));
     await page.click("#resetPrefs");
     f = await facts();
-    if (f.chosen !== ",system,medium,normal" || f.stored !== "null,null,null,null,312,on" || f.theme !== "custom" || f.size !== 15
+    if (f.chosen !== ",system,medium,normal,normal" || f.stored !== "null,null,null,null,null,312,on" || f.theme !== "custom" || f.size !== 15
         || !f.family.includes("system-ui") || f.menu !== 312 || !f.open) {
       fails.push("Reset to defaults: " + JSON.stringify(f));
     }
     if (!/back to their defaults/.test(await page.textContent("#resetMsg"))) fails.push("no reset message");
     await page.click("#resetWidths");
     f = await facts();
-    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
+    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
     await page.keyboard.press("Escape");
     await page.reload();
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     f = await facts();
-    if (f.chosen !== ",system,medium,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,on") {
+    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") {
       fails.push("after a reload: " + JSON.stringify(f));
     }
     // A phone-width window at the largest size: the panel fits the screen and scrolls.
@@ -769,6 +822,7 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
     const facts = await page.evaluate(() => {
       const sec = document.querySelector("#plugins details.plugin");
       return {
+        closed: !sec.open, // spec 174: closed until opened, its pill on the title
         visible: !document.getElementById("plugins").classList.contains("hidden"),
         name: sec.querySelector("summary").firstChild.textContent,
         pill: (sec.querySelector(".pill") || {}).textContent || "",
@@ -780,6 +834,8 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
       };
     });
     if (!facts.visible) fails.push("the plugins pane is hidden");
+    if (!facts.closed) fails.push("the plugin's section was open at first");
+    await page.click("#plugins details.plugin > summary");
     if (facts.name !== "changes") fails.push("the section's name is " + JSON.stringify(facts.name));
     if (facts.pill !== "on") fails.push("the pill is " + JSON.stringify(facts.pill));
     if (!/ · 1 file changed$/.test(facts.line)) fails.push("the line is " + JSON.stringify(facts.line));
@@ -819,6 +875,7 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
     await page.reload();
     await page.waitForFunction(() => document.querySelector("#plugins details.plugin"), null, { timeout: timeout * 1000 });
     if (Math.abs(await width() - 416) > 2) fails.push("after a reload the pane is " + await width() + " px, want 416");
+    if (!await page.evaluate(() => document.querySelector("#plugins details.plugin").open)) fails.push("a reload closed the plugin's section");
     // Turn off, in the last browser only: the browsers share the session, and turning it back on starts it afresh.
     if (last) {
       await page.click("#plugins details.plugin button:text('Turn off')");
@@ -938,6 +995,7 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     if (before === after) fails.push("the waiting agent's elapsed time didn't change (" + before + ")");
     await page.click("#agents .agent-card[data-agent=sub-1] .card-more"); // "less": the screenshots show the clamp
     // Spec 141: "main" shows main's own lines, each subagent's start line and sub-2's waiting question; no subagent's steps.
+    await openSection(page, "pView");
     await page.selectOption("#agent", "main");
     const onMain = await page.evaluate(() => [...document.querySelectorAll("#log [data-agent]")]
       .filter(n => !n.classList.contains("hidden") && n.dataset.agent !== "main").map(n => n.textContent.trim()));
@@ -962,6 +1020,10 @@ async function checkCards(pw, name, url, out, timeout, ws) {
         fails.push("Close didn't mark sub-1 closed: " + JSON.stringify(await page.evaluate(cardFacts)));
       }
     }
+    // Spec 174: the Todos panel: a list per running agent, main's open, the others closed and remembered; the Agent filter;
+    // icon buttons found by their names. Items added here are removed after the screenshots (the browsers share the session).
+    const todos = await checkTodoPanel(page, name, timeout);
+    fails.push(...todos.fails);
     // Spec 137: the header names the branch, and follows a switch made outside JHarness within a few seconds.
     const where = await page.evaluate(() => document.getElementById("where").textContent);
     if (!/\/ws-agents \([^)]+\) · /.test(where)) fails.push("the header doesn't show the branch: " + JSON.stringify(where));
@@ -981,12 +1043,100 @@ async function checkCards(pw, name, url, out, timeout, ws) {
       const shot = path.join(out, "agents-" + name + "-" + theme + "-" + os.platform() + ".png");
       await page.locator("#menu").screenshot({ path: shot });
       shots.push(shot);
+      const todoShot = path.join(out, "todo-panel-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#pTodos").screenshot({ path: todoShot });
+      shots.push(todoShot);
     }
     await pickSetting(page, "#theme", "");
+    // Remove this browser's items: Remove item 2, then item 1 (judged from the page's state, not the console).
+    judged.push(...await todos.cleanUp());
     return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
   }
+}
+
+// Spec 174: runs in the page: each todo list's agent, title and state, and its icon buttons' names and looks.
+function todoPanelFacts() {
+  return {
+    lists: [...document.querySelectorAll("#todos > details")].map(d => ({ agent: d.dataset.agent, title: d.querySelector("summary").textContent, open: d.open })),
+    buttons: [...document.querySelectorAll("#todos .icon-btn")].map(b => {
+      const r = b.getBoundingClientRect();
+      const text = b.closest(".item").querySelector(".todo-text");
+      return { name: b.ariaLabel, title: b.title, color: getComputedStyle(b).color, h: r.height,
+        font: parseFloat(getComputedStyle(text).fontSize), deny: b.classList.contains("deny") };
+    }),
+    del: getComputedStyle(document.body).getPropertyValue("--del").trim(),
+    stored: localStorage.getItem("jharness.sections"),
+  };
+}
+
+async function checkTodoPanel(page, name, timeout) {
+  const fails = [];
+  const facts = () => page.evaluate(todoPanelFacts);
+  const titles = async want => {
+    try {
+      await page.waitForFunction(w => [...document.querySelectorAll("#todos > details > summary")].map(s => s.textContent).join("|") === w, want, { timeout: 8000 });
+    } catch {
+      fails.push("todo lists " + JSON.stringify((await facts()).lists.map(l => l.title)) + ", want " + want);
+    }
+  };
+  const main = "#todos > details[data-agent=main]";
+  await openSection(page, "pTodos");
+  // main's list (open) and the waiting sub-2's (closed, empty); the finished sub-1 has none.
+  await titles("main · no todo items|sub-2 · no todo items");
+  let f = await facts();
+  if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:true,sub-2:false") fails.push("lists at first: " + JSON.stringify(f.lists));
+  for (const text of ["todo check " + name + " one", "todo check " + name + " two"]) {
+    await page.selectOption("#todoAgent", "main");
+    await page.fill("#todoText", text);
+    await page.getByRole("button", { name: "Add the item", exact: true }).click();
+    await page.waitForFunction(() => document.getElementById("todoText").value === "", null, { timeout: 8000 }).catch(() => {});
+  }
+  await titles("main · 0/2|sub-2 · no todo items");
+  await page.locator(main).getByRole("button", { name: "Mark item 1 done", exact: true }).click();
+  await titles("main · 1/2|sub-2 · no todo items");
+  f = await facts();
+  const names = f.buttons.map(b => b.name).join();
+  if (names !== "Remove item 1,Mark item 2 done,Remove item 2") fails.push("icon buttons " + names);
+  for (const b of f.buttons) {
+    if (b.title !== b.name) fails.push(b.name + ": title " + JSON.stringify(b.title));
+    if (b.h > b.font * 2.2 || b.h < b.font * 1.4) fails.push(b.name + ": " + b.h + " px high for " + b.font + " px text");
+  }
+  const remove = f.buttons.find(b => b.deny);
+  const mark = f.buttons.find(b => !b.deny);
+  if (!remove || !mark || remove.color === mark.color) fails.push("Remove isn't in its own color: " + JSON.stringify([remove, mark]));
+  // Collapse: main closed, sub-2 opened, both remembered after a reload.
+  await page.click(main + " > summary");
+  await page.click("#todos > details[data-agent=sub-2] > summary");
+  await page.waitForTimeout(100);
+  f = await facts();
+  const stored = JSON.parse(f.stored || "[]");
+  if (!stored.includes("-todo:main") || !stored.includes("todo:sub-2")) fails.push("stored " + f.stored);
+  // The Agent filter: sub-2 shows only sub-2's list; all shows every list.
+  await openSection(page, "pView");
+  await page.selectOption("#agent", "sub-2");
+  await titles("sub-2 · no todo items");
+  await page.selectOption("#agent", "");
+  await titles("main · 1/2|sub-2 · no todo items");
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+  await titles("main · 1/2|sub-2 · no todo items");
+  f = await facts();
+  if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:false,sub-2:true") fails.push("after a reload: " + JSON.stringify(f.lists));
+  await page.click(main + " > summary"); // open again, for the screenshots
+  const cleanUp = async () => {
+    const out = [];
+    for (const n of ["2", "1"]) await page.locator(main).getByRole("button", { name: "Remove item " + n, exact: true }).click();
+    try {
+      await page.waitForFunction(() => (document.querySelector("#todos > details[data-agent=main] > summary") || {}).textContent === "main · no todo items",
+        null, { timeout: 8000 });
+    } catch {
+      out.push("Remove left " + JSON.stringify((await page.evaluate(todoPanelFacts)).lists));
+    }
+    return out;
+  };
+  return { fails, cleanUp };
 }
 
 // Spec 133: runs in the page once the frame being drawn is done (a rendered chunk and the scroll that follows it): where the
@@ -1323,6 +1473,11 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
     const name0 = await page.evaluate(() => document.getElementById("micBtn").ariaLabel || "");
     if (!/^Dictate \(.+\)$/.test(name0)) fails.push("the microphone button's name is " + JSON.stringify(name0));
 
+    // Spec 174: the key field is in the Settings panel, not the menu.
+    if (await page.evaluate(() => !!document.querySelector("#menu #dictKey") || !document.querySelector("#setDictation #dictKey"))) {
+      fails.push("the dictation key's field isn't in Settings' Dictation section");
+    }
+    await page.click("#settingsBtn");
     // The key field refuses browser-reserved, editing and bare keys, and takes a good one.
     await page.click("#dictKey");
     // As on macOS, where Safari and WebKit don't focus a clicked button: the keys go to the page, not the field.
@@ -1338,6 +1493,13 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
     const kept = await page.evaluate(() => [localStorage.getItem("jharness.dictationKey"), document.getElementById("dictKey").textContent]);
     if (kept[0] !== "Alt+Shift+K" || kept[1] !== "Alt+Shift+K") fails.push("the key field didn't take Alt+Shift+K: " + kept.join(", "));
     if (!pageFine(await page.evaluate(() => location.href), url)) fails.push("a refused key left the page");
+    // Esc while it takes keys keeps the key and the panel open; Close then closes it.
+    await page.click("#dictKey");
+    await page.keyboard.press("Escape");
+    const esc0 = await page.evaluate(() => [document.getElementById("settings").open, document.getElementById("dictKeyMsg").textContent,
+      document.getElementById("dictKey").textContent]);
+    if (!esc0[0] || !/^Kept Alt\+Shift\+K/.test(esc0[1]) || esc0[2] !== "Alt+Shift+K") fails.push("Esc in the key field: " + JSON.stringify(esc0));
+    await page.click("#settingsClose");
 
     // Tap the button: the strip shows a draft, then (chromium's pauses) final text, while it records.
     await page.fill("#message", "before after");
@@ -1406,11 +1568,146 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
       const a = after[after.length - 1];
       if (a.shown || !/^[a-z]+( [a-z]+)*$/.test(a.value)) fails.push("releasing the key didn't insert the text: " + JSON.stringify([a.state, a.value]));
     }
+    // Default, then (spec 174) Reset to defaults puts a taken key back too.
+    await page.click("#settingsBtn");
     await page.click("#dictKey");
     await page.click(".dict-key-reset");
+    const def = await page.evaluate(() => document.getElementById("dictKey").textContent);
+    await page.click("#dictKey");
+    await page.keyboard.press("Alt+Shift+KeyK");
+    await page.click("#resetPrefs");
+    const reset = await page.evaluate(() => [localStorage.getItem("jharness.dictationKey"), document.getElementById("dictKey").textContent,
+      document.getElementById("micBtn").ariaLabel]);
+    if (reset[0] !== null || reset[1] !== def || reset[2] !== "Dictate (" + def + ")") fails.push("Reset to defaults left the key: " + JSON.stringify(reset));
+    await page.click("#settingsClose");
     const csp = await page.evaluate(() => window.__cspViolations || []);
     for (const v of csp) fails.push("CSP violation: " + v);
     return { version: browser.version(), fails, shots: notes };
+  } finally {
+    await browser.close();
+  }
+}
+
+// Spec 174: runs in the page: the menu's shown sections, the open ones, what the menu shows as text (closed sections show
+// only their titles) and what the browser stores.
+function menuFacts() {
+  const menu = document.getElementById("menu");
+  const secs = [...menu.querySelectorAll(":scope > details[data-section]")].filter(d => d.getClientRects().length);
+  const shown = menu.getClientRects().length > 0;
+  return {
+    shown,
+    titles: secs.map(d => d.querySelector("summary").firstChild.textContent.trim()),
+    open: secs.filter(d => d.open).map(d => d.dataset.section),
+    text: shown ? menu.innerText.split("\n").map(t => t.trim()).filter(Boolean) : [],
+    controls: [...menu.querySelectorAll("select, input, button")].filter(e => !e.closest("summary") && e.checkVisibility && e.checkVisibility()).length,
+    stored: localStorage.getItem("jharness.sections"),
+    busy: document.getElementById("busy").textContent,
+    busyInHeader: !!document.querySelector("header #meta #busy"),
+    active: document.activeElement ? (document.activeElement.closest("details") || {}).id + ":" + document.activeElement.tagName : "",
+    csp: window.__cspViolations || [],
+  };
+}
+
+const MENU_TITLES = ["View", "Session", "Agents", "Todos", "Commands", "Processes"];
+
+async function checkMenu(pw, name, urls, out, timeout) {
+  const fails = [];
+  const shots = [];
+  const browser = await pw[name].launch();
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    const open = async url => {
+      const page = await ctx.newPage();
+      await page.addInitScript(CSP_WATCH);
+      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("pageerror", e => fails.push("page error: " + e.message));
+      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      await page.goto(url);
+      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      return page;
+    };
+    const page = await open(urls.control);
+    await page.waitForFunction(() => document.getElementById("busy").textContent === "idle", null, { timeout: timeout * 1000 });
+    const facts = () => page.evaluate(menuFacts);
+    const closedOnly = (f, what) => {
+      if (f.titles.join() !== MENU_TITLES.join()) fails.push(what + ": the sections are " + f.titles.join(","));
+      if (f.open.length) fails.push(what + ": open " + f.open.join(","));
+      if (f.text.join() !== MENU_TITLES.join()) fails.push(what + ": the menu shows " + JSON.stringify(f.text));
+      if (f.controls) fails.push(what + ": " + f.controls + " controls shown");
+    };
+    // First load: only the titles; working or idle in the header.
+    let f = await facts();
+    closedOnly(f, "first load");
+    if (f.stored !== null) fails.push("first load: jharness.sections is " + f.stored);
+    if (!f.busyInHeader || f.busy !== "idle") fails.push("the header doesn't say idle: " + JSON.stringify([f.busyInHeader, f.busy]));
+    if (await page.getByRole("button", { name: "Settings", exact: true }).count() !== 1) fails.push("no single button named Settings");
+    // The keyboard: Tab goes from title to title while they're closed; Enter and Space open them.
+    await page.focus("#pView > summary");
+    await page.keyboard.press("Tab");
+    if ((await facts()).active !== "pSession:SUMMARY") fails.push("Tab from View's title went to " + (await facts()).active);
+    await page.focus("#pView > summary");
+    await page.keyboard.press("Enter");
+    await page.focus("#pSession > summary");
+    await page.keyboard.press("Space");
+    await page.click("#pAgents > summary");
+    await page.waitForTimeout(100);
+    f = await facts();
+    if (f.open.join() !== "view,session,agents") fails.push("Enter, Space and a click opened " + f.open.join(","));
+    if (JSON.stringify(JSON.parse(f.stored || "[]")) !== JSON.stringify(["view", "session", "agents"])) fails.push("stored " + f.stored);
+    if (!f.text.includes("Mode") || !f.text.includes("No subagents yet.")) fails.push("open sections don't show their content: " + JSON.stringify(f.text));
+    // A click on an open title closes it, and that is remembered too.
+    await page.click("#pAgents > summary");
+    await page.waitForTimeout(100);
+    if ((await facts()).open.join() !== "view,session") fails.push("closing Agents left " + (await facts()).open.join(","));
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    f = await facts();
+    if (f.open.join() !== "view,session") fails.push("after a reload open: " + f.open.join(","));
+    // Everything open, at Largest, in a 390 px window with the menu over the page: nothing overflows.
+    for (const id of ["pAgents", "pTodos", "pCmds", "pProcs"]) await openSection(page, id);
+    await pickSetting(page, "#size", "largest");
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.click("#menuBtn");
+    await page.waitForTimeout(200);
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "390 px, Largest, all open: " + x));
+    const menuBox = await page.evaluate(() => { const r = document.getElementById("menu").getBoundingClientRect(); return [r.left, r.right]; });
+    if (menuBox[0] < 0 || menuBox[1] > 391) fails.push("390 px: the menu is at " + menuBox.join(".."));
+    await page.click("#menuBtn");
+    await page.setViewportSize({ width: 1100, height: 800 });
+    // Reset to defaults closes them all, stored too, and after a reload.
+    await page.click("#settingsBtn");
+    await page.click("#resetPrefs");
+    await page.click("#settingsClose");
+    await page.waitForTimeout(100);
+    f = await facts();
+    closedOnly(f, "after Reset to defaults");
+    if (f.stored !== null) fails.push("Reset to defaults left jharness.sections " + f.stored);
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    closedOnly(await facts(), "after Reset and a reload");
+    // The watch link: only View, closed; no working or idle.
+    const watch = await open(urls.watch);
+    const w = await watch.evaluate(menuFacts);
+    if (w.titles.join() !== "View" || w.open.length || w.text.join() !== "View" || w.controls) fails.push("watch link: " + JSON.stringify(w));
+    if (w.busy) fails.push("watch link: the header says " + w.busy);
+    await openSection(watch, "pView");
+    if (!(await watch.evaluate(menuFacts)).text.includes("details")) fails.push("watch link: View doesn't open");
+    await watch.click("#pView > summary");
+    for (const p of [page, watch]) for (const v of await p.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
+    // Screenshots add a style WebKit's CSP refuses; the checks end before them. The page's top left: the header with the
+    // gear, and the menu closed, then open.
+    const judged = [...new Set(fails)];
+    for (const state of ["closed", "open"]) {
+      if (state === "open") for (const id of ["pView", "pSession", "pAgents", "pTodos", "pCmds", "pProcs"]) await openSection(page, id);
+      for (const theme of ["dracula", "solarized-light"]) {
+        await pickSetting(page, "#theme", theme);
+        const shot = path.join(out, "menu-" + name + "-" + state + "-" + theme + "-" + os.platform() + ".png");
+        await page.screenshot({ path: shot, caret: "initial" });
+        shots.push(shot);
+      }
+    }
+    await pickSetting(page, "#theme", "");
+    return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
   }
@@ -1583,7 +1880,7 @@ async function main() {
       }
     }
     // Spec 146: the Settings panel, on a view of its own of the first session (each page and reload is a viewer).
-    if (cardBrowsers.length) {
+    if (cardBrowsers.length && want("settings")) {
       let setView = null;
       try {
         setView = startView(args.bin, s, args.timeout);
@@ -1605,6 +1902,34 @@ async function main() {
         failed = true;
       } finally {
         if (setView) setView.child.kill();
+      }
+    }
+    // Spec 174: the menu's sections, on a live session's control and watch links.
+    // A session per browser: each opens four pages, and a session takes 8 viewers.
+    for (const name of want("menu") ? cardBrowsers : []) {
+      const live = startLive(args.bin, tmp, args.timeout, "menu-" + name, [{ reply: "Nothing to do." }], null, null);
+      try {
+        let urls = null;
+        try {
+          urls = await live.urls;
+        } catch (e) {
+          console.log("menu " + name + " fail  " + String(e.message));
+          failed = true;
+        }
+        if (urls) {
+          let r;
+          try {
+            r = await checkMenu(pw, name, urls, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("menu " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
       }
     }
     // Spec 131: the agent cards, on a live session's control link.
