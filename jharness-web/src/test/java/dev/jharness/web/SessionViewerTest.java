@@ -390,7 +390,8 @@ class SessionViewerTest {
         t.join(5_000);
         List<String> want = new ArrayList<>();
         for (int i = 0; i < lines; i++) {
-            want.add("{\"type\":\"model.delta\",\"n\":" + i + "}");
+            // Spec 176: the viewer stamps each line's level, as the host stamps a live event's.
+            want.add(dev.jharness.events.EventLevel.stampLine("{\"type\":\"model.delta\",\"n\":" + i + "}"));
         }
         assertEquals(lines, data.size(), "every line");
         assertEquals(want, new ArrayList<>(data), "in order");
