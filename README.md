@@ -9,6 +9,7 @@ JHarness is a terminal coding agent in one native executable. The model acts onl
 
 - **Safe changes.** Edits, deletes, commits, builds and network writes ask first: `ask`, `accept-edits`, `plan` or `auto` mode, with saved "always" rules. A deny list keeps secrets out, and `/undo` and `/rewind` restore files.
 - **Build tools.** Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo run in an OS sandbox from JSON definitions in `~/.jharness/tools/`, each in the project folder it's given, online only through JHarness's egress proxy and its rules: `~/.jharness/network.rules` and the project's `.jharness/network.rules` (only its `deny` lines while the project is untrusted).
+- **Language servers.** In a trusted project, after a step that edits files a language server checks (jdtls, typescript-language-server, gopls, pyright or one in `languageServers`), its errors and warnings for them follow the step's result; it starts on the first such edit and runs in the OS sandbox without network.
 - **Subagents.** The agent can start helpers, in the foreground or in the background; the user follows, talks to and answers them.
 - **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), plugins that show rows under the input (`.jharness/plugins/`), MCP servers and an optional action reviewer, on your machine (Laya) or hosted (Jev).
 - **Sessions.** Every event goes to a session log. Context is counted, compacted and cached, and sessions can be resumed or forked.
@@ -31,6 +32,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
 | `/follow [NAME]` | Watch a background subagent live |
 | `/help` | Show the commands |
+| `/lsp [on\|off]` | Show the language servers, their state and last diagnostics, or turn them off or on for the session |
 | `/mode [NAME]` | Show or switch the permission mode: ask, accept-edits, plan or auto |
 | `/model [NAME]` | List model profiles, or switch to one |
 | `/mount [PATH]` | List read-only mounts, or mount a folder now (saved in the project; `--user`, `--session`) |

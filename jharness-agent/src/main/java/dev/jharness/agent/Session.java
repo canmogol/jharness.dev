@@ -73,6 +73,7 @@ public final class Session implements AutoCloseable {
     private ApiServices services;
     private PlanState plans;
     private dev.jharness.mcp.McpServers mcp;
+    private dev.jharness.lsp.LanguageServers lsp;
     private dev.jharness.net.review.DecisionReviewer reviewer;
     /** The local reviewer's model process (spec 075), or null. */
     private dev.jharness.process.ModelHelper modelHelper;
@@ -411,6 +412,20 @@ public final class Session implements AutoCloseable {
         if (hooks.any()) {
             loop.useStopHook(hooks);
         }
+        // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
+        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
+                access.trusted(), bus, turns);
+        loop.useStepFeedback(new AgentLoop.StepFeedback() {
+            @Override
+            public void beginStep(String agent) {
+                lsp.beginStep(agent);
+            }
+
+            @Override
+            public String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop) {
+                return lsp.afterStep(who, step, stop);
+            }
+        });
         subagents.bind(services, loop, contextJson,
                 p -> InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);
         loop.useNotes(() -> {
@@ -471,6 +486,7 @@ public final class Session implements AutoCloseable {
         s.services = services;
         s.plans = plans;
         s.mcp = mcp;
+        s.lsp = lsp;
         s.reviewer = reviewer;
         s.modelHelper = modelHelper;
         s.dictationRunner = dictationRunner;
@@ -1846,6 +1862,18 @@ public final class Session implements AutoCloseable {
         return bus;
     }
 
+    /** Spec 166: {@code /lsp}: the language servers, their state and their last diagnostics. */
+    public java.util.List<String> describeLanguageServers() {
+        return lsp == null ? java.util.List.of("Language servers aren't set up in this session.") : lsp.describe();
+    }
+
+    /** Spec 166: {@code /lsp on|off} for this session; off stops the running servers. */
+    public void languageServersOn(boolean on) {
+        if (lsp != null) {
+            lsp.turn(on, "user");
+        }
+    }
+
     public AgentLoop loop() {
         return loop;
     }
@@ -2023,6 +2051,10 @@ public final class Session implements AutoCloseable {
         }
         if (mcp != null) {
             mcp.close();
+        }
+        // Spec 166: every language server stops with the session, its process tree with it.
+        if (lsp != null) {
+            lsp.close();
         }
         isolate.close();
         if (proxy != null) {
