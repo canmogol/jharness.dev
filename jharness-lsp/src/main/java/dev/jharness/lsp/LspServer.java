@@ -127,7 +127,8 @@ final class LspServer {
     /** Takes the started process and runs the handshake on a thread of its own, so a slow server holds nothing up. */
     void attach(ProcessRunner.Live process) {
         ArrayNode folders = Json.array();
-        folders.addObject().put("uri", uri(root)).put("name", root.getFileName() == null ? "root" : root.getFileName().toString());
+        Path base = root.getFileName();
+        folders.addObject().put("uri", uri(root)).put("name", base == null ? "root" : base.toString());
         LspConnection c = new LspConnection(process.stdout(), process.stdin(), config.name(), new LspConnection.Listener() {
             @Override
             public void notification(String method, JsonNode params) {
@@ -279,7 +280,8 @@ final class LspServer {
         if (config.languageId() != null) {
             return config.languageId();
         }
-        return languageIdFor(f.getFileName().toString(), config.name());
+        Path name = f.getFileName();
+        return name == null ? config.name() : languageIdFor(name.toString(), config.name());
     }
 
     static String languageIdFor(String file, String fallback) {
@@ -401,7 +403,29 @@ final class LspServer {
         return out;
     }
 
-    private void ended(String why) {
+    /** Why it ended by itself, once it has; null before or when stopped on purpose. */
+    private volatile String endedFor;
+
+    String endedFor() {
+        return endedFor;
+    }
+
+    private void ended(String reported) {
+        String why = reported;
+        if (!stopping) {
+            if (killedFor != null) {
+                why = killedFor;
+            }
+            ProcessRunner.Live l = live();
+            if (l != null) {
+                l.awaitExit(java.time.Duration.ofMillis(500));
+            }
+            String err = l == null ? "" : l.stderr().strip();
+            if (!err.isEmpty()) {
+                why += " (stderr: " + (err.length() > 300 ? "…" + err.substring(err.length() - 300) : err) + ")";
+            }
+            endedFor = why;
+        }
         synchronized (this) {
             if (state == State.STOPPED) {
                 return;
@@ -411,14 +435,6 @@ final class LspServer {
         }
         if (!stopping) {
             String reason = killedFor != null ? "limit" : "crashed";
-            if (killedFor != null) {
-                why = killedFor;
-            }
-            ProcessRunner.Live l = live();
-            String err = l == null ? "" : l.stderr().strip();
-            if (!err.isEmpty()) {
-                why += " (stderr: " + (err.length() > 300 ? "…" + err.substring(err.length() - 300) : err) + ")";
-            }
             kill();
             events.ended(this, why, reason);
         }
@@ -426,6 +442,7 @@ final class LspServer {
 
     /** The start failed before a process ran. */
     void failed(String why) {
+        endedFor = why;
         synchronized (this) {
             state = State.STOPPED;
             notifyAll();

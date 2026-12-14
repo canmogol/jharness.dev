@@ -124,6 +124,14 @@ class LanguageServersTest {
         assertEquals("", step(l, 3, "notes.txt", "x"));
         assertEquals("", step(l, 4, null, null));
         assertTrue(String.join("\n", l.describe()).contains("fake (python3): running in ., 1 file open"), l.describe().toString());
+        // A deleted file is closed in the server, and there is nothing to wait for.
+        Files.delete(ws.resolve("src/a.fake"));
+        l.beginStep("main");
+        bus.publish(MAIN, "file.changed", Json.object().put("path", "src/a.fake").put("diff", "").put("deleted", true));
+        long t0 = System.nanoTime();
+        assertEquals("", l.afterStep(MAIN, 5, () -> false));
+        assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(5).toNanos(), "no wait for a deleted file");
+        assertTrue(String.join("\n", l.describe()).contains("fake (python3): running in ., 0 files open"), l.describe().toString());
     }
 
     /** AC-03: other files the edit broke come after the edited ones, the cap holds, and the root is the marker's folder. */

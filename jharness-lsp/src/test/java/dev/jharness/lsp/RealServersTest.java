@@ -60,6 +60,20 @@ class RealServersTest {
             Files.createDirectories(p.getParent());
             Files.writeString(p, f[1]);
         }
+        if (name.equals("typescript")) {
+            // As in a project that depends on typescript: the server uses the workspace's own (a copy: the sandbox has its own /tmp).
+            Path tsc = Executables.resolve("tsc", ws).map(e -> e.path()).orElse(null);
+            assumeTrue(tsc != null, "typescript (tsc) is not on PATH");
+            Path pkg = tsc.getParent().getParent();
+            Path to = ws.resolve("node_modules/typescript");
+            Files.createDirectories(to.getParent());
+            try (var walk = Files.walk(pkg.toRealPath())) {
+                Path from = pkg.toRealPath();
+                for (Path p : walk.toList()) {
+                    Files.copy(p, to.resolve(from.relativize(p).toString()));
+                }
+            }
+        }
         try (LanguageServers l = new LanguageServers(settings, runner, ws, home, true, bus, () -> main)) {
             l.beginStep("main");
             bus.publish(main, "file.changed", Json.object().put("path", files.getFirst()[0]).put("diff", ""));

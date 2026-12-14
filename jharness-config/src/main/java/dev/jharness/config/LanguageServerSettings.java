@@ -47,7 +47,17 @@ public record LanguageServerSettings(Map<String, Server> servers) {
     public record Server(String name, boolean enabled, String command, List<String> args, List<String> files, List<String> rootMarkers,
             List<String> programs, Map<String, String> env, List<String> writable, boolean network, String languageId,
             JsonNode initializationOptions, Duration settle, Duration maxWait, Duration start, Duration idle, long memoryBytes, Duration cpu,
-            int maxDiagnostics) {}
+            int maxDiagnostics) {
+
+        public Server {
+            args = List.copyOf(args);
+            files = List.copyOf(files);
+            rootMarkers = List.copyOf(rootMarkers);
+            programs = List.copyOf(programs);
+            env = Collections.unmodifiableMap(new LinkedHashMap<>(env));
+            writable = List.copyOf(writable);
+        }
+    }
 
     static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");
     static final Pattern PROGRAM = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}");

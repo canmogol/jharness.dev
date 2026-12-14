@@ -265,7 +265,14 @@ public final class LanguageServers implements AutoCloseable {
             }
             srv.sync(e.getValue());
             used.put(e.getKey(), srv);
-            files.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>()).addAll(e.getValue());
+            // A deleted or too large file is closed or never opened: there is nothing to wait for.
+            Set<Path> checked = new LinkedHashSet<>();
+            e.getValue().stream().filter(LanguageServers::opens).forEach(checked::add);
+            if (!checked.isEmpty()) {
+                files.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>()).addAll(checked);
+            } else {
+                used.remove(e.getKey());
+            }
         }
         Set<Key> late = new LinkedHashSet<>();
         if (earlier != null) {
@@ -308,6 +315,15 @@ public final class LanguageServers implements AutoCloseable {
             return "";
         }
         return "\n\n" + HEAD + "\n" + String.join("\n", lines);
+    }
+
+    /** Whether a changed file is one a server opens: it exists and isn't too large. */
+    static boolean opens(Path f) {
+        try {
+            return Files.isRegularFile(f) && Files.size(f) <= LspServer.MAX_FILE;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** The running server for a key, started now if there is none. Null when it is off for the session. */
@@ -466,7 +482,7 @@ public final class LanguageServers implements AutoCloseable {
             }
             if (!onlyLate) {
                 lines.add("- " + label(s) + ": " + (w == LspServer.Waited.STARTING ? "still starting; its diagnostics come with a later step"
-                        : "stopped while checking" + (lastStopFor(s.name()) == null ? "" : ": " + lastStopFor(s.name()))));
+                        : "stopped while checking" + (srv.endedFor() == null ? "" : ": " + srv.endedFor())));
                 bus.publish(who, "lsp.diagnostics", ev.put("errors", 0).put("warnings", 0).put("shown", 0));
             }
             return lines;
@@ -522,10 +538,6 @@ public final class LanguageServers implements AutoCloseable {
             last.put(s.name(), new Report(s.name(), LocalTime.now(java.time.ZoneId.systemDefault()).format(CLOCK), errors, warnings, mine.size(), List.copyOf(shown)));
         }
         return lines;
-    }
-
-    private synchronized String lastStopFor(String server) {
-        return lastStop.get(server);
     }
 
     private synchronized void keepPending(String agent, Key key, Set<Path> fs) {
