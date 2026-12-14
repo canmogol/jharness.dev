@@ -69,6 +69,7 @@ BOUNDS = {
     "sub_turn_p95_s": (30.0, "s", "95th percentile subagent run, start to end"),
     "echo_p95_ms": (500, "ms", "95th percentile echo of a key typed during a burst"),
     "echo_max_ms": (2000, "ms", "slowest echo of a key typed during a burst"),
+    "model_retries": (6, "", "model calls retried (a fresh client's first call through the proxy, under load)"),
     "burst_rss_mb": (2400, "MB", "peak RSS in the bursts"),
     "burst_threads": (400, "", "peak threads in the bursts"),
     "viewer_round_ratio": (1.6, "x", "median round with 8 viewers over the median without"),
@@ -120,6 +121,8 @@ def measurements(result):
     if echoes:
         m["echo_p95_ms"] = pct(echoes, 95)
         m["echo_max_ms"] = max(echoes)
+    if "model_retries" in result:
+        m["model_retries"] = result["model_retries"]
     return m
 
 
@@ -408,6 +411,7 @@ class Events:
         self.subs = {}
         self.plugins_ran, self.plugins_failed, self.plugins_off, self.plugins_limited = {}, [], [], []
         self.model_errors = 0
+        self.model_retries = 0
         self.errors = []
         self.max_line = 0
         self.max_line_type = None
@@ -468,6 +472,8 @@ class Events:
             self.plugins_limited.append({k: e.get(k) for k in ("plugin", "limit")})
         elif t == "plugins.toggled" and e.get("on") is False:
             self.plugins_off.append({k: e.get(k) for k in ("plugin", "by", "reason")})
+        elif t == "model.retry":
+            self.model_retries += 1
         elif t == "model.error":
             self.model_errors += 1
             self.errors.append({k: e.get(k) for k in ("agent", "turn", "message")})
@@ -593,7 +599,7 @@ def setup(out, args, http_port):
     settings = {
         "model": "load",
         "models": {"load": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:1/v1", "model": "m",
-                            "contextWindow": 1000000, "retries": 0}},
+                            "contextWindow": 1000000}},
         "agent": {"subagentsRunning": args.running, "subagentsPerTurn": args.running + args.extra + 2, "autoTurns": 100},
         "mcp": {"servers": {"fake": {"command": "python3", "args": ["-I", mcp]},
                             "many": {"command": "python3", "args": ["-I", mcp, "--tools", str(args.tools)]}}},
@@ -981,7 +987,7 @@ class Run:
             left += [os.path.relpath(os.path.join(root, n), jtmp) for n in dirs + files]
         self.result["leftover_tmp"] = sorted(left)[:50]
         self.result.update({
-            "sub_http_hits": Hits.count, "model_errors": self.log.model_errors, "errors": (self.log.errors + self.model.errors)[:20],
+            "sub_http_hits": Hits.count, "model_errors": self.log.model_errors, "model_retries": self.log.model_retries, "errors": (self.log.errors + self.model.errors)[:20],
             "plugins": {"ran": self.log.plugins_ran, "failed": self.log.plugins_failed[:10], "off": self.log.plugins_off[:10],
                         "limited": len(self.log.plugins_limited)},
             "slow_echoes": self.slow[:20],

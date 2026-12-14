@@ -31,7 +31,7 @@ CLEAN = {
     "sub_http_hits": 96, "mcp_ok": True, "outputs_ok": True,
     "viewers": {"connected": 8, "ninth": 503, "readers_complete": True, "stuck_slot_freed": True},
     "plugins": {"ran": {f"load{i}": 10 for i in range(5)}, "failed": [], "off": []},
-    "model_errors": 0, "exit_code": 0, "leftover_processes": [], "leftover_tmp": [],
+    "model_errors": 0, "model_retries": 1, "exit_code": 0, "leftover_processes": [], "leftover_tmp": [],
 }
 
 
@@ -68,6 +68,11 @@ class StatsTest(unittest.TestCase):
 
 
 class VerdictTest(unittest.TestCase):
+    def test_many_retries_fail(self):
+        v = load.analyze(clean(model_retries=7))
+        self.assertFalse(v["pass"])
+        self.assertIn("model_retries", [r["metric"] for r in v["rows"] if not r["pass"]])
+
     def test_a_clean_run_passes(self):
         v = load.analyze(CLEAN)
         self.assertTrue(v["pass"], json.dumps(v, indent=1))
