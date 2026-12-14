@@ -10,16 +10,17 @@ JHarness is a terminal coding agent in one native executable. The model never ru
 4. [Permissions and trust](#permissions-and-trust)
 5. [Files, undo and clear](#files-undo-and-clear)
 6. [Build tools](#build-tools)
-7. [The network](#the-network)
-8. [git](#git)
-9. [The web](#the-web)
-10. [MCP servers and the reviewer](#mcp-servers-and-the-reviewer)
-11. [Subagents](#subagents)
-12. [Sessions, logs and usage](#sessions-logs-and-usage)
-13. [Headless runs](#headless-runs)
-14. [Troubleshooting](#troubleshooting)
-15. [Remote access through Tailscale](#remote-access-through-tailscale)
-16. [Settings reference](#settings-reference)
+7. [Language servers](#language-servers)
+8. [The network](#the-network)
+9. [git](#git)
+10. [The web](#the-web)
+11. [MCP servers and the reviewer](#mcp-servers-and-the-reviewer)
+12. [Subagents](#subagents)
+13. [Sessions, logs and usage](#sessions-logs-and-usage)
+14. [Headless runs](#headless-runs)
+15. [Troubleshooting](#troubleshooting)
+16. [Remote access through Tailscale](#remote-access-through-tailscale)
+17. [Settings reference](#settings-reference)
 
 ## Install
 
@@ -336,6 +337,52 @@ In a trusted project the agent runs the tools defined in `~/.jharness/tools/`, e
 
 git and `rg` stay built in, since their rules don't fit a JSON file (D-068): git asks per operation and records its writes for undo, and `rg` gets your deny list.
 
+## Language servers
+
+In a trusted project, after a step that changes files a language server checks, the agent gets that server's errors and warnings for them with the step's result, before any test runs. The terminal shows a dim step line (`▸ lsp go: 1 error, 0 warnings in 1 file (0.4 s)`) and the browser view the same.
+
+| Server | Program on `PATH` | Files | Root markers |
+| --- | --- | --- | --- |
+| `java` | `jdtls` | `*.java` | `pom.xml`, `build.gradle`, `build.gradle.kts`, `settings.gradle`, `settings.gradle.kts` |
+| `typescript` | `typescript-language-server` (`--stdio`) | `*.ts`, `*.tsx`, `*.mts`, `*.cts`, `*.js`, `*.jsx`, `*.mjs`, `*.cjs` | `tsconfig.json`, `jsconfig.json`, `package.json` |
+| `go` | `gopls` | `*.go` | `go.work`, `go.mod` |
+| `python` | `pyright-langserver` (`--stdio`) | `*.py`, `*.pyi` | `pyproject.toml`, `pyrightconfig.json`, `setup.py`, `setup.cfg`, `requirements.txt` |
+
+- **Off until installed.** A shipped server is used only when its program is on your `PATH`; JHarness installs nothing. typescript-language-server also needs the project's `typescript` package (TypeScript 5: 7 has no `tsserver`), or `"initializationOptions": {"tsserver": {"path": "…/tsserver.js"}}`.
+- **When it starts.** On the first step that changes a file it checks, in the nearest folder above the file that holds a root marker (the workspace otherwise). It starts on a session thread: the step waits at most `wait` for it, and a server still starting reports with a later step. Nothing else waits for it.
+- **What the model gets.** The edited files' errors and warnings first, then other files the edit broke, at most `maxDiagnostics` lines, each cut to 300 characters; or "no errors or warnings". JHarness waits until each edited file has fresh diagnostics and the server has been quiet for `settle`, at most `wait`.
+- **The sandbox.** A server runs like every other child process (constitution Article IV): through `ProcessRunner` with an argument list, in the OS sandbox, unable to read the [hidden files](#build-tools), with no network unless its entry sets `"network": true` (then only through the proxy). It may write the workspace and its own cache, `~/.cache/jharness/lsp/NAME/`. Go's module proxy and toolchain downloads are off (`GOPROXY=off`, `GOTOOLCHAIN=local`), so it uses what is installed.
+- **Limits.** Each server's process tree is held to `memory` (resident) and `cpu` (CPU time); over either, it is stopped. A server unused for `idle` stops; the next edit starts it again.
+- **Crashes.** A server that ends by itself, fails to start or goes over a limit restarts once. A second time it is off for the rest of the session, and the agent and you are told why.
+- **Trust.** Servers may run the project's code (a project's own `typescript`, Gradle build scripts, a `.venv` Python), so none starts in an untrusted project. A trusted project's `.jharness/settings.json` may only turn servers on or off: `"languageServers": {"java": {"enabled": false}}`.
+- **`/lsp`.** Lists the servers, their state and their last diagnostics; `/lsp off` stops them for the session and `/lsp on` lets the next edit start them. Events: `lsp.started`, `lsp.stopped`, `lsp.diagnostics` and `lsp.toggled`.
+
+Change a shipped server or add one in `~/.jharness/settings.json`; an entry for a shipped name changes only the keys it sets:
+
+```json
+"languageServers": {
+  "go": {"memory": "1GB", "wait": "3s"},
+  "python": {"enabled": false},
+  "rust": {"command": "rust-analyzer", "files": ["*.rs"], "rootMarkers": ["Cargo.toml"], "programs": ["cargo"], "writable": ["~/.cargo/registry"]}
+}
+```
+
+| Key | Meaning | Default and range |
+| --- | --- | --- |
+| `command` | A program on `PATH`, never a path, a shell or a command runner | — |
+| `args` | Its arguments; `{cache}` is its cache folder | none |
+| `files` | Globs it checks; without `/` they match the file name at any depth | — |
+| `rootMarkers` | File names whose folder is its root | none: the workspace |
+| `programs` | Other programs it runs (`go`, `node`, `java`); their `PATH` folders are added to its `PATH` | none |
+| `env` | Variables for it; `{cache}` works here too | none |
+| `writable` | Folders below your home it may write, as `~/…` | none |
+| `network` | Reach the network through the proxy | false |
+| `languageId`, `initializationOptions` | The LSP language id (by file extension otherwise), and options sent in `initialize` | —, none |
+| `enabled` | Use it | true |
+| `settle`, `wait`, `start` | Quiet time before diagnostics count, longest wait in a step, longest wait for `initialize` | `500ms` (100ms–10s), `5s` (1s–1m), `60s` (5s–10m) |
+| `idle`, `memory`, `cpu` | Stop when unused this long; resident memory and CPU time limits | `15m` (1m–24h), `2GB` (64MB–32GB), `1h` (10s–24h) |
+| `maxDiagnostics` | Lines the model gets per server and step | 20 (1–200) |
+
 ## The network
 
 All traffic goes through a proxy inside JHarness that applies `~/.jharness/network.rules` and the project's `.jharness/network.rules`:
@@ -379,10 +426,26 @@ allow localhost:8080
   | `github.com/acme/menu.stream` | That repository only |
 
   The host and owner ignore case; the repository doesn't. `.git` and a trailing `/` in the URL don't count. A URL with an encoded path (`%`) matches host keys only. A bad key stops start-up with a message.
-- **Where a token goes.** One token per git run, sent only to the remote's own URL, never to another repository, a redirect or a submodule. A pull request's token goes only to `api.github.com`. Tokens show as `***` in output and logs. A remote URL with a user name or password in it is refused; map a key instead.
+- **Where a token goes.** One token per git run, sent only to the remote's own URL, never to another repository, a redirect or a submodule. A pull request's token goes only to its host's API (`api.github.com` for github.com, the host itself for the others). Tokens show as `***` in output and logs. A remote URL with a user name or password in it is refused; map a key instead.
 - **Token permissions.** A fine-grained GitHub token needs Contents: read and write for push (read for fetch, pull and clone of a private repository), and Pull requests: read and write for pull requests.
 - **When a token is missing.** A push or fetch the server refuses for want of a token returns a `hint` naming the exact key to add, and the terminal shows it. A refused token names its secret and key, never the token.
-- **Pull requests.** `api.git({op: "pr", title, body, base})` opens a GitHub pull request from the current branch (push it first). Like every git op it returns `exitCode` (0) and `output` (`opened pull request #5: URL (HEAD → BASE)`), plus `number`, `url`, `repository`, `base`, `head` and `draft`; a refused pull request throws. The remote must be `https://github.com/OWNER/REPO`. It uses the token of the most specific key for `github.com/OWNER/REPO`, sent only to `api.github.com`, through the proxy and its rules. In `ask` and `accept-edits` it asks every time unless you save a rule; `auto` opens it without asking, as it runs every git write, unless the local reviewer's rule check finds your request didn't ask for a pull request. Plan mode denies it, and offline mode refuses it. If the proxy refuses `api.github.com`, the error says so; `/network allow api.github.com` allows it. Other hosts (GitLab, GitHub Enterprise) aren't supported.
+- **Pull requests.** `api.git({op: "pr", title, body, base})` opens a pull request from the current branch (push it first), on the remote's host. Like every git op it returns `exitCode` (0) and `output` (`opened pull request #5: URL (HEAD → BASE)`), plus `number`, `url`, `repository`, `base`, `head` and `draft`; a refused pull request throws, naming the host's product and what to set up. In `ask` and `accept-edits` it asks every time unless you save a rule; `auto` opens it without asking, as it runs every git write, unless the local reviewer's rule check finds your request didn't ask for a pull request. Plan mode denies it, and offline mode refuses it.
+- **Pull request hosts.** The remote's host picks the API:
+
+  | Host | Setting | API | Token needs | Drafts |
+  | --- | --- | --- | --- | --- |
+  | github.com | none | `api.github.com` | Pull requests: read and write | Yes |
+  | GitHub Enterprise Server | `"ghe.example.com": "github"` | `https://HOST/api/v3` | The same | Yes |
+  | gitlab.com | none | `https://gitlab.com/api/v4` | The api scope, the Developer role | A `Draft:` title |
+  | Self-managed GitLab | `"git.example.com": "gitlab"` | `https://HOST/api/v4` | The same | A `Draft:` title |
+  | codeberg.org (Forgejo) | none | `https://codeberg.org/api/v1` | The write:repository scope | No |
+  | Gitea, Forgejo | `"code.example.com": "gitea"` or `"forgejo"` | `https://HOST/api/v1` | The write:repository scope | No |
+
+  1. Name a self-hosted host in your own `~/.jharness/settings.json`: `"git": {"hosts": {"git.example.com": "gitlab"}}`. Add the port if its web server isn't on 443 (`"git.example.com:8443"`). A project's settings can't name a host, trusted or not.
+  2. Map its token in `git.credentials` as above (`"git.example.com": "GITLAB_TOKEN"`) and restart JHarness.
+  3. Allow the API's host in the network rules if the proxy asks: `/network allow git.example.com`.
+- **Pull request remotes.** `https://HOST/OWNER/REPO`, `ssh://git@HOST[:PORT]/OWNER/REPO` and `git@HOST:OWNER/REPO` all work for `pr` (git itself still pushes over HTTPS only). GitLab takes subgroups, `GROUP/SUB/PROJECT`; their token is the `HOST/GROUP` or `HOST` key. An ssh remote's port is the ssh server's, so its API is on port 443.
+- **Drafts.** GitLab's create API has no draft field: `draft: true` adds `Draft: ` to the title unless it starts with `Draft:`, `[Draft]` or `(Draft)`. Gitea and Forgejo have no draft field either and treat a title starting with `WIP:` or `[WIP]` (the instance's `WORK_IN_PROGRESS_PREFIXES`) as work in progress, so `draft: true` is refused there with that advice.
 
 ## The web
 
@@ -540,7 +603,8 @@ jharness -p "/review src"                                      # slash commands 
 | A custom agent, skill or function in `~/.jharness` doesn't load: "others can write it or its folder" | Another user could have changed it: `chmod o-w` the file and its folder. One another user owns is refused too: `chown` it |
 | `jharness tools` says `not found on PATH` | Install the tool; JHarness looks it up on `PATH` |
 | "Action reviewer: Laya is not downloaded" or "jharness-model-helper is not installed", and every change asks | Run `jharness models pull laya`, or reinstall JHarness so the helper sits next to `jharness`. Built from source: build `jharness-model-helper` too and copy it next to `jharness` (README) |
-| "the proxy refused api.github.com" on a pull request | The network rules don't allow `api.github.com`, or it was denied when asked: `/network allow api.github.com`, or answer "always" |
+| "the proxy refused api.github.com" on a pull request | The network rules don't allow `api.github.com`, or it was denied when asked: `/network allow api.github.com`, or answer "always". Another host's API the same way: `/network allow git.example.com` |
+| "pull requests need a https://github.com/OWNER/REPO remote, one on gitlab.com or codeberg.org, or one on a host the user names" | The remote is on a self-hosted host: name its kind in `git.hosts` in `~/.jharness/settings.json` ([git](#git)) and restart |
 | `jharness models pull` fails with HTTP 403 | The proxy refused a host: check that `~/.jharness/network.rules` allows `huggingface.co` and `*.hf.co`, with no `deny` line for them |
 | A project's tools, hooks or commands don't load | The project isn't trusted. The answer is in `~/.jharness/trusted.json`: remove the folder's entry and start `jharness` there to be asked again |
 | Shift+Enter sends the message | Map it to Alt+Enter (see [The terminal UI](#the-terminal-ui)) or use Ctrl-J |
@@ -591,8 +655,9 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `http` | `maxResponseBytes`, `maxChars`, `logHeaders`, `logBodies`, `redactSecrets` | 10 MiB (64 KiB–50 MiB), 200,000 (1,000–1,000,000), false, false, true |
 | `sandbox` | Limits for agent code per profile, `main`, `subagent` and `plugin`: `engine.MaxIsolateMemory`, `sandbox.MaxHeapMemory`, `sandbox.MaxCPUTime`, `sandbox.MaxASTDepth`, `sandbox.MaxOutputStreamSize`, `sandbox.MaxErrorStreamSize`, `wallClock`, `watchdog.engineCloseAfter`, `watchdog.failAfter`, `engine.MemoryProtection` | main 512MB, 256MB, 30s, 100, 256KB, 256KB, 15m, 10s, 30s, `off`; subagent memory 256MB and 128MB; plugin 128MB, 64MB, 2s, wall clock 60s. A limit can be changed, never removed |
 | `plugins` | `enabled`, `disabled` (names), `minInterval`, `apiCallsPerRun`, `apiCallsPerMinute`, `eventsPerMinute`, `failuresToDisable` ([plugins](extensions.md#plugins)). Your settings only | true, none, `500ms` (100ms–60s), 20 (0–100), 60 (0–600), 120 (0–600), 3 (1–10) |
-| `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. Your settings only; read at start | none |
+| `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. `hosts`: a self-hosted host (with a port if not 443) to `github`, `gitlab`, `gitea` or `forgejo`, for pull requests. Your settings only; read at start | none |
 | `offline` | true denies every connection no rule allows | false |
+| `languageServers` | Server name to `{command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, enabled, settle, wait, start, idle, memory, cpu, maxDiagnostics}` ([language servers](#language-servers)). A trusted project may set only `enabled` | `java`, `typescript`, `go`, `python` when on `PATH`; `500ms`, `5s`, `60s`, `15m`, `2GB`, `1h`, 20 |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
 | `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `askBelowByKind`, `denyBelow`, `timeoutMs` (500–60000), `onError` (`ask`, `deny`), `checks`. Your settings only | off; 0.90, none, 0.20, 3000 (0.60, 0.15 for `write` and `build`, 0.02, 10000 for `local`), `ask`, `true` |
 

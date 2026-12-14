@@ -75,7 +75,7 @@ Spec 161's threat model left two supply-chain follow-ups. F-04: `install.sh` che
 | AC-04 | `maven-pins.py update` adds new pins and never writes over a changed one; `check` names each missing or changed artifact with what to do; `selftest` fails a build with a changed and with a missing pin; `scripts/maven-pins-test.py` covers the file handling, merge and messages. |
 | AC-05 | CI runs `install-check.sh` and `maven-pins-test.py` in the `lint` job and `check` and `selftest` in the `Maven pins` job; lint passes (shellcheck, ruff, actionlint, action pins). |
 | AC-07 | Two builds of one commit give byte-identical jars; `reproducible-check.py` fails naming each differing entry (`reproducible-check-test.py`) and runs in the `Maven pins` job. |
-| AC-06 | `docs/threat-model.md` (T-60, T-61, T-62, T-63, F-04 narrowed, F-05 fixed, `ThreatModelTest` passing), the user guide's install section, README, `docs/releasing.md`, CONTRIBUTING (refreshing pins), D-214, Q225 and the roadmap say so. |
+| AC-06 | `docs/threat-model.md` (T-60, T-61, T-62, T-64, F-04 narrowed, F-05 fixed, `ThreatModelTest` passing), the user guide's install section, README, `docs/releasing.md`, CONTRIBUTING (refreshing pins), D-214, Q225 and the roadmap say so. |
 
 ## Out of scope
 
