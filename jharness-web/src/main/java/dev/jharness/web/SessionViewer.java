@@ -11,7 +11,6 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Map;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -41,9 +40,11 @@ public final class SessionViewer implements AutoCloseable {
 
     /** Most browsers watching at once. */
     public static final int MAX_CLIENTS = 8;
-    /** Lines a slow browser may fall behind before it is disconnected. */
+    /** Live lines a slow browser may fall behind (past the backlog it was sent) before it is disconnected. */
     static final int CLIENT_QUEUE = 20_000;
     static final long PING_SECONDS = 15;
+    /** Spec 169: a write to a viewer stuck this long cuts it when the next line comes. */
+    static final long WRITE_STALL_MS = 15_000;
 
     static final Map<String, String[]> FILES = Map.of(
             "/", new String[] {"index.html", "text/html; charset=utf-8"},
@@ -162,6 +163,11 @@ public final class SessionViewer implements AutoCloseable {
 
     public int port() {
         return port;
+    }
+
+    /** The viewers connected to the event stream now. */
+    int viewers() {
+        return MAX_CLIENTS - clients.availablePermits();
     }
 
     private static String newToken() {
@@ -567,11 +573,26 @@ public final class SessionViewer implements AutoCloseable {
             send(x, 503, "text/plain; charset=utf-8", ("503 at most " + MAX_CLIENTS + " viewers at once").getBytes(StandardCharsets.UTF_8));
             return;
         }
-        BlockingQueue<String> queue = new ArrayBlockingQueue<>(CLIENT_QUEUE);
-        boolean[] overflow = {false};
+        // Spec 169: room for the whole backlog as well as CLIENT_QUEUE live lines; with CLIENT_QUEUE alone, a viewer
+        // opened after 20,000 lines was cut before it got any.
+        BlockingQueue<String> queue = new java.util.concurrent.LinkedBlockingQueue<>(EventFeed.MAX_BACKLOG + CLIENT_QUEUE);
+        java.util.concurrent.atomic.AtomicBoolean overflow = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicLong writingSince = new java.util.concurrent.atomic.AtomicLong();
+        Thread handler = Thread.currentThread();
+        // Guards the interrupt: once this exchange is done its pool thread serves others, and must not be interrupted.
+        boolean[] done = {false};
+        // Spec 169: a viewer that stops reading is cut when its queue is full or a write has been stuck for
+        // WRITE_STALL_MS. Its thread is blocked in the socket write, so it is interrupted, which closes the connection
+        // and frees the slot; the browser reconnects and gets the backlog, skipping what it has shown (app.js).
         Consumer<String> listener = line -> {
-            if (!queue.offer(line)) {
-                overflow[0] = true;
+            long since = writingSince.get();
+            boolean stalled = since != 0 && System.nanoTime() - since > WRITE_STALL_MS * 1_000_000L;
+            if ((!queue.offer(line) || stalled) && overflow.compareAndSet(false, true)) {
+                synchronized (done) {
+                    if (!done[0]) {
+                        handler.interrupt();
+                    }
+                }
             }
         };
         try {
@@ -579,20 +600,23 @@ public final class SessionViewer implements AutoCloseable {
             x.sendResponseHeaders(200, 0);
             OutputStream o = x.getResponseBody();
             feed.attach(listener);
-            while (!closed && !overflow[0]) {
+            while (!closed && !overflow.get()) {
                 String line = queue.poll(PING_SECONDS, TimeUnit.SECONDS);
+                writingSince.set(System.nanoTime());
                 if (line == null) {
                     o.write(": ping\n\n".getBytes(StandardCharsets.UTF_8));
                 } else {
                     StringBuilder b = new StringBuilder();
                     // JSON lines have no raw newlines; one data field each.
                     b.append("data: ").append(line.replace("\r", "").replace("\n", "\\n")).append("\n\n");
-                    while ((line = queue.poll()) != null && b.length() < 256 * 1024) {
+                    // Spec 169: the size first, then poll; polled first, the line that ended a full batch was lost.
+                    while (b.length() < 256 * 1024 && (line = queue.poll()) != null) {
                         b.append("data: ").append(line.replace("\r", "").replace("\n", "\\n")).append("\n\n");
                     }
                     o.write(b.toString().getBytes(StandardCharsets.UTF_8));
                 }
                 o.flush();
+                writingSince.set(0);
             }
         } catch (IOException e) {
             // The browser went away.
@@ -600,6 +624,10 @@ public final class SessionViewer implements AutoCloseable {
             Thread.currentThread().interrupt();
         } finally {
             feed.detach(listener);
+            synchronized (done) {
+                done[0] = true;
+            }
+            Thread.interrupted();
             clients.release();
         }
     }

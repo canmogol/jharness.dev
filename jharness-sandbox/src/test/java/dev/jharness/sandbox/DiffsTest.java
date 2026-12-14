@@ -37,4 +37,44 @@ class DiffsTest {
         assertEquals("--- /dev/null\n+++ b/g.txt\n", Diffs.unified("g.txt", null, ""), "a new empty file still shows");
         assertEquals("--- /dev/null\n+++ b/g.txt\n@@ -0,0 +1 @@\n+\n", Diffs.unified("g.txt", null, "\n"));
     }
+
+    // Spec 169: rewriting a large file pinned a CPU for minutes in the Myers diff (O((N+M)·D) with every line changed),
+    // so the write's step never ended. A large changed middle is now one hunk; a small change in a large file stays exact.
+    @Test
+    void aRewrittenLargeFileDiffsQuickly() {
+        StringBuilder before = new StringBuilder();
+        StringBuilder after = new StringBuilder();
+        for (int i = 0; i < 330_000; i++) {
+            before.append("original line ").append(i).append(" of the huge file\n");
+            after.append("changed line ").append(i).append(" of the huge file\n");
+        }
+        String d = assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> Diffs.unified("huge.txt", before.toString(), after.toString()));
+        assertTrue(d.startsWith("--- a/huge.txt\n+++ b/huge.txt\n@@ -1,330000 +1,330000 @@\n-original line 0 of the huge file\n"), d.substring(0, 200));
+        assertTrue(d.endsWith(" more diff lines]\n"));
+        assertEquals(Diffs.MAX_LINES + 1, d.split("\n").length, "the review's first lines and the count of the rest");
+    }
+
+    @Test
+    void aSmallChangeInALargeFileStaysExact() {
+        StringBuilder before = new StringBuilder();
+        for (int i = 0; i < 200_000; i++) {
+            before.append("line ").append(i).append("\n");
+        }
+        String after = before.toString().replace("line 100000\n", "line one hundred thousand\n");
+        String d = assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> Diffs.unified("big.txt", before.toString(), after));
+        assertEquals("--- a/big.txt\n+++ b/big.txt\n@@ -99998,7 +99998,7 @@\n line 99997\n line 99998\n line 99999\n-line 100000\n"
+                + "+line one hundred thousand\n line 100001\n line 100002\n line 100003\n", d);
+    }
+
+    @Test
+    void aLargeMiddleThatGrowsOrShrinksIsOneHunk() {
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 50_000; i++) {
+            many.append("x").append(i).append("\n");
+        }
+        String d = assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> Diffs.unified("g.txt", "a\nz\n", "a\n" + many + "z\n"));
+        assertTrue(d.startsWith("--- a/g.txt\n+++ b/g.txt\n@@ -1,2 +1,50002 @@\n a\n+x0\n"), d.substring(0, 120));
+        String r = assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> Diffs.unified("g.txt", "a\n" + many + "z\n", "a\nb\nz\n"));
+        assertTrue(r.startsWith("--- a/g.txt\n+++ b/g.txt\n@@ -1,50002 +1,3 @@\n a\n-x0\n"), r.substring(0, 120));
+    }
 }

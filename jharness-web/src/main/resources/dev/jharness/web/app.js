@@ -236,6 +236,15 @@ function jharnessWhere(w) {
     .filter(Boolean).join(" · ");
 }
 
+// Spec 169: whether an event is new to this page. A stream that fell behind is cut by the server, and the browser's
+// reconnect gets the whole backlog again; events already shown are skipped by their id.
+function jharnessFresh(seen, ev) {
+  if (!ev || typeof ev.id !== "string" || !ev.id) return true;
+  if (seen.has(ev.id)) return false;
+  seen.add(ev.id);
+  return true;
+}
+
 // Spec 130: a pane's width in pixels: the wanted width (a number or the stored text), or the fallback when there's none,
 // kept between min and max; a window too narrow for both gets min.
 function jharnessPaneWidth(wanted, fallback, min, max) {
@@ -1739,11 +1748,17 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
 
   const source = new EventSource("events?t=" + encodeURIComponent(token));
-  source.onopen = () => { status.textContent = "live"; status.className = "status live"; };
-  source.onerror = () => { status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
+  const shownIds = new Set();
+  let dropped = false;
+  source.onopen = () => {
+    status.textContent = dropped ? "live (reconnected; caught up from the backlog)" : "live";
+    status.className = "status live";
+  };
+  source.onerror = () => { dropped = true; status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
   source.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch (e) { return; }
+    if (!jharnessFresh(shownIds, ev)) return;
     show(ev);
     if (refreshSoon) refreshSoon();
   };
