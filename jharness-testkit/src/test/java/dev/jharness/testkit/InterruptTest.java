@@ -57,7 +57,7 @@ class InterruptTest {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         try (StubModelServer stub = new StubModelServer()) {
             stub.enqueue(StubModelServer.Reply.hanging(
-                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"thinking\"},\"finish_reason\":null}]}\n\n", 30_000));
+                    Streams.chunk("thinking", null), 30_000));
             Settings settings = Settings.parse("{\"model\":\"o\",\"models\":{\"o\":{\"provider\":\"openai-compatible\",\"baseUrl\":\""
                     + stub.baseUrl() + "/v1\",\"model\":\"m\"}}}", "t");
             try (Session s = Session.open(tmp.resolve("home"), ws, settings, null, Session.Access.gate(PermissionGate.allowAll()))) {

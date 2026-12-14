@@ -195,7 +195,7 @@ public final class Smoke {
         // The egress proxy (spec 011): a model turn through it, and the JDK client's credentials on CONNECT.
         try (StubModelServer stub = new StubModelServer();
                 java.net.ServerSocket tls = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
-            stub.enqueue(StubModelServer.Reply.sse("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"proxied\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
+            stub.enqueue(StubModelServer.Reply.sse(Streams.chunk("proxied", "stop") + "data: [DONE]\n\n"));
             Thread.ofVirtual().start(() -> {
                 try (java.net.Socket c = tls.accept()) {
                     c.getInputStream().read();
