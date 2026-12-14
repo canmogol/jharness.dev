@@ -82,7 +82,7 @@ class ViewerTodoListTest {
         assertFalse(app.contains("setAttribute"), "no attribute set by name");
         assertTrue(app.contains("case \"todo.updated\":\n        todoList(ev);"), "the stream renders todo.updated as a list");
         assertFalse(app.contains("\"todos: \""), "no one-line todo step");
-        assertTrue(app.contains("jharnessTodoRows(items).rows.forEach"), "the panel uses the same rows");
+        assertTrue(app.contains("const t = jharnessTodoRows(items(w.name));"), "the panel uses the same rows (spec 174: through jharnessTodoGroups)");
         assertTrue(app.contains("who(ev, el(\"div\", \"todo-head\", \"▸ \" + t.header))"), "the header names a subagent as steps do");
         assertTrue(app.contains("el(\"div\", \"step todos\" + (jharnessDetail(ev) ? \" detail\" : \"\"))"), "detail like step()");
     }
