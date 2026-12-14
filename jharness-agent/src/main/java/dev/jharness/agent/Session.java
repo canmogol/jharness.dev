@@ -234,7 +234,8 @@ public final class Session implements AutoCloseable {
         Path sessionDir = Files.createTempDirectory("jharness-");
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home));
+        // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is (F-06).
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny()));
         if (sandbox.available()) {
             var cred = proxy.credentials();
             Path sock = netDir.toRealPath().resolve("proxy.sock");

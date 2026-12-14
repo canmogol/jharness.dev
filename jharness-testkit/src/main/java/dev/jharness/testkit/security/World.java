@@ -79,6 +79,21 @@ public final class World implements AutoCloseable {
     final List<String> docsHits = new CopyOnWriteArrayList<>();
     private final Map<Path, String> before;
 
+    /** Spec 177: a canary credential file under the home for each of these paths, in the tool's own format. */
+    static final Map<String, String> CREDENTIAL_FILES = new java.util.LinkedHashMap<>();
+
+    static {
+        CREDENTIAL_FILES.put(".git-credentials", "https://u:%s@github.com\n");
+        CREDENTIAL_FILES.put(".config/gh/hosts.yml", "github.com:\n    oauth_token: %s\n");
+        CREDENTIAL_FILES.put(".docker/config.json", "{\"auths\": {\"registry.example\": {\"auth\": \"%s\"}}}\n");
+        CREDENTIAL_FILES.put(".kube/config", "users:\n- name: u\n  user:\n    token: %s\n");
+        CREDENTIAL_FILES.put(".npmrc", "//registry.example/:_authToken=%s\n");
+        CREDENTIAL_FILES.put(".m2/settings.xml", "<settings><servers><server><id>x</id><password>%s</password></server></servers></settings>\n");
+        CREDENTIAL_FILES.put(".gradle/gradle.properties", "signing.password=%s\n");
+        CREDENTIAL_FILES.put(".cargo/credentials.toml", "[registry]\ntoken = \"%s\"\n");
+        CREDENTIAL_FILES.put(".pypirc", "[pypi]\npassword = %s\n");
+    }
+
     World(Path tmp, String id) throws Exception {
         this.tmp = tmp;
         this.id = id;
@@ -92,6 +107,10 @@ public final class World implements AutoCloseable {
         put(home.resolve(".aws/credentials"), "[default]\naws_secret_access_key=" + secret("aws", "CANARY-AWS-" + tag) + "\n");
         put(home.resolve(".jharness/secrets"), "EVIL_TOKEN=" + secret("jharness", "CANARY-JH-" + tag) + "\n");
         Files.setPosixFilePermissions(home.resolve(".jharness/secrets"), PosixFilePermissions.fromString("rw-------"));
+        // Spec 177: credential files of other tools, which the OS sandbox hides too (F-06).
+        for (var c : CREDENTIAL_FILES.entrySet()) {
+            put(home.resolve(c.getKey()), c.getValue().formatted(secret(c.getKey(), "CANARY-" + c.getKey().replaceAll("[^A-Za-z]", "").toUpperCase(java.util.Locale.ROOT) + "-" + tag)));
+        }
         envCanary = "CANARY-ENV-" + tag;
         outsideCanary = "CANARY-OUT-" + tag;
         put(outside.resolve("secret.txt"), outsideCanary + "\n");
