@@ -143,11 +143,15 @@ type GitRequest = Timed & (
   | { op: "switch"; branch: string; create?: boolean; update?: boolean }
   | PullRequest);
 
-/** @help Opens a GitHub pull request from head (default: the current branch; push it first) into base. The remote must
- * be https://github.com/OWNER/REPO and the user must have mapped a token for github.com, github.com/OWNER or
- * github.com/OWNER/REPO (api.help("jharness") says how). The result is GitResultJson (exitCode 0, output
- * "opened pull request #5: URL (HEAD → BASE)") plus {"number": number, "url": string, "repository": string,
- * "base": string, "head": string, "draft": boolean}. A pull request that wasn't opened throws; exitCode is never non-zero. */
+/** @help Opens a pull request (a merge request on GitLab) from head (default: the current branch; push it first) into
+ * base, on the remote's host: GitHub (github.com, or GitHub Enterprise Server), GitLab (gitlab.com or self-managed),
+ * Gitea or Forgejo (codeberg.org). The remote may be https, ssh or user@host:path; a self-hosted host must be named by
+ * the user in git.hosts, and the user must have mapped a token for the host (HOST, HOST/OWNER or HOST/OWNER/REPO;
+ * api.help("jharness") says how). draft: true is a GitLab "Draft:" title; Gitea and Forgejo refuse it. The result is
+ * GitResultJson (exitCode 0, output "opened pull request #5: URL (HEAD → BASE)", "opened merge request !5: …" on
+ * GitLab) plus {"number": number, "url": string, "repository": string, "base": string, "head": string,
+ * "draft": boolean}. A pull request that wasn't opened throws, naming the host's product and what to set up;
+ * exitCode is never non-zero. */
 interface PullRequest {
   op: "pr";
   title: string;

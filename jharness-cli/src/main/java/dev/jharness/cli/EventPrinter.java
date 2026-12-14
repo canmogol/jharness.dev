@@ -150,6 +150,18 @@ final class EventPrinter {
                     tui.raw.println(tui.styler.step("▸ " + who + "step " + e.body().get("step").asInt() + ": running " + count(e.body().get("lines").asInt(), "line")));
                 }
             }
+            case "instructions.loaded" -> {
+                // Spec 165: a subfolder's instruction files went into the agent's conversation; at start the event has no folder.
+                if (steps && e.body().has("folder")) {
+                    String line = folderInstructionsLine(e.body());
+                    if (line != null) {
+                        tui.out.println();
+                        tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + line)));
+                    }
+                    e.body().path("refused").forEach(r -> tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ " + who
+                            + new dev.jharness.agent.InstructionFiles.Refused(r.path("path").asText(), r.path("reason").asText()).line()))));
+                }
+            }
             case "instructions.changed" -> {
                 // Spec 144: a profile switch changed the instruction files; one line, and a warning for each refused path.
                 if (flushed) {
@@ -515,5 +527,13 @@ final class EventPrinter {
     private static String cutLine(String s, int n) {
         String one = s.strip().replaceAll("\\s+", " ");
         return one.length() > n ? one.substring(0, n) + "…" : one;
+    }
+
+    /** Spec 165: {@code instructions for web/: web/AGENTS.md (1,204 chars)}, or null when the event loaded no file. */
+    static String folderInstructionsLine(com.fasterxml.jackson.databind.JsonNode body) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        body.path("sizes").forEach(x -> parts.add(x.path("path").asText() + String.format(" (%,d chars%s)", x.path("chars").asInt(),
+                x.path("cut").asBoolean(false) ? ", cut" : "")));
+        return parts.isEmpty() ? null : "instructions for " + body.path("folder").asText() + ": " + String.join(", ", parts);
     }
 }
