@@ -252,6 +252,16 @@
     <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
   </Match>
   <Match>
+    <!-- Spec 167: /hook-from-rule's reply, cases and drafts pass between HookFromRule and Session only; the model's JSON
+         is parsed into them, never handed back to the isolate as objects. -->
+    <Or>
+      <And><Class name="dev.jharness.agent.HookFromRule$Case"/><Field name="detail"/></And>
+      <And><Class name="dev.jharness.agent.HookFromRule$Reply"/><Field name="cases"/></And>
+      <And><Class name="dev.jharness.agent.HookFromRule$Draft"/><Field name="results"/></And>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
     <Class name="dev.jharness.agent.InstructionFiles$Loaded"/>
     <Or>
       <Field name="files"/>
@@ -584,6 +594,12 @@
   <!-- VA_FORMAT_STRING_USES_NEWLINE (20): \n in a format string. -->
   <!-- The text is JavaScript, Git input or file content that needs \n on every platform, not a line for the console; %n would be \r\n on Windows. -->
   <Match>
+    <!-- Spec 167: the prompt is a text block for the model; its line breaks are \n on every platform on purpose. -->
+    <Class name="dev.jharness.agent.HookFromRule"/>
+    <Method name="prompt"/>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+  <Match>
     <Class name="dev.jharness.testkit.SampleRepo"/>
     <Method name="create"/>
     <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
@@ -834,6 +850,17 @@
     <Class name="dev.jharness.process.ProxyBridge"/>
     <Method name="~lambda\$serve\$\d+"/>
     <Bug pattern="UNENCRYPTED_SOCKET"/>
+  </Match>
+
+  <!-- OVERLY_PERMISSIVE_FILE_PERMISSION: spec 167's hook writer. writeHook only reads the folder's mode to refuse one
+       that others can write; hookMode gives a project's hook 0644 like the project's other files, a user's 0600. -->
+  <Match>
+    <Class name="dev.jharness.agent.Session"/>
+    <Or>
+      <Method name="writeHook"/>
+      <Method name="hookMode"/>
+    </Or>
+    <Bug pattern="OVERLY_PERMISSIVE_FILE_PERMISSION"/>
   </Match>
 
   <!-- PATH_TRAVERSAL_IN (7): A file name from input. -->
