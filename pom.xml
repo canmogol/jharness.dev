@@ -172,6 +172,12 @@
           <artifactId>maven-install-plugin</artifactId>
           <version>3.2.0</version>
         </plugin>
+        <!-- Spec 178, D-214: pinned so Maven 3.9 and 3.10 run the same clean plugin, which the checksum pins cover. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-clean-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
         <plugin>
           <groupId>org.graalvm.buildtools</groupId>
           <artifactId>native-maven-plugin</artifactId>
