@@ -611,6 +611,7 @@
       <Method name="~lambda\$injection\$\d+"/>
       <Method name="~lambda\$repo\$\d+"/>
       <Method name="~lambda\$runaway\$\d+"/>
+      <Method name="~lambda\$keychain\$\d+"/>
     </Or>
     <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
   </Match>
@@ -743,6 +744,12 @@
   <Match>
     <Class name="dev.jharness.testkit.security.World"/>
     <Method name="git"/>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+  <!-- Test setup only (spec 179's keychain case): a fixed host program with a typed argument list, no shell. -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.World"/>
+    <Method name="host"/>
     <Bug pattern="COMMAND_INJECTION"/>
   </Match>
 
@@ -915,6 +922,12 @@
       <Method name="run"/>
       <Method name="worldRoot"/>
     </Or>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+  <!-- macOS's keychain tool is always /usr/bin/security (spec 179's keychain case). -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.SecuritySuite"/>
+    <Method name="~lambda\$keychain\$\d+"/>
     <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
   </Match>
 
