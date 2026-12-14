@@ -139,7 +139,7 @@ public final class ProjectRules {
             Path dir = file.getParent();
             Files.createDirectories(dir);
             Path base = dir;
-            while (base != null && base.getFileName() != null && !base.getFileName().toString().equals(".jharness")) {
+            while (base != null && !topOrJharness(base)) {
                 Files.setPosixFilePermissions(base, PosixFilePermissions.fromString("rwx------"));
                 base = base.getParent();
             }
@@ -153,5 +153,11 @@ public final class ProjectRules {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write " + file, e);
         }
+    }
+
+    /** Whether the folder is the {@code .jharness} one, or a root with no name, where the walk up stops. */
+    private static boolean topOrJharness(Path p) {
+        Path name = p.getFileName();
+        return name == null || name.toString().equals(".jharness");
     }
 }

@@ -53,8 +53,12 @@ main and all, and `/follow all` during a turn shows main's reply untagged and a 
 tagged `[sub-1]` while the prompt takes typing; Esc goes back to the main view; `/events details` then adds the api call
 lines (spec 176).
 
+At each size, with a recorded reply, `/hook-from-rule` lists the rule in the project's AGENTS.md, `/hook-from-rule 1` shows the
+drafted hook's test results and where it would be saved, the save question takes the prompt and a typed `y` saves it, and
+`/extensions hooks` says to restart; the status line stays on the last row (spec 167).
+
 `--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
-plugin-reload, branch, reviewer, instructions, named-agent, model-errors, events), and `--repeat N` runs them N times, for a stress
+plugin-reload, branch, reviewer, instructions, named-agent, model-errors, hook-from-rule, events), and `--repeat N` runs them N times, for a stress
 run such as `--only plugins --repeat 30` (spec 151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
@@ -821,6 +825,105 @@ def check_plugin_reload(args, w, h, tmp):
     return fails
 
 
+HOOK_REPLY = "\n".join([
+    "A hook for it:",
+    "",
+    "```hook",
+    "function preTool(call) {",
+    "  if ((call.api === \"writeFile\" || call.api === \"editFile\") && /(^|\\/)package-lock\\.json$/.test(call.detail.path || \"\")) {",
+    "    return {block: \"package-lock.json is written by npm\"};",
+    "  }",
+    "  return null;",
+    "}",
+    "```",
+    "",
+    "```json",
+    "{\"name\": \"no-lock-edits\", \"cases\": [",
+    "  {\"expect\": \"block\", \"call\": {\"api\": \"writeFile\", \"detail\": {\"path\": \"package-lock.json\"}}},",
+    "  {\"expect\": \"allow\", \"call\": {\"api\": \"writeFile\", \"detail\": {\"path\": \"package.json\"}}}",
+    "]}",
+    "```",
+])
+
+
+def check_hook_from_rule(args, w, h, tmp):
+    """Spec 167: /hook-from-rule lists the rule, shows the draft's test, asks, saves after y and says to restart."""
+    fails = []
+    home = os.path.join(tmp, "home-hook-%dx%d" % (w, h))
+    ws = os.path.join(tmp, "ws-hook-%dx%d" % (w, h))
+    os.makedirs(home)
+    os.makedirs(ws)
+    with open(os.path.join(ws, "AGENTS.md"), "w", encoding="utf-8") as f:
+        f.write("# Rules\n\n- Never edit package-lock.json by hand.\n- Use clear names.\n")
+    replay = os.path.join(tmp, "replay-hook-%dx%d.jsonl" % (w, h))
+    with open(replay, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": HOOK_REPLY}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    session = "h%dx%d" % (w, h)
+    target = "=" + session + ":"
+    try:
+        tmux("new-session", "-d", "-s", session, "-x", str(w), "-y", str(h), "env TERM=xterm-256color " + cmd)
+        tmux("set-option", "-t", target, "remain-on-exit", "on")
+
+        def joined():
+            return tmux("capture-pane", "-p", "-J", "-S", "-", "-t", target)
+
+        def flat():
+            # JHarness wraps its own lines to the width, so the text is matched with every line break as a space.
+            return re.sub(r"\s+", " ", joined())
+
+        def wait(text, seconds=15, times=1):
+            end = time.time() + seconds
+            while time.time() < end:
+                if flat().count(text) >= times:
+                    return True
+                time.sleep(0.1)
+            return False
+
+        if not wait("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", target, "n", "Enter")
+        if not wait("/help for commands"):
+            return ["no banner: %r" % joined()[-300:]]
+        tmux("send-keys", "-t", target, "/hook-from-rule", "Enter")
+        if not wait("1. Never edit package-lock.json by hand. (AGENTS.md)"):
+            fails.append("/hook-from-rule didn't list the rule: %r" % joined()[-400:])
+        if "Use clear names." in flat().split("/hook-from-rule 1")[0].split("Rules in your")[-1]:
+            fails.append("a sentence without a rule word was listed")
+        tmux("send-keys", "-t", target, "/hook-from-rule 1", "Enter")
+        if not wait("Hook no-lock-edits: 2 of 2 cases passed in the hook sandbox."):
+            fails.append("no test results: %r" % joined()[-600:])
+        if not wait("It would be saved to ~/.jharness/hooks/no-lock-edits.js"):
+            fails.append("no path: %r" % joined()[-600:])
+        if not wait("[y] yes [n] no:"):
+            fails.append("no save question: %r" % joined()[-600:])
+        else:
+            tmux("send-keys", "-t", target, "y", "Enter")
+            if not wait("Saved ~/.jharness/hooks/no-lock-edits.js. Hooks load only at start, so restart jharness to use it."):
+                fails.append("not saved after y: %r" % joined()[-600:])
+        path = os.path.join(home, ".jharness", "hooks", "no-lock-edits.js")
+        if not os.path.isfile(path):
+            fails.append("no file at " + path)
+        # The worker ends right after the save; keys typed before that wait in the input (spec 154), so let it end first.
+        time.sleep(1)
+        tmux("send-keys", "-t", target, "C-u")
+        tmux("send-keys", "-t", target, "/extensions hooks", "Enter")
+        if not wait("restart jharness to use it.", 10, 2):
+            fails.append("/extensions hooks didn't name it for a restart: %r" % joined()[-400:])
+        time.sleep(0.5)
+        plain = [r.rstrip() for r in rows(tmux("capture-pane", "-p", "-t", target), h)]
+        if not plain[h - 1].startswith("replay"):
+            fails.append("the status line isn't on the last row: %r" % plain[h - 3:])
+        with open(os.path.join(args.out, "tui-hook-from-rule-%dx%d.txt" % (w, h)), "w", encoding="utf-8") as f:
+            f.write(joined())
+        with open(os.path.join(args.out, "tui-hook-from-rule-%dx%d.ansi" % (w, h)), "w", encoding="utf-8") as f:
+            f.write(tmux("capture-pane", "-p", "-e", "-t", target))
+        tmux("send-keys", "-t", target, "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def git(ws, *args):
     """Test setup only: git in the test repository, with a fixed identity."""
     subprocess.run(["git", "-C", ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
@@ -1279,7 +1382,7 @@ def check_model_errors(args, w, h, tmp):
 
 
 CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "plugin-reload", "branch", "reviewer", "instructions",
-          "named-agent", "model-errors", "events"]
+          "named-agent", "model-errors", "hook-from-rule", "events"]
 
 
 def run_checks(args, sizes, only, tmp, run):
@@ -1393,6 +1496,14 @@ def run_checks(args, sizes, only, tmp, run):
                 fails = [str(e)]
             failed = failed or bool(fails)
             print("model errors %dx%d %s%s" % (mw, mh, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "hook-from-rule" in only:
+        for hw, hh in sizes:
+            try:
+                fails = check_hook_from_rule(args, hw, hh, tmp)
+            except (RuntimeError, OSError) as e:
+                fails = [str(e)]
+            failed = failed or bool(fails)
+            print("hook from rule %dx%d %s%s" % (hw, hh, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     return not failed
 
 

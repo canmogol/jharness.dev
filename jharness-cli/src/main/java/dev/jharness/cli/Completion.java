@@ -176,6 +176,17 @@ final class Completion {
                 return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git", "reload")
                         : n == 1 && s != null ? s.extensionNames(before.getFirst()) : List.of();
             }
+            case "/hook-from-rule" -> {
+                // Spec 167: the numbers of the rules it lists, and --project.
+                if (s == null || n > 1) {
+                    return List.of();
+                }
+                List<String> numbers = java.util.stream.IntStream.rangeClosed(1, s.instructionRules().size()).mapToObj(String::valueOf).toList();
+                if (n == 0) {
+                    return plus(numbers, "--project");
+                }
+                return before.getFirst().equals("--project") ? numbers : before.getFirst().matches("[0-9]+") ? List.of("--project") : List.of();
+            }
             case "/switch" -> {
                 return n == 0 ? java.util.stream.Stream.concat(java.util.stream.Stream.of("main"), subagentNames(s).stream()).toList() : List.of();
             }

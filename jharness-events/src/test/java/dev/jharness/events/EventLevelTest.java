@@ -74,6 +74,7 @@ class EventLevelTest {
         assertEquals("all", level("main", "instructions.loaded", "{\"files\":[\"AGENTS.md\"]}"), "the start's instruction files");
         assertEquals("steps", level("main", "lsp.diagnostics", "{\"server\":\"jdtls\",\"errors\":1}"));
         assertEquals("steps", level("main", "lsp.started", "{\"server\":\"jdtls\"}"));
+        assertEquals("steps", level("main", "hook.saved", "{\"name\":\"no-force-push\"}"), "/hook-from-rule's steps");
         assertEquals("none", level("main", "lsp.stopped", "{\"reason\":\"crashed\"}"));
         assertEquals("none", level("main", "lsp.stopped", "{\"reason\":\"start_failed\"}"));
         assertEquals("steps", level("main", "lsp.stopped", "{\"reason\":\"idle\"}"));

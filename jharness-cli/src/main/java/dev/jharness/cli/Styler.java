@@ -109,7 +109,7 @@ final class Styler {
     private StringBuilder block;
     private java.util.function.IntSupplier width = () -> 80;
     /** Spec 072: false for text other than the session's own replies, whose blocks {@code /copy} doesn't number. */
-    private boolean numbered = true;
+    private volatile boolean numbered = true;
 
     Styler(boolean color) {
         this(color, false);

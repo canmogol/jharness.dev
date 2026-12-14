@@ -32,6 +32,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
 | `/follow [NAME\|all\|main]` | Watch a background subagent live; `all` shows main and every subagent in one stream, the prompt still yours; `main` goes back |
 | `/help` | Show the commands |
+| `/hook-from-rule [N\|TEXT]` | Turn a rule from the instruction files into a hook: lists the rules, the model drafts the hook, JHarness tests it in the hook sandbox and saves it only after your yes (`--project` for the project's hooks) |
 | `/lsp [on\|off]` | Show the language servers, their state and last diagnostics, or turn them off or on for the session |
 | `/mode [NAME]` | Show or switch the permission mode: ask, accept-edits, plan or auto |
 | `/model [NAME]` | List model profiles, or switch to one |

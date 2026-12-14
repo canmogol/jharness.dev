@@ -368,7 +368,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                         tui.queued.add(x.prompt());
                         yield "Queued: /c-" + name + " goes to the main agent when this turn ends.";
                     }
-                    tui.autoRun = 0;
+                    tui.autoRun.set(0);
                     tui.autoCapped = false;
                     tui.startWorker(session, x.prompt());
                 }
@@ -448,7 +448,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                 logged("send", "queued");
                 return "Queued: it goes to the main agent when this turn ends.";
             }
-            tui.autoRun = 0;
+            tui.autoRun.set(0);
             tui.autoCapped = false;
             tui.screen.browserNote(Tui.cut(t, 200));
             logged("send", "started");

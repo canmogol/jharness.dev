@@ -509,7 +509,7 @@ public final class ChildSandbox {
                     if (dir.equals(ws)) {
                         return java.nio.file.FileVisitResult.CONTINUE;
                     }
-                    if (dir.getFileName().toString().equals(".git")) {
+                    if (".git".equals(String.valueOf(dir.getFileName()))) {
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
                     if (denied(dir)) {
@@ -521,7 +521,7 @@ public final class ChildSandbox {
 
                 @Override
                 public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes attrs) {
-                    if (!f.getFileName().toString().equals(".git") && denied(f)) {
+                    if (!".git".equals(String.valueOf(f.getFileName())) && denied(f)) {
                         add(f, isKept(f) ? kept : out);
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;

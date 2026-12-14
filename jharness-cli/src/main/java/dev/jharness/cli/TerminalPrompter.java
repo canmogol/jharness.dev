@@ -89,11 +89,11 @@ final class TerminalPrompter implements Prompter {
     }
 
     /** Guarded by {@code held}, as is {@link #released}, so a question is always in exactly one of them or in held. */
-    private Asking asking;
+    private volatile Asking asking;
     /** Spec 097: held questions let go that wait for {@link #askNow} to ask them; the browser can still answer them. */
     private final java.util.List<Ticket> released = new java.util.ArrayList<>();
     /** Spec 120: the claim on the question asked in the terminal now, by whichever side came first; guarded by {@code held}. */
-    private Claim claimed;
+    private volatile Claim claimed;
     /** Ends the terminal's read of the question asked now, so it takes the browser's answer; set by the TUI. */
     volatile java.util.function.Consumer<Thread> wake = Thread::interrupt;
 

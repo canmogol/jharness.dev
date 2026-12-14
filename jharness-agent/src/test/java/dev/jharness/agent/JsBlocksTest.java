@@ -64,4 +64,15 @@ class JsBlocksTest {
         assertNull(JsBlocks.unrun("All done: a.txt says new."));
         assertNull(JsBlocks.unrun(null));
     }
+
+    /** Spec 160 (SpotBugs REDOS): a reply line of spaces is checked in linear time; before, 30,000 spaces took about 25 s. */
+    @Test
+    void unrunIsLinearOnLongLines() {
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+            assertNull(JsBlocks.unrun("const a=" + " ".repeat(200_000) + "x"));
+            assertNull(JsBlocks.unrun("const" + " ".repeat(200_000) + "x"));
+            assertNull(JsBlocks.unrun("let " + "a ".repeat(100_000)));
+            assertEquals("code outside a code block", JsBlocks.unrun("const a =" + " ".repeat(200_000) + "api.readFile('x')"));
+        });
+    }
 }

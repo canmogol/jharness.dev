@@ -34,6 +34,9 @@ import dev.jharness.process.ProcessRunner;
  * servers taken out of the settings, restarts the changed ones and starts the new ones, on the caller's thread.
  */
 public final class McpServers implements AutoCloseable {
+    /** Spec 175: one reload at a time; a private lock, so nothing outside can hold it. */
+    private final Object reloadLock = new Object();
+
 
     static final Duration START = Duration.ofSeconds(30);
 
@@ -79,7 +82,13 @@ public final class McpServers implements AutoCloseable {
      * @return each server that changed, by name: {@code added}, {@code changed} or {@code removed}, and its error if it
      *     didn't start
      */
-    public synchronized Map<String, String[]> reload(McpSettings before, McpSettings next) {
+    public Map<String, String[]> reload(McpSettings before, McpSettings next) {
+        synchronized (reloadLock) {
+            return reloadLocked(before, next);
+        }
+    }
+
+    private Map<String, String[]> reloadLocked(McpSettings before, McpSettings next) {
         Map<String, String[]> out = new LinkedHashMap<>();
         Map<String, Server> now = new LinkedHashMap<>(servers);
         List<McpSettings.Server> start = new ArrayList<>();

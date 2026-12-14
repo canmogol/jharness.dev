@@ -96,13 +96,17 @@ abstract class HttpProvider implements ModelProvider {
 
     /** Spec 171: the host and port of {@code baseUrl}, which names the server to the user; never the path or a user part. */
     String server() {
+        String base = profile.baseUrl();
+        if (base == null) {
+            return "";
+        }
         try {
-            URI u = URI.create(profile.baseUrl());
+            URI u = URI.create(base);
             if (u.getHost() == null) {
                 return "";
             }
             return u.getHost() + (u.getPort() >= 0 ? ":" + u.getPort() : "");
-        } catch (IllegalArgumentException | NullPointerException e) {
+        } catch (IllegalArgumentException e) {
             return "";
         }
     }
