@@ -55,7 +55,7 @@ Each side draws a shown event its own way. The terminal shows the theme, branch,
 - [x] `mvn -B -ntp -pl jharness-events,jharness-web,jharness-config,jharness-cli -am test`
 - [x] `python3 scripts/tui-tmux-check.py jharness-cli/target/jharness --only events` at 80x24, 120x40 and 50x16
 - [x] `node scripts/viewer-check.mjs jharness-cli/target/jharness` on Linux (Chromium, Firefox, WebKit)
-- [ ] The same with `--browsers webkit,chromium` on macOS
+- [x] The same with `--browsers webkit,chromium` on macOS: viewer, events, settings, menu and agents pass in WebKit 27.2 and Chromium 159; `tui-tmux-check --only events` passes at 80x24, 120x40 and 50x16 (2026-12-14)
 - [x] CI green
 
 ## Risks
