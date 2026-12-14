@@ -164,7 +164,7 @@ public final class ProcessRunner {
         try {
             p = pb.start();
         } catch (IOException ex) {
-            throw new UncheckedIOException("cannot start " + exe.name() + ": " + ex.getMessage(), ex);
+            throw startFailed(exe, ex, null);
         }
         ChildSandbox.ProxyRoute route = sandbox.route();
         List<String> hidden = new ArrayList<>(secrets);
@@ -329,7 +329,7 @@ public final class ProcessRunner {
         try {
             return new Live(pb.start(), exe.name());
         } catch (IOException ex) {
-            throw new UncheckedIOException("cannot start " + exe.name() + ": " + ex.getMessage(), ex);
+            throw startFailed(exe, ex, null);
         }
     }
 
@@ -562,7 +562,7 @@ public final class ProcessRunner {
             if (served != null) {
                 served.close();
             }
-            throw new UncheckedIOException("cannot start " + exe.name() + ": " + ex.getMessage(), ex);
+            throw startFailed(exe, ex, id);
         }
         ChildSandbox.ProxyRoute route = sandbox.route();
         List<String> hidden = route == null ? List.of() : List.of(route.password());
@@ -718,6 +718,22 @@ public final class ProcessRunner {
                 throw new IllegalArgumentException("environment variable " + v.getKey() + " has no value or a NUL character");
             }
         }
+    }
+
+    /**
+     * Spec 163: a child that could not start (its folder deleted under the agent, say) still ends its {@code process.started}
+     * with a {@code process.completed}, which says why.
+     */
+    private UncheckedIOException startFailed(Executable exe, IOException ex, String background) {
+        String why = "cannot start " + exe.name() + ": " + ex.getMessage();
+        var done = Json.object();
+        if (background != null) {
+            done.put("process", background);
+        }
+        done.put("executable", exe.name()).put("exitCode", -1).put("durationMs", 0).put("timedOut", false).put("output", "")
+                .put("outputTruncated", false).put("error", why);
+        bus.publish(origin.get(), "process.completed", done);
+        return new UncheckedIOException(why, ex);
     }
 
     /** Kills every descendant first (they would be re-parented once the parent dies), then the process. */

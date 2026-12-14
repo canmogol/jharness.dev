@@ -28,6 +28,7 @@ final class LogFormat {
             Map.entry("session.crashed", List.of("exception", "report")),
             Map.entry("session.resumed", List.of("from", "fork", "turns", "messages")),
             Map.entry("session.state_failed", List.of("error")),
+            Map.entry("session.log_notice", List.of("notice")),
             Map.entry("session.model_changed", List.of("profile", "provider", "model", "contextWindow")),
             Map.entry("subagent.started", List.of("customAgent", "model", "modelId", "maxSteps", "background", "task")),
             Map.entry("subagent.delivered", List.of("agents")),

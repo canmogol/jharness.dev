@@ -206,6 +206,10 @@ public final class Session implements AutoCloseable {
         SessionLog log = SessionLog.open(home, ws.root(), bus.session());
         bus.subscribe(log);
         TurnCounter turns = new TurnCounter("main");
+        // Spec 163: a log that can't write (a full disk) says so on screen; published off the bus's thread, as the notice
+        // comes from inside a publish.
+        log.onNotice(n -> Thread.ofVirtual().name("jharness-log-notice")
+                .start(() -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n))));
         EgressProxy proxy = startProxy(home, ws.root(), settings, access, bus, turns);
         ModelProvider provider = providers.create(bus, turns);
         AgentDefinition agent = access.agent();
