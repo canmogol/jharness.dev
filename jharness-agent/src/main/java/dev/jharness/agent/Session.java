@@ -1490,8 +1490,8 @@ public final class Session implements AutoCloseable {
             return;
         }
         try (var ls = Files.list(dir)) {
-            for (Path f : ls.filter(p -> p.getFileName().toString().endsWith(".js")).sorted().toList()) {
-                String fn = f.getFileName().toString();
+            for (Path f : ls.filter(p -> String.valueOf(p.getFileName()).endsWith(".js")).sorted().toList()) {
+                String fn = String.valueOf(f.getFileName());
                 try {
                     into.put(scope + ":" + fn.substring(0, fn.length() - 3), Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
                 } catch (IOException | RuntimeException e) {
@@ -1593,7 +1593,11 @@ public final class Session implements AutoCloseable {
      * tool definitions, instruction files and the system prompt built from them) ends with an {@code extensions.reloaded}
      * event.
      */
-    public record Reload(List<ExtensionChange> now, boolean waits) {}
+    public record Reload(List<ExtensionChange> now, boolean waits) {
+        public Reload {
+            now = List.copyOf(now);
+        }
+    }
 
     /**
      * {@code /extensions reload} (spec 175, AC-03). Plugins reload at once, as {@code /plugins reload}; hooks are only named,

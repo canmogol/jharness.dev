@@ -226,8 +226,8 @@ final class PluginRunner implements AutoCloseable {
     /** By name, in load order; replaced whole on a reload (spec 175), so readers never see it change under them. */
     private volatile Map<String, P> plugins = Map.of();
     private volatile Map<String, String> errors;
-    /** Spec 175: what the plugins' calls go through, kept for a reload. */
-    private ApiServices base;
+    /** Spec 175: what the plugins' calls go through, kept for a reload; set once by {@link #start}, read by reloads on other threads. */
+    private volatile ApiServices base;
     private final Object attention = new Object();
     private volatile boolean closed;
     /** Tests: a shorter question wait than settings allow. */
