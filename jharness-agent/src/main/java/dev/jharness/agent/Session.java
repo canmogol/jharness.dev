@@ -61,8 +61,13 @@ public final class Session implements AutoCloseable {
     private Secrets secrets;
     private String profile;
     private AgentDefinition agent;
-    private ToolDefinitions tools;
+    private volatile ToolDefinitions tools;
     private HookRunner hooks;
+    /** Spec 175: the MCP servers' settings as last started, and whether the project's tools may load. */
+    private volatile dev.jharness.config.McpSettings mcpSettings = dev.jharness.config.McpSettings.defaults();
+    private boolean projectTools;
+    /** Spec 175: why no plugin loads in this session, or null when they may. */
+    private String pluginsOff;
     /** Spec 128: the session's plugins; null when none may load. */
     private PluginRunner plugins;
     private ApiServices services;
@@ -358,8 +363,8 @@ public final class Session implements AutoCloseable {
             gate = new ToolsGate(gate, agent.name(), agent.tools());
         }
         SubagentRunner subagents = new SubagentRunner(home, ws.root(), access.trusted(), settings, loaded, bus, turns);
-        dev.jharness.mcp.McpServers mcp = settings.mcp().servers().isEmpty() ? null
-                : dev.jharness.mcp.McpServers.start(settings.mcp(), runner, ws.root(), home, loaded::apply, bus, turns);
+        // Spec 175: always there, with no server when none is set up, so /extensions reload can start one added later.
+        dev.jharness.mcp.McpServers mcp = dev.jharness.mcp.McpServers.start(settings.mcp(), runner, ws.root(), home, loaded::apply, bus, turns);
         ApiServices base = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, null, null, null, mcp);
         HookRunner hooks = HookRunner.load(home, ws.root(), access.trusted(), settings, bus, turns, base);
         ApiServices services = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, subagents,
@@ -379,7 +384,7 @@ public final class Session implements AutoCloseable {
         InstructionFiles.Loaded instructions = InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(profileName));
         bus.publish(turns.get(), "instructions.loaded", instructionsEvent(instructions).put("profile", profileName));
         String userMd = SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md"));
-        String toolsText = SystemPrompt.tools(builds.list()) + (mcp == null ? "" : SystemPrompt.mcp(dev.jharness.events.Json.write(mcp.list(null))));
+        String toolsText = toolsText(builds, mcp);
         String promptTail = toolsText + functions.prompt() + skills.prompt();
         String system = SystemPrompt.build(contextJson, instructions.files(), userMd, agent) + promptTail;
         if (agent != null && agent.helpers() != null) {
@@ -466,6 +471,10 @@ public final class Session implements AutoCloseable {
         s.resumed = resume;
         s.startMode = mode.wire();
         subagents.useEngine(engine);
+        s.mcpSettings = settings.mcp();
+        s.projectTools = access.trusted() && access.projectTools();
+        s.pluginsOff = !access.plugins() ? "plugins are off for this session (--no-plugins, or a -p run)"
+                : !settings.plugins().enabled() ? "plugins are off in settings (\"plugins\": {\"enabled\": false})" : null;
         if (access.plugins() && settings.plugins().enabled()) {
             // Spec 128 (D-167): plugins' calls go through the session's own gate (not a custom agent's narrowing), the hooks,
             // planning and MCP; each plugin narrows it to its own tools.
@@ -732,6 +741,11 @@ public final class Session implements AutoCloseable {
     /** Spec 144: what the system prompt is built from besides the instruction files, kept to build it again on a switch. */
     private record PromptParts(String contextJson, String userMd, String tail) {}
 
+    /** The build tools' and MCP servers' part of the system prompt. */
+    private static String toolsText(BuildOperations builds, dev.jharness.mcp.McpServers mcp) {
+        return SystemPrompt.tools(builds.list()) + (mcp == null || !mcp.any() ? "" : SystemPrompt.mcp(dev.jharness.events.Json.write(mcp.list(null))));
+    }
+
     /**
      * Spec 144: a profile with another instruction list gets a system prompt built again with its files, and an
      * {@code instructions.changed} event; the next request misses the prompt cache once.
@@ -774,12 +788,36 @@ public final class Session implements AutoCloseable {
         return "instructions: " + (before.isEmpty() ? "none" : String.join(", ", before)) + " \u2192 " + (after.isEmpty() ? "none" : String.join(", ", after));
     }
 
-    /** The slash commands (spec 035), loaded on first use; the user types them as {@code /c-NAME} (spec 069). */
+    /**
+     * The slash commands (spec 035), loaded on first use; the user types them as {@code /c-NAME} (spec 069). Spec 175: read
+     * again when a file in either folder changed, so a command added by hand works without a reload.
+     */
     public synchronized CommandRunner commands() {
-        if (commands == null) {
+        String now = stamp(CommandRunner.userFolder(home)) + "|" + (trusted ? stamp(CommandRunner.projectFolder(workspace.root())) : "");
+        if (commands == null || !now.equals(commandsStamp)) {
             commands = CommandRunner.load(home, workspace.root(), trusted, settings, bus, turns, services);
+            commandsStamp = now;
         }
         return commands;
+    }
+
+    private String commandsStamp;
+
+    /** A folder's file names, sizes and times, so a change shows; {@code -} when there is no folder. */
+    static String stamp(Path dir) {
+        if (!Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return "-";
+        }
+        StringBuilder b = new StringBuilder();
+        try (var ls = Files.list(dir)) {
+            for (Path f : ls.sorted().toList()) {
+                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':')
+                        .append(Files.getLastModifiedTime(f, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis()).append(';');
+            }
+        } catch (IOException e) {
+            return "!";
+        }
+        return b.toString();
     }
 
     /** Spec 082: {@code /mount} and {@code /unmount}. */
@@ -954,6 +992,9 @@ public final class Session implements AutoCloseable {
             case "plugins" -> {
                 plugins().forEach(p -> rows.add(List.of(p.name(), p.description(), p.scope())));
                 pluginErrors().forEach((f, e) -> errors.add(f + ": " + e));
+                if (pluginsOff != null) {
+                    errors.add(capital(pluginsOff) + ".");
+                }
             }
             case "hooks" -> {
                 for (HookRunner.Hook h : hooks.hooks()) {
@@ -1215,7 +1256,12 @@ public final class Session implements AutoCloseable {
         if (!subagents.deliveryPending()) {
             return null;
         }
-        return loop.autoTurn(AUTO_PROMPT, onDelta);
+        mainTurns.incrementAndGet();
+        try {
+            return loop.autoTurn(AUTO_PROMPT, onDelta);
+        } finally {
+            turnEnded();
+        }
     }
 
     /** Headless runs: waits until a background subagent's reply is ready (true) or none is running (false). */
@@ -1299,6 +1345,368 @@ public final class Session implements AutoCloseable {
             m.putAll(plugins.heldQuestions());
         }
         return m;
+    }
+
+    // --- Changing extensions while running (spec 175, D-211) ---------------------------------------
+
+    /** Main turns running now; a reload that changes what a turn uses waits for them to end. */
+    private final java.util.concurrent.atomic.AtomicInteger mainTurns = new java.util.concurrent.atomic.AtomicInteger();
+    /** The reload waiting for the main turn to end, or null. */
+    private Runnable pendingReload;
+    /**
+     * Where reloads of MCP servers, tools and instruction files run: one long-lived thread, since a stdio server started on a
+     * thread that ends would end with it (bubblewrap's {@code --die-with-parent}).
+     */
+    private java.util.concurrent.ExecutorService reloader;
+
+    private void turnEnded() {
+        Runnable r = null;
+        synchronized (this) {
+            if (mainTurns.decrementAndGet() == 0 && pendingReload != null) {
+                r = pendingReload;
+                pendingReload = null;
+            }
+        }
+        if (r != null) {
+            reloader().execute(r);
+        }
+    }
+
+    private synchronized java.util.concurrent.ExecutorService reloader() {
+        if (reloader == null) {
+            reloader = java.util.concurrent.Executors.newSingleThreadExecutor(Thread.ofPlatform().name("jharness-reload").daemon(true).factory());
+        }
+        return reloader;
+    }
+
+    /** Why no plugin loads in this session ({@code --no-plugins}, {@code -p}, settings), or null when they may. */
+    public String pluginsOff() {
+        return pluginsOff;
+    }
+
+    /** Spec 175: plugin folders on disk that differ from what runs: new, changed, removed, broken, or held back by trust. */
+    public List<ExtensionChange> pluginChanges() {
+        return plugins == null ? List.of() : plugins.pending(home, workspace.root(), trusted);
+    }
+
+    /** {@link #pluginChanges} without the broken folders {@link #pluginErrors} already names with the same error. */
+    public List<ExtensionChange> pluginNotes() {
+        Map<String, String> errs = pluginErrors();
+        return pluginChanges().stream().filter(c -> !(c.what().equals("broken")
+                && c.detail().equals(errs.get(PluginLibrary.Plugin.shown(c.scope(), c.name()))))).toList();
+    }
+
+    /**
+     * {@code /plugins reload} (spec 175, AC-01): reads both plugin folders again, under the trust the session started with.
+     *
+     * @throws IllegalStateException when plugins are off for the session; the message says why
+     */
+    public List<ExtensionChange> reloadPlugins(String by) {
+        if (plugins == null) {
+            throw new IllegalStateException(capital(pluginsOff == null ? "plugins are off for this session" : pluginsOff) + "; nothing loads.");
+        }
+        return plugins.reload(home, workspace.root(), trusted, by);
+    }
+
+    /**
+     * Spec 175 (AC-02): why plugin {@code name}, which isn't running, isn't loaded and what loads it; null when no folder of
+     * that name is on disk.
+     */
+    public String pluginNotLoaded(String name) {
+        boolean user = Files.isDirectory(PluginLibrary.userFolder(home).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        boolean project = Files.isDirectory(PluginLibrary.projectFolder(workspace.root()).resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        if (!user && !project) {
+            return null;
+        }
+        String shown = PluginLibrary.Plugin.shown(user ? "user" : "project", name);
+        if (plugins == null) {
+            return "Plugin " + name + " (" + shown + ") isn't loaded: " + (pluginsOff == null ? "plugins are off for this session" : pluginsOff) + ".";
+        }
+        if (settings.plugins().disabled().contains(name)) {
+            return "Plugin " + name + " (" + shown + ") isn't loaded: it is in \"plugins\": {\"disabled\": [...]} in your settings.";
+        }
+        for (ExtensionChange c : pluginChanges()) {
+            if (c.name().equals(name) && !c.what().equals("changed")) {
+                return c.pending();
+            }
+        }
+        if (!user && !trusted) {
+            return new ExtensionChange("plugins", name, "project", "untrusted", "").pending();
+        }
+        return null;
+    }
+
+    /**
+     * Spec 175 (AC-03): what differs between disk and the session for one kind: {@code plugins}, {@code hooks},
+     * {@code mcp}, {@code tools} or {@code instructions}; empty for kinds that pick up changes by themselves.
+     */
+    public List<ExtensionChange> extensionChanges(String kind) {
+        try {
+            return switch (kind) {
+                case "plugins" -> pluginNotes();
+                case "hooks" -> hookChanges();
+                case "mcp" -> mcpChanges(Settings.userMcp(home));
+                case "tools" -> toolChanges().changes();
+                case "instructions" -> instructionChanges(readInstructions()).changes();
+                default -> List.of();
+            };
+        } catch (ConfigException e) {
+            return List.of(new ExtensionChange("mcp", "servers", "", "broken", e.getMessage()));
+        }
+    }
+
+    /** The kinds {@link #extensionChanges} looks at, in the order {@code /extensions} shows them. */
+    public static final List<String> RELOADED_KINDS = List.of("plugins", "hooks", "mcp", "tools", "instructions");
+
+    /** Hooks load only at start (spec 034); a hook file added, changed or removed since is named, with the restart it needs. */
+    private List<ExtensionChange> hookChanges() {
+        Map<String, String> disk = new java.util.TreeMap<>();
+        readHookFiles(HookRunner.userFolder(home), "user", disk);
+        if (trusted) {
+            readHookFiles(HookRunner.projectFolder(workspace.root()), "project", disk);
+        }
+        Map<String, String> loaded = new java.util.TreeMap<>();
+        for (HookRunner.Hook h : hooks.hooks()) {
+            loaded.put(h.source() + ":" + h.name(), h.code());
+        }
+        Map<String, String> broken = hooks.errors();
+        List<ExtensionChange> out = new java.util.ArrayList<>();
+        disk.forEach((key, code) -> {
+            String scope = key.substring(0, key.indexOf(':'));
+            String name = key.substring(key.indexOf(':') + 1);
+            String shown = (scope.equals("user") ? "~/.jharness/hooks/" : ".jharness/hooks/") + name + ".js";
+            if (loaded.containsKey(key) ? !loaded.get(key).equals(code) : !broken.containsKey(shown)) {
+                out.add(new ExtensionChange("hooks", name, scope, "start-only", ""));
+            }
+        });
+        loaded.keySet().stream().filter(k -> !disk.containsKey(k))
+                .forEach(k -> out.add(new ExtensionChange("hooks", k.substring(k.indexOf(':') + 1), k.substring(0, k.indexOf(':')), "start-only", "")));
+        return out;
+    }
+
+    private static void readHookFiles(Path dir, String scope, Map<String, String> into) {
+        if (!Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (var ls = Files.list(dir)) {
+            for (Path f : ls.filter(p -> p.getFileName().toString().endsWith(".js")).sorted().toList()) {
+                String fn = f.getFileName().toString();
+                try {
+                    into.put(scope + ":" + fn.substring(0, fn.length() - 3), Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
+                } catch (IOException | RuntimeException e) {
+                    into.put(scope + ":" + fn.substring(0, fn.length() - 3), "");
+                }
+            }
+        } catch (IOException e) {
+            // No hooks to compare.
+        }
+    }
+
+    /** MCP servers whose settings in {@code ~/.jharness/settings.json} differ from those started. */
+    private List<ExtensionChange> mcpChanges(dev.jharness.config.McpSettings next) {
+        dev.jharness.config.McpSettings before = mcpSettings;
+        List<ExtensionChange> out = new java.util.ArrayList<>();
+        for (var cfg : next.servers().values()) {
+            var old = before.servers().get(cfg.name());
+            if (old == null || !old.equals(cfg)) {
+                out.add(new ExtensionChange("mcp", cfg.name(), "", old == null ? "added" : "changed", ""));
+            }
+        }
+        before.servers().keySet().stream().filter(n -> !next.servers().containsKey(n)).forEach(n -> out.add(new ExtensionChange("mcp", n, "", "removed", "")));
+        return out;
+    }
+
+    /** The tool definitions read again, and how they differ; {@code next} is null when they must not be used. */
+    private record ToolReload(ToolDefinitions next, List<ExtensionChange> changes) {}
+
+    /**
+     * The tool definitions as {@link ToolDefinitions#load} reads them now. The project's count only when they did at start,
+     * and only while each is the one the user confirmed (D-066); a new or changed one keeps every tool as it is.
+     */
+    private ToolReload toolChanges() {
+        List<ExtensionChange> out = new java.util.ArrayList<>();
+        if (projectTools) {
+            Map<String, String> confirmed = dev.jharness.security.TrustStore.load(home).confirmedTools(workspace.root());
+            List<String> unconfirmed = ToolDefinitions.changed(ToolDefinitions.projectHashes(workspace.root()), confirmed);
+            if (!unconfirmed.isEmpty()) {
+                unconfirmed.forEach(n -> out.add(new ExtensionChange("tools", n, "project", "unconfirmed", "")));
+                return new ToolReload(null, out);
+            }
+        }
+        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools);
+        ToolDefinitions now = tools;
+        for (var d : next.tools().values()) {
+            var old = now.tools().get(d.name());
+            if (old == null) {
+                out.add(new ExtensionChange("tools", d.name(), d.source().wire(), "added", ""));
+            } else if (!java.util.Objects.equals(old.hash(), d.hash()) || old.source() != d.source()) {
+                out.add(new ExtensionChange("tools", d.name(), d.source().wire(), "changed", ""));
+            }
+        }
+        next.errors().forEach((n, e) -> {
+            if (!e.equals(now.errors().get(n))) {
+                out.add(new ExtensionChange("tools", n, "", "broken", e));
+            }
+        });
+        for (var d : now.tools().values()) {
+            if (!next.tools().containsKey(d.name()) && !next.errors().containsKey(d.name())) {
+                out.add(new ExtensionChange("tools", d.name(), d.source().wire(), "removed", ""));
+            }
+        }
+        return new ToolReload(next, out);
+    }
+
+    /** The instruction files and the user's {@code JHARNESS.md}, read as a start reads them. */
+    private record Instructions(InstructionFiles.Loaded files, String userMd) {}
+
+    private Instructions readInstructions() {
+        return new Instructions(InstructionFiles.read(workspace, settings.files().deny(), settings.models().instructions(profile)),
+                SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md")));
+    }
+
+    private record InstructionReload(Instructions next, List<ExtensionChange> changes) {}
+
+    private InstructionReload instructionChanges(Instructions next) {
+        List<ExtensionChange> out = new java.util.ArrayList<>();
+        Map<String, String> was = new java.util.LinkedHashMap<>();
+        instructions().files().forEach(f -> was.put(f.name(), f.text()));
+        Map<String, String> now = new java.util.LinkedHashMap<>();
+        next.files().files().forEach(f -> now.put(f.name(), f.text()));
+        now.forEach((n, t) -> {
+            if (!was.containsKey(n)) {
+                out.add(new ExtensionChange("instructions", n, "project", "added", ""));
+            } else if (!was.get(n).equals(t)) {
+                out.add(new ExtensionChange("instructions", n, "project", "changed", ""));
+            }
+        });
+        was.keySet().stream().filter(n -> !now.containsKey(n)).forEach(n -> out.add(new ExtensionChange("instructions", n, "project", "removed", "")));
+        String userMd = promptParts == null ? null : promptParts.userMd();
+        if (!java.util.Objects.equals(userMd, next.userMd())) {
+            out.add(new ExtensionChange("instructions", "~/.jharness/JHARNESS.md", "user", userMd == null ? "added" : next.userMd() == null ? "removed" : "changed", ""));
+        }
+        return new InstructionReload(next, out);
+    }
+
+    /**
+     * What {@code /extensions reload} did now, and whether the rest waits for the main turn to end. The rest (MCP servers,
+     * tool definitions, instruction files and the system prompt built from them) ends with an {@code extensions.reloaded}
+     * event.
+     */
+    public record Reload(List<ExtensionChange> now, boolean waits) {}
+
+    /**
+     * {@code /extensions reload} (spec 175, AC-03). Plugins reload at once, as {@code /plugins reload}; hooks are only named,
+     * since they load at start. MCP servers, tool definitions and instruction files reload on their own thread, after the main
+     * turn when one runs, and publish {@code extensions.reloaded}.
+     */
+    public Reload reloadExtensions(String by) {
+        List<ExtensionChange> now = new java.util.ArrayList<>();
+        if (plugins != null) {
+            now.addAll(plugins.reload(home, workspace.root(), trusted, by));
+        }
+        now.addAll(hookChanges());
+        Runnable rest = () -> {
+            try {
+                reloadRest(by);
+            } catch (RuntimeException e) {
+                try {
+                    bus.publish(turns.get(), "extensions.reloaded", reloadFailed(by, String.valueOf(e.getMessage())));
+                } catch (RuntimeException closed) {
+                    // The session closed meanwhile; nothing is left to tell.
+                }
+            }
+        };
+        boolean waits;
+        synchronized (this) {
+            waits = mainTurns.get() > 0;
+            if (waits) {
+                pendingReload = rest;
+            }
+        }
+        if (!waits) {
+            reloader().execute(rest);
+        }
+        return new Reload(now, waits);
+    }
+
+    /** Runs on the reload thread: MCP servers, tools, instruction files, then the system prompt if any of them changed. */
+    private void reloadRest(String by) {
+        List<ExtensionChange> done = new java.util.ArrayList<>();
+        boolean prompt = false;
+        try {
+            var next = Settings.userMcp(home);
+            var before = mcpSettings;
+            if (!mcpChanges(next).isEmpty()) {
+                for (var e : mcp.reload(before, next).entrySet()) {
+                    String[] r = e.getValue();
+                    done.add(new ExtensionChange("mcp", e.getKey(), "", r[1] != null ? "broken" : r[0], r[1] == null ? "" : r[1]));
+                }
+                mcpSettings = next;
+                prompt = true;
+            }
+        } catch (ConfigException e) {
+            done.add(new ExtensionChange("mcp", "servers", "", "broken", e.getMessage()));
+        }
+        ToolReload t = toolChanges();
+        done.addAll(t.changes());
+        if (t.next() != null && !t.changes().isEmpty()) {
+            buildOps.useTools(t.next());
+            tools = t.next();
+            prompt = true;
+        }
+        InstructionReload ir = instructionChanges(readInstructions());
+        done.addAll(ir.changes());
+        String tail = toolsText(buildOps, mcp) + functions.prompt() + skills.prompt();
+        boolean rebuilt = false;
+        if (promptParts != null) {
+            String before = SystemPrompt.build(promptParts.contextJson(), instructions().files(), promptParts.userMd(), agent) + promptParts.tail();
+            String after = SystemPrompt.build(promptParts.contextJson(), ir.next().files().files(), ir.next().userMd(), agent) + tail;
+            if (prompt || !ir.changes().isEmpty() || !after.equals(before)) {
+                InstructionFiles.Loaded was = instructions();
+                instructions = ir.next().files();
+                promptParts = new PromptParts(promptParts.contextJson(), ir.next().userMd(), tail);
+                loop.useSystem(after);
+                subagents.usePromptText(ir.next().userMd(), toolsText(buildOps, mcp));
+                rebuilt = !after.equals(before);
+                if (!ir.changes().isEmpty()) {
+                    var ev = instructionsEvent(instructions).put("profile", profile == null ? "" : profile);
+                    var w = ev.putArray("before");
+                    was.listed().forEach(w::add);
+                    bus.publish(turns.get(), "instructions.changed", ev);
+                }
+            }
+        }
+        var ev = Json.object().put("by", by).put("prompt", rebuilt);
+        var cs = ev.putArray("changes");
+        done.forEach(c -> cs.addObject().put("kind", c.kind()).put("name", c.name()).put("scope", c.scope()).put("what", c.what()).put("detail", c.detail()));
+        bus.publish(turns.get(), "extensions.reloaded", ev);
+    }
+
+    private static com.fasterxml.jackson.databind.node.ObjectNode reloadFailed(String by, String error) {
+        var ev = Json.object().put("by", by).put("prompt", false).put("error", error);
+        ev.putArray("changes");
+        return ev;
+    }
+
+    private static String capital(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** Tests: the main turns counted as running. */
+    java.util.concurrent.atomic.AtomicInteger mainTurnsForTest() {
+        return mainTurns;
+    }
+
+    /** Tests: a main turn ended. */
+    void turnEndedForTest() {
+        turnEnded();
+    }
+
+    /** Tests: waits until the reload thread has run what it was given. */
+    boolean awaitReload(java.time.Duration max) throws InterruptedException {
+        var done = new java.util.concurrent.CountDownLatch(1);
+        reloader().execute(done::countDown);
+        return done.await(max.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     // --- Plugins (spec 128, D-167) -------------------------------------------------------------
@@ -1414,7 +1822,12 @@ public final class Session implements AutoCloseable {
 
     /** One user turn with its {@code @path} mentions attached (spec 040). */
     public TurnResult turn(String prompt, java.util.function.Consumer<String> onDelta) {
-        return loop.turn(prompt, mentions(prompt), onDelta);
+        mainTurns.incrementAndGet();
+        try {
+            return loop.turn(prompt, mentions(prompt), onDelta);
+        } finally {
+            turnEnded();
+        }
     }
 
     public Workspace workspace() {
@@ -1543,6 +1956,18 @@ public final class Session implements AutoCloseable {
         }
         if (plugins != null) {
             plugins.close();
+        }
+        var rl = reloader;
+        if (rl != null) {
+            // Spec 175: a reload still running ends before the servers and the log it reports to close.
+            rl.shutdownNow();
+            try {
+                if (!rl.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    bus.publish(turns.get(), "extensions.reloaded", reloadFailed("closing", "the session closed during a reload"));
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         subagents.closeAll();
         // Spec 092: background processes end with the session, before its proxy and temp folder go.

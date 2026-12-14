@@ -970,6 +970,13 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
     await page.waitForFunction(() => document.querySelector("#plugins details.plugin"), null, { timeout: timeout * 1000 });
     if (Math.abs(await width() - 416) > 2) fails.push("after a reload the pane is " + await width() + " px, want 416");
     if (!await page.evaluate(() => document.querySelector("#plugins details.plugin").open)) fails.push("a reload closed the plugin's section");
+    // Spec 175: the pane's Reload reads the plugin folders again; nothing changed, so the plugin keeps running.
+    const reloads = (screen().match(/from the browser: \/plugins reload: nothing changed/g) || []).length;
+    await page.click("#plugins button.reload");
+    const end = Date.now() + timeout * 1000;
+    while ((screen().match(/from the browser: \/plugins reload: nothing changed/g) || []).length === reloads && Date.now() < end) await page.waitForTimeout(200);
+    if ((screen().match(/from the browser: \/plugins reload: nothing changed/g) || []).length === reloads) fails.push("Reload plugins didn't reach the terminal");
+    if (!await page.evaluate(() => document.querySelector("#plugins details.plugin"))) fails.push("after Reload plugins the section is gone");
     // Turn off, in the last browser only: the browsers share the session, and turning it back on starts it afresh.
     if (last) {
       await page.click("#plugins details.plugin button:text('Turn off')");

@@ -174,6 +174,7 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 #plugins .pcall { font-size: calc(12rem / 15); color: var(--dim); margin: 1px 0; overflow-wrap: anywhere; }
 #plugins .badge { font-size: calc(11rem / 15); font-weight: normal; padding: 0 6px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
 #plugins .off { opacity: 0.6; }
+#plugins button.reload { margin-top: 10px; }
 #plugins .line { margin: 2px 0 4px; overflow-wrap: anywhere; }
 #plugins .prow { font-size: calc(12rem / 15); margin: 1px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .tone-dim { color: var(--dim); }

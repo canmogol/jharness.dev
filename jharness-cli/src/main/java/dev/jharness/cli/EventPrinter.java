@@ -52,6 +52,11 @@ final class EventPrinter {
             pluginEvent(e);
             return;
         }
+        if (e.type().equals("extensions.reloaded")) {
+            // Spec 175: the part of /extensions reload that ran on its own thread, or after the turn.
+            above(reloadedLines(e.body()));
+            return;
+        }
         if (e.agent().equals("dictation")) {
             // Spec 111: dictation says what it does in the status area and its own notices; its whisper-cli run isn't a step.
             // Spec 176: at all, its events are lines too, as in the browser.
@@ -492,6 +497,39 @@ final class EventPrinter {
         } else {
             tui.raw.println(text);
             tui.out.flush();
+        }
+    }
+
+    /** Spec 175: what {@code extensions.reloaded} says, one line per change, styled. */
+    List<String> reloadedLines(com.fasterxml.jackson.databind.JsonNode body) {
+        List<String> out = new java.util.ArrayList<>();
+        if (body.hasNonNull("error")) {
+            out.add(tui.styler.error(TerminalSafe.escape("▸ reload failed: " + cutLine(body.path("error").asText(""), 200))));
+            return out;
+        }
+        for (var c : body.path("changes")) {
+            var x = new dev.jharness.agent.ExtensionChange(c.path("kind").asText(), c.path("name").asText(), c.path("scope").asText(),
+                    c.path("what").asText(), c.path("detail").asText(""));
+            String line = TerminalSafe.escape("▸ " + cutLine(x.done(), 300));
+            out.add(Tui.reloadTrouble(x) ? tui.styler.error(line) : tui.styler.step(line));
+        }
+        if (out.isEmpty()) {
+            out.add(tui.styler.step("▸ MCP servers, tools and instruction files: nothing changed since they loaded"));
+        }
+        if (body.path("prompt").asBoolean(false)) {
+            out.add(tui.styler.dim("▸ the system prompt was built again; the next request misses the prompt cache once"));
+        }
+        return out;
+    }
+
+    private void above(List<String> lines) {
+        for (String text : lines) {
+            if (tui.reader.isReading()) {
+                tui.reader.printAbove(text);
+            } else {
+                tui.raw.println(text);
+                tui.out.flush();
+            }
         }
     }
 

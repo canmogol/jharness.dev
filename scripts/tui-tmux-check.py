@@ -39,6 +39,10 @@ Then it checks the plugin rows (spec 128) at 80x24, 120x40, 50x16 and 50x9: two 
 the status line (one `+N more · /plugins` row under 16 rows, none under 10), the prompt takes typing and Enter while they
 redraw, and `/plugins alpha ask` puts the action's text in the input without sending it.
 
+Then, at each size, it copies the example plugin into the project while jharness runs (spec 175): `/plugins changes` and
+`/extensions plugins` say it was added after start and that `/plugins reload` loads it; `/plugins reload` loads it, and its row
+shows right between the prompt and the status line.
+
 At each size, against a fake server that answers HTTP 502, the retries show as one line in place above the status line while
 the prompt takes typing, `/model good` during the retry wait switches at once and the other model answers, a `/model` queued
 during a turn applies after Esc with a notice of where the turn stood, and running out of retries says what failed and keeps
@@ -50,8 +54,8 @@ tagged `[sub-1]` while the prompt takes typing; Esc goes back to the main view; 
 lines (spec 176).
 
 `--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
-branch, reviewer, instructions, named-agent, model-errors, events), and `--repeat N` runs them N times, for a stress run such as `--only plugins --repeat 30` (spec
-151); the summary line counts the runs that failed.
+plugin-reload, branch, reviewer, instructions, named-agent, model-errors, events), and `--repeat N` runs them N times, for a stress
+run such as `--only plugins --repeat 30` (spec 151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
 Exits 0 if every size passes, 1 if any fails, 2 for bad arguments or no tmux.
@@ -743,6 +747,80 @@ def check_plugins(args, w, h, tmp):
     return fails
 
 
+def check_plugin_reload(args, w, h, tmp):
+    """Spec 175: a plugin copied into the project while jharness runs: /plugins NAME says so, /plugins reload loads it."""
+    fails = []
+    home = os.path.join(tmp, "home-reload-%dx%d" % (w, h))
+    ws = os.path.join(tmp, "ws-reload-%dx%d" % (w, h))
+    os.makedirs(home)
+    os.makedirs(ws)
+    replay = os.path.join(tmp, "replay-reload-%dx%d.jsonl" % (w, h))
+    with open(replay, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": "Noted."}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    session = "r%dx%d" % (w, h)
+    target = "=" + session + ":"
+    try:
+        tmux("new-session", "-d", "-s", session, "-x", str(w), "-y", str(h), "env TERM=xterm-256color " + cmd)
+        tmux("set-option", "-t", target, "remain-on-exit", "on")
+
+        def joined():
+            return tmux("capture-pane", "-p", "-J", "-S", "-", "-t", target)
+
+        def wait(text, seconds=15):
+            end = time.time() + seconds
+            while time.time() < end:
+                if text in joined():
+                    return True
+                time.sleep(0.1)
+            return False
+
+        if not wait("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", target, "y", "Enter")
+        if not wait("/help for commands"):
+            return ["no banner: %r" % joined()[-300:]]
+        # The user's report: the example copied into the project while jharness runs.
+        shutil.copytree(os.path.join(ROOT, "examples", ".jharness", "plugins", "changes"), os.path.join(ws, ".jharness", "plugins", "changes"))
+        tmux("send-keys", "-t", target, "/plugins changes", "Enter")
+        hint = "New plugin changes (project) added after start, not loaded yet; /plugins reload loads it."
+        if not wait(hint):
+            fails.append("/plugins changes didn't say it was added after start: %r" % joined()[-400:])
+        if "No plugin changes." in joined():
+            fails.append("/plugins changes still says \"No plugin changes.\"")
+        tmux("send-keys", "-t", target, "/extensions plugins", "Enter")
+        time.sleep(0.5)
+        if joined().count(hint) < 2:
+            fails.append("/extensions plugins didn't give the hint: %r" % joined()[-400:])
+        tmux("send-keys", "-t", target, "/plugins reload", "Enter")
+        if not wait("new plugin changes (project), loaded"):
+            fails.append("/plugins reload didn't load it: %r" % joined()[-400:])
+        # Its row, between the prompt and the status line: "changes · no git · 0 files changed".
+        end = time.time() + 15
+        row = None
+        while time.time() < end:
+            plain = [r.rstrip() for r in rows(tmux("capture-pane", "-p", "-t", target), h)]
+            row = plain[h - 2]
+            if row.startswith("changes \u00b7"):
+                break
+            time.sleep(0.2)
+        if not row or not row.startswith("changes \u00b7"):
+            fails.append("no plugin row right above the status line: %r" % plain[h - 5:])
+        elif plain[h - 3] != ">":
+            fails.append("the prompt isn't right above the plugin row: %r" % plain[h - 5:])
+        tmux("send-keys", "-t", target, "/plugins", "Enter")
+        if not wait("1 plugin runs now: changes."):
+            fails.append("no count after the reload")
+        with open(os.path.join(args.out, "tui-plugin-reload-%dx%d.txt" % (w, h)), "w", encoding="utf-8") as f:
+            f.write(tmux("capture-pane", "-p", "-t", target))
+        with open(os.path.join(args.out, "tui-plugin-reload-%dx%d.ansi" % (w, h)), "w", encoding="utf-8") as f:
+            f.write(tmux("capture-pane", "-p", "-e", "-t", target))
+        tmux("send-keys", "-t", target, "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def git(ws, *args):
     """Test setup only: git in the test repository, with a fixed identity."""
     subprocess.run(["git", "-C", ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
@@ -1200,8 +1278,8 @@ def check_model_errors(args, w, h, tmp):
     return fails
 
 
-CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "branch", "reviewer", "instructions", "named-agent",
-          "model-errors", "events"]
+CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "plugin-reload", "branch", "reviewer", "instructions",
+          "named-agent", "model-errors", "events"]
 
 
 def run_checks(args, sizes, only, tmp, run):
@@ -1263,6 +1341,14 @@ def run_checks(args, sizes, only, tmp, run):
                 fails = [str(e)]
             failed = failed or bool(fails)
             print("plugins %dx%d %s%s" % (pw, ph, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "plugin-reload" in only:
+        for pw, ph in sizes:
+            try:
+                fails = check_plugin_reload(args, pw, ph, tmp)
+            except (RuntimeError, OSError) as e:
+                fails = [str(e)]
+            failed = failed or bool(fails)
+            print("plugin reload %dx%d %s%s" % (pw, ph, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     if "branch" in only:
         try:
             fails = check_branch(args, w, h, tmp)

@@ -142,7 +142,7 @@ final class Completion {
                 }
                 List<String> names = s.plugins().stream().map(dev.jharness.agent.Session.Plugin::name).toList();
                 if (n == 0) {
-                    return plus(names, List.of("off", "on"));
+                    return plus(names, List.of("off", "on", "reload"));
                 }
                 if (n == 1 && (before.getFirst().equals("off") || before.getFirst().equals("on"))) {
                     return names;
@@ -170,7 +170,7 @@ final class Completion {
             }
             case "/extensions" -> {
                 // Spec 081: then the names of that kind.
-                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git")
+                return n == 0 ? List.of("agents", "commands", "functions", "skills", "hooks", "plugins", "mcp", "git", "reload")
                         : n == 1 && s != null ? s.extensionNames(before.getFirst()) : List.of();
             }
             case "/switch" -> {

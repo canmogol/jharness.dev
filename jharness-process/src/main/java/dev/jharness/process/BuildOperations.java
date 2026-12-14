@@ -47,8 +47,8 @@ public final class BuildOperations {
     private final Duration timeout;
     private final Duration max;
     private final boolean trusted;
-    private final ToolDefinitions tools;
-    private final Map<String, Executable> onPath;
+    private volatile ToolDefinitions tools;
+    private volatile Map<String, Executable> onPath;
     private final Path home;
     private final String javaHome;
     private final boolean offline;
@@ -86,6 +86,18 @@ public final class BuildOperations {
 
     public ToolDefinitions tools() {
         return tools;
+    }
+
+    /**
+     * Spec 175: the definitions read again ({@code /extensions reload}), with their executables found on {@code PATH} outside
+     * the workspace; a background process already running keeps its own.
+     */
+    public void useTools(ToolDefinitions next) {
+        Map<String, Executable> found = findOnPath(next, workspace.root());
+        synchronized (this) {
+            this.onPath = Map.copyOf(found);
+            this.tools = next;
+        }
     }
 
     /** Spec 150: the session's deny list; a folder a tool runs in or names may not be on it. */

@@ -30,7 +30,8 @@ import dev.jharness.process.ProcessRunner;
  * The session's MCP servers (spec 037, D-076), from the user's {@code mcp} settings only. A stdio server
  * starts through {@link ProcessRunner} in the OS sandbox, with the workspace as its folder, the folders it
  * names as writable and the network only through the egress proxy. An HTTP server is reached through the
- * proxy. Each connects at session start; one that fails is listed with its error.
+ * proxy. Each connects at session start; one that fails is listed with its error. {@link #reload} (spec 175) stops the
+ * servers taken out of the settings, restarts the changed ones and starts the new ones, on the caller's thread.
  */
 public final class McpServers implements AutoCloseable {
 
@@ -40,9 +41,14 @@ public final class McpServers implements AutoCloseable {
     public record Server(String name, String kind, McpClient client, ArrayNode tools, String error, Duration timeout,
             ProcessRunner.Live process) {}
 
-    private final Map<String, Server> servers = new LinkedHashMap<>();
+    /** Replaced whole on a reload, so a reader never sees it change under it. */
+    private volatile Map<String, Server> servers = Map.of();
     private final EventBus bus;
     private final Supplier<Origin> origin;
+    private ProcessRunner runner;
+    private Path workspace;
+    private Path home;
+    private Function<String, String> secrets;
 
     private McpServers(EventBus bus, Supplier<Origin> origin) {
         this.bus = bus;
@@ -57,11 +63,77 @@ public final class McpServers implements AutoCloseable {
     public static McpServers start(McpSettings settings, ProcessRunner runner, Path workspace, Path home, Function<String, String> secrets,
             EventBus bus, Supplier<Origin> origin) {
         McpServers s = new McpServers(bus, origin);
+        s.runner = runner;
+        s.workspace = workspace;
+        s.home = home;
+        s.secrets = secrets;
+        s.servers = java.util.Collections.unmodifiableMap(s.connect(settings.servers().values()));
+        return s;
+    }
+
+    /**
+     * Spec 175: the servers in {@code next} that are new or whose settings differ from {@code before} start (a changed one
+     * stops first); those no longer in {@code next} stop. Others keep running. Processes start on this thread, which must
+     * outlive them (see {@link #start}).
+     *
+     * @return each server that changed, by name: {@code added}, {@code changed} or {@code removed}, and its error if it
+     *     didn't start
+     */
+    public synchronized Map<String, String[]> reload(McpSettings before, McpSettings next) {
+        Map<String, String[]> out = new LinkedHashMap<>();
+        Map<String, Server> now = new LinkedHashMap<>(servers);
+        List<McpSettings.Server> start = new ArrayList<>();
+        for (McpSettings.Server old : before.servers().values()) {
+            McpSettings.Server cfg = next.servers().get(old.name());
+            if (cfg == null || !cfg.equals(old)) {
+                Server running = now.remove(old.name());
+                if (running != null) {
+                    stop(running);
+                }
+                bus.publish(origin.get(), "mcp.stopped", Json.object().put("server", old.name()).put("reason", cfg == null ? "removed" : "changed"));
+                if (cfg == null) {
+                    out.put(old.name(), new String[] {"removed", null});
+                }
+            }
+        }
+        for (McpSettings.Server cfg : next.servers().values()) {
+            McpSettings.Server old = before.servers().get(cfg.name());
+            if (old == null || !old.equals(cfg)) {
+                start.add(cfg);
+                out.put(cfg.name(), new String[] {old == null ? "added" : "changed", null});
+            }
+        }
+        Map<String, Server> started = connect(start);
+        started.forEach((name, srv) -> out.get(name)[1] = srv.error());
+        // The settings' order.
+        Map<String, Server> ordered = new LinkedHashMap<>();
+        for (McpSettings.Server cfg : next.servers().values()) {
+            Server srv = started.containsKey(cfg.name()) ? started.get(cfg.name()) : now.get(cfg.name());
+            if (srv != null) {
+                ordered.put(cfg.name(), srv);
+            }
+        }
+        servers = java.util.Collections.unmodifiableMap(ordered);
+        return out;
+    }
+
+    private static void stop(Server s) {
+        if (s.client() != null) {
+            s.client().close();
+        }
+        if (s.process() != null) {
+            s.process().close();
+        }
+    }
+
+    /** Opens each server on this thread, then shakes hands in parallel; publishes {@code mcp.connected} for each. */
+    private Map<String, Server> connect(java.util.Collection<McpSettings.Server> configs) {
+        Map<String, Server> result = new LinkedHashMap<>();
         Map<String, Server> started = new ConcurrentHashMap<>();
         // Processes start on this thread: bubblewrap's --die-with-parent ends a child when the thread that
         // started it ends, so a short-lived thread would take the server with it. Only the handshakes run in parallel.
         Map<String, Object> opened = new LinkedHashMap<>();
-        for (McpSettings.Server cfg : settings.servers().values()) {
+        for (McpSettings.Server cfg : configs) {
             try {
                 opened.put(cfg.name(), open(cfg, runner, workspace, home, secrets));
             } catch (Exception e) {
@@ -69,7 +141,7 @@ public final class McpServers implements AutoCloseable {
             }
         }
         List<Thread> threads = new ArrayList<>();
-        for (McpSettings.Server cfg : settings.servers().values()) {
+        for (McpSettings.Server cfg : configs) {
             Object o = opened.get(cfg.name());
             String kind = cfg.stdio() ? "stdio" : "http";
             if (o instanceof String err) {
@@ -86,18 +158,18 @@ public final class McpServers implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
         }
-        for (McpSettings.Server cfg : settings.servers().values()) {
+        for (McpSettings.Server cfg : configs) {
             Server x = started.getOrDefault(cfg.name(),
                     new Server(cfg.name(), cfg.stdio() ? "stdio" : "http", null, Json.array(), "it didn't answer within " + START.toSeconds() + " s",
                             cfg.timeout(), null));
-            s.servers.put(cfg.name(), x);
+            result.put(cfg.name(), x);
             var e = Json.object().put("server", x.name()).put("transport", x.kind()).put("tools", x.tools().size());
             if (x.error() != null) {
                 e.put("error", x.error());
             }
             bus.publish(origin.get(), "mcp.connected", e);
         }
-        return s;
+        return result;
     }
 
     /** A started server before its handshake. */
@@ -250,12 +322,7 @@ public final class McpServers implements AutoCloseable {
     @Override
     public void close() {
         for (Server s : servers.values()) {
-            if (s.client() != null) {
-                s.client().close();
-            }
-            if (s.process() != null) {
-                s.process().close();
-            }
+            stop(s);
         }
     }
 }

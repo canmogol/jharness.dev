@@ -291,6 +291,16 @@ function jharnessPluginApply(plugins, ev) {
         if (!plugins[p.name]) plugins[p.name] = Object.assign(fresh(), { description: String(p.description || "") });
       }
       return true;
+    case "plugins.unloaded":
+      // Spec 175: /plugins reload stopped it; a restarted one comes back with plugins.reloaded and its init's display.
+      if (!plugins[name]) return false;
+      delete plugins[name];
+      return true;
+    case "plugins.reloaded":
+      for (const p of ev.plugins || []) {
+        if (!plugins[p.name]) plugins[p.name] = Object.assign(fresh(), { description: String(p.description || "") });
+      }
+      return true;
     case "plugins.display": {
       const p = plugins[name] || (plugins[name] = fresh());
       p.line = String(ev.line || "");
@@ -754,6 +764,14 @@ function jharnessFollowing(following, y, lastY, gap) {
       }
       return sec;
     });
+    if (pluginActs) {
+      // Spec 175: reads both plugin folders again, as /plugins reload; only the user's click does it.
+      const r = el("button", "reload", "Reload plugins");
+      r.type = "button";
+      r.title = "Read the plugin folders again: start new plugins, restart changed ones, stop removed ones (/plugins reload)";
+      r.onclick = () => pluginActs.reload();
+      sections.push(r);
+    }
     pluginList.replaceChildren(...sections);
     syncPlugins();
   }
@@ -1199,6 +1217,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         if (r.ok && a.kind === "send") { message.value = r.message; message.focus(); say("The action's text is in the message box; nothing was sent.", false); }
       }),
       toggle: (plugin, on) => act("plugin.toggle", { plugin, on }),
+      reload: () => act("plugins.reload", {}),
     };
     drawPlugins();
     const button = (text, onclick, cls) => { const b = el("button", cls || "", text); b.type = "button"; b.onclick = onclick; return b; };
