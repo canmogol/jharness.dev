@@ -680,6 +680,8 @@ final class SubagentRunner implements Subagents {
             if (services.hooks() instanceof AgentLoop.StopHook stop) {
                 loop.useStopHook(stop);
             }
+            // Spec 166: language-server diagnostics for the files this subagent changes, from the session's servers.
+            loop.useStepFeedback(parent.stepFeedback());
             run.loop = loop;
             if (run.stopped) {
                 loop.cancel();

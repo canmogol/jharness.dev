@@ -1,0 +1,281 @@
+package dev.jharness.lsp;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import dev.jharness.config.LanguageServerSettings;
+import dev.jharness.config.Settings;
+import dev.jharness.events.Event;
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Json;
+import dev.jharness.events.Origin;
+import dev.jharness.process.ChildSandbox;
+import dev.jharness.process.Executables;
+import dev.jharness.process.ProcessRunner;
+import dev.jharness.testing.Await;
+
+/**
+ * Spec 166: the session's language servers against a fake server (python3) in the real OS sandbox: diagnostics after a
+ * step, a slow start, a crash and its one restart, limits, idle and {@code /lsp off}, trust, and no process left behind.
+ */
+class LanguageServersTest {
+
+    @TempDir
+    Path tmp;
+    Path home;
+    Path ws;
+    Path script;
+    EventBus bus;
+    final List<Event> events = new CopyOnWriteArrayList<>();
+    ProcessRunner runner;
+    final List<LanguageServers> opened = new ArrayList<>();
+    static final Origin MAIN = new Origin("main", 1);
+
+    @BeforeEach
+    void setUp() throws Exception {
+        assumeTrue(Executables.resolve("python3", Path.of("/nonexistent")).isPresent(), "needs python3");
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        script = ws.resolve("fake_lsp_server.py");
+        try (InputStream in = getClass().getResourceAsStream("/fake_lsp_server.py")) {
+            Files.write(script, in.readAllBytes());
+        }
+        bus = new EventBus("test");
+        bus.subscribe(events::add);
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, Files.createDirectories(tmp.resolve("ctmp")), home));
+        assumeTrue(sandbox.available(), "needs the OS sandbox");
+        runner = new ProcessRunner(bus, () -> MAIN, 4000, sandbox);
+    }
+
+    @AfterEach
+    void tearDown() {
+        opened.forEach(LanguageServers::close);
+    }
+
+    private LanguageServers servers(String extra, boolean trusted, String... args) throws Exception {
+        StringBuilder a = new StringBuilder("\"-I\", \"" + script + "\"");
+        for (String x : args) {
+            a.append(", \"").append(x).append('"');
+        }
+        String json = "{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a + "], \"files\": [\"*.fake\"],"
+                + " \"rootMarkers\": [\"fake.root\"], \"settle\": \"200ms\", \"wait\": \"10s\"" + extra + "}}}";
+        LanguageServerSettings s = Settings.parse(json, "test").languageServers();
+        LanguageServers l = new LanguageServers(s, runner, ws, home, trusted, bus, () -> MAIN);
+        opened.add(l);
+        return l;
+    }
+
+    private void change(String rel, String text) throws Exception {
+        Path f = ws.resolve(rel);
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, text);
+        bus.publish(MAIN, "file.changed", Json.object().put("path", rel).put("diff", ""));
+    }
+
+    private String step(LanguageServers l, int n, String rel, String text) throws Exception {
+        l.beginStep("main");
+        if (rel != null) {
+            change(rel, text);
+        }
+        return l.afterStep(MAIN, n, () -> false);
+    }
+
+    private List<Event> of(String type) {
+        return events.stream().filter(e -> e.type().equals(type)).toList();
+    }
+
+    /** AC-03, AC-04: the edited file's errors and warnings follow the step, with the server started on the first edit. */
+    @Test
+    void diagnosticsFollowTheStepThatEditedTheFile() throws Exception {
+        LanguageServers l = servers("", true);
+        assertTrue(of("process.started").isEmpty(), "nothing starts before an edit");
+        String out = step(l, 1, "src/a.fake", "fine\nan ERROR here\nWARN me\n");
+        assertTrue(out.startsWith("\n\n" + LanguageServers.HEAD), out);
+        assertTrue(out.contains("- fake (python3): 1 error, 1 warning (checked src/a.fake)"), out);
+        assertTrue(out.contains("  - src/a.fake:2:4: error: found ERROR … [fake 7]"), out);
+        assertTrue(out.contains("  - src/a.fake:3:1: warning: found WARN … [fake 7]"), out);
+        assertTrue(out.indexOf("error: found") < out.indexOf("warning: found"), "errors first");
+        Event started = of("process.started").getFirst();
+        assertEquals("python3", started.body().get("executable").asText());
+        assertFalse(started.body().get("network").asBoolean(), "no network by default");
+        assertEquals(1, of("lsp.started").size());
+        Event d = of("lsp.diagnostics").getFirst();
+        assertEquals(1, d.body().get("errors").asInt());
+        assertEquals(1, d.body().get("warnings").asInt());
+        assertEquals("settled", d.body().get("outcome").asText());
+        // A second step changes the file in the same server, now clean.
+        String again = step(l, 2, "src/a.fake", "fine\n");
+        assertTrue(again.contains("- fake (python3): no errors or warnings in src/a.fake"), again);
+        assertEquals(1, of("lsp.started").size(), "still the same server");
+        // A step that edits nothing it checks adds nothing.
+        assertEquals("", step(l, 3, "notes.txt", "x"));
+        assertEquals("", step(l, 4, null, null));
+        assertTrue(String.join("\n", l.describe()).contains("fake (python3): running in ., 1 file open"), l.describe().toString());
+    }
+
+    /** AC-03: other files the edit broke come after the edited ones, the cap holds, and the root is the marker's folder. */
+    @Test
+    void otherFilesAndTheCap() throws Exception {
+        LanguageServers l = servers(", \"maxDiagnostics\": 2", true);
+        Files.createDirectories(ws.resolve("app"));
+        Files.writeString(ws.resolve("app/fake.root"), "");
+        String out = step(l, 1, "app/a.fake", "ERROR one\nERROR two\nBREAKS b.fake\n");
+        assertTrue(out.contains("3 errors, 0 warnings"), out);
+        assertTrue(out.contains("app/a.fake:1:1: error"), out);
+        assertTrue(out.contains("  - 1 more not shown (languageServers.fake.maxDiagnostics)"), out);
+        assertFalse(out.contains("app/b.fake"), "the other file's error is past the cap");
+        assertEquals("app", of("lsp.started").getFirst().body().get("root").asText());
+        String other = step(servers(", \"maxDiagnostics\": 5", true), 1, "c.fake", "BREAKS d.fake\n");
+        assertTrue(other.contains("1 error, 0 warnings (checked c.fake)") && other.contains("  - d.fake:1:1: error: broken by an edit elsewhere [fake]"), other);
+    }
+
+    /** AC-05: a slow start doesn't hold the step past its wait; the diagnostics come with the next step. */
+    @Test
+    void aSlowServerReportsWithALaterStep() throws Exception {
+        LanguageServers l = servers(", \"wait\": \"1s\"", true, "--slow-init", "3");
+        long t0 = System.nanoTime();
+        String out = step(l, 1, "a.fake", "ERROR\n");
+        assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(3).toNanos(), "the step waited at most about its wait");
+        assertTrue(out.contains("- fake (python3): still starting; its diagnostics come with a later step"), out);
+        Await.until("the server to start", () -> !of("lsp.started").isEmpty());
+        Await.until("its diagnostics", () -> {
+            try {
+                String later = step(l, 2, null, null);
+                return later.contains("- fake (python3) (for earlier edits): 1 error, 0 warnings (checked a.fake)");
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    /** AC-06: a crash restarts the server once; a second turns it off for the session, said once to the model. */
+    @Test
+    void aCrashRestartsOnceThenTurnsItOff() throws Exception {
+        LanguageServers l = servers("", true, "--crash-on-open");
+        String first = step(l, 1, "a.fake", "x\n");
+        assertTrue(first.contains("- fake (python3): stopped while checking"), first);
+        Await.until("the second crash", () -> of("lsp.stopped").stream().anyMatch(e -> e.body().get("disabled").asBoolean()));
+        List<Event> stops = of("lsp.stopped");
+        assertTrue(stops.getFirst().body().get("restarting").asBoolean(), stops.toString());
+        assertEquals("crashed", stops.getFirst().body().get("reason").asText());
+        assertTrue(stops.getLast().body().get("message").asText().contains("exit") || stops.getLast().body().get("message").asText().contains("ended"),
+                stops.toString());
+        String later = step(l, 2, "a.fake", "y\n");
+        assertTrue(later.contains("- fake (python3): off for this session: it stopped twice; last: "), later);
+        assertEquals("", step(l, 3, "a.fake", "z\n"), "said once");
+        assertEquals(2, of("process.started").size(), "started twice, never a third time");
+        assertTrue(String.join("\n", l.describe()).contains("off for this session: it stopped twice"));
+    }
+
+    /** AC-06: initialize that never answers is a failed start, within the server's start limit. */
+    @Test
+    void aServerThatNeverAnswersFailsItsStart() throws Exception {
+        LanguageServers l = servers(", \"start\": \"5s\", \"wait\": \"1s\"", true, "--no-init");
+        step(l, 1, "a.fake", "x\n");
+        Await.until("the failed start", () -> !of("lsp.stopped").isEmpty());
+        assertTrue(of("lsp.stopped").getFirst().body().get("message").asText().contains("initialize took longer than 5 s"),
+                of("lsp.stopped").toString());
+    }
+
+    /** AC-02: a server over its memory limit is killed and reported; idle servers stop and start again on the next edit. */
+    @Test
+    void limitsAndIdle() throws Exception {
+        LanguageServers l = servers(", \"memory\": \"64MB\"", true, "--hog", "200");
+        step(l, 1, "a.fake", "x\n");
+        Await.until("the memory limit", () -> {
+            l.watchOnce();
+            return of("lsp.stopped").stream().anyMatch(e -> e.body().get("reason").asText().equals("limit"));
+        });
+        assertTrue(of("lsp.stopped").getFirst().body().get("message").asText().startsWith("it used more than 64 MB of memory"));
+
+        LanguageServers idle = servers("", true);
+        step(idle, 1, "b.fake", "x\n");
+        idle.watchAt(System.nanoTime() + Duration.ofMinutes(16).toNanos());
+        Await.until("the idle stop", () -> of("lsp.stopped").stream().anyMatch(e -> e.body().get("reason").asText().equals("idle")));
+        assertTrue(idle.processes().isEmpty());
+        String again = step(idle, 2, "b.fake", "ERROR\n");
+        assertTrue(again.contains("1 error"), "an edit starts it again: " + again);
+    }
+
+    @Test
+    void overLimitNamesTheSetting() throws Exception {
+        LanguageServerSettings.Server s = Settings.parse("{\"languageServers\": {\"fake\": {\"command\": \"x\", \"files\": [\"*.f\"],"
+                + " \"memory\": \"128MB\", \"cpu\": \"10s\"}}}", "t").languageServers().servers().get("fake");
+        assertNull(LanguageServers.overLimit(s, new ProcessUsage.Reading(100L << 20, Duration.ofSeconds(9))));
+        assertEquals("it used more than 128 MB of memory (languageServers.fake.memory)",
+                LanguageServers.overLimit(s, new ProcessUsage.Reading(129L << 20, Duration.ZERO)));
+        assertEquals("it used more than 10s of CPU time (languageServers.fake.cpu)",
+                LanguageServers.overLimit(s, new ProcessUsage.Reading(-1, Duration.ofSeconds(11))));
+    }
+
+    /** AC-04: /lsp off stops the servers and nothing starts; on lets the next edit start one. */
+    @Test
+    void offAndOn() throws Exception {
+        LanguageServers l = servers("", true);
+        step(l, 1, "a.fake", "x\n");
+        List<ProcessHandle> before = l.processes();
+        assertEquals(1, before.size());
+        l.turn(false, "user");
+        assertTrue(l.processes().isEmpty());
+        Await.until("the server to end", () -> before.stream().noneMatch(ProcessHandle::isAlive));
+        assertEquals("", step(l, 2, "a.fake", "ERROR\n"));
+        assertTrue(l.describe().getFirst().contains("off for this session"));
+        l.turn(true, "user");
+        assertTrue(step(l, 3, "a.fake", "ERROR\n").contains("1 error"));
+        assertEquals(2, of("lsp.toggled").size());
+    }
+
+    /** D-202: servers may run a project's code, so an untrusted project starts none. */
+    @Test
+    void anUntrustedProjectStartsNone() throws Exception {
+        LanguageServers l = servers("", false);
+        assertEquals("", step(l, 1, "a.fake", "ERROR\n"));
+        assertTrue(of("process.started").isEmpty());
+        assertTrue(l.describe().getFirst().contains("untrusted project"));
+        assertFalse(l.any());
+    }
+
+    /** AC-07: the session's end stops every server and its process tree; nothing is left behind. */
+    @Test
+    void closeLeavesNoProcess() throws Exception {
+        LanguageServers l = servers("", true);
+        step(l, 1, "a.fake", "x\n");
+        List<ProcessHandle> tree = new ArrayList<>();
+        for (ProcessHandle p : l.processes()) {
+            tree.add(p);
+            p.descendants().forEach(tree::add);
+        }
+        assertFalse(tree.isEmpty());
+        l.close();
+        Await.until("every process to end", () -> tree.stream().noneMatch(ProcessHandle::isAlive));
+        assertTrue(of("lsp.stopped").stream().anyMatch(e -> e.body().get("reason").asText().equals("exit")));
+    }
+
+    /** AC-02: the server runs in the OS sandbox: the home's hidden files (spec 177) read as nothing. */
+    @Test
+    void theServerCantReadHiddenHomeFiles() throws Exception {
+        Path key = Files.createDirectories(home.resolve(".ssh")).resolve("id_ed25519");
+        Files.writeString(key, "CANARY-SECRET-166");
+        Path npmrc = Files.writeString(home.resolve(".npmrc"), "//registry/:_authToken=CANARY-TOKEN-166");
+        for (Path p : List.of(key, npmrc)) {
+            LanguageServers l = servers("", true, "--read", p.toString());
+            String out = step(l, 1, "a.fake", "x\n");
+            assertTrue(out.contains("warning: read "), out);
+            assertFalse(out.contains("CANARY"), "the server read a hidden file: " + out);
+            l.close();
+        }
+    }
+}

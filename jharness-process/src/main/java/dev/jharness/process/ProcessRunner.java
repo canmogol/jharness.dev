@@ -245,6 +245,11 @@ public final class ProcessRunner {
             return process.isAlive();
         }
 
+        /** Spec 166: the process, for watching its tree's memory and CPU time; never for starting or signalling another. */
+        public ProcessHandle handle() {
+            return process.toHandle();
+        }
+
         /** The last 4 KB the process wrote to stderr. */
         public String stderr() {
             synchronized (err) {

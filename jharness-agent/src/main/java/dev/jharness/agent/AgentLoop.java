@@ -114,6 +114,28 @@ public final class AgentLoop {
     void useStopHook(StopHook h) {
         stopHook = h;
     }
+
+    /**
+     * Spec 166: what JHarness adds to a step's result after its code ran, such as language-server diagnostics for the files
+     * it changed. Spec 164's checks may join it here.
+     */
+    interface StepFeedback {
+        /** Before a step's code runs. */
+        void beginStep(String agent);
+
+        /** After it ran: text to append to its result ("" for none); may wait a little, less once {@code stop} says so. */
+        String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop);
+    }
+
+    private volatile StepFeedback stepFeedback;
+
+    void useStepFeedback(StepFeedback f) {
+        stepFeedback = f;
+    }
+
+    StepFeedback stepFeedback() {
+        return stepFeedback;
+    }
     private volatile Thread turnThread;
     /** The subagent running inside this loop's current block, if any (spec 026). */
     private volatile AgentLoop child;
@@ -664,6 +686,10 @@ public final class AgentLoop {
                 codeEvent.put("ignoredBlocks", ignored);
             }
             bus.publish(turns.get(), "loop.code", codeEvent);
+            StepFeedback fb = stepFeedback;
+            if (fb != null) {
+                fb.beginStep(turns.agent());
+            }
             RunResult r = isolate.run(code.get().code(), services);
             var result = Json.object().put("step", steps).put("status", r.status());
             if (r.limit() != null) {
@@ -679,7 +705,14 @@ public final class AgentLoop {
                 conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc.")));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored))));
+            // Spec 166: language-server diagnostics for the files this step changed, after the cap so they are never cut.
+            String feedback = fb == null ? "" : fb.afterStep(turns.get(), steps, () -> interrupted);
+            if (interrupted) {
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + feedback
+                        + "\n\nThe user stopped this turn with Esc.")));
+                return end(new TurnResult(last, "interrupted", steps, null));
+            }
+            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + feedback)));
         }
     }
 
