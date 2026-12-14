@@ -52,7 +52,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 - [x] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] `reproducible-check.py`: 14 identical jars at HEAD (255 s locally), and already at the commit before the explicit timestamp (the jar plugin's default)
 - [x] shellcheck, ruff, actionlint, `action-pins.py`
-- [ ] CI green (Linux and macOS builds resolve only pinned artifacts)
+- [x] CI green (Linux and macOS builds resolve only pinned artifacts)
 
 ## Risks
 
