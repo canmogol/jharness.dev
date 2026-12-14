@@ -39,8 +39,7 @@ class ViewerDictationTest {
         engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
                 .err(OutputStream.nullOutputStream()).build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String f : List.of("jharnessKeyCombo", "jharnessKeyCheck", "jharnessDefaultDictationKey", "jharnessInsertDictated", "jharnessClock",
-                "jharnessDetail")) {
+        for (String f : List.of("jharnessKeyCombo", "jharnessKeyCheck", "jharnessDefaultDictationKey", "jharnessInsertDictated", "jharnessClock")) {
             Matcher m = Pattern.compile("(?s)\nfunction " + f + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + f + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -200,12 +199,13 @@ class ViewerDictationTest {
         assertTrue(body.contains("message.value = ins.value"));
     }
 
-    /** AC-10: dictation's whisper-cli runs are routine lines in the browser, shown with "details". */
+    /** AC-10: dictation's whisper-cli runs are routine; spec 176: the host gives dictation's events the level all. */
     @Test
     void whisperRunsAreDetails() {
-        assertEquals("true", eval("String(jharnessDetail({agent: 'dictation', type: 'process.started'}))"));
-        assertEquals("true", eval("String(jharnessDetail({agent: 'dictation', type: 'process.completed', exitCode: 1}))"));
-        assertEquals("false", eval("String(jharnessDetail({agent: 'main', type: 'process.started'}))"));
-        assertEquals("false", eval("String(jharnessDetail({agent: 'dictation', type: 'dictation.failed'}))"));
+        var empty = dev.jharness.events.Json.object();
+        assertEquals("all", dev.jharness.events.EventLevel.of("dictation", "process.started", empty));
+        assertEquals("all", dev.jharness.events.EventLevel.of("dictation", "process.completed", empty.deepCopy().put("exitCode", 1)));
+        assertEquals("all", dev.jharness.events.EventLevel.of("main", "process.started", empty), "a foreground run's start is in its step");
+        assertFalse(app.contains("jharnessDetail"), "the page doesn't classify events (spec 176)");
     }
 }

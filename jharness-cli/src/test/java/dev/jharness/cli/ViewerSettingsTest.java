@@ -74,7 +74,7 @@ class ViewerSettingsTest {
     @Test
     void menuKeepsTheWorkingControls() {
         String menu = between("<aside id=\"menu\"", "</aside>");
-        for (String id : List.of("agent", "thinking", "details", "raw", "mode", "model", "diffBtn", "undoBtn", "compactBtn", "clearBtn",
+        for (String id : List.of("agent", "events", "thinking", "mode", "model", "diffBtn", "undoBtn", "compactBtn", "clearBtn",
                 "pAgents", "pTodos", "pCmds", "pProcs")) {
             assertTrue(menu.contains("id=\"" + id + "\""), "the menu keeps " + id);
         }
@@ -132,7 +132,7 @@ class ViewerSettingsTest {
         assertEquals("\"\",system,medium,normal", eval(values));
         assertEquals(eval("(d => [d.font, d.size, d.spacing, d.width].join())(jharnessTextStyle())"),
                 eval("(v => [v.font, v.size, v.spacing, v.width].join())(jharnessResetKeys('prefs').values)"), "jharnessTextStyle's defaults");
-        for (String kept : List.of("jharness.details", "jharness.menu", "jharness.pluginsHidden")) {
+        for (String kept : List.of("jharness.events", "jharness.menu", "jharness.pluginsHidden")) {
             assertEquals("false", eval("String(jharnessResetKeys('prefs').remove.concat(jharnessResetKeys('widths').remove).includes('" + kept + "'))"),
                     kept + " is a working control, not reset");
         }
