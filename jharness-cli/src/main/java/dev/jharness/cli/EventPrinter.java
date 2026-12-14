@@ -245,7 +245,9 @@ final class EventPrinter {
             case "process.completed" -> {
                 if (!e.body().has("process")) {
                     // Spec 176: details. A foreground run; its step shows what it returned.
-                    boolean ok = e.body().path("exitCode").asInt() == 0 && !e.body().path("timedOut").asBoolean(false);
+                    // Exit 1 with no output is an answer (nothing found: git's config queries, rg), not a failure (spec 126).
+                    int code = e.body().path("exitCode").asInt();
+                    boolean ok = !e.body().path("timedOut").asBoolean(false) && (code == 0 || code == 1 && e.body().path("output").asText("").isBlank());
                     String text = "▸ " + who + e.body().path("executable").asText() + " exited " + e.body().path("exitCode").asInt() + " in "
                             + e.body().path("durationMs").asLong() + " ms" + (e.body().path("timedOut").asBoolean(false) ? " (timed out)" : "");
                     tui.raw.println(ok ? tui.styler.dim(TerminalSafe.escape(text)) : tui.styler.error(TerminalSafe.escape(text)));

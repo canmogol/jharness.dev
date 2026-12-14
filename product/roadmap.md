@@ -234,5 +234,5 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
 - [ ] Model errors in plain words: one retry line in place, `/model` during a failing request's retries switches at once, a queued `/model` after a turn, a stop notice for every state Esc stops, the unanswered message kept (D-207, spec 171)
 - [x] Browser view: every menu section collapses the same way, closed until opened and remembered per browser; the dictation key in Settings; a cog for the gear; a Todos list per running agent with icon buttons; a Text width setting (D-210, spec 174)
-- [ ] One event level list on both sides (`none · steps · details · all`), each event stamped with its `level` by the host; `/follow all` in the terminal; the browser's Events select (D-212, spec 176)
+- [x] One event level list on both sides (`none · steps · details · all`), each event stamped with its `level` by the host; `/follow all` in the terminal; the browser's Events select (D-212, spec 176)
 - [x] The OS sandbox hides more credential files and the deny-listed workspace files from children; a user tool can give one back read-only; others-writable agents, skills and functions are refused (D-213, spec 177)

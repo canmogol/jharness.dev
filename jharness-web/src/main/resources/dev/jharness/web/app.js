@@ -1008,7 +1008,9 @@ function jharnessFollowing(following, y, lastY, gap) {
         if (ev.diff) add(ev, diff(ev.diff));
         break;
       case "process.completed":
-        step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""), ev.exitCode === 0 ? "" : "bad");
+        // Exit 1 with no output is an answer (nothing found: git's config queries, rg), not a failure (spec 126).
+        step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""),
+          !ev.timedOut && (ev.exitCode === 0 || (ev.exitCode === 1 && !String(ev.output || "").trim())) ? "" : "bad");
         break;
       case "subagent.started": {
         // Spec 140: the watch link names the model it runs, from the event's resolved profile and model id.

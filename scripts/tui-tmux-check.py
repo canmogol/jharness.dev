@@ -997,11 +997,11 @@ def check_events(args, w, h, tmp):
     with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
         f.write('{"agent": {"autoTurns": 0}}\n')
     replay = os.path.join(tmp, "events-%dx%d.jsonl" % (w, h))
-    # Main starts a background subagent and works 5 s; meanwhile the subagent takes the next two replies (a 1 s step, then
+    # Main starts a background subagent and works 8 s; meanwhile the subagent takes the next two replies (a 3 s step, then
     # its answer), and main the last two.
     replies = [
-        "```js\napi.spawnAgent({task: 'count to two', background: true});\nconst t = Date.now(); while (Date.now() - t < 5000) {}\n'ok'\n```",
-        "```js\nconst t = Date.now(); while (Date.now() - t < 1000) {}\n'slept'\n```",
+        "```js\napi.spawnAgent({task: 'count to two', background: true});\nconst t = Date.now(); while (Date.now() - t < 8000) {}\n'ok'\n```",
+        "```js\nconst t = Date.now(); while (Date.now() - t < 3000) {}\n'slept'\n```",
         "Sub says hi.\nAll done.",
         "Main done.",
         "```js\napi.readFile('a.txt')\n```",

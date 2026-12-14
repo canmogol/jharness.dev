@@ -410,9 +410,6 @@ async function checkEvents(pw, name, url, out, timeout) {
       for (const w of f.wrong.slice(0, 5)) fails.push(level + ": shown wrongly: " + w);
       if ((level === "all") !== (f.raw > 0)) fails.push(level + ": " + f.raw + " event lines shown");
       if (f.stored !== level) fails.push(level + ": stored " + f.stored);
-      if (level === "details" || level === "none") {
-        await page.screenshot({ path: path.join(out, "viewer-" + name + "-events-" + level + ".png"), fullPage: true, caret: "initial" });
-      }
     }
     // Each level shows something more than the one before.
     if (!(counts.steps[1] > 0 && counts.details[2] > 0 && counts.all[3] > 0 && counts.none[0] > 0)) fails.push("counts per level " + JSON.stringify(counts));
@@ -422,7 +419,13 @@ async function checkEvents(pw, name, url, out, timeout) {
     f = await page.evaluate(levelFacts);
     if (f.choice !== "details" || f.wrong.length) fails.push("after a reload: " + f.choice + ", " + f.wrong.length + " shown wrongly");
     for (const v of f.csp) fails.push("CSP violation: " + v);
-    return { version: browser.version(), fails: [...new Set(fails)] };
+    // WebKit's screenshot adds a style the page's CSP refuses (a console error): the page is judged first.
+    const judged = [...new Set(fails)];
+    for (const level of ["none", "details"]) {
+      await page.selectOption("#events", level);
+      await page.screenshot({ path: path.join(out, "viewer-" + name + "-events-" + level + ".png"), fullPage: true, caret: "initial" });
+    }
+    return { version: browser.version(), fails: judged };
   } finally {
     await browser.close();
   }
@@ -773,12 +776,12 @@ async function checkSettings(pw, name, url, out, timeout) {
     if (!/back to their defaults/.test(await page.textContent("#resetMsg"))) fails.push("no reset message");
     await page.click("#resetWidths");
     f = await facts();
-    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
+    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,details") fails.push("Reset widths: " + JSON.stringify(f));
     await page.keyboard.press("Escape");
     await page.reload();
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     f = await facts();
-    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") {
+    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,details") {
       fails.push("after a reload: " + JSON.stringify(f));
     }
     // A phone-width window at the largest size: the panel fits the screen and scrolls.
@@ -1785,7 +1788,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     if (w.titles.join() !== "View" || w.open.length || w.text.join() !== "View" || w.controls) fails.push("watch link: " + JSON.stringify(w));
     if (w.busy) fails.push("watch link: the header says " + w.busy);
     await openSection(watch, "pView");
-    if (!(await watch.evaluate(menuFacts)).text.includes("details")) fails.push("watch link: View doesn't open");
+    if (!(await watch.evaluate(menuFacts)).text.some(t => t.startsWith("Events"))) fails.push("watch link: View doesn't open");
     await watch.click("#pView > summary");
     for (const p of [page, watch]) for (const v of await p.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
     // Screenshots add a style WebKit's CSP refuses; the checks end before them. The page's top left: the header with the
