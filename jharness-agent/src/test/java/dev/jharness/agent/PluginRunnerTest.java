@@ -242,4 +242,25 @@ class PluginRunnerTest {
         String line = lastDisplay("changes").get("line").asText();
         assertEquals("no git · 1 file changed", line, of("plugins.failed").toString());
     }
+    /** Spec 170: the example plugin names the branch; api.git status answers in porcelain ("## main"), not "On branch main". */
+    @Test
+    void theExampleShowsTheBranch() throws Exception {
+        Path example = Path.of("..", "examples", ".jharness", "plugins", "changes").toAbsolutePath().normalize();
+        Path d = Files.createDirectories(tmp.resolve("home/.jharness/plugins/changes"));
+        Files.copy(example.resolve("plugin.json"), d.resolve("plugin.json"));
+        Files.copy(example.resolve("plugin.js"), d.resolve("plugin.js"));
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws"));
+        Process git = new ProcessBuilder("git", "-C", ws.toString(), "init", "-q", "-b", "feature/x").redirectErrorStream(true).start();
+        git.getInputStream().readAllBytes();
+        assertEquals(0, git.waitFor());
+        Path log;
+        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).plugins(true),
+                (bus, tc) -> replay = ReplayProvider.ofReplies(List.of("done"), bus, tc))) {
+            assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
+            log = s.logPath();
+        }
+        events = SessionLog.read(log);
+        assertEquals("feature/x · 0 files changed", of("plugins.display").getFirst().get("line").asText(), of("plugins.failed").toString());
+    }
 }

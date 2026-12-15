@@ -1,0 +1,100 @@
+{
+ "comment": "Spec 170: what may differ between two differential runs after normalising. pairs: runtime (JVM vs native), os (Linux vs macOS), repeat (the same build twice). An entry masks field (dotted; * drops the event) of events of type (a trailing * is a prefix) that match where, agent and run. Every entry says why.",
+ "entries": [
+  {
+   "type": "process.completed",
+   "where": {
+    "executable": "python3"
+   },
+   "field": "exitCode",
+   "pairs": [
+    "runtime",
+    "os",
+    "repeat"
+   ],
+   "reason": "The MCP test server ends when the session closes its stdin or is killed at the end, whichever comes first: 0 or 137"
+  },
+  {
+   "type": "log.line",
+   "match": "process.completed  executable=python3 exitCode=",
+   "field": "text",
+   "pairs": [
+    "runtime",
+    "os",
+    "repeat"
+   ],
+   "reason": "The same MCP server exit, as jharness log prints it"
+  },
+  {
+   "type": "turn.completed",
+   "field": "contextTokens",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The system prompt names the OS, the architecture and the workspace path, so its estimated size differs by platform"
+  },
+  {
+   "type": "log.line",
+   "match": "turn.completed .*contextTokens=",
+   "field": "text",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The same context size, as jharness log prints it"
+  },
+  {
+   "type": "sandbox.os",
+   "field": "mechanism",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The OS sandbox is bubblewrap on Linux and Seatbelt on macOS (D-048)"
+  },
+  {
+   "type": "sandbox.os",
+   "field": "tmp",
+   "pairs": [
+    "os"
+   ],
+   "reason": "Children's private temporary folder: inside the session folder on Linux, under the system's per-user folder on macOS"
+  },
+  {
+   "type": "process.started",
+   "field": "sandbox",
+   "pairs": [
+    "os"
+   ],
+   "reason": "Each process runs in that OS's sandbox: bubblewrap or seatbelt"
+  },
+  {
+   "type": "process.started",
+   "field": "path",
+   "pairs": [
+    "os"
+   ],
+   "reason": "git, rg and python3 are found on PATH, in /usr/bin on Linux runners and /opt/homebrew/bin or /usr/bin on macOS"
+  },
+  {
+   "type": "command.output",
+   "where": {
+    "args": [
+     "tools"
+    ]
+   },
+   "field": "stdout",
+   "pairs": [
+    "os"
+   ],
+   "reason": "jharness tools shows whether each build tool is on PATH, which differs by runner image"
+  },
+  {
+   "type": "log.line",
+   "match": "sandbox.os  mechanism=",
+   "field": "text",
+   "pairs": [
+    "os"
+   ],
+   "reason": "The sandbox's name, as jharness log prints it"
+  }
+ ]
+}
