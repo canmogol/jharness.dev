@@ -47,7 +47,7 @@ jobs:
       - name: pnpm 12 cases
         if: runner.os == 'Linux'
         run: |
-          PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
+          PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process org.apache.maven.plugins:maven-surefire-plugin:test \
             -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory=target/pnpm12-reports
           grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/pnpm12-reports/*.xml || true
           if grep -q '<skipped' jharness-process/target/pnpm12-reports/*.xml; then echo "::error::a pnpm 12 case was skipped"; exit 1; fi

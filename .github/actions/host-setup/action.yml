@@ -30,15 +30,31 @@ runs:
         distribution: graalvm
         github-token: ${{ github.token }}
 
-    # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
-    # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+    # Spec 108, D-143: the Maven cache with a fallback, then read the build, retrying Maven Central's 429s. Spec 187,
+    # D-223: keyed on what decides the downloads (the pins, .mvn/maven.config, the CI settings), not the poms, so a cache
+    # stays until the pinned set changes; one per job, since jobs resolve different sets (a cache is never written
+    # again under its key). A miss starts from this job's last cache, or any job's.
     - name: Maven cache
       if: inputs.maven == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
-        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
+        restore-keys: |
+          maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+          maven-${{ runner.os }}-${{ runner.arch }}-
+
+    # Spec 187, D-223: Maven reads from Google's copy of Maven Central first and from Maven Central when that fails;
+    # the SHA-256 pins make either safe. User settings, so every mvn the job runs (scripts included) reads them.
+    - name: Maven mirror
+      if: inputs.maven == 'true'
+      shell: bash
+      run: |
+        if [ -e "$HOME/.m2/settings.xml" ]; then
+          echo "::warning::$HOME/.m2/settings.xml exists; Maven reads only Maven Central here"
+        else
+          mkdir -p "$HOME/.m2" && cp "$GITHUB_WORKSPACE/.github/maven-settings.xml" "$HOME/.m2/settings.xml"
+        fi
 
     - name: Read the build
       if: inputs.maven == 'true' && inputs.read-build == 'true'

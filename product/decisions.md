@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ---
 
@@ -226,6 +226,7 @@ Last updated: 2026-12-14
 | D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
 | D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted |
+| D-223 | Fewer requests to Maven Central from CI (spec 187): the Maven cache keyed on the pins, `.mvn/maven.config` and the CI settings, one per job, with fallbacks; every plugin goal a workflow or script calls is named by coordinates with a fixed version, checked in lint; Maven 3.10's prefix list download off; CI reads Google's copy of Maven Central first and Central as the fallback, safe because every artifact is pinned by SHA-256 (D-214) | Accepted |
 
 ---
 
@@ -3944,6 +3945,24 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-14: keep group-writable files; extend the owner check to hooks, commands, plugins and tools with regression tests first; no workspace walk for `rg`; a check for the keychain from sandboxed children on macOS; Reload plugins always visible; merge a PR when CI is green and GitHub says it is mergeable. Specifying 179-hardening-follow-ups.
 
+## D-223 — Fewer requests to Maven Central from CI
+
+**Decision.** Spec 187. Builds on D-143 (the cache with a fallback, the 429 retries) and D-214 (the pins).
+
+| Part | Choice |
+| --- | --- |
+| Cache | `.github/actions/host-setup` keys `~/.m2/repository` on `maven-OS-ARCH-JOB-` plus the hash of `.mvn/checksums/checksums.sha256`, `.mvn/maven.config` and `.github/maven-settings.xml`; restore keys: the job's last cache, then any job's. Every Maven job of `ci`, `build`, `nightly`, `dependencies` and `release` uses the action; `spike` keeps its own (no pins), `codeql` runs no Maven |
+| Plugin versions | Workflows and scripts call goals as `group:artifact:goal` with the version in the root POM, or as `group:artifact:version:goal`; never by prefix, since Maven 3.9 reads every plugin group's metadata to map a prefix even when the POM manages the plugin. `scripts/maven-plugin-versions.py` checks the workflows, the host setup and `scripts/`, the module POMs and the lifecycle plugins in the `lint` job |
+| Prefix list | `-Daether.remoteRepositoryFilter.prefixes=false` in `.mvn/maven.config`, for local builds too |
+| Mirror | CI's `.github/maven-settings.xml` (copied to `~/.m2/settings.xml`) adds `https://maven-central.storage-download.googleapis.com/maven2/` as the first repository and plugin repository; Maven tries Central when the mirror lacks a file or fails, a 429 included |
+| Why a mirror is safe | Every artifact a build resolves must match its SHA-256 in the pin file, whichever repository served it (`originAware=false`), and an unpinned one fails; so a mirror can make a build fail, never change it. New pins are still recorded from what is served (`maven-pins.py update`) and reviewed |
+
+**Why.** CI's 429s came from requests the build didn't need: a cache keyed on the POMs restarted with every POM edit and kept whatever the first job to miss had downloaded; a goal called by prefix made Maven 3.9 read five or six groups' metadata, even for a plugin the POM manages; Maven 3.10 downloads a 350 KB prefix list per repository. Google's copy has its own limits, so a 429 from Central needs a second source, and the pins mean the source needn't be trusted.
+
+**Rejected.** A `<mirror>` of `central` (no fallback: Google's lag on a new release would fail the build). The mirror for developers too (their settings may have a mirror of their own; Central rarely limits one machine). One shared cache per OS (the first job to miss decides its contents for all). Keying on the POMs plus the pins (a POM edit without a dependency change would still start over). A repository manager of our own (a service to run).
+
+**Source.** User, 2026-12-15: fewer 429s from Maven Central in CI; key the cache on the pin file, fix every plugin's version and check it, stop the prefix list download, add Google's mirror if small. Specifying 187-maven-central-load.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4173,6 +4192,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q224 | Which other credential files should the OS sandbox hide, how does a build that needs one get it, should children see deny-listed workspace files, and should agents, skills and functions refuse files others can write? | A wider home list for every child; `reads` in the user's own tool file gives one back read-only; deny-listed workspace files are hidden from every child but git; others-writable or foreign agents, skills and functions are refused | Builds and MCP servers of trusted projects could read tokens under the home and `.env`; a shared machine's other users could change agents, skills and functions | D-213 |
 | Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
 | Q226 | After specs 175 and 177: should group-writable user files load, should every extension kind get the owner check, does `rg` need the workspace walk, can a macOS child reach the keychain, should Reload plugins show with no plugin, and must master be merged into a PR before it merges? | Group write stays; one check for every kind (owned by the user or root, not writable by others); `rg` runs without the walk; `ESC-08` checks the keychain on the Mac before the profile blocks it; the pane shows Reload with no plugin on the control link; a PR merges when CI is green and GitHub reports it `MERGEABLE` | Hooks, commands, plugins, tools and the status line could still be another user's; the first plugin couldn't load from the browser; merging master into green PRs re-ran CI for nothing | D-215 |
+| Q234 | How can CI make fewer requests to Maven Central, which answers its shared runners with 429s? | Key the Maven cache on the pins and the Maven config, one per job; call every plugin goal by coordinates with a fixed version and check it in lint; turn off the prefix list download; read Google's copy of Maven Central first in CI, Central as the fallback, safe because every artifact is pinned | Jobs failed or waited on 429s for the prefix list, plugin POMs and group metadata | D-223 |
 
 ---
 

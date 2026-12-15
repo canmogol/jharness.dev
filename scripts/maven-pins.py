@@ -39,8 +39,8 @@ PLATFORM = ["-pl", "jharness-sandbox", "-am", "-DskipTests", "-Dcheckstyle.skip"
 # The nightly and weekly tools: SpotBugs runs on one module (it loads FindSecBugs when it runs); PIT and
 # dependency-check load their plugins and stop.
 TOOLS = ["-Pmutation", "-pl", "jharness-events", "-DskipTests", "-Dcheckstyle.skip", "-DskipPitest=true",
-         "-Ddependency-check.skip=true", "test-compile", "spotbugs:spotbugs",
-         "org.pitest:pitest-maven:mutationCoverage", "dependency-check:aggregate"]
+         "-Ddependency-check.skip=true", "test-compile", "com.github.spotbugs:spotbugs-maven-plugin:spotbugs",
+         "org.pitest:pitest-maven:mutationCoverage", "org.owasp:dependency-check-maven:aggregate"]
 NATIVE = ["-Pnative", "-pl", "jharness-cli,jharness-testkit,jharness-model-helper", "-am", "-DskipTests", "package"]
 
 MISSING = re.compile(r"Missing from \S+ trusted checksum\(s\) \[[^\]]*\] for artifact (\S+)")

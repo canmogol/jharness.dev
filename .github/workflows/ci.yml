@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 
-# Maven Central sometimes answers 429; retry with a pause instead of failing the run.
+# Maven Central sometimes answers 429; retry with a pause instead of failing the run (the host setup also adds a mirror).
 env:
   MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
 
@@ -100,6 +100,14 @@ jobs:
       - name: Reproducible check script check
         run: python3 -I scripts/reproducible-check-test.py
 
+      # Spec 187, D-223: the workflows and scripts call plugin goals as group:artifact:goal with a version in the root
+      # pom (or group:artifact:version:goal), never by prefix, so Maven reads no metadata from Maven Central to find a
+      # plugin or pick its version; the checker's own cases first.
+      - name: Maven plugin versions
+        run: |
+          python3 -I scripts/maven-plugin-versions-test.py
+          python3 -I scripts/maven-plugin-versions.py
+
   # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
   # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
   # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);
@@ -148,7 +156,7 @@ jobs:
           go: "false"
 
       - name: SpotBugs
-        run: mvn -B -ntp -DskipTests package spotbugs:check
+        run: mvn -B -ntp -DskipTests package com.github.spotbugs:spotbugs-maven-plugin:check
 
       - name: SpotBugs summary
         if: always()
