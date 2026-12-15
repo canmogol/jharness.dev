@@ -171,6 +171,13 @@ Each is a check, so the build says when one is missed:
 | In tests, wait with `Await.until("what", () -> condition)` (from `jharness-events`' test jar). A sleep that must be real time says why on its line: `// real time: a slow server` | `ArchitectureTest.testsSleepOnlyWithAReason` |
 | Case changes on identifiers use `Locale.ROOT` | Error Prone (spec 102) |
 
+### Large classes
+
+A class that has grown several concerns is split when a spec changes it anyway: that spec moves the concern it works on
+into a class of its own, with the tests that cover it. A refactor with no change in behaviour gets a spec of its own
+only when it removes a real risk, since the largest classes (`Session`, `HostApi`, `Tui`) are also the ones with the
+most security rules and tests.
+
 ## Rules that reviewers check
 
 - Agent JavaScript reaches the world only through the `api` facade; only strings and JSON cross the isolate boundary.
