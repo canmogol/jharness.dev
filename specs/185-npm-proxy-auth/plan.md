@@ -41,11 +41,19 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 
 ## Checks
 
-- [ ] `mvn verify` for `jharness-events`, `jharness-net`, `jharness-process`, `jharness-cli` with `-am`, and `ArchitectureTest` in `jharness-testkit`
-- [ ] `scripts/npm9-proxy-check.sh` on Linux x86-64; with `--auth` taken out of `wrap`, `add` fails with `E407`
-- [ ] The touched modules' tests on macOS arm64
-- [ ] `shellcheck -S warning`, `actionlint`, `scripts/action-pins.py`
+- [x] `mvn verify` for `jharness-events`, `jharness-net`, `jharness-process`, `jharness-cli` with `-am`, and `ArchitectureTest` and `ThreatModelTest` in `jharness-testkit`
+- [x] `scripts/npm9-proxy-check.sh` on Linux x86-64; with `--auth` taken out of `wrap`, `add` fails with `E407`
+- [x] The touched modules' tests on macOS arm64
+- [x] `shellcheck -S warning`, `actionlint`, `scripts/action-pins.py`
 - [ ] CI green
+
+| Run, 2026-12-15 | Result |
+| --- | --- |
+| Logging proxy, Linux x86-64, Node 18.19.1 | npm 9.2.0 from the registry sends `Proxy-Authorization` and installs; Ubuntu noble's npm 9.2.0 sends `CONNECT registry.npmjs.org:443` with only `Host` and `Proxy-Connection`, and fails with `E407` |
+| `ProxyNetworkTest`'s new case on master | Fails: the plain request through the proxy URL without credentials gets the 407 body, not the stub's |
+| `mvn verify`, Linux x86-64 | Passes; one earlier run had `ModelHelperTest.tellsHowLongAReviewWaitedForTheLoad` miss by 1 ms (794 < 795), a timing test this spec doesn't touch |
+| `npm9-proxy-check.sh`, Linux x86-64 | `BuildToolsTest`'s 4 npm cases, `ProxyNetworkTest` and `ProxyBridgeTest` pass with Ubuntu's npm 9.2.0; with no `--auth`, `npmAddsAndRemovesPackagesWithoutRunningTheirScripts` fails with `npm ERR! 407 Proxy Authentication Required - GET http://127.0.0.1:…/jh-dep` |
+| macOS arm64 | `ProxyNetworkTest` (the 407 is logged), `ProxyBridgeTest`, `ChildSandboxTest`, `EgressProxyTest`, `EgressProxyChaosTest`, `CallerCredentialsTest`, `EventContractTest`, `BuildOperationsTest`, `ProxyRetryTest` and `BuildToolsTest` (npm 11) pass: 104 tests, 5 skipped for tools not installed there |
 
 ## Risks
 

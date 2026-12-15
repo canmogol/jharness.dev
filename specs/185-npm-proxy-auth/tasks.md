@@ -19,8 +19,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Docs and checks
 - [x] T008 User guide, threat model T-54, `docs/manual-checks.md`, D-221, Q232, roadmap (AC-05)
-- [ ] T009 `mvn verify` on the touched modules with `-am` and `ArchitectureTest`; lint tools (AC-01, AC-03, AC-04)
-- [ ] T010 The touched modules' tests on macOS arm64 (AC-03, AC-04)
+- [x] T009 `mvn verify` on the touched modules with `-am` and `ArchitectureTest`; lint tools (AC-01, AC-03, AC-04)
+- [x] T010 The touched modules' tests on macOS arm64 (AC-03, AC-04)
 - [ ] T011 CI green (AC-02)
 
 ## Traceability
