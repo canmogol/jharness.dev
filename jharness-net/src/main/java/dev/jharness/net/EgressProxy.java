@@ -452,14 +452,25 @@ public final class EgressProxy implements AutoCloseable {
             return;
         }
         long length = 0;
-        String cl = head.header("content-length");
-        if (cl != null) {
-            try {
-                length = Long.parseLong(cl.strip());
-            } catch (NumberFormatException e) {
-                refuse(out, caller, 400, "Bad Request", "the request's Content-Length is not a number", method + " " + target, "");
+        // Spec 193 (D-225, RFC 9112 6.3): one Content-Length of 1 to 18 plain digits, or the proxy and the server could
+        // split the body differently; anything else is refused before any rule or connection.
+        List<String> lengths = new ArrayList<>();
+        for (String[] h : head.headers()) {
+            if (h[0].equalsIgnoreCase("content-length")) {
+                lengths.add(h[1]);
+            }
+        }
+        if (lengths.size() > 1) {
+            refuse(out, caller, 400, "Bad Request", "the request has more than one Content-Length", method + " " + target, "");
+            return;
+        }
+        if (lengths.size() == 1) {
+            String cl = lengths.getFirst().replaceAll("^[ \\t]+|[ \\t]+$", "");
+            if (!cl.matches("[0-9]{1,18}")) {
+                refuse(out, caller, 400, "Bad Request", "the request's Content-Length is not 1 to 18 digits", method + " " + target, "");
                 return;
             }
+            length = Long.parseLong(cl);
         }
         String host = u.getHost().startsWith("[") ? u.getHost().substring(1, u.getHost().length() - 1) : u.getHost();
         int port = u.getPort() < 0 ? 80 : u.getPort();
@@ -479,9 +490,11 @@ public final class EgressProxy implements AutoCloseable {
             up.connect(new InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS);
             OutputStream uo = up.getOutputStream();
             StringBuilder req = new StringBuilder(method).append(' ').append(path).append(' ').append(version).append("\r\n");
+            // Spec 193 (D-225): the Host is the target the rules checked, never one the client sent.
+            req.append("Host: ").append(hostHeader(u)).append("\r\n");
             for (String[] h : head.headers()) {
                 String n = h[0].toLowerCase(Locale.ROOT);
-                if (n.startsWith("proxy-") || n.equals("connection") || n.equals("keep-alive")) {
+                if (n.startsWith("proxy-") || n.equals("connection") || n.equals("keep-alive") || n.equals("host")) {
                     continue;
                 }
                 req.append(h[0]).append(": ").append(h[1]).append("\r\n");

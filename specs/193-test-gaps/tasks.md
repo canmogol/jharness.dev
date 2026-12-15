@@ -9,8 +9,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T002 `StreamRedactor` with its split-invariance property test; `Capture`, `Background` and `Live` use it; `CommandExecutionTest#secretsAreRedactedFromOutputAndEvents` checks every event (AC-01)
 
 ## Group 2 — Proxy
-- [ ] T003 Tests: `Host` is the checked authority; duplicate, signed, negative, empty and non-digit `Content-Length`s get 400 and `network.refused`, nothing upstream (AC-03)
-- [ ] T004 `EgressProxy.plain` on PR #294's `refuse()` (AC-03)
+- [x] T003 Tests: `Host` is the checked authority; duplicate, signed, negative, empty and non-digit `Content-Length`s get 400 and `network.refused`, nothing upstream; a body cut off by the proxy's close logs no `network.refused` (AC-03)
+- [x] T004 `EgressProxy.plain` on PR #294's `refuse()` (AC-03)
 
 ## Group 3 — Sweeps
 - [x] T005 [P] `DenyAllSweepTest`: every exported `api` method, by reflection, against a deny-all gate (AC-04)
@@ -28,7 +28,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 The four kill-tree tests as `ProcessChaosTest#theTimeoutKillsEveryShapeOfTree` (AC-07)
 
 ## Group 6 — Docs and checks
-- [ ] T014 D-225, Q236, the threat model's tests column (T-09, T-16, T-22, T-23, T-27, T-32, T-34), `CONTRIBUTING.md`, roadmap (AC-08)
+- [x] T014 D-225, Q236, the threat model's tests column (T-09, T-16, T-22, T-23, T-27, T-32, T-34), `CONTRIBUTING.md`, roadmap (AC-08)
 - [ ] T015 `mvn -Pcoverage verify`, ruff, actionlint, the scripts' cases
 - [ ] T016 CI green
 
