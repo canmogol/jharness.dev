@@ -30,7 +30,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T019 Maven on the Mac before and after the fix; green both times, since macOS Maven skips a refused file (AC-01)
 - [x] T020 `scripts/viewer-check.mjs` on Linux and the Mac with a native build (AC-10)
 - [x] T021 `mvn test` on the changed modules
-- [ ] T022 CI green
+- [x] T022 CI green
 
 ## Group 4 — Review of PR #303 (each test failed first)
 - [x] T023 R1: `reopen.js` fetches the page and writes it in place; `SessionViewerTest#theReopeningScriptNavigatesNowhere`; the browser check counts visits with the token (AC-10)
