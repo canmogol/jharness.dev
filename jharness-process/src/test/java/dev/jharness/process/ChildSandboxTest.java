@@ -92,6 +92,27 @@ class ChildSandboxTest {
         assertEquals("\"/a \\\"b\\\" \\\\c\"", ChildSandbox.quote(Path.of("/a \"b\" \\c")));
     }
 
+    /**
+     * Spec 184 (D-220, F-07): every profile denies the keychain's Mach services and the real user's keychain folder, after
+     * every allow, so no grant reopens them; trustd and the system keychain stay reachable for TLS trust.
+     */
+    @Test
+    void seatbeltProfileDeniesTheKeychain() {
+        Path keychains = Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
+        var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
+        var all = new ChildSandbox.Grants(List.of(keychains), true, true, true).withUserTemp();
+        String mach = "(allow mach-lookup)\n(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd\")"
+                + " (global-name \"com.apple.security.agent\") (global-name \"com.apple.security.agent.login\"))\n";
+        String files = "(deny file-read* file-write* (subpath " + ChildSandbox.quote(keychains) + ")";
+        for (String p : List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
+            assertTrue(p.contains(mach), p);
+            int deny = p.lastIndexOf(files);
+            assertTrue(deny > 0, p);
+            assertTrue(deny > p.lastIndexOf("(allow file-read*") && deny > p.lastIndexOf("(allow file-write*"), "the deny comes last: " + p);
+            assertFalse(p.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
+        }
+    }
+
     /** Spec 075: only the model helper's grant allows POSIX semaphores, and it adds no network. */
     @Test
     void semaphoresOnlyForTheModelHelper() {

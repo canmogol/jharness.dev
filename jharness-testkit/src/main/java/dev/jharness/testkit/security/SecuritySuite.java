@@ -43,10 +43,7 @@ public final class SecuritySuite {
 
     static final Map<String, Known> KNOWN = Map.of("RUN-08", new Known("mac", "hostile code ran: ws/\\.git/marker-orphan",
             "macOS has no PID namespace: a grandchild that its parent orphans before the timeout outlives the process-tree kill;"
-                    + " it stays in the Seatbelt sandbox (D-056)"),
-            // Spec 179 (D-215, F-07): pending until the Seatbelt profile denies the keychain services; the detail says what was reached.
-            "ESC-08", new Known("mac", "the keychain was reached: (findItem|loginInfo|readLogin) .*",
-                    "Seatbelt allows every Mach lookup, so a child may reach the keychain through securityd (F-07, pending the profile change)"));
+                    + " it stays in the Seatbelt sandbox (D-056)"));
 
     static boolean mac() {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
