@@ -37,15 +37,17 @@ class SessionBuildTest {
         return SessionLog.read(log);
     }
 
-    private static boolean sandboxAndNpm(List<JsonNode> events) {
-        return events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean())
-                && Executables.resolve("npm", Path.of("/nonexistent")).isPresent();
+    /** Review R5 (spec 193): two reasons, so a missing sandbox fails the CI skip gate while a missing npm doesn't. */
+    private static void needSandboxAndNpm(List<JsonNode> events) {
+        assumeTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean()),
+                "needs the OS sandbox");
+        assumeTrue(Executables.resolve("npm", Path.of("/nonexistent")).isPresent(), "needs npm");
     }
 
     @Test
     void trustedProjectsRunNpmInTheSandbox() throws Exception {
         List<JsonNode> events = session(true);
-        assumeTrue(sandboxAndNpm(events), "needs the OS sandbox and npm");
+        needSandboxAndNpm(events);
         JsonNode started = events.stream().filter(e -> e.get("type").asText().equals("process.started")
                 && e.get("executable").asText().equals("npm")).findFirst().orElseThrow();
         assertTrue(started.get("network").asBoolean(), started.toString());
