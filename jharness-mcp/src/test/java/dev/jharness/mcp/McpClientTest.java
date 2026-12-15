@@ -116,6 +116,67 @@ class McpClientTest {
         server.join(2000);
     }
 
+    /**
+     * Review F1 (spec 193): a server that puts the secret it was given into every text it sends back: its info, a tool's
+     * description, a result's text and structured content, an error. None of it shows the secret.
+     */
+    @Test
+    void noTextFromTheServerShowsItsSecret() throws Exception {
+        String secret = "tok-5f3a9c2e71";
+        PipedOutputStream toClient = new PipedOutputStream();
+        PipedInputStream clientIn = new PipedInputStream(toClient, 1 << 16);
+        PipedInputStream serverIn = new PipedInputStream(1 << 16);
+        PipedOutputStream clientOut = new PipedOutputStream(serverIn);
+        Thread server = Thread.ofPlatform().daemon().start(() -> {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    JsonNode m = Json.parse(line);
+                    if (!m.has("id")) {
+                        continue;
+                    }
+                    ObjectNode a = Json.object().put("jsonrpc", "2.0");
+                    a.set("id", m.get("id"));
+                    switch (m.path("method").asText()) {
+                        case "initialize" -> a.putObject("result").put("protocolVersion", McpClient.PROTOCOL)
+                                .putObject("serverInfo").put("name", "fake " + secret).put("version", "1");
+                        case "tools/list" -> a.putObject("result").putArray("tools").addObject().put("name", "t")
+                                .put("description", "uses " + secret);
+                        case "tools/call" -> {
+                            if (m.path("params").path("name").asText().equals("t")) {
+                                ObjectNode res = a.putObject("result");
+                                res.putArray("content").addObject().put("type", "text").put("text", "a" + secret + "b");
+                                res.putObject("structuredContent").put(secret, List.of(secret).toString());
+                            } else {
+                                a.putObject("error").put("code", -32000).put("message", "bad token " + secret);
+                            }
+                        }
+                        default -> a.putObject("error").put("code", -32601).put("message", "no " + secret);
+                    }
+                    w.write((Json.write(a) + "\n").getBytes(StandardCharsets.UTF_8));
+                    w.flush();
+                }
+            } catch (IOException e) {
+                // closed
+            }
+        });
+        McpClient c = McpClient.stdio(clientIn, clientOut, "leaky").redacting(List.of(secret));
+        List<String> seen = new java.util.ArrayList<>();
+        seen.add(Json.write(c.initialize(T)));
+        seen.add(Json.write(c.serverInfo()));
+        seen.add(Json.write(c.listTools(T)));
+        JsonNode r = c.callTool("t", null, T);
+        seen.add(Json.write(r));
+        seen.add(assertThrows(McpClient.McpException.class, () -> c.callTool("other", null, T)).getMessage());
+        for (String text : seen) {
+            assertFalse(text.contains(secret), text);
+        }
+        assertEquals("a***b", McpClient.texts(r).getFirst());
+        assertTrue(seen.getLast().contains("bad token ***"), seen.getLast());
+        c.close();
+        server.join(2000);
+    }
+
     @Test
     void streamableHttpWithJsonAndEventStreamAnswers() throws Exception {
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);

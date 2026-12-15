@@ -220,7 +220,7 @@ public final class McpServers implements AutoCloseable {
                     writable.add(p);
                 }
                 live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false), hidden);
-                client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name());
+                client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name()).redacting(hidden);
             } else {
                 String token = null;
                 if (cfg.tokenSecret() != null) {
@@ -230,7 +230,7 @@ public final class McpServers implements AutoCloseable {
                     }
                     token = token.strip();
                 }
-                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token);
+                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token).redacting(token == null ? List.of() : List.of(token));
             }
         }
         return new Opened(client, live);

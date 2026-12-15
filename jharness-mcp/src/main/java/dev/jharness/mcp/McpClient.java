@@ -20,8 +20,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 
 import dev.jharness.events.Json;
+import dev.jharness.process.Redaction;
 
 /**
  * A small MCP client (spec 037, D-023, D-076): JSON-RPC 2.0 over a stdio server's pipes or a streamable
@@ -54,6 +56,7 @@ public final class McpClient implements AutoCloseable {
     private final Transport transport;
     private final AtomicLong ids = new AtomicLong();
     private volatile JsonNode serverInfo;
+    private volatile List<String> secrets = List.of();
 
     private McpClient(Transport transport) {
         this.transport = transport;
@@ -67,6 +70,15 @@ public final class McpClient implements AutoCloseable {
     /** Over streamable HTTP; {@code token} is sent as a bearer token, or null. */
     public static McpClient http(HttpClient client, URI url, String token) {
         return new McpClient(new Http(client, url, token));
+    }
+
+    /**
+     * Review F1 (spec 193): the secrets this server was given; no text it sends back (results, errors, tool lists) shows
+     * them.
+     */
+    public McpClient redacting(List<String> secrets) {
+        this.secrets = List.copyOf(secrets);
+        return this;
     }
 
     /** {@code initialize} then {@code notifications/initialized}. */
@@ -117,7 +129,40 @@ public final class McpClient implements AutoCloseable {
         return call("tools/call", p, timeout);
     }
 
+    /**
+     * Review F1 (spec 193): every answer and every error passes here, so this is the one place a server's secrets are
+     * taken out of what it sends back, before any of it reaches events, the session log or the model.
+     */
     private JsonNode call(String method, ObjectNode params, Duration timeout) throws McpException {
+        List<String> hidden = secrets;
+        try {
+            return clean(callRaw(method, params, timeout), hidden);
+        } catch (McpException e) {
+            throw new McpException(Redaction.redact(e.getMessage(), hidden));
+        }
+    }
+
+    private static JsonNode clean(JsonNode n, List<String> hidden) {
+        if (hidden.isEmpty()) {
+            return n;
+        }
+        if (n.isTextual()) {
+            return TextNode.valueOf(Redaction.redact(n.asText(), hidden));
+        }
+        if (n.isArray()) {
+            ArrayNode a = Json.array();
+            n.forEach(x -> a.add(clean(x, hidden)));
+            return a;
+        }
+        if (n.isObject()) {
+            ObjectNode o = Json.object();
+            n.properties().forEach(e -> o.set(Redaction.redact(e.getKey(), hidden), clean(e.getValue(), hidden)));
+            return o;
+        }
+        return n;
+    }
+
+    private JsonNode callRaw(String method, ObjectNode params, Duration timeout) throws McpException {
         long id = ids.incrementAndGet();
         ObjectNode m = Json.object().put("jsonrpc", "2.0").put("id", id).put("method", method);
         m.set("params", params);
