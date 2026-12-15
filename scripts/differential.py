@@ -48,7 +48,9 @@ MAIN = "dev.jharness.cli.Main"
 # Envelope and body fields whose values differ between any two runs of the same build. Dropped: the event id and time;
 # replaced by a placeholder: durations, process ids, ports, sizes that depend on the clock or the build.
 DROP = {"id", "ts"}
-VOLATILE = re.compile(r"(?i)^(duration(ms)?|.*Ms|.*Millis|.*Nanos|elapsed.*|pid|port|startedAt|endedAt|at)$")
+VOLATILE = re.compile(r"^(duration|durationMs|\w*Ms|\w*Millis|\w*Nanos|elapsed\w*|pid|startedAt|endedAt|at)$")
+# Configured limits end in Ms too, but they are what a build must read the same: never a placeholder.
+LIMIT = re.compile(r"(?i)(timeout|limit|max|min|wallclock|interval|budget|deadline)")
 HASH = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,40}\b")
 # A short hash with no letter, where git prints one: "[main 1234567] message", a oneline log's "1234567 message".
 DIGIT_HASH = re.compile(r"(?m)(?<=\[main )\d{7,12}\b|^\d{7,12}(?= )")
@@ -56,7 +58,7 @@ LOG_TIME = re.compile(r"\b\d\d:\d\d(:\d\d)?\b")
 ISO_TIME = re.compile(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b")
 SESSION = re.compile(r"\bs-\d{4}-\d\d-\d\dT\d{6}Z-[0-9a-z]+\b")
 JTMP_CHILD = re.compile(r"jharness-\d+")
-DURATION_TEXT = re.compile(r"\b\d+(\.\d+)? ?(ms|s)\b")
+DURATION_TEXT = re.compile(r"(?<!limit of )\b\d+(\.\d+)? ?(ms|s)\b")
 SESSION_DIR = re.compile(r"(?<=sessions/)[^/\s\"]+(?=/)")
 # rg --json's timings, inside a process's output.
 RG_TIMES = re.compile(r'"(secs|nanos)":\d+|"human":"[0-9.]+s"')
@@ -100,12 +102,14 @@ class Normaliser:
 
     def value(self, key, v):
         if isinstance(v, dict):
-            return {k: self.value(k, x) for k, x in v.items() if k not in DROP}
+            return {k: self.value(k, x) for k, x in v.items()}
         if isinstance(v, list):
             return [self.value(key, x) for x in v]
         if isinstance(v, bool) or v is None:
             return v
-        if isinstance(v, (int, float)) and key and VOLATILE.match(key):
+        if isinstance(v, (int, float)) and key == "port":
+            return "<PORT>" if self.port and str(v) == self.port else v
+        if isinstance(v, (int, float)) and key and VOLATILE.match(key) and not LIMIT.search(key):
             return "<N>"
         if isinstance(v, str):
             inner = self.json_text(key, v)
@@ -121,10 +125,13 @@ class Normaliser:
             parsed = json.loads(s)
         except ValueError:
             return None
-        return json.dumps(self.value(key, parsed), ensure_ascii=False, separators=(",", ":"))
+        normalised = self.value(key, parsed)
+        # Re-encoded only when something was replaced, so escaping stays compared as written otherwise.
+        return s if normalised == parsed else json.dumps(normalised, ensure_ascii=False, separators=(",", ":"))
 
     def event(self, e):
-        return self.value(None, e)
+        """The envelope's id and time differ every run; ids inside the body are the build's and stay."""
+        return self.value(None, {k: x for k, x in e.items() if k not in DROP})
 
     def screen(self, s):
         """Text for people (stdout, `jharness log`): also times of day and durations."""

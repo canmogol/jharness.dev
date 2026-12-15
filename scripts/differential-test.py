@@ -35,6 +35,29 @@ class NormaliseTest(unittest.TestCase):
         self.assertNotIn("id", e)
         self.assertNotIn("ts", e)
 
+    def test_only_the_envelope_loses_its_id(self):
+        # A plugin row's or an operation's own id is part of what the build produced (review of PR #287).
+        e = self.n.event(ev("plugins.list", rows=[{"id": "p1"}]))
+        self.assertEqual([{"id": "p1"}], e["rows"])
+
+    def test_limits_and_counts_stay_visible(self):
+        # A native build that read a limit wrongly must still differ: only timings are placeholders.
+        e = self.n.event(ev("sandbox.watchdog", wallClockMs=30000, timeoutMs=10000, cpuLimitMs=2000, items=3, waitedMs=7))
+        self.assertEqual((30000, 10000, 2000, 3, "<N>"),
+                         (e["wallClockMs"], e["timeoutMs"], e["cpuLimitMs"], e["items"], e["waitedMs"]))
+
+    def test_a_fixed_port_stays_and_the_servers_port_is_replaced(self):
+        self.assertEqual(1, self.n.event(ev("network.blocked", port=1))["port"])
+        self.assertEqual("<PORT>", self.n.event(ev("network.allowed", port=40123))["port"])
+
+    def test_a_limit_in_log_text_stays(self):
+        self.assertEqual("Maximum CPU time limit of 2s exceeded after <DUR>",
+                         self.n.screen("Maximum CPU time limit of 2s exceeded after 2004 ms"))
+
+    def test_json_text_with_nothing_to_replace_is_kept_as_written(self):
+        raw = '["\\u00e9", 1]'
+        self.assertEqual(raw, self.n.event(ev("custom.result", value=raw))["value"])
+
     def test_sessions_are_numbered_in_order(self):
         a = self.n.event(ev("x", session="s-2026-01-01T000000Z-aaaa"))
         b = self.n.event(ev("x", session="s-2026-01-01T000001Z-bbbb", text="from s-2026-01-01T000000Z-aaaa"))
