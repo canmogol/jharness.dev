@@ -358,12 +358,17 @@ public final class EgressProxy implements AutoCloseable {
                 return;
             }
             // Review R3 (RFC 9112 2.2): a bare CR or LF inside a line could carry a second Host or a Transfer-Encoding past
-            // these checks to an upstream that reads it as a line end.
-            if (bareLineBreak(head)) {
-                refuse(out, caller, 400, "Bad Request", "a line of the request head has a bare CR or LF", head.start(), "");
+            // these checks to an upstream that reads it as a line end; F3: so could NUL and the other controls.
+            if (controlCharacter(head)) {
+                refuse(out, caller, 400, "Bad Request", "a line of the request head has a control character", head.start(), "");
                 return;
             }
             String[] start = head.start().split(" ");
+            if (start.length == 3 && (start[0].isEmpty() || !start[0].chars().allMatch(Head::tokenChar))) {
+                // Review F3 (RFC 9110 9.1): a method is a token.
+                refuse(out, caller, 400, "Bad Request", "the request's method is not a token", head.start(), "");
+                return;
+            }
             if (start.length == 3 && !start[2].equals("HTTP/1.1") && !start[2].equals("HTTP/1.0")) {
                 refuse(out, caller, 400, "Bad Request", "the request's version is not HTTP/1.0 or HTTP/1.1", head.start(), "");
                 return;
@@ -386,12 +391,16 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
-    private static boolean bareLineBreak(Head head) {
-        if (head.start().indexOf('\r') >= 0 || head.start().indexOf('\n') >= 0) {
+    /**
+     * Review R3, F3 (RFC 9110 5.5): a control character (NUL, a bare CR or LF, DEL and the rest) anywhere in the request
+     * line or a header line; a tab is allowed inside a value. Names are checked as tokens when the head is read.
+     */
+    private static boolean controlCharacter(Head head) {
+        if (head.start().chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
             return true;
         }
         for (String[] h : head.headers()) {
-            if ((h[0] + h[1]).indexOf('\r') >= 0 || (h[0] + h[1]).indexOf('\n') >= 0) {
+            if ((h[0] + h[1]).chars().anyMatch(c -> (c < 0x20 && c != '\t') || c == 0x7f)) {
                 return true;
             }
         }
