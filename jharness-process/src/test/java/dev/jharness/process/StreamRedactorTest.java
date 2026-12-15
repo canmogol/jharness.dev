@@ -49,6 +49,14 @@ class StreamRedactorTest {
         }
     }
 
+    /** Review F4: a secret shorter than {@link Redaction#MIN_SECRET} is left alone, or every "1" in the output would go. */
+    @Test
+    void secretsShorterThanTheMinimumAreLeftAlone() {
+        assertEquals(4, Redaction.MIN_SECRET);
+        assertEquals("1 abc *** 1", fed(List.of("1", "abc", "abcd"), List.of("1 ab", "c abcd 1")));
+        assertEquals("1 abc *** 1", Redaction.redact("1 abc abcd 1", List.of("1", "abc", "abcd")));
+    }
+
     @Test
     void examples() {
         assertEquals("a *** b", fed(List.of("tok-123"), List.of("a tok-123 b")));

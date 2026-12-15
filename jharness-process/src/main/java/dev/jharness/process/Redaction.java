@@ -5,6 +5,9 @@ import java.util.List;
 /** Spec 193 (review F1): secrets replaced in one whole text, as {@link StreamRedactor} does for a stream. */
 public final class Redaction {
 
+    /** Review F4: shorter secrets aren't redacted (Session names them at start); a 1-character one would mask every match. */
+    public static final int MIN_SECRET = 4;
+
     private Redaction() {
     }
 
