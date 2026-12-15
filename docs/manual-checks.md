@@ -69,6 +69,12 @@ Then (spec 128) it starts a live session with the example plugin (`examples/.jha
 | --- | --- |
 | Plugins pane (spec 128) | The pane hidden; the section open at first, or closed again by a reload after it was opened (spec 174); the section's name, `on` pill, `… · 1 file changed` line, `a.txt` row in the accent tone or `git` call missing; buttons other than Review changes, Refresh and Turn off; a plugin step in the conversation; **Review changes** not filling the message box, or sending it, or the terminal not noting it; the header button not closing and opening the pane; **Reload plugins** not reaching the terminal (`from the browser: /plugins reload: nothing changed`) or losing the section (spec 175); a 120 px drag of its left edge not giving 400 px, ArrowLeft not 416 px, or a reload forgetting it; **Turn off** not giving the `off` pill (in the last browser, as the browsers share the session); a console error or CSP violation (Playwright browsers only) |
 
+Then (spec 179, `plugins-empty`) it starts a session with no plugin for each browser and checks the control link:
+
+| Check | Fails on |
+| --- | --- |
+| Plugins pane with no plugin (spec 179) | No **Reload plugins**, the pane or the header's Plugins button hidden, a line other than `No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.`, a plugin section, or the page not fitting; after the example plugin is copied into the home and Reload plugins is clicked: no `changes` section, the line still there, Reload gone, or the terminal not showing `from the browser:   new plugin changes (user), loaded`; a console error or CSP violation (the style Playwright's element screenshots add is left out). It saves the empty pane in Dracula and Solarized Light (`plugins-empty-BROWSER-THEME-OS.png`) |
+
 Then (spec 133) it starts another live session whose replay streams long replies a line every 25 ms (`"deltaMs": 25`), opens `/view`'s control link in a 1100 px window (menu beside the page) and its watch link in an 800 px one (menu open over the page), sends three messages from the control link and checks:
 
 | Check | Fails on |
@@ -106,7 +112,7 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, follow, dictation, events)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, plugins-empty, follow, dictation, events)
 ```
 
 ### Dictation with a real microphone (spec 145)
@@ -268,6 +274,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 167) | macOS arm64 | Not run (the browser only gains step lines) | `hook-from-rule` passes at 80x24, 120x40 and 50x16 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, every check, the events check included: on a log with its levels taken out, Events offers none, steps, details and all, starts at steps, shows at each exactly the lines whose level it includes (event lines only at all) and keeps the choice after a reload; the Agent select is `main, all` there and `main, sub-1, sub-2, all` in the agents check; looked at none and details. The first run's settings and menu checks still expected the old details box, and WebKit's events screenshot came before the judging; fixed in the script | 80x24, 120x40 and 50x16 pass, every check, the events check twice more: `/events` lists the four, Tab offers them and `/follow`'s main and all, `/follow all` during a turn shows `[sub-1]` steps and reply lines and main's reply once and untagged with the typed text kept in the prompt, Esc goes back, details adds `▸ api readFile`. A first run showed main's reply twice while following all (fixed, with a test) and, in the full run, missed the subagent's lines once (its step now takes 3 s) |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `viewer`, `events`, `settings`, `menu` and `agents` | `events` passes at 80x24, 120x40 and 50x16 |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass `plugins` and the new `plugins-empty`: with no plugin the control link's pane shows `No plugins loaded. …` and Reload plugins; the example plugin copied in loads with the click, its section appears and the terminal notes it. The first run failed in WebKit only on the CSP error Playwright's element screenshot causes; the check now leaves those out while it shoots | Not run: no TUI change |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `plugins` and `plugins-empty` | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 reached the keychain item and the login keychain file (F-07) |
 | 2026-12-15 | 0.1.0-SNAPSHOT (spec 185) | Linux x86-64 | Not run (no viewer change) | Not run (no TUI change). `npm9-proxy-check.sh` passes: Ubuntu's npm 9.2.0 adds and removes packages through the proxy; with the bridge's `--auth` taken out it fails with `E407` as in release test 3's F-01 |
 
 Notes:

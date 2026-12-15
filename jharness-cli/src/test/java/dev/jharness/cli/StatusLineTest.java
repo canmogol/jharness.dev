@@ -228,6 +228,29 @@ class StatusLineTest {
         assertNull(StatusScript.load(tmp.resolve("nobody"), Settings.defaults().sandbox()), "no file, no script");
     }
 
+    /** Spec 179 (D-215): the status line script gets the shared check: another owner, or ~/.jharness open to others, is refused. */
+    @Test
+    void aScriptAnotherUserOwnsOrInAnOpenFolderIsRefused() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home-foreign/.jharness"));
+        Path f = Files.writeString(home.resolve("statusline.js"), "function status() { return 'x'; }");
+        Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-rw-r--"));
+        try (StatusScript s = StatusScript.load(tmp.resolve("home-foreign"), Settings.defaults().sandbox())) {
+            assertNotNull(s, "group write is allowed");
+        }
+        String me = Files.getOwner(f).getName();
+        String was = System.getProperty("user.name");
+        System.setProperty("user.name", "someone-else");
+        try {
+            var e = assertThrows(java.io.IOException.class, () -> StatusScript.load(tmp.resolve("home-foreign"), Settings.defaults().sandbox()));
+            assertTrue(e.getMessage().contains("belongs to " + me + ", not you") && e.getMessage().contains("chown"), e.getMessage());
+        } finally {
+            System.setProperty("user.name", was);
+        }
+        Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwxrwxrwx"));
+        var e = assertThrows(java.io.IOException.class, () -> StatusScript.load(tmp.resolve("home-foreign"), Settings.defaults().sandbox()));
+        assertEquals("others can write it or its folder; run chmod o-w on them", e.getMessage());
+    }
+
     @Test
     void aSlowScriptIsTurnedOff() throws Exception {
         try (StatusScript s = script("function status(s) { if (!s.slow) return 'warm'; const t = Date.now(); while (Date.now() - t < 5000) {} return 'late'; }")) {

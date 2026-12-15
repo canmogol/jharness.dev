@@ -36,7 +36,7 @@ of truth**; nothing outside it (chat notes, older design docs) overrides them.
 
 - On feature branches (`NNN-<slug>` and other non-default branches), Claude may commit and push the branch to GitHub without asking each time, and open PRs to `master`. This overrides the general "never commit or push unless asked" rule for this repo.
 - Never commit on `master` or `main`, and never push to them.
-- Claude merges a PR (`gh pr merge --merge`) once every CI check passes, it's mergeable with master merged in, its tasks and local checks are done and any PR it depends on is merged; then it merges master into the other open PRs (D-186).
+- Claude merges a PR (`gh pr merge --merge`) once every CI check passes, GitHub reports it mergeable (conflict-free against current master; no need to merge master in first), its tasks and local checks are done and any PR it depends on is merged; other open PRs get master merged in only when they conflict (D-186, D-215).
 - Never add a `Co-Authored-By` line or any Claude attribution to commits, PR titles or PR bodies.
 - Short imperative subjects (`Add ProcessRunner argument checks`). Spec-finishing commits: `Finish NNN: <Title>`.
 

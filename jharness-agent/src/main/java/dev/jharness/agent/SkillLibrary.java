@@ -24,6 +24,7 @@ import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.security.UserFiles;
 
 /**
  * Spec 122: skills, folders {@code ~/.jharness/skills/NAME/} and, in a trusted project, {@code .jharness/skills/NAME/}, each

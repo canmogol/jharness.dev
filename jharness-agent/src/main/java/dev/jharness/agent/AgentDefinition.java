@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import dev.jharness.config.ConfigException;
 import dev.jharness.events.Json;
+import dev.jharness.security.UserFiles;
 
 /**
  * A custom agent (spec 025, D-017, D-063): a folder {@code .jharness/agents/NAME/} in the project or

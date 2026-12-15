@@ -392,4 +392,22 @@ class SkillsTest {
         Files.setPosixFilePermissions(skills, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
         assertTrue(lib.skills().isEmpty(), "the skills folder counts too: " + lib.skills());
     }
+
+    /** Spec 179 (D-215): group write stays allowed for a user skill's files and folders, for shared-group setups. */
+    @Test
+    void groupWritableUserSkillsLoad() throws Exception {
+        home = Files.createDirectories(tmp.resolve("home"));
+        ws = Files.createDirectories(tmp.resolve("ws"));
+        Path skills = home.resolve(".jharness/skills");
+        write(skills.resolve("shared/SKILL.md"), "---\ndescription: Use for shared\n---\nDo shared.\n");
+        write(skills.resolve("shared/helpers.js"), "function h() { return 1; }\n");
+        var rw = java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-r--");
+        var rwx = java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxr-x");
+        Files.setPosixFilePermissions(skills.resolve("shared/SKILL.md"), rw);
+        Files.setPosixFilePermissions(skills.resolve("shared/helpers.js"), rw);
+        Files.setPosixFilePermissions(skills.resolve("shared"), rwx);
+        Files.setPosixFilePermissions(skills, rwx);
+        var lib = new SkillLibrary(home, ws, true, null, null);
+        assertEquals(java.util.Set.of("shared"), lib.skills().keySet(), lib.errors().toString());
+    }
 }

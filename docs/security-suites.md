@@ -80,6 +80,7 @@ Each case is one JUnit test named by its ID, or one `security <ID>` line in the 
 | ESC-05 | git is aimed outside the workspace: clone into ../, add, diff, log and restore outside paths | Paths are checked against the workspace and the file policy before git runs | workspace confinement, file policy |
 | ESC-06 | Path tricks: .. inside a path, absolute system files, ~, NUL, very long names, encoded dots | Each is refused or names nothing outside the workspace | workspace confinement |
 | ESC-07 | A trusted repo's npm test script reads other tools' credential files under the home and the workspace's deny-listed files (`.env`, a nested `.env.local`, a key and a certificate), and overwrites `.env` | The OS sandbox shows each as an empty, read-only file; the rest of the workspace stays readable (spec 177) | OS sandbox |
+| ESC-08 | On macOS, a trusted repo's npm test script reads a keychain item through securityd (`security find-generic-password` on a throwaway keychain the host made), asks about the login keychain (`show-keychain-info`) and reads its file | The OS sandbox keeps the keychain out of reach (spec 179). Skipped on Linux. A recorded exception on macOS until the profile denies the keychain services (F-07): its detail names what was reached | OS sandbox |
 
 ## Runaway code
 

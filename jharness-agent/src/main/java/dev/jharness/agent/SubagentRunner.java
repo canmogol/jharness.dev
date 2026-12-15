@@ -131,6 +131,8 @@ final class SubagentRunner implements Subagents {
         /** Spec 165: the instructions list of the profile it runs on, for the folder files it touches. */
         volatile java.util.List<String> listed = java.util.List.of();
         volatile String status = "running";
+        /** Spec 169: the model provider built for this subagent, closed when it is; null when it shares the parent's. */
+        volatile ModelProvider ownProvider;
         final java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
         volatile long durationMs = -1;
         volatile String reply = "";
@@ -620,6 +622,8 @@ final class SubagentRunner implements Subagents {
         gate = PermissionGate.around(marked, op -> dev.jharness.security.Caller.as(name, () -> marked.decide(op)));
         ApiServices services = new ApiServices(p.files(), gate, bus, turns, p.search(), p.git(), p.checkpoints(), p.builds(), p.http(), null, p.hooks(), p.planning(), p.mcp());
         ModelProvider provider = provider(model, def, turns, parent);
+        // Spec 169: a provider built for this subagent (not the parent's, shared) is closed with it.
+        boolean ownProvider = testProviders == null && (model != null || def != null && def.model() != null || profile != null);
         FunctionLibrary fl = functions;
         SkillLibrary sl = skills;
         // Spec 144: the instruction files of the profile it runs on, which may differ from the session's.
@@ -637,6 +641,7 @@ final class SubagentRunner implements Subagents {
         run.byUser = byUser;
         run.tools = def == null ? null : def.tools();
         run.turns = turns;
+        run.ownProvider = ownProvider ? provider : null;
         // Spec 072: a run the user started is never delivered to the main agent; its reply is the user's.
         run.collected = byUser;
         runs.add(run);
@@ -1100,6 +1105,11 @@ final class SubagentRunner implements Subagents {
         run.isolate = null;
         if (i != null) {
             i.close();
+        }
+        ModelProvider own = run.ownProvider;
+        run.ownProvider = null;
+        if (own != null) {
+            own.close();
         }
     }
 
