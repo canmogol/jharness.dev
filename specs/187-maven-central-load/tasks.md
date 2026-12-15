@@ -26,7 +26,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T014 Review fixes: the mirror as `central`, Central as `central-fallback`; files the mirror served work in a Maven run without the CI settings; the 429 fallback again with the new ids (AC-05)
 - [x] T015 Review fixes: the metadata guard action and `scripts/maven-metadata-guard-check.sh` in `lint`; the lint over the whole repository with the reviewer's bypass cases as tests (AC-08)
 - [x] T016 Review fixes: a stand-in mirror serving a changed POM in `maven-pins.py selftest`, on both Mavens (AC-05)
-- [ ] T012 CI green (AC-01, AC-07, AC-08)
+- [x] T012 CI green (AC-01, AC-07, AC-08)
 
 ## Traceability
 
