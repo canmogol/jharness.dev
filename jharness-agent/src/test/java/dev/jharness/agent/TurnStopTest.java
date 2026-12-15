@@ -242,7 +242,7 @@ class TurnStopTest {
         dev.jharness.security.Prompter p = op -> {
             asked.countDown();
             try {
-                Thread.sleep(20_000);
+                Thread.sleep(20_000); // real time: the question waits until Esc interrupts it
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

@@ -186,6 +186,38 @@ class ArchitectureTest {
         }
     }
 
+    /** Spec 186: the isolate's own classes. */
+    static final List<String> ISOLATE_CLASSES = List.of("jharness-sandbox/src/main/java/dev/jharness/sandbox/IsolateManager.java",
+            "jharness-sandbox/src/main/java/dev/jharness/sandbox/AgentIsolate.java");
+
+    /** Spec 186: what the isolate classes never name, by import or in full: processes, the network and MCP. */
+    static final Pattern ISOLATE_FORBIDDEN = Pattern.compile("\\bdev\\.jharness\\.(process|net|mcp)\\b");
+
+    /**
+     * Spec 186 (constitution Articles II, III and V): the classes that build and run the isolate name nothing from the
+     * process, network or MCP modules, so agent code reaches those only through the host's api facade.
+     */
+    @Test
+    void theIsolateClassesUseNoProcessNetworkOrMcpCode() throws IOException {
+        Path root = root();
+        List<String> found = new ArrayList<>();
+        for (String rel : ISOLATE_CLASSES) {
+            String text = Files.readString(root.resolve(rel));
+            var m = ISOLATE_FORBIDDEN.matcher(text);
+            while (m.find()) {
+                found.add(rel + ": " + m.group());
+            }
+        }
+        assertEquals(List.of(), found);
+        for (String bad : List.of("import dev.jharness.process.ProcessRunner;", "import dev.jharness.net.EgressProxy;", "import dev.jharness.mcp.McpClient;",
+                "new dev.jharness.process.GitOperations(r)", "import static dev.jharness.net.http.HttpClients.client;")) {
+            assertTrue(ISOLATE_FORBIDDEN.matcher(bad).find(), bad);
+        }
+        for (String good : List.of("import dev.jharness.events.EventBus;", "import dev.jharness.config.SandboxSettings;", "dev.jharness.netty")) {
+            assertFalse(ISOLATE_FORBIDDEN.matcher(good).find(), good);
+        }
+    }
+
     /**
      * Spec 103, AC-09: a test waits for a condition ({@code Await.until}), not a guessed time. A sleep that is real time
      * on purpose (a slow fake server, a child that keeps running, proving something never happens) says why on its line.
