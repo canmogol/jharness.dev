@@ -1,6 +1,7 @@
 package dev.jharness.process;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -17,6 +18,8 @@ import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Spec 193 (D-225): {@link PortForward} on its own, with a Unix socket standing in for the bridge in the sandbox. */
 class PortForwardTest {
@@ -127,6 +130,27 @@ class PortForwardTest {
             assertThrows(OperationException.class, () -> PortForward.checkFree(port));
         }
         assertDoesNotThrow(() -> PortForward.checkFree(freePort()));
+    }
+
+    /**
+     * Spec 193: macOS lets a wildcard bind sit next to a program on one local address (BSD rules with SO_REUSEADDR, which
+     * Java sets), so {@link PortForward#checkFree} must find a program on any of the addresses a local client reaches.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1", "::1", "0.0.0.0", "::"})
+    void aPortTakenOnAnyLocalAddressIsSaidPlainly(String address) throws Exception {
+        ServerSocket taken;
+        try {
+            taken = new ServerSocket(0, 1, InetAddress.getByName(address));
+        } catch (IOException e) {
+            assumeTrue(false, "this computer can't listen on " + address + ": " + e.getMessage());
+            return;
+        }
+        try (taken) {
+            int port = taken.getLocalPort();
+            OperationException e = assertThrows(OperationException.class, () -> PortForward.checkFree(port), address);
+            assertTrue(e.getMessage().startsWith("port " + port + " on this computer is in use"), e.getMessage());
+        }
     }
 
     @Test
