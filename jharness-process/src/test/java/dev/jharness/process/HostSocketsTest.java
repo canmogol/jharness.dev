@@ -275,6 +275,8 @@ class HostSocketsTest {
     static final String RETRY = """
             import os, socket, sys, time
             d, n = os.path.split(sys.argv[1])
+            if len(sys.argv) > 3:
+                open(sys.argv[3], 'w').close()
             end = time.time() + float(sys.argv[2])
             while time.time() < end:
                 s = socket.socket(socket.AF_UNIX)
@@ -296,7 +298,7 @@ class HostSocketsTest {
         ChildSandbox s = sandbox();
         Path o = alias("o", outside);
         Path py = Files.writeString(ws.resolve("retry.py"), RETRY);
-        Path sh = Files.writeString(ws.resolve("retry.sh"), "#!/bin/bash\nexec " + PYTHON + " -I " + py + " " + outside.resolve("late.sock") + " 8\n");
+        Path sh = Files.writeString(ws.resolve("retry.sh"), "#!/bin/bash\nexec " + PYTHON + " -I " + py + " " + outside.resolve("late.sock") + " 15 " + ws.resolve("started") + "\n");
         Files.setPosixFilePermissions(sh, PosixFilePermissions.fromString("rwx------"));
         var child = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             try {
@@ -306,7 +308,12 @@ class HostSocketsTest {
                 throw new IllegalStateException(e);
             }
         });
-        Thread.sleep(2000);
+        // Bind only once the child is running inside the sandbox, so the socket can't be in the listing it started with.
+        long until = System.nanoTime() + Duration.ofSeconds(25).toNanos();
+        while (!Files.exists(ws.resolve("started")) && System.nanoTime() < until && !child.isDone()) {
+            Thread.sleep(50);
+        }
+        assertTrue(Files.exists(ws.resolve("started")), "the child started");
         serve("stream:" + o.resolve("late.sock"));
         String out = child.get(30, java.util.concurrent.TimeUnit.SECONDS);
         assertTrue(out.contains("late.sock"), out);
