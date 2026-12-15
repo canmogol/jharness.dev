@@ -235,6 +235,13 @@ public final class Session implements AutoCloseable {
         GitHead.Head head = GitHead.read(ws.root());
         started.put("branch", head == null ? null : head.name()).put("detached", head != null && head.detached());
         bus.publish(turns.get(), "session.started", started);
+        // Review F4 (spec 193): a secret a child gets that is too short to redact from its output is named, never shown.
+        List<String> tooShort = shortSecrets(settings, loaded);
+        if (!tooShort.isEmpty()) {
+            var w = Json.object().put("minLength", dev.jharness.process.Redaction.MIN_SECRET);
+            tooShort.forEach(w.putArray("names")::add);
+            bus.publish(turns.get(), "secrets.short", w);
+        }
         // Spec 066: how much context the server loaded the model with, when the provider can ask.
         String contextNotice = provider.discoverContext();
         // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings (D-049).
@@ -579,6 +586,21 @@ public final class Session implements AutoCloseable {
                     + " is not set (set it in the environment or in ~/.jharness/secrets, or turn the reviewer off)");
         }
         return v.strip();
+    }
+
+    /** The names of the secrets children get (git tokens, MCP servers' secrets) whose values are too short to redact. */
+    static List<String> shortSecrets(Settings settings, Secrets secrets) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>(settings.git().credentials().values());
+        for (dev.jharness.config.McpSettings.Server srv : settings.mcp().servers().values()) {
+            names.addAll(srv.secretEnv().values());
+            if (srv.tokenSecret() != null) {
+                names.add(srv.tokenSecret());
+            }
+        }
+        return names.stream().filter(n -> {
+            String v = secrets.apply(n);
+            return v != null && !v.isBlank() && v.strip().length() < dev.jharness.process.Redaction.MIN_SECRET;
+        }).toList();
     }
 
     /** The tokens for {@code git.credentials} (spec 017, AC-06); a mapped secret that isn't set stops start-up. */

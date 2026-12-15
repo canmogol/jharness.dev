@@ -27,7 +27,8 @@ final class StreamRedactor {
     private boolean masked;
 
     StreamRedactor(List<String> secrets) {
-        this.secrets = secrets.stream().filter(x -> x != null && !x.isEmpty()).distinct()
+        // Review F4: a secret shorter than the minimum would mask every match of it in ordinary output.
+        this.secrets = secrets.stream().filter(x -> x != null && x.length() >= Redaction.MIN_SECRET).distinct()
                 .sorted(Comparator.comparingInt(String::length).reversed()).toList();
         this.hold = this.secrets.isEmpty() ? 0 : this.secrets.getFirst().length() - 1;
     }

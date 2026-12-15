@@ -16,7 +16,7 @@ class StreamRedactorTest {
     static String reference(String text, List<String> secrets) {
         boolean[] covered = new boolean[text.length()];
         for (String x : secrets) {
-            if (x.isEmpty()) {
+            if (x.length() < Redaction.MIN_SECRET) {
                 continue;
             }
             for (int i = text.indexOf(x); i >= 0; i = text.indexOf(x, i + 1)) {
@@ -62,13 +62,13 @@ class StreamRedactorTest {
         assertEquals("a *** b", fed(List.of("tok-123"), List.of("a tok-123 b")));
         assertEquals("a *** b", fed(List.of("tok-123"), List.of("a to", "k-1", "23 b")));
         // A shorter secret inside a longer one split across reads: the longer one's ends don't show around the shorter's mask.
-        assertEquals("xx***yy", fed(List.of("abcdef", "cd"), List.of("xxabcd", "efyy")));
+        assertEquals("xx***yy", fed(List.of("abcdefgh", "cdef"), List.of("xxabcdef", "ghyy")));
         // Two secrets that overlap: no character of either shows.
-        assertEquals("***", fed(List.of("xab", "abcdef"), List.of("xabcdef")));
-        assertEquals("***", fed(List.of("xab", "abcdef"), List.of("xa", "bc", "def")));
+        assertEquals("***", fed(List.of("xabc", "abcdefgh"), List.of("xabcdefgh")));
+        assertEquals("***", fed(List.of("xabc", "abcdefgh"), List.of("xa", "bc", "defgh")));
         // An occurrence that starts before a held end and runs into it.
-        assertEquals("x***", fed(List.of("aba"), List.of("xab", "a")));
-        assertEquals("x***b", fed(List.of("aba"), List.of("xabab")));
+        assertEquals("x***", fed(List.of("abab"), List.of("xaba", "b")));
+        assertEquals("x***b", fed(List.of("abab"), List.of("xababb")));
         // A start of a secret at the very end is output, not a secret.
         assertEquals("abc tok", fed(List.of("tok-123"), List.of("abc tok")));
         assertEquals("plain", fed(List.of(), List.of("pl", "ain")));
@@ -77,13 +77,13 @@ class StreamRedactorTest {
     @Test
     void anySplitGivesTheWholeTextsResult() {
         List<Case> edges = List.of(
-                new Case(List.of("aaa"), List.of("a", "a", "a", "a", "a")),
-                new Case(List.of("abab", "ba"), List.of("ab", "ab", "ab")),
-                new Case(List.of("ab", "b"), List.of("a", "b", "b", "a")),
-                new Case(List.of("xyz", "yz", "z"), List.of("xy", "z", "xyz")));
+                new Case(List.of("aaaa"), List.of("a", "a", "a", "a", "a", "a")),
+                new Case(List.of("ababab", "baba"), List.of("ab", "ab", "ab", "ab")),
+                new Case(List.of("abbb", "bbbb"), List.of("a", "b", "b", "b", "b", "a")),
+                new Case(List.of("wxyz", "xyzz", "yzzz"), List.of("wxy", "zzz", "wxyz")));
         Tries.forAll("any split gives the whole text's result", 5_000, edges, g -> {
-            List<String> secrets = g.list(1, 3, () -> g.stringOf("ab*", g.between(1, 5)));
-            List<String> reads = g.list(0, 8, () -> g.stringOf("ab.*", 6));
+            List<String> secrets = g.list(1, 3, () -> g.stringOf("ab*", g.between(Redaction.MIN_SECRET - 1, 7)));
+            List<String> reads = g.list(0, 10, () -> g.stringOf("ab.*", 8));
             return new Case(secrets, reads);
         }, c -> {
             String want = reference(c.text(), c.secrets());

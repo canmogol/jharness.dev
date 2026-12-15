@@ -27,6 +27,8 @@ public final class EventTypes {
         HOST.put("conversation.cleared", List.of("messages", "clearedThrough"));
         HOST.put("checkpoints.pruned", List.of("sessions", "bytes", "days"));
         HOST.put("settings.ignored", List.of("keys"));
+        // Spec 193 (review F4): secrets too short to redact, by name only, once at start.
+        HOST.put("secrets.short", List.of("names", "minLength"));
         // Spec 144: the project's instruction files in the system prompt, at start and when a profile switch changes them.
         HOST.put("instructions.loaded", List.of("listed", "files", "missing", "refused"));
         HOST.put("instructions.changed", List.of("profile", "before", "listed", "files", "missing", "refused"));
