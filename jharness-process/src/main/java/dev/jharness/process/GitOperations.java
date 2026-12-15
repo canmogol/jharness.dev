@@ -56,6 +56,11 @@ public final class GitOperations {
             // a signed push that the server asks for.
             "-c", "merge.verifySignatures=false",
             "-c", "push.gpgSign=false",
+            // Review R1, R2: a repository can still ask for a signature check (branch.<name>.mergeOptions, a format with
+            // %G, branch.sort=signature); an empty program name makes git run nothing for it.
+            "-c", "gpg.program=",
+            "-c", "gpg.ssh.program=",
+            "-c", "gpg.x509.program=",
             "-c", "submodule.recurse=false",
             "-c", "gc.auto=0",
             "-c", "maintenance.auto=false",
@@ -249,20 +254,19 @@ public final class GitOperations {
                     throw new OperationException("git log max must be 1 to 1000");
                 }
                 a.addAll(List.of("log", "--no-color", "--no-ext-diff", "--no-textconv", "-n", Integer.toString(max)));
-                if (bool(req, "oneline")) {
-                    a.add("--oneline");
-                }
+                // Review R2: a built-in format, so the repository's format.pretty can't ask for signatures.
+                a.addAll(bool(req, "oneline") ? List.of("--format=oneline", "--abbrev-commit") : List.of("--format=medium"));
                 rev(a, req, false);
                 paths(a, req, false);
             }
             case "show" -> {
-                a.addAll(List.of("show", "--no-color", "--no-ext-diff", "--no-textconv"));
+                a.addAll(List.of("show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=medium"));
                 if (bool(req, "stat")) {
                     a.add("--stat");
                 }
                 rev(a, req, true);
             }
-            case "branch" -> a.addAll(List.of("branch", "--list", "--no-color"));
+            case "branch" -> a.addAll(List.of("branch", "--list", "--no-color", "--sort=refname"));
             case "add" -> {
                 a.add("add");
                 paths(a, req, true);
@@ -295,7 +299,7 @@ public final class GitOperations {
                 ref(a, req);
             }
             case "pull" -> {
-                a.addAll(List.of("pull", "--ff-only", "--no-rebase", "--no-recurse-submodules", "--no-edit", remote(req)));
+                a.addAll(List.of("pull", "--ff-only", "--no-verify-signatures", "--no-rebase", "--no-recurse-submodules", "--no-edit", remote(req)));
                 ref(a, req);
             }
             case "push" -> {
@@ -637,7 +641,7 @@ public final class GitOperations {
         String moved = "Fast-forwarded " + branch + " from " + ff.from().substring(0, 12) + " to " + ff.to().substring(0, 12) + " ("
                 + ff.counted() + ", " + ff.upstreamName() + ").\n";
         if (current) {
-            ProcessResult m = runLocal(List.of("merge", "--ff-only", "--no-edit", ff.to()), t, env);
+            ProcessResult m = runLocal(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", ff.to()), t, env);
             return m.exitCode() == 0 ? prefixed(m, moved) : m;
         }
         ProcessResult u = query(t, env, "update-ref", "-m", "jharness: switch --update to " + ff.upstreamName(), local, ff.to(), ff.from());
@@ -700,7 +704,7 @@ public final class GitOperations {
         refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
-        argv.addAll(List.of("merge", "--ff-only", "--no-edit", "FETCH_HEAD"));
+        argv.addAll(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", "FETCH_HEAD"));
         return runner.run(git, argv, workspace.root(), t, env, LOCAL);
     }
 
