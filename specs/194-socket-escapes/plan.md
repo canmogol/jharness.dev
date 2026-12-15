@@ -55,10 +55,10 @@ With the list in place the same tests passed on the Mac; the only denials from c
 ## Checks
 
 - [x] `mvn -B -ntp -pl jharness-process -am test`
-- [ ] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=SecuritySuiteTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=SecuritySuiteTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] The new tests fail with their fix removed
-- [ ] Native smoke `--security` on Linux and macOS
-- [ ] CI green
+- [x] Native smoke `--security` on Linux and macOS
+- [x] CI green
 
 ## Risks
 

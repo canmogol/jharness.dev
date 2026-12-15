@@ -309,10 +309,7 @@ class HostSocketsTest {
             }
         });
         // Bind only once the child is running inside the sandbox, so the socket can't be in the listing it started with.
-        long until = System.nanoTime() + Duration.ofSeconds(25).toNanos();
-        while (!Files.exists(ws.resolve("started")) && System.nanoTime() < until && !child.isDone()) {
-            Thread.sleep(50);
-        }
+        dev.jharness.testing.Await.until("the child to start", Duration.ofSeconds(25), () -> Files.exists(ws.resolve("started")) || child.isDone());
         assertTrue(Files.exists(ws.resolve("started")), "the child started");
         serve("stream:" + o.resolve("late.sock"));
         String out = child.get(30, java.util.concurrent.TimeUnit.SECONDS);

@@ -13,7 +13,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 2 — Linux: fix
 - [x] T006 `ChildSandbox`: emptied runtime folders, what is put back, `/dev/null` over host-bound sockets, the cap (AC-01, AC-02)
-- [ ] T007 The tests pass; the process module's tests (git, Maven, npm, the proxy route) pass; native smoke `--security` on Linux (AC-04, AC-06)
+- [x] T007 The tests pass; the process module's tests (git, Maven, npm, the proxy route) pass; native smoke `--security` on Linux (AC-04, AC-06)
 
 ## Group 3 — macOS (after spec 184 merges)
 - [x] T008 Trace the Mach lookups of git over https, Maven, Gradle, npm, pnpm, Yarn, Go, uv, pip, Cargo, curl, the JDK, Node and an MCP server on the Mac (AC-05)
@@ -26,8 +26,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 D-226, Q237, roadmap (AC-07)
 
 ## Group 5 — Checks
-- [ ] T014 `mvn test` on the changed modules and lint
-- [ ] T015 CI green
+- [x] T014 `mvn test` on the changed modules and lint
+- [x] T015 CI green
 
 ## Traceability
 
