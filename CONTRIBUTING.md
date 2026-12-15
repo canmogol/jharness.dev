@@ -37,7 +37,7 @@ Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per
 | Part | What |
 | --- | --- |
 | Cache key | `maven-OS-ARCH-JOB-HASH`, `HASH` over `.mvn/checksums/checksums.sha256`, `.mvn/maven.config` and `.github/maven-settings.xml`: a pom edit that changes no pin keeps the cache. One per job, since jobs resolve different sets and a cache isn't written again under its key; a miss restores the job's last cache, then any job's |
-| Mirror | The host setup copies `.github/maven-settings.xml` to `~/.m2/settings.xml`: Maven reads Google's copy of Maven Central first and Central when a file is missing there or the request fails. The pins hold whichever served it. Local builds use Central (or your own settings) |
+| Mirror | The host setup installs `.github/maven-settings.xml` as the runner Maven's global settings (`conf/settings.xml`; not `~/.m2/settings.xml`, which JHarness's sandbox hides from the Maven its tests run): Maven reads Google's copy of Maven Central first and Central when a file is missing there or the request fails. The pins hold whichever served it. Local builds use Central (or your own settings) |
 | Prefix list | `.mvn/maven.config` turns off Maven 3.10's download of `.meta/prefixes.txt` |
 | Plugin versions | A goal called by prefix (`spotbugs:check`) makes Maven read each plugin group's metadata from Central to find the plugin, even one the root pom manages (five requests on Maven 3.9). Workflows and scripts call goals as `group:artifact:goal`, with the version in the root pom's `pluginManagement`, or as `group:artifact:version:goal`; the `lint` job's `scripts/maven-plugin-versions.py` fails on a prefix or a missing version. Locally the short forms below are fine |
 

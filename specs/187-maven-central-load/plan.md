@@ -6,7 +6,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 
 - Count what one clean resolve asks Maven Central for, on Maven 3.9.12 (CI's runners) and 3.10.1, before any change: the full build with coverage, SpotBugs, and the tools run of `maven-pins.py` (SpotBugs, PIT, dependency-check), each with `-Dmaven.repo.local` in an empty folder and the transfer log on.
 - Read the failing CI jobs' logs for the 429s: which files, which Maven.
-- `.github/actions/host-setup/action.yml`: the new cache key and restore keys, and a step that copies `.github/maven-settings.xml` to `~/.m2/settings.xml` (user settings, so `maven-pins.py` and `reproducible-check.py` read them too; the workflows' `MAVEN_ARGS` env would win over a value written to `GITHUB_ENV`).
+- `.github/actions/host-setup/action.yml`: the new cache key and restore keys, and a step that installs `.github/maven-settings.xml` as the runner Maven's global settings (`conf/settings.xml`, with `sudo` where Maven is root's), so `maven-pins.py` and `reproducible-check.py` read them too. Not `MAVEN_ARGS`: the workflows' own `MAVEN_ARGS` env wins over a value written to `GITHUB_ENV`. Not `~/.m2/settings.xml`: JHarness's sandbox binds an empty file over it in the Maven its tests run, and Maven fails on an empty settings file (the first CI run of this branch, `BuildToolsTest.mavenRunsInTheSandbox`).
 - `dependencies.yml`, `release.yml`, `nightly.yml` (`fuzz`, `mutation`): their copies of setup-graalvm, the cache and the first read become `./.github/actions/host-setup` with `tools` and `go` off.
 - Tests first for `scripts/maven-plugin-versions.py`, then the script and its `lint` step.
 - `.mvn/maven.config`: the prefix filter off. Refresh the pins with both Mavens; `check` with each.
@@ -88,5 +88,5 @@ In CI the larger saving is the cache: a pull request that changes no pin restore
 | Google's copy lags a new release (a Dependabot bump) | Maven falls back to Central for the missing file |
 | Google's copy answers 429 or fails for every file | Each file falls back to Central after CI's retries (6, 10 s apart, on Maven 3.9), so a run gets slow, not red; if it lasts, delete the `activeProfile` line in `.github/maven-settings.xml` |
 | A cache per job uses more of the 10 GB cache space | About 15 caches of 160 to 480 MB; a pull request that changes no pin writes none, where every POM edit wrote three before |
-| A runner image ships `~/.m2/settings.xml` | The host setup keeps it and warns; builds read Central only |
+| A user's own `~/.m2/settings.xml` breaks JHarness's `maven` tool: the sandbox hides it as an empty file and Maven refuses that (found here, a product bug from D-213, not fixed in this spec) | Reported as an open question; CI avoids it by using the global settings |
 | Maven 3.10 needs a file Maven 3.9 doesn't (or the reverse) | Pins are refreshed and checked with both |

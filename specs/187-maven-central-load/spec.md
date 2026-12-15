@@ -36,7 +36,7 @@ CI jobs fail or slow down on HTTP 429 from Maven Central: GitHub's hosted runner
 | Every Maven job | Through `.github/actions/host-setup`: `dependencies.yml`, `release.yml` and `nightly.yml`'s `fuzz` and `mutation` jobs had a copy of the cache step; they now use the action (GraalVM, cache, mirror, first read). `spike.yml` keeps setup-graalvm's own cache: the spike has its own POM and no pins (spec 178). `codeql.yml` runs no Maven (`build-mode: none`) |
 | Plugin versions | Every plugin the builds call already had a version in the root POM. Workflows and scripts now call goals by coordinates: `com.github.spotbugs:spotbugs-maven-plugin:check`, `org.owasp:dependency-check-maven:aggregate`, `org.apache.maven.plugins:maven-surefire-plugin:test` (version from the POM), and the spike's `maven-dependency-plugin:3.11.0:build-classpath` (its own POM manages none). `scripts/maven-plugin-versions.py` fails on a goal by prefix, on `group:artifact:goal` without a managed version, on a module POM's plugin without one and on an unmanaged lifecycle plugin; `scripts/maven-plugin-versions-test.py` covers it; both run in the `lint` job. Stricter than "no unmanaged prefix": a managed prefix still made Maven 3.9 read five groups' metadata |
 | Prefix list | `-Daether.remoteRepositoryFilter.prefixes=false` in `.mvn/maven.config`, so local builds on Maven 3.10 skip it too; 3.9 ignores it |
-| Mirror | `.github/maven-settings.xml`, copied to `~/.m2/settings.xml` by the host setup: an active profile adds Google's copy of Maven Central (`https://maven-central.storage-download.googleapis.com/maven2/`) as a repository and plugin repository. Maven tries a project's repositories in order and moves to the next when one doesn't have the file or fails, a 429 included; the settings' repositories come before Central's. CI only: a developer's own settings stay theirs |
+| Mirror | `.github/maven-settings.xml`, installed by the host setup as the runner Maven's global settings (`MAVEN_HOME/conf/settings.xml`), so every `mvn` in the job reads it: an active profile adds Google's copy of Maven Central (`https://maven-central.storage-download.googleapis.com/maven2/`) as a repository and plugin repository. Maven tries a project's repositories in order and moves to the next when one doesn't have the file or fails, a 429 included; the settings' repositories come before Central's. CI only: a developer's own settings stay theirs |
 | Safety | The pins are checked whatever repository served the file (`originAware=false`), so a changed file from the mirror fails the build as one from Central does (T-62, T-66) |
 
 ## Acceptance criteria
@@ -60,9 +60,11 @@ CI jobs fail or slow down on HTTP 429 from Maven Central: GitHub's hosted runner
 
 ## Open questions
 
-None.
+| Question | Note |
+| --- | --- |
+| Should JHarness's `maven` tool pass `--settings` with its own file when `~/.m2/settings.xml` exists and is hidden? | Found here: since D-213 the sandbox binds an empty file over `~/.m2/settings.xml`, and Maven stops with `Error executing Maven` on an empty settings file, so every user with that file can't run the `maven` tool unless a tool file gives it back with `reads`. Outside this spec; needs its own regression test |
 
 ## Dependencies and assumptions
 
 - Google's copy of Maven Central is public, free and kept in step with Central; when it lags (a release minutes old) Central answers.
-- GitHub's hosted runners have no `~/.m2/settings.xml`; if one appears, the host setup keeps it, warns, and Maven reads Central only.
+- Not `~/.m2/settings.xml`: JHarness's sandbox hides that file from the children it runs (D-213), binding an empty file over it, and Maven fails on an empty settings file; the first try did that and failed `BuildToolsTest.mavenRunsInTheSandbox`. The Maven runs through JHarness pass their own `--global-settings`, so they don't see the mirror.

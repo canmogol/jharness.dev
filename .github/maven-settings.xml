@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Spec 187, D-223: CI's Maven settings (the host setup action copies them to ~/.m2/settings.xml). Maven reads
+<!-- Spec 187, D-223: CI's Maven settings (the host setup action installs them as the runner Maven's conf/settings.xml). Maven reads
      from Google's copy of Maven Central first and from Maven Central itself when an artifact isn't there or the
      request fails (a 429 included): Maven tries a build's repositories in order. Every artifact must match its SHA-256
      in .mvn/checksums/checksums.sha256 whichever repository served it, so the copy can't change what is built. -->

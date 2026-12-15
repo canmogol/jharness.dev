@@ -14,7 +14,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 3 — Prefix list and mirror
 - [x] T005 `-Daether.remoteRepositoryFilter.prefixes=false` in `.mvn/maven.config` (AC-04)
-- [x] T006 `.github/maven-settings.xml` with Google's copy of Maven Central first; the host setup copies it to `~/.m2/settings.xml` (AC-05)
+- [x] T006 `.github/maven-settings.xml` with Google's copy of Maven Central first; the host setup installs it as the runner Maven's global settings (AC-05)
 - [x] T007 Refresh the pins with Maven 3.9.12 and 3.10.1; `check` with each (AC-03)
 
 ## Group 4 — Checks

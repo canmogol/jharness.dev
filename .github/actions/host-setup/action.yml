@@ -45,16 +45,20 @@ runs:
           maven-${{ runner.os }}-${{ runner.arch }}-
 
     # Spec 187, D-223: Maven reads from Google's copy of Maven Central first and from Maven Central when that fails;
-    # the SHA-256 pins make either safe. User settings, so every mvn the job runs (scripts included) reads them.
+    # the SHA-256 pins make either safe. Installed as the runner's Maven global settings, so every mvn the job runs
+    # (scripts included) reads them. Not ~/.m2/settings.xml: JHarness's sandbox hides that file from the Maven its tests
+    # run (D-213), and Maven fails on the empty file it sees; those runs pass their own --global-settings instead.
     - name: Maven mirror
       if: inputs.maven == 'true'
       shell: bash
       run: |
-        if [ -e "$HOME/.m2/settings.xml" ]; then
-          echo "::warning::$HOME/.m2/settings.xml exists; Maven reads only Maven Central here"
+        conf="$(mvn -v | sed -n 's/^Maven home: //p')/conf"
+        if [ -w "$conf" ]; then
+          cp .github/maven-settings.xml "$conf/settings.xml"
         else
-          mkdir -p "$HOME/.m2" && cp "$GITHUB_WORKSPACE/.github/maven-settings.xml" "$HOME/.m2/settings.xml"
+          sudo cp .github/maven-settings.xml "$conf/settings.xml"
         fi
+        echo "Maven global settings: $conf/settings.xml"
 
     - name: Read the build
       if: inputs.maven == 'true' && inputs.read-build == 'true'
