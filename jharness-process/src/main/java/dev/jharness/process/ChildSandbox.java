@@ -617,6 +617,8 @@ public final class ChildSandbox {
                 (allow signal (target same-sandbox))
                 (allow sysctl-read)
                 (allow mach-lookup)
+                (deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") \
+                (global-name "com.apple.security.agent") (global-name "com.apple.security.agent.login"))
                 (allow ipc-posix-shm-read-data)
                 (allow file-read*)
                 """);
@@ -712,7 +714,33 @@ public final class ChildSandbox {
             sb.append("(allow network-inbound (local ip \"localhost:*\"))\n");
             sb.append("(allow network-outbound (remote ip \"localhost:*\"))\n");
         }
+        // Spec 184 (D-220, F-07): the real user's keychain files, after every allow of reads and writes so no grant reopens
+        // them; with the Mach denies above a child can't reach a keychain item. The system keychain and trustd stay open,
+        // so TLS trust still works.
+        sb.append("(deny file-read* file-write*");
+        for (Path k : seatbeltPaths(List.of(keychains()))) {
+            sb.append(" (subpath ").append(quote(k)).append(')');
+        }
+        sb.append(")\n");
         return sb.toString();
+    }
+
+    /**
+     * How a refused keychain read looks in a child's output: the {@code security} tool and keytar print Security
+     * framework errors, Go's keyring and others say keychain or keyring.
+     */
+    static final java.util.regex.Pattern KEYCHAIN_REFUSED = java.util.regex.Pattern.compile(
+            "keychain|keyring|SecItem|errSec|securityd|one or more parameters passed to a function were not valid",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Spec 184 (D-220): whether a failed child's output reads like the Seatbelt profile kept the keychain from it. */
+    public static boolean keychainRefused(Mechanism m, String output) {
+        return m == Mechanism.SEATBELT && output != null && KEYCHAIN_REFUSED.matcher(output).find();
+    }
+
+    /** The real user's keychain folder: {@code user.home}, not the session's home, as securityd serves the OS user. */
+    static Path keychains() {
+        return Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
     }
 
     static String quote(Path p) {

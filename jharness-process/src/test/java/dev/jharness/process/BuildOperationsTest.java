@@ -241,6 +241,23 @@ class BuildOperationsTest {
                 "never a reads entry for ~/.jharness");
     }
 
+    /** Spec 184 AC-04: on macOS a failed run that names the keychain gets a hint naming the tool's env and reads instead. */
+    @Test
+    void aKeychainRefusalGetsAHintOnMacOs() {
+        var gh = new ProcessResult(1, "security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.\n",
+                false, "", false, false, 5);
+        String hint = BuildOperations.keychainHint("npm", gh, ChildSandbox.Mechanism.SEATBELT);
+        assertTrue(hint.contains("the OS sandbox keeps the keychain out of reach of every tool"), hint);
+        assertTrue(hint.contains("\"env\" in ~/.jharness/tools/npm.json") && hint.contains("\"reads\""), hint);
+        assertTrue(BuildOperations.keychainHint("npm", new ProcessResult(1, "failed to get token from keyring\n", false, "", false, false, 5),
+                ChildSandbox.Mechanism.SEATBELT) != null, "Go's keyring");
+        assertNull(BuildOperations.keychainHint("npm", gh, ChildSandbox.Mechanism.BUBBLEWRAP), "Linux");
+        assertNull(BuildOperations.keychainHint("npm", new ProcessResult(0, "keychain test passed\n", false, "", false, false, 5),
+                ChildSandbox.Mechanism.SEATBELT), "success");
+        assertNull(BuildOperations.keychainHint("npm", new ProcessResult(1, "x.go:3: undefined: y\n", false, "", false, false, 5),
+                ChildSandbox.Mechanism.SEATBELT), "other failures");
+    }
+
     /** Spec 060: a failed run whose output reads like a refused write gets a hint with the folders it may write. */
     @Test
     void aRefusedWriteGetsAHint() {

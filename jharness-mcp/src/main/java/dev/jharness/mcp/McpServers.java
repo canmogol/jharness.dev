@@ -150,6 +150,7 @@ public final class McpServers implements AutoCloseable {
             }
         }
         List<Thread> threads = new ArrayList<>();
+        ChildSandbox.Mechanism mechanism = runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism();
         for (McpSettings.Server cfg : configs) {
             Object o = opened.get(cfg.name());
             String kind = cfg.stdio() ? "stdio" : "http";
@@ -158,7 +159,7 @@ public final class McpServers implements AutoCloseable {
                 continue;
             }
             Opened op = (Opened) o;
-            threads.add(Thread.ofPlatform().daemon().name("mcp-start-" + cfg.name()).start(() -> started.put(cfg.name(), handshake(cfg, op))));
+            threads.add(Thread.ofPlatform().daemon().name("mcp-start-" + cfg.name()).start(() -> started.put(cfg.name(), handshake(cfg, op, mechanism))));
         }
         for (Thread t : threads) {
             try {
@@ -234,7 +235,7 @@ public final class McpServers implements AutoCloseable {
         return new Opened(client, live);
     }
 
-    private static Server handshake(McpSettings.Server cfg, Opened op) {
+    private static Server handshake(McpSettings.Server cfg, Opened op, ChildSandbox.Mechanism mechanism) {
         String kind = cfg.stdio() ? "stdio" : "http";
         ProcessRunner.Live live = op.live();
         McpClient client = op.client();
@@ -249,6 +250,7 @@ public final class McpServers implements AutoCloseable {
                 if (!err.isEmpty()) {
                     why += " (stderr: " + (err.length() > 500 ? err.substring(err.length() - 500) : err) + ")";
                 }
+                why += keychainNote(mechanism, err);
                 live.close();
             }
             if (client != null) {
@@ -256,6 +258,16 @@ public final class McpServers implements AutoCloseable {
             }
             return new Server(cfg.name(), kind, null, Json.array(), why, cfg.timeout(), null);
         }
+    }
+
+    /** Spec 184 (D-220): what a server that failed on the macOS keychain is told to do instead, or nothing. */
+    static String keychainNote(ChildSandbox.Mechanism mechanism, String stderr) {
+        if (!ChildSandbox.keychainRefused(mechanism, stderr)) {
+            return "";
+        }
+        return ". If it read its token from the macOS keychain: the OS sandbox keeps the keychain out of reach of MCP servers;"
+                + " pass the token with \"secretEnv\" in ~/.jharness/settings.json and its value in ~/.jharness/secrets (the user"
+                + " guide's \"Tokens kept in the keychain\" section)";
     }
 
     public Map<String, Server> servers() {
