@@ -76,7 +76,7 @@ class SessionChaosTest {
     @Test
     void streamDroppedMidReply() throws Exception {
         faultThenRecover(new DropAfter("text/event-stream",
-                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"half\"},\"finish_reason\":null}]}\n\n"), "the stream from", "",
+                Streams.chunk("half", null)), "the stream from", "",
                 Duration.ofSeconds(20));
     }
 
@@ -93,7 +93,7 @@ class SessionChaosTest {
     @Test
     void streamStalledMidReply() throws Exception {
         faultThenRecover(new StallAfter("text/event-stream",
-                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hmm\"},\"finish_reason\":null}]}\n\n", 120_000),
+                Streams.chunk("hmm", null), 120_000),
                 "no data from openai-compatible", ",\"responseTimeout\":\"5s\"", Duration.ofSeconds(20));
     }
 

@@ -60,9 +60,12 @@ class McpChaosTest {
     private static void answer(JsonNode m, OutputStream w, String extraLines) {
         try {
             String result = m.path("method").asText().equals("initialize")
-                    ? "{\"protocolVersion\":\"" + McpClient.PROTOCOL + "\",\"serverInfo\":{\"name\":\"fake\"}}"
+                    ? "{\"protocolVersion\":\"" + McpClient.PROTOCOL + "\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"fake\",\"version\":\"1\"}}"
                     : "{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}";
-            w.write((extraLines + "{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id") + ",\"result\":" + result + "}\n").getBytes(StandardCharsets.UTF_8));
+            String reply = "{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id") + ",\"result\":" + result + "}";
+            // Spec 168: the fake's answer fits the MCP schema.
+            dev.jharness.testing.McpContract.get().requireFromServer(Json.parse(reply), m.path("method").asText());
+            w.write((extraLines + reply + "\n").getBytes(StandardCharsets.UTF_8));
             w.flush();
         } catch (IOException e) {
             // closed
@@ -172,7 +175,7 @@ class McpChaosTest {
     @Test
     void anHttpServerThatResetsMidAnswerFails() throws Exception {
         try (ChaosServer s = new ChaosServer()) {
-            s.enqueue(new DropAfter("text/event-stream", "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"));
+            s.enqueue(new DropAfter("text/event-stream", "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":1,\"progress\":0.5}}\n\n"));
             McpException e = assertThrows(McpException.class, () -> http(s).initialize(T));
             assertTrue(e.getMessage().contains("closed the connection"), e.getMessage());
         }

@@ -1,0 +1,69 @@
+{
+  "$comment": "Spec 168: the Model Context Protocol messages JHarness's client (McpClient) sends and reads, checked against schema-2025-06-18.json, a subset of the published schema for the version JHarness declares (McpClient.PROTOCOL). The examples are the specification's own, copied unchanged from the pages below at the schema's commit, on 2026-12-14.",
+  "contract": {
+    "protocol": "2025-06-18",
+    "schema": "schema-2025-06-18.json",
+    "checked": "2026-12-14",
+    "sources": [
+      "https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle",
+      "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports",
+      "https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/ping",
+      "https://modelcontextprotocol.io/specification/2025-06-18/server/tools",
+      "https://github.com/modelcontextprotocol/modelcontextprotocol/tree/2ebb8060268e177b22598b403d6ba6764bb899ac/docs/specification/2025-06-18"
+    ],
+    "rules": [
+      "Every message is a JSON-RPC 2.0 request (id and method), notification (method, no id), result or error (id).",
+      "A method's message also fits that method's definition: the request's for what is sent, the result's for what comes back.",
+      "stdio: one message per line, no embedded newlines. Streamable HTTP: each message is a POST with Accept: application/json, text/event-stream; the answer is JSON or an event stream whose data lines are messages.",
+      "Over HTTP, every request after initialize carries MCP-Protocol-Version with the version the server answered, and Mcp-Session-Id when the server gave one."
+    ]
+  },
+  "methods": {
+    "initialize": {"request": "/definitions/InitializeRequest", "result": "/definitions/InitializeResult"},
+    "tools/list": {"request": "/definitions/ListToolsRequest", "result": "/definitions/ListToolsResult"},
+    "tools/call": {"request": "/definitions/CallToolRequest", "result": "/definitions/CallToolResult"},
+    "ping": {"request": "/definitions/PingRequest", "result": "/definitions/EmptyResult"}
+  },
+  "notifications": {
+    "notifications/initialized": "/definitions/InitializedNotification",
+    "notifications/progress": "/definitions/ProgressNotification",
+    "notifications/message": "/definitions/LoggingMessageNotification",
+    "notifications/tools/list_changed": "/definitions/ToolListChangedNotification",
+    "notifications/cancelled": "/definitions/CancelledNotification"
+  },
+  "examples": [
+    {"source": "lifecycle: Initialization", "from": "client", "method": "initialize",
+      "message": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {"roots": {"listChanged": true}, "sampling": {}, "elicitation": {}}, "clientInfo": {"name": "ExampleClient", "title": "Example Client Display Name", "version": "1.0.0"}}}},
+    {"source": "lifecycle: Initialization", "from": "server", "method": "initialize",
+      "message": {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "capabilities": {"logging": {}, "prompts": {"listChanged": true}, "resources": {"subscribe": true, "listChanged": true}, "tools": {"listChanged": true}}, "serverInfo": {"name": "ExampleServer", "title": "Example Server Display Name", "version": "1.0.0"}, "instructions": "Optional instructions for the client"}}},
+    {"source": "lifecycle: Initialization", "from": "client", "notification": "notifications/initialized",
+      "message": {"jsonrpc": "2.0", "method": "notifications/initialized"}},
+    {"source": "lifecycle: Error Handling", "from": "server", "method": "initialize", "error": true,
+      "message": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "Unsupported protocol version", "data": {"supported": ["2024-11-05"], "requested": "1.0.0"}}},
+      "expect": "the server answered -32602: Unsupported protocol version"},
+    {"source": "tools: Listing Tools", "from": "client", "method": "tools/list",
+      "message": {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"cursor": "optional-cursor-value"}}},
+    {"source": "tools: Listing Tools", "from": "server", "method": "tools/list",
+      "message": {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "get_weather", "title": "Weather Information Provider", "description": "Get current weather information for a location", "inputSchema": {"type": "object", "properties": {"location": {"type": "string", "description": "City name or zip code"}}, "required": ["location"]}}], "nextCursor": "next-page-cursor"}}},
+    {"source": "tools: Calling Tools", "from": "client", "method": "tools/call",
+      "message": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "get_weather", "arguments": {"location": "New York"}}}},
+    {"source": "tools: Calling Tools", "from": "server", "method": "tools/call",
+      "message": {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "Current weather in New York:\nTemperature: 72°F\nConditions: Partly cloudy"}], "isError": false}},
+      "expect": "Current weather in New York:\nTemperature: 72°F\nConditions: Partly cloudy"},
+    {"source": "tools: Structured Content", "from": "server", "method": "tools/call",
+      "message": {"jsonrpc": "2.0", "id": 5, "result": {"content": [{"type": "text", "text": "{\"temperature\": 22.5, \"conditions\": \"Partly cloudy\", \"humidity\": 65}"}], "structuredContent": {"temperature": 22.5, "conditions": "Partly cloudy", "humidity": 65}}},
+      "expect": "{\"temperature\": 22.5, \"conditions\": \"Partly cloudy\", \"humidity\": 65}"},
+    {"source": "tools: Error Handling (protocol error)", "from": "server", "method": "tools/call", "error": true,
+      "message": {"jsonrpc": "2.0", "id": 3, "error": {"code": -32602, "message": "Unknown tool: invalid_tool_name"}},
+      "expect": "the server answered -32602: Unknown tool: invalid_tool_name"},
+    {"source": "tools: Error Handling (tool execution error)", "from": "server", "method": "tools/call",
+      "message": {"jsonrpc": "2.0", "id": 4, "result": {"content": [{"type": "text", "text": "Failed to fetch weather data: API rate limit exceeded"}], "isError": true}},
+      "expect": "Failed to fetch weather data: API rate limit exceeded"},
+    {"source": "tools: List Changed Notification", "from": "server", "notification": "notifications/tools/list_changed",
+      "message": {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}},
+    {"source": "ping: Message Format", "from": "server", "method": "ping",
+      "message": {"jsonrpc": "2.0", "id": "123", "method": "ping"}},
+    {"source": "ping: Behavior Requirements", "from": "client", "method": "ping",
+      "message": {"jsonrpc": "2.0", "id": "123", "result": {}}}
+  ]
+}

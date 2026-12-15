@@ -119,6 +119,23 @@ mvn -pl jharness-cli,jharness-testkit -am test -Dtest='*ChaosTest' -Dsurefire.fa
 python3 -I scripts/chaos-check.py jharness-cli/target/jharness      # after a native build
 ```
 
+### Contract tests (spec 168, D-204)
+
+The fakes the tests use are pinned to the real protocols: each contract is data under `contracts/`, written from the provider's public docs (sources and date in the file), and checked against JHarness's code and against the fakes. See [docs/contract-tests.md](docs/contract-tests.md).
+
+| Contract | Tests | Fails when |
+| --- | --- | --- |
+| Model providers (`contracts/models/`) | `ModelContractTest` (`jharness-testkit`) | a request field the API doesn't name, a docs example read wrong, a fake reply in `Streams`, a Python server, the chaos pass or a test's source that no real server would send |
+| MCP (`contracts/mcp/`) | `McpContractTest` (`jharness-mcp`) | a client message outside the 2025-06-18 schema, a spec example read wrong, a missing or wrong HTTP header, a fake server's answer outside the schema |
+| Events (`contracts/events/`) | `EventContractTest` (`jharness-events`), `EventStreamContractTest` (`jharness-testkit`), every `LogCheck.valid` | a type or field the code publishes or the viewer reads that the schema lacks, a schema type `EventTypes` lacks |
+| Git forges (`contracts/forges/`) | `ForgeContractTest` (`jharness-net`) | a request outside the operation's schema, a docs answer read wrong, a fake answer outside it, a forge folder without a runner |
+
+A new provider, MCP method, event type or field, viewer read or forge adds its contract entry in the same change ([how](docs/contract-tests.md#adding-a-contract)).
+
+```sh
+mvn -pl jharness-testkit,jharness-mcp,jharness-net -am test -Dtest='*ContractTest' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
 ### Code conventions (spec 103, D-136)
 
 Each is a check, so the build says when one is missed:

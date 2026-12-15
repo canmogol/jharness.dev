@@ -35,9 +35,9 @@ class TuiChaosTest {
     final ByteArrayOutputStream screen = new ByteArrayOutputStream();
 
     private static final String OK = """
-            data: {"choices":[{"index":0,"delta":{"content":"Recovered."},"finish_reason":null}]}
+            data: {"id":"chatcmpl-stub","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"delta":{"content":"Recovered."},"finish_reason":null}]}
 
-            data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+            data: {"id":"chatcmpl-stub","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
 
             data: [DONE]
 
@@ -84,7 +84,8 @@ class TuiChaosTest {
         Path log;
         try (ChaosServer server = new ChaosServer(); Session s = open(server, ",\"retries\":0,\"responseTimeout\":\"5s\"")) {
             server.enqueue(new StallAfter("text/event-stream",
-                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"thinking\"},\"finish_reason\":null}]}\n\n", 120_000))
+                    "data: {\"id\":\"chatcmpl-stub\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"m-1\","
+                    + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"thinking\"},\"finish_reason\":null}]}\n\n", 120_000))
                     .enqueue(ChaosServer.sse(OK));
             log = s.logPath();
             run(new Tui(terminal("hi\nagain\n/exit\n"), null), s, 40);
