@@ -294,16 +294,6 @@ class CommandExecutionTest {
 
     // --- Process-tree kill ---
 
-    @Test
-    void timeoutKillsGrandchildren() throws Exception {
-        Path m = marker("tree");
-        ProcessResult r = runner().run(new Executable("fixture", script("tree", "(sh -c 'sleep 2; touch " + m + "') & wait")),
-                List.of(), ws, Duration.ofMillis(500), Map.of());
-        assertTrue(r.timedOut());
-        Thread.sleep(2500); // real time: past the moment the grandchild would have written its file
-        assertFalse(Files.exists(m), "a grandchild outlived the timeout");
-    }
-
     private String out(String... cmd) throws Exception {
         Process p = new ProcessBuilder(cmd).directory(ws.toFile()).start();
         String o = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();

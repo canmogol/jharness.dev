@@ -69,16 +69,44 @@ class ProcessChaosTest {
         assertEquals(137, events.getLast().body().get("exitCode").asInt());
     }
 
+    /**
+     * Spec 193: the timeout kills the whole tree, whatever its shape; once for the four tests that each slept 2.5 to 4.5 s
+     * (spec 015's tree and grandchild, D-048's sandboxed tree, spec 163's child that ignores SIGTERM). They run at once, so
+     * the wait past the moment a survivor would write its file is paid once. Each child marks that it started, so the kill
+     * found it running.
+     */
     @Test
-    void aChildThatIgnoresSigtermIsStillKilledAtTheTimeout() throws Exception {
-        Path marker = tmp.resolve("survived");
-        ProcessResult r = run(runner(10_000), fixture("trap '' TERM INT HUP; echo ready; sleep 3; touch " + marker),
-                Duration.ofSeconds(1), Duration.ofSeconds(8));
-        assertTrue(r.timedOut());
-        assertEquals(-1, r.exitCode());
-        assertEquals("ready\n", r.output());
-        Thread.sleep(3500); // real time: past the moment it would have written its file
-        assertFalse(Files.exists(marker), "the child outlived the kill");
+    void theTimeoutKillsEveryShapeOfTree() throws Exception {
+        Map<String, String> shapes = Map.of(
+                "tree", "(touch STARTED; sleep 2; touch LATE) & wait",
+                "grandchild", "(sh -c 'touch STARTED; sleep 2; touch LATE') & wait",
+                "detached", "(touch STARTED; sleep 2; touch LATE) & sleep 30",
+                "ignores-term", "trap '' TERM INT HUP; touch STARTED; echo ready; sleep 2; touch LATE");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 10_000, TestSandboxes.in(tmp));
+        long t0 = System.nanoTime();
+        Map<String, java.util.concurrent.Future<ProcessResult>> runs = new java.util.TreeMap<>();
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            for (var e : shapes.entrySet()) {
+                Path started = tmp.resolve(e.getKey() + ".started");
+                Path late = tmp.resolve(e.getKey() + ".late");
+                Executable exe = fixture(e.getValue().replace("STARTED", started.toString()).replace("LATE", late.toString()));
+                runs.put(e.getKey(), pool.submit(() -> runner.run(exe, List.of(), tmp, Duration.ofSeconds(1), Map.of())));
+            }
+            for (var e : runs.entrySet()) {
+                ProcessResult r = e.getValue().get(15, TimeUnit.SECONDS);
+                assertTrue(r.timedOut(), e.getKey());
+                assertEquals(-1, r.exitCode(), e.getKey());
+            }
+        }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0) < 10_000, "every run returned soon after its timeout");
+        assertEquals("ready\n", runs.get("ignores-term").get().output());
+        // Real time: past the moment each child, started before its 1 s timeout, would have written its file.
+        Thread.sleep(Math.max(0, 3_500 - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)));
+        for (String shape : shapes.keySet()) {
+            assertTrue(Files.exists(tmp.resolve(shape + ".started")), shape + ": the child never started, so the kill proved nothing");
+            assertFalse(Files.exists(tmp.resolve(shape + ".late")), shape + ": a child outlived the kill");
+        }
+        assertEquals(4, events.stream().filter(e -> e.type().equals("process.completed") && e.body().get("timedOut").asBoolean()).count());
     }
 
     @Test
