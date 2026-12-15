@@ -134,7 +134,9 @@ class TuiEventLevelsTest {
         Tui[] ref = new Tui[1];
         Keys keys = new Keys("go\r", (java.util.function.BooleanSupplier) () -> screen().contains("[sub-1] started"),
                 "/follow all\r", (java.util.function.BooleanSupplier) () -> screen().contains("Following all agents"),
-                (java.util.function.BooleanSupplier) () -> plain(screen()).contains("▸ [sub-1] done after"), Keys.settled(() -> ref[0]),
+                (java.util.function.BooleanSupplier) () -> plain(screen()).contains("▸ [sub-1] done after"),
+                // Main replies only after its 2 s step: on a slow machine the subagent is done and the screen settles first.
+                (java.util.function.BooleanSupplier) () -> plain(screen()).contains("Started it."), Keys.settled(() -> ref[0]),
                 "\u001b", (java.util.function.BooleanSupplier) () -> screen().contains("Stopped following all agents"),
                 "/follow main\r", Keys.pause(300), "/exit\r");
         Tui tui = new Tui(xterm(keys), null, java.util.Map.of());
