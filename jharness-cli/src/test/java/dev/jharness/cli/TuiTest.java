@@ -2154,4 +2154,42 @@ class TuiTest {
         assertFalse(Tui.terminalGone(new java.io.IOError(new java.io.InterruptedIOException())), "an interrupted read");
         assertFalse(Tui.terminalGone(new IllegalStateException("something else")), "a real failure is still reported");
     }
+
+    /**
+     * Spec 186 (release test round 3 F-04): slash commands' lines wrap at word boundaries for the window, colors and
+     * all, as notices do; at 80 columns none is cut inside a word.
+     */
+    @Test
+    void commandOutputWrapsAtWords() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-wrap"));
+        Terminal t = xterm("/mode\r/reviewer\r/checks\r/network\r/exit\r");
+        t.setSize(org.jline.terminal.Size.of(80, 30));
+        Tui tui = new Tui(t, null);
+        try (Session session = replaySession(tmp.resolve("home-wrap"), ws, "{}", tui)) {
+            tui.run(session);
+        }
+        String plain = screen().replaceAll("\u001b\\[[0-9;?]*[a-zA-Z]", "").replace("\r", "");
+        String joined = plain.replaceAll("\n +", " ").replace("\n", " ");
+        assertTrue(joined.contains("Mode: ask (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)"), plain);
+        assertTrue(joined.contains("such as \"reviewer\": {\"enabled\": true, \"model\": \"local\"}"), plain);
+        assertFalse(plain.contains("accept-edits a\nnd") || plain.contains("\"re\nviewer\"") || plain.contains("re\nviewer"), "cut inside a word: " + plain);
+        for (String line : plain.split("\n")) {
+            if (line.startsWith("Mode: ") || line.contains("action reviewer") || line.startsWith("Built-in denies")) {
+                assertTrue(line.length() <= 79, "wider than the window: " + line);
+            }
+        }
+    }
+
+    @Test
+    void aStyledLineWrapsWithItsColors() {
+        String red = "\u001b[31m";
+        String line = red + "one two three four five six seven" + "\u001b[0m";
+        String w = CommandWrap.wrap(line, 15, null);
+        assertEquals("one two three\nfour five six\nseven", w.replaceAll("\u001b\\[[0-9;]*m", ""));
+        assertTrue(w.split("\n")[1].contains("\u001b["), "each piece keeps its color: " + w);
+        assertEquals("  short", CommandWrap.wrap("  short", 15, null));
+        assertEquals("  aaaa bbbb\n  cccc", CommandWrap.wrap("  aaaa bbbb cccc", 12, null), "the indent stays");
+        String link = "\u001b]8;;http://x\u001b\\" + "a very long link text over the width" + "\u001b]8;;\u001b\\";
+        assertEquals(link, CommandWrap.wrap(link, 10, null), "other escapes are left alone");
+    }
 }
