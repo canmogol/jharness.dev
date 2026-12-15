@@ -239,7 +239,8 @@ class TuiTest {
         assertTrue(sc.contains("Session log: " + log), sc);
         assertTrue(sc.contains("▸ step 1: error"), sc);
         assertTrue(sc.contains("  line 2: ") && sc.contains("null"), sc);
-        assertTrue(sc.contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
+        // Spec 186: command output wraps at words, so a long log path starts a line of its own.
+        assertTrue(sc.replaceAll("\\s+", " ").contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
         assertTrue(sc.contains("Usage: /events [none|steps|details|all]"), sc);
         assertFalse(sc.contains("\u001b["), "no color on a dumb terminal");
     }

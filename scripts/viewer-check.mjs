@@ -150,6 +150,25 @@ function parseArgs(argv) {
   return a;
 }
 
+// Spec 186 (D-222): a reload asks for the address without its token, which the viewer refuses (403) with the page that
+// reopens it from the tab's storage. That refusal and the console line browsers log for it are expected.
+function isReopen(r) {
+  const u = new URL(r.url());
+  return r.status() === 403 && u.pathname === "/" && !u.searchParams.has("t");
+}
+
+function consoleError(m) {
+  if (m.type() !== "error") return false;
+  const at = (m.location() || {}).url || "";
+  try {
+    const u = new URL(at);
+    if (/\b403\b/.test(m.text()) && u.pathname === "/" && !u.searchParams.has("t")) return false;
+  } catch {
+    // No address: a real error.
+  }
+  return true;
+}
+
 // Playwright from this folder's node_modules or the global ones (npm install -g playwright).
 function loadPlaywright() {
   const roots = [process.cwd(), ROOT];
@@ -290,7 +309,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("requestfailed", r => {
@@ -302,8 +321,8 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     page.on("response", r => {
       const u = new URL(r.url());
       // Spec 186: a reload of the page, whose address no longer has the token, gets the 403 page that reopens it.
-      if (r.status() === 403 && u.pathname === "/" && !u.searchParams.has("t")) reopened++;
-      else if (r.status() >= 400) fails.push(r.status() + " for " + u.pathname);
+      if (isReopen(r)) reopened++;
+      else if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + u.pathname);
       else loaded.add(u.pathname);
     });
     await page.goto(url);
@@ -402,7 +421,7 @@ async function checkEvents(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
@@ -514,7 +533,7 @@ async function checkTodos(pw, name, url, out, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
@@ -610,7 +629,7 @@ async function checkText(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
@@ -724,7 +743,7 @@ async function checkSettings(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
@@ -923,10 +942,10 @@ async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
     // WebKit logs the style that Playwright's element screenshots add as a CSP error; those, while shooting, are left out.
     let shooting = false;
     page.on("console", m => {
-      if (m.type() === "error" && !(shooting && /Content Security Policy/.test(m.text()))) fails.push("console error: " + m.text());
+      if (consoleError(m) && !(shooting && /Content Security Policy/.test(m.text()))) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
     try {
@@ -991,9 +1010,9 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
     try {
@@ -1156,9 +1175,9 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
     await page.click("#pAgents > summary");
@@ -1420,9 +1439,9 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       const page = await ctx.newPage();
       await page.setViewportSize(size);
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
       await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
       return page;
@@ -1655,11 +1674,11 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
     if (name === "chromium") await context.grantPermissions(["microphone"]).catch(() => {});
     const page = await context.newPage();
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("response", r => {
       // A refused dictation request says why in the strip; only the page's own files count here.
-      if (r.status() >= 400 && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
+      if (r.status() >= 400 && !isReopen(r) && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
     });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
@@ -1812,9 +1831,9 @@ async function checkMenu(pw, name, urls, out, timeout) {
     const open = async url => {
       const page = await ctx.newPage();
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
       await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
       return page;
