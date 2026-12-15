@@ -65,6 +65,24 @@ class SessionViewerTest {
         assertEquals(405, post.statusCode(), "read-only");
     }
 
+    /** Spec 186: the native binary carries only listed resources, so a page file left off the list is a 404 there. */
+    @Test
+    void everyPageFileIsInTheNativeResourceList() throws Exception {
+        String list;
+        try (InputStream in = SessionViewer.class.getResourceAsStream(
+                "/META-INF/native-image/dev.jharness/jharness-web/reachability-metadata.json")) {
+            assertNotNull(in);
+            list = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        List<String> files = new ArrayList<>();
+        SessionViewer.FILES.values().forEach(f -> files.add(f[0]));
+        files.add("reopen.html");
+        for (String f : files) {
+            assertNotNull(SessionViewer.class.getResource(f), f);
+            assertTrue(list.contains("\"dev/jharness/web/" + f + "\""), f + " is missing from the native resource list");
+        }
+    }
+
     /**
      * Spec 186 (D-222): an address without a token, as after a reload of a page that dropped it from the address bar,
      * gets a 403 page that reopens with the token the tab kept. That page and its script hold no token; a wrong token
