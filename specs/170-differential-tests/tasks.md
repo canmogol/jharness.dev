@@ -25,7 +25,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Docs and finish
 - [x] T011 `docs/differential-tests.md`, `CONTRIBUTING.md`, D-206, Q217, roadmap; findings in `spec.md` (AC-07, AC-09)
 - [x] T012 The JVM vs native step's time in CI under about 2 minutes: 45 s on linux-amd64 and 44 s on linux-aarch64 (AC-04)
-- [ ] T013 CI green
+- [x] T013 CI green
 
 ## Traceability
 

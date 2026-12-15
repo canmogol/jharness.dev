@@ -49,7 +49,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 - [x] `SessionLogGoldenTest` and the jharness-cli and jharness-agent tests
 - [x] linux-amd64 against linux-aarch64 streams from CI (`--pair os`): match
 - [x] JVM vs native on macOS arm64: the streams match (865 records, every scenario exit 0, 28 s for the JVM side), 2026-12-14
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
