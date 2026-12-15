@@ -29,7 +29,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T018 D-222, Q233, the roadmap row (AC-13)
 - [x] T019 Maven on the Mac before and after the fix; green both times, since macOS Maven skips a refused file (AC-01)
 - [x] T020 `scripts/viewer-check.mjs` on Linux and the Mac with a native build (AC-10)
-- [ ] T021 `mvn test` on the changed modules
+- [x] T021 `mvn test` on the changed modules
 - [ ] T022 CI green
 
 ## Traceability

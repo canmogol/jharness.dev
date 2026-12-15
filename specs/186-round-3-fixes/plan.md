@@ -47,7 +47,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 - [x] The new tests fail before the fix: Maven hidden (Linux), Yarn hidden (Linux), the pty close, the second question, Esc at a question, the command wrap
 - [x] `HiddenSettingsTest`, `ChildSandboxTest`, `BuildOperationsTest` on the Mac
 - [x] The Maven test on the Mac before the fix: green (macOS Maven 3.10.1 skips a refused file; the failure was Linux's)
-- [ ] `mvn -B -ntp -pl jharness-process,jharness-agent,jharness-cli,jharness-web,jharness-testkit -am test`
+- [x] `mvn -B -ntp -pl jharness-process,jharness-agent,jharness-cli,jharness-web,jharness-testkit -am test`
 - [x] `node scripts/viewer-check.mjs jharness-cli/target/jharness` with a native build, every check, on Chromium, Firefox and WebKit, on Linux and the Mac (Safari not run: its remote automation is off on the Mac)
 - [ ] CI green
 
