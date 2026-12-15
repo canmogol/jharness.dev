@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sums each module's SpotBugs report (target/spotbugsXml.xml), FindSecBugs included, into Markdown (spec 107).
 
-CI's spotbugs job appends it to the job summary after `mvn spotbugs:check`, which fails on any finding that
+CI's spotbugs job appends it to the job summary after `mvn ... com.github.spotbugs:spotbugs-maven-plugin:check`, which fails on any finding that
 config/spotbugs-exclude.xml doesn't name (spec 160, D-196). The table lists the findings left after the filter.
 """
 import collections

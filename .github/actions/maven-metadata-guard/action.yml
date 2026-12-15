@@ -1,0 +1,12 @@
+# Spec 187, D-223: Maven's metadata files aren't pinned (.mvn/checksums/checksums.sha256 covers artifacts only), and a
+# changed maven-metadata.xml from a mirror can map a goal's prefix to another pinned plugin. CI's builds read none: they
+# call goals by coordinates with versions from the root pom (scripts/maven-plugin-versions.py). This guard holds that
+# whatever the lint misses: it drops the metadata a restored cache brought, and after the job fails it if a build
+# downloaded any (a maven-metadata-<repository>.xml in ~/.m2/repository; maven-metadata-local.xml is mvn install's own).
+name: maven-metadata-guard
+description: Fail the job if a Maven build downloaded maven-metadata.xml from a repository
+runs:
+  using: node24
+  main: main.js
+  post: post.js
+  post-if: always()
