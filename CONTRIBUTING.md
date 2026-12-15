@@ -110,6 +110,7 @@ A change that breaks it usually writes the time, the build folder or a random va
 | Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | report only |
 | Soak test (spec 159, [docs/soak-test.md](docs/soak-test.md)) | nightly, 5 minutes on linux-amd64 and macos-aarch64; `soak-minutes` for a manual run | fails on memory, file descriptors, threads, child processes or temporary files that keep growing after warm-up, or anything left at exit |
 | Load test (spec 169, [docs/load-test.md](docs/load-test.md)) | nightly, 3 rounds on linux-amd64 and macos-aarch64; `load-rounds` for a manual run | fails on a cap that gives, a hang, a measurement over its bound (latency, typed-key echo, RSS, threads, file descriptors) or a failed check: subagent limit, viewers, MCP tools, plugins, leftovers |
+| Differential tests (spec 170, [docs/differential-tests.md](docs/differential-tests.md)) | JVM vs native in every PR's `native jharness` job; Linux vs macOS nightly; old session logs in every `mvn test` (`SessionLogGoldenTest`) | fails on the first event that differs after normalising (allow-list: `scripts/differential-allow.json`), or on a golden file that changed |
 | Native images with `--future-defaults=all` (spec 108) | nightly: build, smoke binary, a headless session, on CI's native smoke host setup (spec 155) | report only: each outcome in the job summary and as a warning, the job stays green; shows what the next GraalVM would break |
 
 A failed property prints its try, seed and input; fix the bug, don't retry. `-Djharness.seed=N` runs the properties from another seed. Keep test dependencies that print instructions into build output out of the build (D-193). To fuzz, measure mutations or coverage locally:
@@ -170,6 +171,13 @@ Each is a check, so the build says when one is missed:
 | Give every thread a name: `Thread.ofVirtual().name("jharness-…")`, `Thread.ofPlatform().name(…)`, executors with a named `factory()` | `ArchitectureTest` "thread name" |
 | In tests, wait with `Await.until("what", () -> condition)` (from `jharness-events`' test jar). A sleep that must be real time says why on its line: `// real time: a slow server` | `ArchitectureTest.testsSleepOnlyWithAReason` |
 | Case changes on identifiers use `Locale.ROOT` | Error Prone (spec 102) |
+
+### Large classes
+
+A class that has grown several concerns is split when a spec changes it anyway: that spec moves the concern it works on
+into a class of its own, with the tests that cover it. A refactor with no change in behaviour gets a spec of its own
+only when it removes a real risk, since the largest classes (`Session`, `HostApi`, `Tui`) are also the ones with the
+most security rules and tests.
 
 ## Rules that reviewers check
 
