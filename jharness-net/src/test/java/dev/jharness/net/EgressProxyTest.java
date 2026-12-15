@@ -690,6 +690,37 @@ class EgressProxyTest {
         }
     }
 
+    /**
+     * Review F3 (RFC 9110 5.5, 9.1): NUL and the other control characters are refused in header values (a tab is allowed)
+     * and anywhere in the request line, and the method must be a token.
+     */
+    @Test
+    void controlCharactersAndMethodsThatAreNotTokensAreRefused() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        String url = "http://upstream.test:" + up.port() + "/x";
+        List<String> bad = List.of("GET " + url + " HTTP/1.1\r\nX-A: a\u0000b\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u0001b\r\n",
+                "GET " + url + " HTTP/1.1\r\nX-A: a\u000bb\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u007fb\r\n",
+                "GET " + url + "\u0000y HTTP/1.1\r\n", "G@T " + url + " HTTP/1.1\r\n", "GE/T " + url + " HTTP/1.1\r\n",
+                "G\u00e9T " + url + " HTTP/1.1\r\n");
+        for (String head : bad) {
+            int sp = head.indexOf("\r\n");
+            Socket c = client();
+            c.getOutputStream().write((head.substring(0, sp + 2) + auth() + head.substring(sp + 2) + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), head.replaceAll("\\p{Cntrl}", "?") + ": " + resp);
+        }
+        assertEquals(List.of(), up.requests, "nothing reached the upstream");
+        assertEquals(bad.size(), events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(),
+                types().toString());
+        // A tab inside a value, and a byte of obs-text, are allowed.
+        Socket c = client();
+        c.getOutputStream().write(("GET " + url + " HTTP/1.1\r\n" + auth() + "X-A: a\tb\u00e9\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 200"), resp);
+        assertTrue(up.heads.getFirst().contains("\r\nX-A: a\tb\u00e9\r\n"), up.heads.getFirst());
+    }
+
     @Test
     void aPlainDigitContentLengthStillWorks() throws Exception {
         Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
