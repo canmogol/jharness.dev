@@ -156,8 +156,272 @@ class EgressProxyTest {
             assertTrue(resp.startsWith("HTTP/1.1 407"), resp);
             assertTrue(resp.contains("Proxy-Authenticate: Basic realm=\"jharness\""), resp);
         }
-        assertTrue(types().isEmpty(), "no decision without credentials: " + types());
+        // Spec 185 (D-221): no decision without credentials, but each 407 is logged, with what was asked and never a header.
+        assertEquals(List.of("network.refused", "network.refused"), types(), "no decision without credentials: " + types());
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused")).toList();
+        assertEquals(407, refused.get(0).body().path("status").asInt());
+        assertEquals("the request came without proxy credentials", refused.get(0).body().path("reason").asText());
+        assertEquals("the request's proxy credentials are not this session's", refused.get(1).body().path("reason").asText());
+        for (Event e : refused) {
+            assertEquals("CONNECT echo.test:443", e.body().path("request").asText(), e.body().toString());
+            assertFalse(e.body().toString().contains("Basic") || e.body().toString().contains("d3Jvbmc"), e.body().toString());
+        }
         assertEquals("127.0.0.1", proxy.address().getAddress().getHostAddress());
+    }
+
+    /**
+     * Spec 185 (review F3): RFC 9112 refuses whitespace before a field name's colon and folded lines; a proxy that strips or
+     * joins them can be made to read credentials the client never sent as written. Two credential headers are refused too.
+     */
+    @Test
+    void headsWrittenToSlipCredentialsPastAreRefused() throws Exception {
+        start("allow echo.test", true, null);
+        String good = auth().substring("Proxy-Authorization: ".length());
+        List<String> variants = List.of(
+                "Proxy-Authorization : " + good,
+                "Proxy-Authorization\t: " + good,
+                "X-Note: hi\r\n " + auth().strip(),
+                "X-Note: hi\r\n\tmore",
+                auth() + "Proxy-Authorization: Basic d3Jvbmc=\r\n".strip(),
+                "Proxy Authorization: " + good);
+        for (String v : variants) {
+            Socket c = client();
+            String extra = v.endsWith("\r\n") ? v : v + "\r\n";
+            c.getOutputStream().write(("CONNECT echo.test:443 HTTP/1.1\r\n" + extra + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), v + ": " + resp);
+        }
+        assertFalse(types().contains("network.allowed"), "none reaches the rules: " + types());
+        assertEquals(variants.size(), events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(),
+                types().toString());
+    }
+
+    /** Spec 185 (review F2): any local process can send bad requests; a burst writes a bounded number of lines and a summary. */
+    @Test
+    void aBurstOfRefusalsWritesABoundedLog() throws Exception {
+        start("", true, null);
+        long[] now = {0};
+        proxy.nanos = () -> now[0];
+        for (int i = 0; i < 100; i++) {
+            Socket c = client();
+            c.getOutputStream().write(("CONNECT x" + i + ".test:443 HTTP/1.1\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            assertTrue(readAll(c.getInputStream()).startsWith("HTTP/1.1 407"));
+        }
+        assertEquals(EgressProxy.REFUSALS_PER_MINUTE, events.stream().filter(e -> e.type().equals("network.refused")).count());
+        now[0] += EgressProxy.MINUTE_NANOS;
+        Socket c = client();
+        c.getOutputStream().write("CONNECT y.test:443 HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+        readAll(c.getInputStream());
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused")).toList();
+        assertEquals(EgressProxy.REFUSALS_PER_MINUTE + 2, refused.size(), "the summary, then the next minute's first: " + refused);
+        Event summary = refused.get(EgressProxy.REFUSALS_PER_MINUTE);
+        assertEquals(100 - EgressProxy.REFUSALS_PER_MINUTE, summary.body().path("suppressed").asInt(), summary.body().toString());
+        assertEquals(407, summary.body().path("status").asInt());
+        assertEquals("CONNECT y.test:443", refused.getLast().body().path("request").asText());
+        for (int i = 0; i < 30; i++) {
+            Socket d = client();
+            d.getOutputStream().write("CONNECT z.test:443 HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            readAll(d.getInputStream());
+        }
+        proxy.close();
+        Event last = events.stream().filter(e -> e.type().equals("network.refused")).reduce((a, b) -> b).orElseThrow();
+        assertEquals(11, last.body().path("suppressed").asInt(), "closing logs what is still counted: " + last.body());
+    }
+
+    /**
+     * Spec 185 (re-review R1): clients such as the JDK's HttpClient and Maven send credentials only after a 407, so the
+     * credential-less 407 is a normal challenge. A burst of those can't use up the log's budget for a wrong password.
+     */
+    @Test
+    void challengesDontCrowdOutOtherRefusals() throws Exception {
+        start("", true, null);
+        proxy.nanos = () -> 0L;
+        for (int i = 0; i < EgressProxy.REFUSALS_PER_MINUTE + 5; i++) {
+            Socket c = client();
+            c.getOutputStream().write("CONNECT a.test:443 HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            readAll(c.getInputStream());
+        }
+        Socket c = client();
+        c.getOutputStream().write(("CONNECT b.test:443 HTTP/1.1\r\nProxy-Authorization: Basic "
+                + Base64.getEncoder().encodeToString("jharness:wrong".getBytes(StandardCharsets.UTF_8)) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        assertTrue(readAll(c.getInputStream()).startsWith("HTTP/1.1 407"));
+        assertTrue(events.stream().anyMatch(e -> e.type().equals("network.refused")
+                && e.body().path("reason").asText().equals("the request's proxy credentials are not this session's")
+                && e.body().path("request").asText().equals("CONNECT b.test:443")), "the wrong password is logged on its own: " + types());
+        proxy.close();
+        Event summary = events.stream().filter(e -> e.body().has("suppressed")).findFirst().orElseThrow(() -> new AssertionError(types()));
+        assertEquals(5, summary.body().path("suppressed").asInt());
+        assertTrue(summary.body().path("reason").asText().contains("the request came without proxy credentials"), summary.body().toString());
+    }
+
+    /** Spec 185 (re-review R2): a header line with no colon or no name is refused with a 400 and logged, not just closed. */
+    @Test
+    void headerLinesWithoutANameOrColonAreRefused() throws Exception {
+        start("allow echo.test", true, null);
+        for (String line : List.of("no colon here", ": x", auth().strip() + "\r\nbroken")) {
+            Socket c = client();
+            c.getOutputStream().write(("CONNECT echo.test:443 HTTP/1.1\r\n" + line + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), line + ": " + resp);
+        }
+        assertEquals(3, events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(), types().toString());
+    }
+
+    /** Spec 185 (review F1): a connection that ended leaves none of its sockets behind, on any path. */
+    @Test
+    void endedConnectionsLeaveNoSocketsBehind() throws Exception {
+        ServerSocket up = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        closing.add(up);
+        Thread.ofVirtual().start(() -> {
+            while (true) {
+                try (Socket s = up.accept()) {
+                    InputStream in = s.getInputStream();
+                    int b = in.read();
+                    if (b == 'x') {
+                        s.getOutputStream().write('x'); // a tunnel: echo one byte, then end it
+                    } else {
+                        int seen = 0; // the head ends at CR LF CR LF
+                        while (b >= 0 && seen < 4) {
+                            seen = (b == (seen % 2 == 0 ? '\r' : '\n')) ? seen + 1 : (b == '\r' ? 1 : 0);
+                            b = seen < 4 ? in.read() : b;
+                        }
+                        s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".getBytes(StandardCharsets.US_ASCII));
+                    }
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        });
+        start("allow upstream.test:" + up.getLocalPort(), true, null);
+        String get = "GET http://upstream.test:" + up.getLocalPort() + "/ HTTP/1.1\r\n" + auth() + "\r\n";
+        for (int i = 0; i < 5; i++) {
+            Socket c = client();
+            c.getOutputStream().write(get.getBytes(StandardCharsets.US_ASCII));
+            assertTrue(readAll(c.getInputStream()).endsWith("ok"), "plain request " + i);
+            c.close();
+        }
+        for (int i = 0; i < 5; i++) {
+            Socket c = client();
+            c.getOutputStream().write(("CONNECT upstream.test:" + up.getLocalPort() + " HTTP/1.1\r\n" + auth() + "\r\nx")
+                    .getBytes(StandardCharsets.US_ASCII));
+            assertTrue(readAll(c.getInputStream()).endsWith("\r\n\r\nx"), "tunnel " + i);
+            c.close();
+        }
+        Path sock = tmp.resolve("live.sock");
+        proxy.serveUnix(sock);
+        for (int i = 0; i < 5; i++) {
+            try (var ch = java.nio.channels.SocketChannel.open(java.net.UnixDomainSocketAddress.of(sock))) {
+                ch.write(java.nio.ByteBuffer.wrap(get.getBytes(StandardCharsets.US_ASCII)));
+                assertTrue(readAll(java.nio.channels.Channels.newInputStream(ch)).endsWith("ok"), "relayed request " + i);
+            }
+        }
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (proxy.openConnections() > 0 && System.nanoTime() < end) {
+            Thread.sleep(10); // real time: the connection threads finish after the client has its answer
+        }
+        assertEquals(0, proxy.openConnections(), "15 ended connections left sockets in the set");
+    }
+
+    /**
+     * Spec 185 (review F2): a question answered "always" while the session closes still logs its allow, since the rule
+     * was saved; the session's log closes only after the proxy.
+     */
+    @Test
+    void anAlwaysAnsweredDuringCloseIsLogged() throws Exception {
+        start("", true, op -> {
+            Thread closer = Thread.ofVirtual().start(() -> proxy.close());
+            try {
+                closer.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Prompter.Answer.ALWAYS;
+        });
+        assertNotNull(proxy.check("newhost.example", 443));
+        assertEquals("allow newhost.example:443\n", Files.readString(tmp.resolve("ws/.jharness/network.rules")));
+        assertEquals(List.of("network.asked", "network.allowed"), types());
+    }
+
+    /**
+     * Spec 185: closing the proxy ends its open connections, and a relay that fails after the close logs nothing (the session
+     * log is closed by then; a late write once put a file back into a folder being deleted).
+     */
+    @Test
+    void closingEndsOpenConnectionsAndLogsNothingAfter() throws Exception {
+        ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        closing.add(silent);
+        List<Socket> accepted = new CopyOnWriteArrayList<>();
+        Thread.ofVirtual().start(() -> {
+            try {
+                while (true) {
+                    accepted.add(silent.accept());
+                }
+            } catch (IOException e) {
+                // closed
+            }
+        });
+        start("allow upstream.test:" + silent.getLocalPort(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("GET http://upstream.test:" + silent.getLocalPort() + "/ HTTP/1.1\r\n" + auth() + "\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (accepted.isEmpty() && System.nanoTime() < end) {
+            Thread.onSpinWait();
+        }
+        assertFalse(accepted.isEmpty(), "the request reached the upstream");
+        proxy.close();
+        int before = events.size();
+        assertEquals(-1, c.getInputStream().read(), "the client's connection was closed with the proxy");
+        for (Socket a : accepted) {
+            a.close();
+        }
+        Thread.sleep(300); // real time: lets a relay thread that would log a late failure run
+        assertEquals(before, events.size(), "nothing logged after close: " + events.subList(before, events.size()));
+    }
+
+    /** Spec 185 (review F4): a body shorter than its Content-Length is the client's fault, not the host's. */
+    @Test
+    void aClientsShortBodyIsNotTheHostsFailure() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("POST http://upstream.test:" + up.port() + "/ HTTP/1.1\r\n" + auth() + "Content-Length: 10\r\n\r\nabc")
+                .getBytes(StandardCharsets.US_ASCII));
+        c.shutdownOutput();
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 400"), resp);
+        assertFalse(types().contains("network.failed"), types().toString());
+        Event r = events.stream().filter(e -> e.type().equals("network.refused")).findFirst().orElseThrow(() -> new AssertionError(types()));
+        assertEquals("the request body ended before its Content-Length", r.body().path("reason").asText());
+    }
+
+    /** Spec 185: the refusal event names where a request went, never a URL's user part, path or query. */
+    @Test
+    void refusalEventsLeaveOutWhatAUrlCanCarry() {
+        assertEquals("GET http://registry.npmjs.org", EgressProxy.requestSummary("GET http://u:secret@registry.npmjs.org/left-pad?token=t HTTP/1.1"));
+        assertEquals("GET http://h.test:8080", EgressProxy.requestSummary("GET http://h.test:8080/x HTTP/1.1"));
+        assertEquals("CONNECT registry.npmjs.org:443", EgressProxy.requestSummary("CONNECT u:secret@registry.npmjs.org:443 HTTP/1.1"));
+        assertEquals("GET (a target that is not an absolute URL)", EgressProxy.requestSummary("GET /relative?token=t HTTP/1.1"));
+        assertEquals("garbage", EgressProxy.requestSummary("garbage"));
+        assertEquals("GET http://x", EgressProxy.requestSummary("GET \u0001http://x\u0000 HTTP/1.1"), "control characters split, never kept");
+    }
+
+    /** Spec 185: an allowed host that can't be reached gets a 502 and a network.failed event. */
+    @Test
+    void anUnreachableAllowedHostIsLogged() throws Exception {
+        int closed;
+        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closed = s.getLocalPort();
+        }
+        start("allow upstream.test", true, null);
+        Socket c = client();
+        c.getOutputStream().write(("CONNECT upstream.test:" + closed + " HTTP/1.1\r\n" + auth() + "\r\n").getBytes(StandardCharsets.UTF_8));
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 502"), resp);
+        Event f = events.stream().filter(e -> e.type().equals("network.failed")).findFirst().orElseThrow(() -> new AssertionError(types()));
+        assertEquals("upstream.test", f.body().path("host").asText());
+        assertEquals(closed, f.body().path("port").asInt());
+        assertFalse(f.body().path("reason").asText().isBlank());
     }
 
     @Test
@@ -247,6 +511,9 @@ class EgressProxyTest {
             String resp = readAll(c.getInputStream());
             assertTrue(resp.startsWith("HTTP/1.1 400") || resp.startsWith("HTTP/1.1 411"), req + ": " + resp);
         }
+        // Spec 185: each is logged with its status.
+        List<Integer> statuses = events.stream().filter(e -> e.type().equals("network.refused")).map(e -> e.body().path("status").asInt()).toList();
+        assertEquals(List.of(400, 400, 400, 411), statuses, types().toString());
     }
 
     // --- Ask (AC-06); check() decides without connecting ---------------------------------------

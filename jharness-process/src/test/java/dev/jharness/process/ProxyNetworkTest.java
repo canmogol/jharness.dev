@@ -98,6 +98,42 @@ class ProxyNetworkTest {
         assertTrue(r.output().endsWith(TestProxy.BODY), r.full());
     }
 
+    /**
+     * Spec 185 (D-221), regression test of release test 3's F-01: Ubuntu's and Debian's npm 9 (its https-proxy-agent 7)
+     * drops the credentials of its proxy URL and sends {@code CONNECT} and plain requests with no
+     * {@code Proxy-Authorization}; the proxy answered 407 and logged nothing. curl with a proxy URL without credentials
+     * sends the same requests. On Linux the bridge adds the run's own credentials, so both reach the stub; wrong
+     * credentials are still refused, and logged. On macOS nothing sits between the tool and the proxy: still a 407,
+     * now logged.
+     */
+    @Test
+    void aRequestWithoutProxyCredentialsIsAnsweredOnLinuxAndLoggedEverywhere() {
+        String bare = "http://127.0.0.1:" + net.proxy.address().getPort();
+        ChildSandbox.Grants g = new ChildSandbox.Grants(List.of(), true);
+        ProcessResult plain = curl(g, "-x", bare, target());
+        ProcessResult tunnel = curl(g, "-p", "-x", bare, target());
+        if (net.sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertEquals(0, plain.exitCode(), plain.output());
+            assertEquals(TestProxy.BODY, plain.output());
+            assertEquals(0, tunnel.exitCode(), tunnel.output());
+            assertEquals(TestProxy.BODY, tunnel.output());
+            assertFalse(events.stream().anyMatch(e -> e.type().equals("network.refused")), events.toString());
+        } else {
+            assertFalse(plain.output().contains(TestProxy.BODY), plain.output());
+            assertFalse(tunnel.output().contains(TestProxy.BODY), tunnel.output());
+            assertTrue(events.stream().anyMatch(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 407), events.toString());
+        }
+        events.clear();
+        ProcessResult wrong = curl(g, "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-x", "http://jharness:wrong@127.0.0.1:" + net.proxy.address().getPort(),
+                target());
+        assertEquals("407", wrong.output().strip(), wrong.output());
+        var refused = events.stream().filter(e -> e.type().equals("network.refused")).toList();
+        assertEquals(1, refused.size(), events.toString());
+        assertEquals("the request's proxy credentials are not this session's", refused.getFirst().body().path("reason").asText());
+        assertFalse(events.stream().anyMatch(e -> e.type().equals("network.allowed")), "wrong credentials reach no rule: " + events);
+        assertFalse((plain.full() + tunnel.full() + wrong.full()).contains(net.password()));
+    }
+
     @Test
     void directConnectionsFailEvenWithNetwork() {
         ProcessResult r = curl(new ChildSandbox.Grants(List.of(), true), target());

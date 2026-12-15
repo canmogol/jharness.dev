@@ -196,6 +196,16 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --only events
 
 `--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`, `hook-from-rule`, `events`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
+## Ubuntu's npm through the proxy
+
+Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. CI's npm comes from nodejs.org and sends them, so CI's Linux JVM tests run the npm build tool tests again with Ubuntu 24.04's npm 9.2.0 (the `Ubuntu npm 9 cases` step). To run the same by hand on Linux x86-64 or arm64:
+
+```
+scripts/npm9-proxy-check.sh ~/jh-npm9
+```
+
+It downloads Node 18.19.1 and Ubuntu's npm packages (pinned by SHA-256) into the folder, which must be outside `/tmp`, puts that npm first on `PATH` and runs `BuildToolsTest`'s npm tests, `ProxyNetworkTest` and `ProxyBridgeTest`. Without the bridge's credentials, `npmAddsAndRemovesPackagesWithoutRunningTheirScripts` (http registry) and `npmInstallsFromAnHttpsRegistryThroughTheProxy` (https, by `CONNECT`, as release test 3 hit it) fail with `npm ERR! 407 Proxy Authentication Required`.
+
 ## Results
 
 Record notable runs here: date, version, machine, result.
@@ -266,6 +276,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `viewer`, `events`, `settings`, `menu` and `agents` | `events` passes at 80x24, 120x40 and 50x16 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass `plugins` and the new `plugins-empty`: with no plugin the control link's pane shows `No plugins loaded. …` and Reload plugins; the example plugin copied in loads with the click, its section appears and the terminal notes it. The first run failed in WebKit only on the CSP error Playwright's element screenshot causes; the check now leaves those out while it shoots | Not run: no TUI change |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `plugins` and `plugins-empty` | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 reached the keychain item and the login keychain file (F-07) |
+| 2026-12-15 | 0.1.0-SNAPSHOT (spec 184) | macOS arm64 | Not run (no viewer change) | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 passes with the keychain block, and git fetch over https, `npm ci`, `mvn -q -o validate`, an MCP server and `curl` over https from a child still work (spec 184 plan, Checks) |
+| 2026-12-15 | 0.1.0-SNAPSHOT (spec 185) | Linux x86-64 | Not run (no viewer change) | Not run (no TUI change). `npm9-proxy-check.sh` passes: Ubuntu's npm 9.2.0 adds and removes packages through the proxy; with the bridge's `--auth` taken out it fails with `E407` as in release test 3's F-01 |
 
 Notes:
 

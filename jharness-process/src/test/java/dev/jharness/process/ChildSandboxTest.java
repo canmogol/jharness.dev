@@ -92,6 +92,34 @@ class ChildSandboxTest {
         assertEquals("\"/a \\\"b\\\" \\\\c\"", ChildSandbox.quote(Path.of("/a \"b\" \\c")));
     }
 
+    /**
+     * Spec 184 (D-220, F-07): every profile denies the keychain's Mach services and the real user's keychain folder, after
+     * every allow, so no grant reopens them; trustd stays reachable for TLS trust (the system keychain goes with securityd).
+     */
+    @Test
+    void seatbeltProfileDeniesTheKeychain() {
+        Path keychains = Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
+        var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
+        var all = new ChildSandbox.Grants(List.of(keychains), true, true, true).withUserTemp();
+        // The keychain's services on macOS 27 (the MachServices of securityd, secd, the security agents, KeychainStasher,
+        // the cloud keychain proxy, keychain sharing and CryptoTokenKit's clients); trustd isn't one of them.
+        List<String> services = List.of("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.systemkeychain",
+                "com.apple.securityd.xpc", "com.apple.securityd.general", "com.apple.securityd.ckks", "com.apple.securityd.sos",
+                "com.apple.securityd.aps", "com.apple.security.octagon", "com.apple.security.kcsharing", "com.apple.security.escrow-update",
+                "com.apple.security.KeychainStasher", "com.apple.security.cloudkeychainproxy3", "com.apple.keychainsharingmessagingd",
+                "com.apple.security.agent", "com.apple.security.agent.login", "com.apple.ctkd.token-client", "com.apple.ctkd.slot-client");
+        String mach = "(allow mach-lookup)\n(deny mach-lookup" + String.join("", services.stream().map(n -> " (global-name \"" + n + "\")").toList())
+                + ")\n";
+        String files = "(deny file-read* file-write* (subpath " + ChildSandbox.quote(keychains) + ")";
+        for (String p : List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
+            assertTrue(p.contains(mach), p);
+            int deny = p.lastIndexOf(files);
+            assertTrue(deny > 0, p);
+            assertTrue(deny > p.lastIndexOf("(allow file-read*") && deny > p.lastIndexOf("(allow file-write*"), "the deny comes last: " + p);
+            assertFalse(p.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
+        }
+    }
+
     /** Spec 075: only the model helper's grant allows POSIX semaphores, and it adds no network. */
     @Test
     void semaphoresOnlyForTheModelHelper() {
@@ -246,7 +274,7 @@ class ChildSandboxTest {
         if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
             ChildSandbox withBridge = s.withProxy(route, List.of("bridge"));
             String w = String.join(" ", withBridge.wrap(List.of("server"), ws, g));
-            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --serve " + sock + " 8080 -- server"), w);
+            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --auth " + route.authFile() + " --serve " + sock + " 8080 -- server"), w);
             String n = String.join(" ", withBridge.wrap(List.of("server"), ws, new ChildSandbox.Grants(List.of(), false).serving(8080, sock)));
             assertTrue(n.endsWith("-- bridge - 0 --serve " + sock + " 8080 -- server"), "no proxy, still the bridge: " + n);
         }
@@ -685,6 +713,12 @@ class ChildSandboxTest {
             assertFalse(w.contains("MAIN-TOKEN"), os + ": " + w);
             if (os.equals("Linux")) {
                 assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
+                // Spec 185 (D-221): the bridge gets this caller's credentials in its own folder, owner-only, never main's.
+                Path auth = mine.resolve("proxy-auth");
+                assertTrue(w.contains(" --auth " + auth + " "), w);
+                assertEquals("jharness:TOKEN-OF-plugin-x", Files.readString(auth));
+                assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(auth)));
+                assertFalse(Files.exists(main.authFile()), "main's credentials are written only for main's runs");
             } else {
                 int allow = rule(w, "(allow file-read* ", mine);
                 assertTrue(allow >= 0, w);

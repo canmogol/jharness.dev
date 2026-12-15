@@ -2,8 +2,11 @@ package dev.jharness.process;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,6 +109,14 @@ public final class ChildSandbox {
          */
         public Path settingsFile() {
             return callerDir().resolve("maven-settings.xml");
+        }
+
+        /**
+         * Spec 185 (D-221): this caller's {@code user:password}, next to its Maven settings, for the Linux bridge to add to a
+         * request that comes without credentials.
+         */
+        public Path authFile() {
+            return callerDir().resolve("proxy-auth");
         }
 
         /** The folder of this caller's own files, under {@link #callersDir}; only its own runs see it. */
@@ -441,6 +452,10 @@ public final class ChildSandbox {
                 out.add("--");
             }
             case BUBBLEWRAP -> {
+                if (real.network() && !bridge.isEmpty()) {
+                    // Before the binds: the caller's folder is bound into the run only when it exists.
+                    writeAuthFile(route);
+                }
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
                         real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads());
                 // Spec 194: the host's sockets, read for each run, so a service started during the session is covered too.
@@ -452,7 +467,8 @@ public final class ChildSandbox {
                         throw new OperationException("this run needs the network, but there is no proxy bridge");
                     }
                     out.addAll(bridge);
-                    out.addAll(real.network() ? List.of(route.socket().toString(), Integer.toString(route.port())) : List.of("-", "0"));
+                    out.addAll(real.network() ? List.of(route.socket().toString(), Integer.toString(route.port()), ProxyBridge.AUTH,
+                            route.authFile().toString()) : List.of("-", "0"));
                     if (real.serves() != 0) {
                         out.addAll(List.of(ProxyBridge.SERVE, real.serveSocket().toString(), Integer.toString(real.serves())));
                     }
@@ -463,6 +479,20 @@ public final class ChildSandbox {
         }
         out.addAll(argv);
         return out;
+    }
+
+    /** Spec 185: the caller's credentials for the bridge, owner-only, written whole (D-221). */
+    static void writeAuthFile(ProxyRoute route) {
+        Path f = route.authFile();
+        try {
+            Files.createDirectories(route.callerDir());
+            Path t = Files.createTempFile(route.callerDir(), "proxy-auth", ".tmp",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            Files.writeString(t, route.user() + ":" + route.password(), StandardCharsets.UTF_8);
+            Files.move(t, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot write " + f, e);
+        }
     }
 
     /**
@@ -630,6 +660,18 @@ public final class ChildSandbox {
                 """);
         // Spec 194, D-226: Mach lookups of the services the tools need, never a user service that would act for the child.
         sb.append(MachServices.rule());
+        // Spec 184, D-220: the keychain's services stay denied after the list, should it ever grow; the last matching rule wins.
+        sb.append("""
+                (deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") \
+                (global-name "com.apple.securityd.systemkeychain") (global-name "com.apple.securityd.xpc") \
+                (global-name "com.apple.securityd.general") (global-name "com.apple.securityd.ckks") \
+                (global-name "com.apple.securityd.sos") (global-name "com.apple.securityd.aps") \
+                (global-name "com.apple.security.octagon") (global-name "com.apple.security.kcsharing") \
+                (global-name "com.apple.security.escrow-update") (global-name "com.apple.security.KeychainStasher") \
+                (global-name "com.apple.security.cloudkeychainproxy3") (global-name "com.apple.keychainsharingmessagingd") \
+                (global-name "com.apple.security.agent") (global-name "com.apple.security.agent.login") \
+                (global-name "com.apple.ctkd.token-client") (global-name "com.apple.ctkd.slot-client"))
+                """);
         Hidden hidden = hidden(p, g, hideWorkspace);
         List<Path> named = seatbeltPaths(hidden.paths());
         if (!named.isEmpty() || hideWorkspace) {
@@ -722,7 +764,36 @@ public final class ChildSandbox {
             sb.append("(allow network-inbound (local ip \"localhost:*\"))\n");
             sb.append("(allow network-outbound (remote ip \"localhost:*\"))\n");
         }
+        // Spec 184 (D-220, F-07): the real user's keychain files, after every allow of reads and writes so no grant reopens
+        // them; with the Mach denies above a child can't reach a keychain item. trustd stays open, so TLS trust still works;
+        // the system keychain goes with securityd.
+        sb.append("(deny file-read* file-write*");
+        for (Path k : seatbeltPaths(List.of(keychains()))) {
+            sb.append(" (subpath ").append(quote(k)).append(')');
+        }
+        sb.append(")\n");
         return sb.toString();
+    }
+
+    /**
+     * Spec 184 (D-220): output that may come from a keychain read, matched loosely on purpose. Libraries word a refused
+     * read in many ways (Python's keyring: "Can't get password from keychain: (-50, ...)", git-credential-osxkeychain:
+     * "failed to get: -50", @napi-rs/keyring: "A default keychain could not be found", keytar: "An unknown error occurred."),
+     * so exact texts keep missing
+     * some. The hint it adds is conditional, so a false match costs a sentence.
+     */
+    static final java.util.regex.Pattern KEYCHAIN_MENTIONED = java.util.regex.Pattern.compile(
+            "keychain|keyring|An unknown error occurred\\.|\\bSecKeychain|\\bSecItem|\\berrSec|failed to get|OSStatus|(?<![\\w.-])-(?:50|25291|25300|25308|34018)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Spec 184 (D-220): whether a failed child's output may be a keychain read the Seatbelt profile refused. */
+    public static boolean keychainMentioned(Mechanism m, String output) {
+        return m == Mechanism.SEATBELT && output != null && KEYCHAIN_MENTIONED.matcher(output).find();
+    }
+
+    /** The real user's keychain folder: {@code user.home}, not the session's home, as securityd serves the OS user. */
+    static Path keychains() {
+        return Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
     }
 
     static String quote(Path p) {
