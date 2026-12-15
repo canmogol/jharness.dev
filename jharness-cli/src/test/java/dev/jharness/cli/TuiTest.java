@@ -1205,6 +1205,8 @@ class TuiTest {
         assertTrue(sc.contains("Talking to tester (sub-1). Your messages go to it and its questions come to you; /switch main goes back."), sc);
         assertFalse(sc.contains("Talking to sub-1 (Hi)"), "no task text for a named one: " + sc);
         assertTrue(sc.contains("tester (sub-1)> /switch main"), "the prompt: " + sc);
+        // Spec 196: /switch main's line names it as the prompt did; the command to go back takes its sub-N.
+        assertTrue(sc.contains("Back to the main agent; tester (sub-1) keeps its conversation (/switch sub-1 to go on)."), sc);
         assertTrue(sc.contains("tester · ask · ws152r"), "the status line: " + sc);
     }
 

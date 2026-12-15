@@ -107,7 +107,7 @@ final class Talking {
     void followAll() {
         synchronized (tui) {
             if (tui.talking != null) {
-                tui.out.println("You are talking to " + tui.talking + "; /switch main first, then /follow all.");
+                tui.out.println("You are talking to " + talkingLabel() + "; /switch main first, then /follow all.");
                 tui.out.flush();
                 return;
             }
@@ -209,6 +209,11 @@ final class Talking {
         tui.out.flush();
     }
 
+    /** Spec 196: the subagent the prompt talks to, as the prompt names it: "tester (sub-1)", or "sub-1". */
+    private String talkingLabel() {
+        return tui.talkingName == null ? tui.talking : tui.talkingName + " (" + tui.talking + ")";
+    }
+
     /**
      * {@code /switch NAME} (spec 032): the prompt talks to that subagent. Its output shows like the main
      * loop's and its questions are asked, not denied. A running subagent is watched until its turn ends;
@@ -216,12 +221,12 @@ final class Talking {
      */
     void switchTo(Session session, String name) {
         if (name.isEmpty()) {
-            tui.out.println("Usage: /switch NAME or /switch main. " + (tui.talking == null ? "Talking to the main agent." : "Talking to " + tui.talking + "."));
+            tui.out.println("Usage: /switch NAME or /switch main. " + (tui.talking == null ? "Talking to the main agent." : "Talking to " + talkingLabel() + "."));
             return;
         }
         if (name.equals("main")) {
             if (tui.talking != null) {
-                tui.out.println("Back to the main agent; " + tui.talking + " keeps its conversation (/switch " + tui.talking + " to go on).");
+                tui.out.println("Back to the main agent; " + talkingLabel() + " keeps its conversation (/switch " + tui.talking + " to go on).");
             }
             tui.talking = null;
             tui.talkingName = null;

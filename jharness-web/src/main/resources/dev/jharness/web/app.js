@@ -18,12 +18,33 @@ function jharnessEventsChoice(stored, oldDetails) {
   return oldDetails === "on" ? "details" : "steps";
 }
 
+// Spec 196: an agent as the page names it everywhere: its custom agent's name and sub-N when it runs as one,
+// "tester (sub-1)", else its own name, "sub-1" or "main".
+function jharnessAgentLabel(a) {
+  return a && a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : String(a && a.name || "");
+}
+
+// Spec 196: the message box's target select: main, then each open subagent but the one the terminal talks to, named as
+// the Agent select names them. The values stay the agents' names, which is what the host takes.
+function jharnessTargetChoices(agents, talking) {
+  return [{ value: "main", label: "main" }].concat((Array.isArray(agents) ? agents : [])
+    .filter(a => a && a.open && typeof a.name === "string" && a.name !== talking)
+    .map(a => ({ value: a.name, label: jharnessAgentLabel(a) })));
+}
+
+// Spec 196: the message box's placeholder for the chosen target: "Message the main agent (Ctrl+Enter sends)", or the
+// subagent by its label, "Message tester (sub-1) (⌘+Enter sends)".
+function jharnessMessageHint(choices, to, keys) {
+  const c = (Array.isArray(choices) ? choices : []).find(x => x && x.value === to);
+  return "Message " + (!to || to === "main" ? "the main agent" : c ? c.label : to) + " (" + keys + " sends)";
+}
+
 // Spec 176: the Agent select's choices, as /follow's: main, each subagent (by its custom agent's name and sub-N when it
 // runs as one), then all (value ""). Only subagents' names: plugins and dictation aren't agents there.
 function jharnessAgentChoices(subagents) {
   const seen = new Set();
   const subs = (Array.isArray(subagents) ? subagents : []).filter(a => a && /^sub-\d+$/.test(a.name) && !seen.has(a.name) && seen.add(a.name))
-    .map(a => ({ value: a.name, label: a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : a.name }));
+    .map(a => ({ value: a.name, label: jharnessAgentLabel(a) }));
   return [{ value: "main", label: "main" }].concat(subs, [{ value: "", label: "all" }]);
 }
 
@@ -127,10 +148,9 @@ function jharnessTodoRows(items) {
 function jharnessTodoGroups(agents, todos, only) {
   const lists = todos && typeof todos === "object" ? todos : {};
   const items = name => Object.prototype.hasOwnProperty.call(lists, name) && Array.isArray(lists[name]) ? lists[name] : [];
-  const label = a => a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : a.name;
   const who = [{ name: "main", label: "main" }].concat((Array.isArray(agents) ? agents : [])
     .filter(a => a && typeof a.name === "string" && a.name !== "main" && (jharnessAgentLive(a) || items(a.name).length || a.name === only))
-    .map(a => ({ name: a.name, label: label(a) })));
+    .map(a => ({ name: a.name, label: jharnessAgentLabel(a) })));
   return who.filter(w => !only || w.name === only).map(w => {
     const t = jharnessTodoRows(items(w.name));
     const done = t.rows.filter(r => r.cls === "done").length;
@@ -1243,7 +1263,8 @@ function jharnessFollowing(following, y, lastY, gap) {
     // Spec 115: the shortcut the page names is this computer's: ⌘+Enter on a Mac, Ctrl+Enter elsewhere (both work).
     const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || "") || (navigator.userAgentData && navigator.userAgentData.platform === "macOS");
     const keys = mac ? "⌘+Enter" : "Ctrl+Enter";
-    const hint = () => { message.placeholder = "Message " + (toSel.value === "main" || !toSel.value ? "the main agent" : toSel.value) + " (" + keys + " sends)"; };
+    let targets = jharnessTargetChoices([], null);
+    const hint = () => { message.placeholder = jharnessMessageHint(targets, toSel.value, keys); };
     sendBtn.title = "Send (" + keys + ")";
     sendBtn.ariaLabel = "Send (" + keys + ")";
     stopBtn.title = "Stop the turn (Esc in the terminal)";
@@ -1323,10 +1344,12 @@ function jharnessFollowing(following, y, lastY, gap) {
     };
     drawPlugins();
     const button = (text, onclick, cls) => { const b = el("button", cls || "", text); b.type = "button"; b.onclick = onclick; return b; };
+    // Each choice is a name, or a { value, label } (spec 196) whose label the option shows.
     function options(sel, values, current) {
       const keep = current === undefined ? sel.value : current;
-      sel.replaceChildren(...values.map(v => { const o = el("option", "", v); o.value = v; return o; }));
-      if (values.includes(keep)) sel.value = keep;
+      const items = values.map(v => typeof v === "string" ? { value: v, label: v } : v);
+      sel.replaceChildren(...items.map(v => { const o = el("option", "", v.label); o.value = v.value; return o; }));
+      if (items.some(v => v.value === keep)) sel.value = keep;
     }
     const opened = new Set();
 
@@ -1420,10 +1443,10 @@ function jharnessFollowing(following, y, lastY, gap) {
         pluginsOn = st.pluginsOn === true;
         drawPlugins();
       }
-      if (changed("to", [st.agents.filter(a => a.open).map(a => a.name), st.talking])) {
-        const names = st.agents.filter(a => a.open && a.name !== st.talking).map(a => a.name);
-        options(toSel, ["main"].concat(names));
-        document.getElementById("toLabel").classList.toggle("hidden", !names.length);
+      if (changed("to", [st.agents.filter(a => a.open).map(jharnessAgentLabel), st.talking])) {
+        targets = jharnessTargetChoices(st.agents, st.talking);
+        options(toSel, targets);
+        document.getElementById("toLabel").classList.toggle("hidden", targets.length < 2);
         hint();
       }
       if (changed("cmds", st.commands)) {

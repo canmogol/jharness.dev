@@ -63,6 +63,12 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 | Todos panel (spec 174) | Lists other than `main · no todo items` (open) and `sub-2 · no todo items` (closed); two items added to main with the **Add the item** button not giving `main · 0/2`; **Mark item 1 done** not giving `1/2`; icon buttons other than Remove item 1, Mark item 2 done, Remove item 2, a title unlike the name, a button not 1.4–2.2 times the text's height, or Remove in the same color as Mark; closing main and opening sub-2 not stored as `-todo:main` and `todo:sub-2`, or lost after a reload; the Agent filter on `sub-2` showing more than its list, or `all` not showing both; Remove item 2 and 1 not giving `main · no todo items` (after the screenshots `todo-panel-BROWSER-THEME-OS.png` in Dracula and Solarized Light) |
 | Main filter (spec 141) | With the agent filter on `main`: no `[sub-1] started: …` line with `(Agent: sub-1 shows its steps)`, no `[sub-2] is waiting for you: …` line, or any other subagent line (its reply, steps, end); with `sub-1`, fewer than two of its lines |
 
+Then (spec 196, `target`) it starts a live session whose main agent starts the custom agent `adversarial-reviewer` (from the home's `.jharness/agents/`) as `sub-1` and a default subagent as `sub-2`, and checks the control link's message box:
+
+| Check | Fails on |
+| --- | --- |
+| Message target (spec 196) | The To select hidden or not `main`, `adversarial-reviewer (sub-1)`, `sub-2` with the values `main`, `sub-1`, `sub-2`; the View's Agent select not naming them the same, with `all` last; with each picked, a placeholder other than `Message adversarial-reviewer (sub-1) (⌘+Enter sends)`, `Message sub-2 (…)` or `Message the main agent (…)` (Ctrl+Enter off a Mac); a console error or CSP violation. It saves the box in Dracula and Solarized Light (`target-BROWSER-THEME-OS.png`) (Playwright browsers only) |
+
 Then (spec 128) it starts a live session with the example plugin (`examples/.jharness/plugins/changes`), whose agent changes `a.txt` in `auto` mode, and checks the control link's plugins pane:
 
 | Check | Fails on |
@@ -112,7 +118,7 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, plugins-empty, follow, dictation, events)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, target, plugins, plugins-empty, follow, dictation, events)
 ```
 
 ### Dictation with a real microphone (spec 145)

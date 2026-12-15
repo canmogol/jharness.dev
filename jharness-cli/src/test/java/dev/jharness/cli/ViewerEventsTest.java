@@ -37,7 +37,7 @@ class ViewerEventsTest {
         engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
                 .err(OutputStream.nullOutputStream()).build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String fn : List.of("jharnessShows", "jharnessEventsChoice", "jharnessAgentChoices", "jharnessCheckLine")) {
+        for (String fn : List.of("jharnessShows", "jharnessEventsChoice", "jharnessAgentLabel", "jharnessAgentChoices", "jharnessCheckLine")) {
             Matcher m = Pattern.compile("(?s)\nfunction " + fn + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + fn + " at the top level");
             js.eval(Source.create("js", m.group()));
