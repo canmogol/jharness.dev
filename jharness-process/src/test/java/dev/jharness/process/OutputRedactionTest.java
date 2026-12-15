@@ -23,7 +23,7 @@ import dev.jharness.testing.Await;
 /**
  * Spec 193 (D-225, T-34): no part of a secret reaches a result, a read of a background process, a live process's stderr or
  * {@code process.completed}, wherever the output is cut and however it is split across reads. The filler is dots and
- * newlines and the secrets have neither, so whatever is left after removing dots, newlines and the {@code ***} masks is a
+ * newlines and the secrets have neither, so whatever is left after removing dots, newlines and the asterisks of masks (whole or cut) is a
  * piece of a secret.
  */
 class OutputRedactionTest {
@@ -74,7 +74,7 @@ class OutputRedactionTest {
 
     /** What is left of {@code text} that isn't filler or a mask: a piece of a secret if anything. */
     static void noPiece(String where, String text) {
-        assertEquals("", text.replace("***", "").replaceAll("[.\\n]", ""), where + " shows part of a secret");
+        assertEquals("", text.replaceAll("[.*\\n]", ""), where + " shows part of a secret");
     }
 
     private String completedOutput() {
@@ -85,13 +85,13 @@ class OutputRedactionTest {
 
     @Test
     void aSecretAcrossTheFullOutputCutLeavesNoPrefix() throws Exception {
-        // The secret starts 5 characters before the 1 MiB cut: the old capture kept "SECRE" at the end of full.
-        String text = dots(ProcessRunner.FULL_OUTPUT_CHARS - 5) + SECRET + dots(100);
+        // The secret starts 2 characters before the 1 MiB cut: the old capture kept "SE" at the end of full; now its mask is cut.
+        String text = dots(ProcessRunner.FULL_OUTPUT_CHARS - 2) + SECRET + dots(100);
         ProcessResult r = runner(TestSandboxes.in(ws)).run(printing("big", text), List.of(), ws, Duration.ofSeconds(30), Map.of(),
                 ChildSandbox.Grants.NONE, List.of(SECRET));
         assertEquals(0, r.exitCode(), r.output());
         assertTrue(r.fullTruncated());
-        assertTrue(r.full().endsWith("***") || r.full().endsWith("*"), r.full().substring(r.full().length() - 20));
+        assertTrue(r.full().endsWith(".**"), r.full().substring(r.full().length() - 20));
         noPiece("full", r.full());
         noPiece("output", r.output());
         noPiece("process.completed", completedOutput());

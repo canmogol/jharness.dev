@@ -187,6 +187,13 @@ class CommandExecutionTest {
                 List.of(), ws, Duration.ofSeconds(10), Map.of(), ChildSandbox.Grants.NONE, List.of("tok-123", "dG9rLTEyMw==", "tok-1234"));
         assertEquals("*** and *** and ***", r.output().strip());
         assertFalse(r.full().contains("tok-"), r.full());
+        // Spec 193: the session log gets the same redacted output, and no event holds a secret.
+        Event done = events.stream().filter(e -> e.type().equals("process.completed")).findFirst().orElseThrow();
+        assertEquals("*** and *** and ***", done.body().get("output").asText().strip());
+        for (Event e : events) {
+            String body = Json.write(e.body());
+            assertFalse(body.contains("tok-") || body.contains("dG9rLTEyMw=="), e.type() + " " + body);
+        }
     }
 
     // --- Argument limits (AC-07) ---

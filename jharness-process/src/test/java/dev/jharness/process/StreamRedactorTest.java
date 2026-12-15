@@ -1,0 +1,88 @@
+package dev.jharness.process;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import dev.jharness.testing.Tries;
+
+/** Spec 193 (D-225): {@link StreamRedactor} gives the same text however the output is split into reads. */
+class StreamRedactorTest {
+
+    /** Every character of an occurrence of any secret masked, a run of them by one mask: the text read in one piece. */
+    static String reference(String text, List<String> secrets) {
+        boolean[] covered = new boolean[text.length()];
+        for (String x : secrets) {
+            if (x.isEmpty()) {
+                continue;
+            }
+            for (int i = text.indexOf(x); i >= 0; i = text.indexOf(x, i + 1)) {
+                for (int k = i; k < i + x.length(); k++) {
+                    covered[k] = true;
+                }
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            if (!covered[i]) {
+                out.append(text.charAt(i));
+            } else if (i == 0 || !covered[i - 1]) {
+                out.append(StreamRedactor.MASK);
+            }
+        }
+        return out.toString();
+    }
+
+    static String fed(List<String> secrets, List<String> reads) {
+        StreamRedactor r = new StreamRedactor(secrets);
+        StringBuilder out = new StringBuilder();
+        reads.forEach(x -> out.append(r.feed(x)));
+        return out.append(r.finish()).toString();
+    }
+
+    record Case(List<String> secrets, List<String> reads) {
+        String text() {
+            return String.join("", reads);
+        }
+    }
+
+    @Test
+    void examples() {
+        assertEquals("a *** b", fed(List.of("tok-123"), List.of("a tok-123 b")));
+        assertEquals("a *** b", fed(List.of("tok-123"), List.of("a to", "k-1", "23 b")));
+        // A shorter secret inside a longer one split across reads: the longer one's ends don't show around the shorter's mask.
+        assertEquals("xx***yy", fed(List.of("abcdef", "cd"), List.of("xxabcd", "efyy")));
+        // Two secrets that overlap: no character of either shows.
+        assertEquals("***", fed(List.of("xab", "abcdef"), List.of("xabcdef")));
+        assertEquals("***", fed(List.of("xab", "abcdef"), List.of("xa", "bc", "def")));
+        // An occurrence that starts before a held end and runs into it.
+        assertEquals("x***", fed(List.of("aba"), List.of("xab", "a")));
+        assertEquals("x***b", fed(List.of("aba"), List.of("xabab")));
+        // A start of a secret at the very end is output, not a secret.
+        assertEquals("abc tok", fed(List.of("tok-123"), List.of("abc tok")));
+        assertEquals("plain", fed(List.of(), List.of("pl", "ain")));
+    }
+
+    @Test
+    void anySplitGivesTheWholeTextsResult() {
+        List<Case> edges = List.of(
+                new Case(List.of("aaa"), List.of("a", "a", "a", "a", "a")),
+                new Case(List.of("abab", "ba"), List.of("ab", "ab", "ab")),
+                new Case(List.of("ab", "b"), List.of("a", "b", "b", "a")),
+                new Case(List.of("xyz", "yz", "z"), List.of("xy", "z", "xyz")));
+        Tries.forAll("any split gives the whole text's result", 5_000, edges, g -> {
+            List<String> secrets = g.list(1, 3, () -> g.stringOf("ab*", g.between(1, 5)));
+            List<String> reads = g.list(0, 8, () -> g.stringOf("ab.*", 6));
+            return new Case(secrets, reads);
+        }, c -> {
+            String want = reference(c.text(), c.secrets());
+            assertEquals(want, fed(c.secrets(), c.reads()));
+            List<String> chars = new ArrayList<>();
+            c.text().chars().forEach(ch -> chars.add(String.valueOf((char) ch)));
+            assertEquals(want, fed(c.secrets(), chars), "one character per read");
+        });
+    }
+}
