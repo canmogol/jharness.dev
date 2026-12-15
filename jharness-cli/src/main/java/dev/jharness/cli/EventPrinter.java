@@ -7,6 +7,10 @@ import dev.jharness.events.EventLevel;
 /** Part of {@link Tui} (spec 105). */
 final class EventPrinter {
 
+    /** Spec 186: the error text of a step that was stopped (Esc), the engine's and the isolate's. */
+    static final java.util.Set<String> STOPPED_WORDS = java.util.Set.of("Context execution was cancelled.", "interrupted");
+
+
     private final Tui tui;
 
     EventPrinter(Tui tui) {
@@ -243,7 +247,9 @@ final class EventPrinter {
                 String text = "▸ " + who + "step " + e.body().get("step").asInt() + ": " + status + limit;
                 tui.raw.println(status.equals("ok") ? tui.styler.step(text) : tui.styler.error(text));
                 // Spec 113: at none the step and its code don't show, so neither does its error; the agent reads it.
-                if (e.body().has("error")) {
+                // Spec 186 (release test round 3 F-05): a step Esc stopped says so in the turn's notice, so the engine's own
+                // words for the cancel ("Context execution was cancelled.") don't show; the session log keeps them.
+                if (e.body().has("error") && !(status.equals("cancelled") && STOPPED_WORDS.contains(e.body().get("error").asText()))) {
                     int line = e.body().path("line").asInt(0);
                     // Spec 123 (F-07): wrapped at word boundaries for the window.
                     tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()))));
