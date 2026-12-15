@@ -45,7 +45,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 - [x] `scripts/npm9-proxy-check.sh` on Linux x86-64; with `--auth` taken out of `wrap`, `add` fails with `E407`
 - [x] The touched modules' tests on macOS arm64
 - [x] `shellcheck -S warning`, `actionlint`, `scripts/action-pins.py`
-- [ ] CI green
+- [x] CI green
 
 | Run, 2026-12-15 | Result |
 | --- | --- |
