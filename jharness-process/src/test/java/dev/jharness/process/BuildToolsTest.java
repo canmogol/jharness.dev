@@ -31,11 +31,13 @@ class BuildToolsTest {
     TestProxy net;
     BuildOperations ops;
     Map<String, Executable> tools;
+    final java.util.List<dev.jharness.events.Event> events = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @BeforeEach
     void setUp() throws Exception {
         root = Files.createDirectories(tmp.resolve("ws")).toRealPath();
         EventBus bus = new EventBus("s-tools");
+        bus.subscribe(events::add);
         net = new TestProxy(root, bus, tmp);
         assumeTrue(net.sandbox.available(), "no OS sandbox here: " + net.sandbox.reason());
         ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
@@ -460,7 +462,11 @@ class BuildToolsTest {
      * preinstall, install and postinstall scripts that would write ran-script in the workspace.
      */
     private void npmRegistry() throws Exception {
-        String base = "http://127.0.0.1:" + net.stubPort();
+        npmRegistry("http://127.0.0.1:" + net.stubPort(), "");
+    }
+
+    /** The same registry at {@code base}, with {@code npmrc} added to the project's .npmrc. */
+    private void npmRegistry(String base, String npmrc) throws Exception {
         String marker = "node -e \\\"require('fs').writeFileSync('" + root.resolve("ran-script") + "','')\\\"";
         for (String name : java.util.List.of("jh-dep", "jh-tool")) {
             Path dir = Files.createDirectories(tmp.resolve("pkg-" + name).resolve("package"));
@@ -483,7 +489,7 @@ class BuildToolsTest {
             net.routes.put("/" + name, doc.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             net.routes.put(tarball, bytes);
         }
-        Files.writeString(root.resolve(".npmrc"), "registry=" + base + "/\n");
+        Files.writeString(root.resolve(".npmrc"), "registry=" + base + "/\n" + npmrc);
         Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\"}\n");
     }
 
@@ -512,6 +518,30 @@ class BuildToolsTest {
     void npmAddsAndRemovesPackagesWithoutRunningTheirScripts() throws Exception {
         assumeTrue(tools.containsKey("npm"), "npm is not installed");
         addsAndRemoves("npm");
+    }
+
+    /**
+     * Spec 185 (review F1): install and add from an https registry, which npm reaches by CONNECT through the proxy (release
+     * test 3's F-01 was npm 9's CONNECT to registry.npmjs.org). The registry's certificate is from a test CA given in .npmrc.
+     */
+    @Test
+    void npmInstallsFromAnHttpsRegistryThroughTheProxy() throws Exception {
+        assumeTrue(tools.containsKey("npm"), "npm is not installed");
+        // Not *.pem: the workspace deny list hides those from every child (D-213).
+        Path ca = root.resolve("test-ca.crt");
+        int port = net.tls(ca);
+        npmRegistry("https://127.0.0.1:" + port, "cafile=" + ca + "\n");
+        Files.writeString(root.resolve("package.json"), "{\"name\":\"t\",\"version\":\"1.0.0\",\"dependencies\":{\"jh-dep\":\"1.0.0\"}}\n");
+        ProcessResult i = run("npm", "{\"op\":\"install\",\"timeoutMs\":120000}");
+        assertEquals(0, i.exitCode(), i.full());
+        assertTrue(Files.isRegularFile(root.resolve("node_modules/jh-dep/index.js")), i.output());
+        ProcessResult a = run("npm", "{\"op\":\"add\",\"package\":\"jh-tool\",\"version\":\"1.0.0\",\"timeoutMs\":120000}");
+        assertEquals(0, a.exitCode(), a.full());
+        assertTrue(Json.parse(Files.readString(root.resolve("package.json"))).path("dependencies").has("jh-tool"), a.full());
+        assertFalse(Files.exists(root.resolve("ran-script")), "a package's scripts never run: " + i.output() + a.output());
+        assertTrue(events.stream().anyMatch(e -> e.type().equals("network.allowed") && e.body().path("port").asInt() == port),
+                "the registry was reached through the proxy: " + events);
+        assertFalse((i.full() + a.full()).contains(net.password()));
     }
 
     @Test
