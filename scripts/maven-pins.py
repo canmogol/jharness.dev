@@ -7,19 +7,23 @@ or the local repository, plugins and their dependencies included, must match its
 
   python3 -I scripts/maven-pins.py update [--native]   record the artifacts the builds use and add the new ones
   python3 -I scripts/maven-pins.py check               resolve the CI builds' artifacts and name any not pinned
-  python3 -I scripts/maven-pins.py selftest            show that a changed or missing pin fails the build
+  python3 -I scripts/maven-pins.py selftest            show that a changed or missing pin fails the build, and that a
+                                                       mirror serving a changed file fails it with no fallback
 
 `update` records into an empty folder and refuses to change a pinned checksum: a changed artifact is what pinning
 catches, so it is never written over. `--native` also runs the three native builds, for a change to the Native Build
 Tools plugin. MVN names the Maven to run (default: mvn); for `update` it may list several, separated by the path
 separator (`MVN=mvn:/opt/maven-3.9/bin/mvn`), since Maven 3.9 and 3.10 read different POMs. CI's runners have Maven 3.9.
 """
+import hashlib
+import http.server
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,8 +44,9 @@ PLATFORM = ["-pl", "jharness-sandbox", "-am", "-DskipTests", "-Dcheckstyle.skip"
 # dependency-check load their plugins and stop. The dependency plugin writes the CLI's class path for the differential
 # test's JVM side (spec 170, build.yml's native job).
 TOOLS = ["-Pmutation", "-pl", "jharness-events", "-DskipTests", "-Dcheckstyle.skip", "-DskipPitest=true",
-         "-Ddependency-check.skip=true", "test-compile", "spotbugs:spotbugs",
-         "org.pitest:pitest-maven:mutationCoverage", "dependency-check:aggregate", "dependency:build-classpath"]
+         "-Ddependency-check.skip=true", "test-compile", "com.github.spotbugs:spotbugs-maven-plugin:spotbugs",
+         "org.pitest:pitest-maven:mutationCoverage", "org.owasp:dependency-check-maven:aggregate",
+         "org.apache.maven.plugins:maven-dependency-plugin:build-classpath"]
 NATIVE = ["-Pnative", "-pl", "jharness-cli,jharness-testkit,jharness-model-helper", "-am", "-DskipTests", "package"]
 
 MISSING = re.compile(r"Missing from \S+ trusted checksum\(s\) \[[^\]]*\] for artifact (\S+)")
@@ -243,6 +248,112 @@ def selftest():
             print(f"maven-pins: selftest: a {name} pin fails the build: {found[0]}")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+    return mirror_selftest(args[1:])
+
+
+# Spec 187, D-223 (T-66): the CI settings name Google's copy of Maven Central `central` and Maven Central
+# `central-fallback`. Here both are stand-ins on 127.0.0.1 serving the local repository's files; the mirror changes one
+# plugin POM and serves checksums that match the change, as a compromised mirror would.
+TAMPERED = re.compile(r"/maven-enforcer-plugin/[^/]+/maven-enforcer-plugin-[^/]+\.pom$")
+CHECKSUMS = {".sha1": "sha1", ".md5": "md5", ".sha256": "sha256", ".sha512": "sha512"}
+
+
+def stand_in(repository, tamper):
+    """A Maven repository on 127.0.0.1 serving `repository`'s files; returns (server, requested paths)."""
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def answer(self, head):
+            path = self.path.split("?", 1)[0]
+            asked.append(path)
+            base, algo = path, None
+            for ext, name in CHECKSUMS.items():
+                if path.endswith(ext):
+                    base, algo = path[: -len(ext)], name
+            file = os.path.join(repository, *base.removeprefix("/maven2/").split("/"))
+            body = None
+            if ".." not in base.split("/") and os.path.isfile(file):
+                with open(file, "rb") as f:
+                    body = f.read()
+                if tamper and TAMPERED.search(base):
+                    body = body.replace(b"<modelVersion>", b"<!-- changed by the mirror --><modelVersion>", 1)
+                if algo:
+                    body = hashlib.new(algo, body).hexdigest().encode()
+            self.send_response(200 if body is not None else 404)
+            self.send_header("Content-Length", str(len(body or b"")))
+            self.end_headers()
+            if body and not head:
+                self.wfile.write(body)
+
+        def do_GET(self):
+            self.answer(False)
+
+        def do_HEAD(self):
+            self.answer(True)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, asked
+
+
+def mirror_settings(mirror_port, fallback_port):
+    repos = "".join(
+        f"<{kind}><id>{name}</id><url>http://127.0.0.1:{port}/maven2/</url><releases><enabled>true</enabled></releases>"
+        f"<snapshots><enabled>false</enabled></snapshots></{kind}>"
+        for name, port in (("central", mirror_port), ("central-fallback", fallback_port)) for kind in ("repository",))
+    plugins = repos.replace("<repository>", "<pluginRepository>").replace("</repository>", "</pluginRepository>")
+    return ('<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"><profiles><profile><id>m</id>'
+            f"<repositories>{repos}</repositories><pluginRepositories>{plugins}</pluginRepositories>"
+            "</profile></profiles><activeProfiles><activeProfile>m</activeProfile></activeProfiles></settings>\n")
+
+
+def mirror_build(build, tamper):
+    """The build through a stand-in mirror (changing the POM when `tamper`) and fallback, into an empty repository:
+    (Maven exit, output, mirror's requests, fallback's requests)."""
+    repository = os.environ.get("MAVEN_PINS_REPOSITORY") or os.path.expanduser("~/.m2/repository")
+    mirror, mirror_asked = stand_in(repository, tamper)
+    fallback, fallback_asked = stand_in(repository, False)
+    folder = tempfile.mkdtemp(prefix="maven-pins-mirror-")
+    try:
+        settings = os.path.join(folder, "settings.xml")
+        with open(settings, "w", encoding="utf-8") as f:
+            f.write(mirror_settings(mirror.server_address[1], fallback.server_address[1]))
+        empty = os.path.join(folder, "empty-settings.xml")
+        with open(empty, "w", encoding="utf-8") as f:
+            f.write("<settings/>\n")
+        code, out = run(["-gs", empty, "-s", settings, "-Dmaven.repo.local=" + os.path.join(folder, "repository"), *build],
+                        quiet=True)
+    finally:
+        mirror.shutdown()
+        fallback.shutdown()
+        shutil.rmtree(folder, ignore_errors=True)
+    return code, out, mirror_asked, fallback_asked
+
+
+def mirror_selftest(build):
+    """Through an honest stand-in mirror the build passes; through one that serves a changed plugin POM, with checksums
+    to match, it fails, and Maven doesn't take the file from the fallback repository instead."""
+    code, out, _, fallback_asked = mirror_build(build, False)
+    if code != 0 or fallback_asked:
+        print(out[-4000:], file=sys.stderr)
+        print(f"maven-pins: selftest: the build through an honest stand-in mirror failed or used the fallback "
+              f"(Maven exit {code}, {len(fallback_asked)} fallback requests)", file=sys.stderr)
+        return 1
+    code, out, mirror_asked, fallback_asked = mirror_build(build, True)
+    served = [p for p in mirror_asked if TAMPERED.search(p)]
+    fell_back = [p for p in fallback_asked if TAMPERED.search(p)]
+    failed = code != 0 and ("Checksum validation failed" in out or any("doesn't match" in f for f in problems(out)))
+    if not served or fell_back or not failed:
+        print(out[-4000:], file=sys.stderr)
+        print(f"maven-pins: selftest: a mirror serving a changed POM didn't fail the build as expected (served "
+              f"{len(served)}, asked the fallback {len(fell_back)} times, Maven exit {code})", file=sys.stderr)
+        return 1
+    print(f"maven-pins: selftest: a mirror serving a changed POM fails the build, with no fallback ({served[0]})")
     return 0
 
 
