@@ -29,6 +29,7 @@ final class Tui {
               /agents         list this session's subagents
               /agents NAME    show a subagent's last 20 events
               /answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main chat
+              /checks [on|off]  show the checks the settings run after edits and before done, with their last results; or turn them off or on for this session
               /clear          empty the conversation so the model starts fresh (files stay as they are)
               /close NAME|idle  close an idle subagent, or all idle ones, to free its memory (the one you talk to stays)
               /compact        summarize the conversation now to free context
@@ -36,11 +37,12 @@ final class Tui {
               /copy [N|code]  copy the last reply, code block N or the last code block to the clipboard
               /diff           show the last turn's file changes
               /events         show the event level and the session log file
-              /events LEVEL   none (replies only), steps or all
+              /events LEVEL   none (replies and questions), steps, details (also api calls, permissions, processes) or all
               /exit           quit (also /quit, /q, or Ctrl-D)
               /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks, plugins, MCP servers and git tokens, one kind, or one whole
               /extensions reload  pick up extensions changed since start: plugins now; MCP servers, tools and instruction files when the turn ends
               /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
+              /follow all     watch main and every subagent in one stream, each subagent's lines tagged; the prompt stays (Esc or /follow main ends it)
               /help           show this help (or type / and press Tab)
               /hook-from-rule [N|TEXT] [--project]  turn a rule into a hook: without one, list your instruction files' rules; the model drafts it, JHarness tests it and asks before saving it
               /lsp [on|off]   show the language servers, their state and last diagnostics; or turn them off or on for this session
@@ -73,7 +75,7 @@ final class Tui {
             Keys:
               @PATH           attach a file or folder to the prompt (Tab completes the path)
               Shift+Enter, Alt+Enter, Ctrl-J  new line; Enter sends
-              Esc             stop the running turn (messages sent while it runs wait for it to end)
+              Esc             stop the running turn (messages sent while it runs wait for it to end); while following all, back to the main view
               Shift+Tab       cycle the permission mode: ask, accept-edits, plan
               Ctrl+G          dictate: start and stop recording; the text goes in at the cursor, Esc cancels (ui.dictationKey)
             """;
@@ -237,8 +239,10 @@ final class Tui {
     /** Background subagents, by name: only their start and end lines are shown (spec 027). */
     final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
     Path logPath;
-    /** The background subagent {@code /follow} shows, or null (spec 030). */
+    /** The background subagent {@code /follow} shows, {@link FollowAll#ALL} for every agent (spec 176), or null (spec 030). */
     volatile String following;
+    /** Spec 176: each subagent's reply lines while {@code /follow all} shows every agent. */
+    final FollowAll followAll = new FollowAll(this);
     /** The subagent the prompt talks to after {@code /switch}, or null for the main agent (spec 032). */
     volatile String talking;
     /** Spec 152: the name {@link #talking} goes by (its custom agent's, shortened), or null for a subagent with none. */
@@ -382,7 +386,10 @@ final class Tui {
         return prompter;
     }
 
-    /** Sets the event level ({@code none}, {@code steps}, {@code all}); {@code none} also hides the code the agent runs (spec 113). */
+    /**
+     * Sets the event level ({@code none}, {@code steps}, {@code details}, {@code all}; spec 176); {@code none} also hides the
+     * code the agent runs (spec 113).
+     */
     void events(String level) {
         events = level;
         styler.hideRunCode(level.equals("none"));
@@ -998,7 +1005,9 @@ final class Tui {
     /** Commands that change the conversation or take the prompt, which wait while a main turn runs (spec 055 AC-05). */
     boolean waitsForTurn(String cmd, String arg) {
         boolean waits = switch (cmd) {
-            case "/clear", "/compact", "/diff", "/undo", "/rewind", "/follow" -> true;
+            case "/clear", "/compact", "/diff", "/undo", "/rewind" -> true;
+            // Spec 176: /follow all and /follow main don't take the prompt.
+            case "/follow" -> !arg.equals(FollowAll.ALL) && !arg.equals("main");
             case "/switch" -> !arg.isEmpty() && !arg.equals("main");
             default -> false;
         };

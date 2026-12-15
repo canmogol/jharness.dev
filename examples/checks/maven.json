@@ -1,0 +1,10 @@
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "maven", "op": "compile", "label": "compile", "paths": ["*.java", "**/pom.xml"]}
+    ],
+    "beforeDone": [
+      {"tool": "maven", "op": "test", "label": "tests"}
+    ]
+  }
+}

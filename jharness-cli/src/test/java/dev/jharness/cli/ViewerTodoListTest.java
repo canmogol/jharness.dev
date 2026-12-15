@@ -84,7 +84,7 @@ class ViewerTodoListTest {
         assertFalse(app.contains("\"todos: \""), "no one-line todo step");
         assertTrue(app.contains("const t = jharnessTodoRows(items(w.name));"), "the panel uses the same rows (spec 174: through jharnessTodoGroups)");
         assertTrue(app.contains("who(ev, el(\"div\", \"todo-head\", \"▸ \" + t.header))"), "the header names a subagent as steps do");
-        assertTrue(app.contains("el(\"div\", \"step todos\" + (jharnessDetail(ev) ? \" detail\" : \"\"))"), "detail like step()");
+        assertTrue(app.contains("const node = el(\"div\", \"step todos\");"), "shown by its level like step() (spec 176)");
     }
 
     /** AC-04: a hanging indent under the text, and colors from the theme's roles. */

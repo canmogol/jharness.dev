@@ -101,6 +101,30 @@ class HookTest {
         assertTrue(audit.stream().noneMatch(e -> e.get("api").asText().equals("emit")), "a hook's own calls run no hooks");
     }
 
+    /** Spec 164: a postTool hook's {message} reaches the model with the step's result, capped; preTool still blocks. */
+    @Test
+    void aPostToolMessageIsAddedToTheStepsResult() throws Exception {
+        Files.writeString(hooks().resolve("note.js"), """
+                function preTool(call) { return call.detail.path === 'no.txt' ? {block: 'not that one'} : null; }
+                function postTool(call) {
+                  if (call.api === 'readFile') return {message: 'read ' + call.summary};
+                  if (call.api === 'listFiles') return {message: 'x'.repeat(5000)};
+                  return null;
+                }
+                """);
+        session(false, js("api.readFile('a.txt'); 'one'"), js(TRY.formatted("() => api.writeFile('no.txt', 'x')")), js("""
+                for (let i = 0; i < 6; i++) api.listFiles({});
+                'many'"""), "done");
+        String first = resultOf(1);
+        assertTrue(first.endsWith("Result: one\n\nHook notes:\n[note] read read a.txt"), first);
+        assertTrue(resultOf(2).contains("blocked by hook note: not that one"), resultOf(2));
+        assertFalse(resultOf(2).contains("Hook notes"), "a step whose calls left no message has none: " + resultOf(2));
+        String many = resultOf(3);
+        assertTrue(many.contains("[note] " + "x".repeat(HookRunner.MESSAGE_CHARS) + "…\n"), "each message is cut at 2,000 characters");
+        assertTrue(many.endsWith("[3 more hook messages left out: at most 8,000 characters a step]"), many.substring(many.length() - 200));
+        assertTrue(of("hook.ran").stream().anyMatch(e -> e.get("outcome").asText().equals("message")));
+    }
+
     @Test
     void aStopHookMakesTheAgentGoOnAtMostThreeTimes() throws Exception {
         Files.writeString(hooks().resolve("more.js"), "function stop(turn) { return {continue: 'not yet (' + turn.continued + ')'}; }");
@@ -195,8 +219,9 @@ class HookTest {
             assertEquals(0, p.waitFor());
         }
         session(false, js(TRY.formatted("() => api.writeFile('package-lock.json', '{}'), () => api.git({op: 'push', remote: 'origin', ref: 'main'}), "
-                + "() => api.writeFile('a.txt', 'new')")), "Done.", "I can't run tests here.");
+                + "() => api.writeFile('a.txt', 'new'), () => api.writeFile('web/package.json', '{}')")), "Done.", "I can't run tests here.");
         String r = resultOf(1);
+        assertTrue(r.contains("Hook notes:\n[guard] package.json was edited by hand"), "the post-tool hook (spec 164): " + r);
         assertTrue(r.contains("blocked by hook guard: package-lock.json is written by the build tool"), r);
         assertTrue(r.contains("blocked by hook guard: pushing to main is not allowed"), r);
         assertFalse(Files.exists(ws.resolve("package-lock.json")));
