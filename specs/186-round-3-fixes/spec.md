@@ -36,8 +36,10 @@ Since spec 177 the OS sandbox hides `~/.m2/settings.xml`, and on Linux Maven sto
 | F-05 | The retry line's narrower forms keep `retry N of M`: the cause in words, then `PROFILE at SERVER (STATUS)` with and without `/model switches`, then `PROFILE (STATUS)`. `TurnStop` counts `permission.asked` as a waiting question (`Allow API: SUMMARY`), and from Esc on, what the stop ends doesn't move where the turn stood. A cancelled step's engine words (`Context execution was cancelled.`) don't print |
 | F-06 | Linux as above. The start's note for a changed tool file with every shipped operation says it was kept and there is nothing to update; `tools reset` "writes the shipped file instead, without your changes" |
 | F-07 | Foreground process lines name git's command (`git status exited 0`), and exit 1 with no output reads `▸ git config: nothing found in 13 ms` |
-| Viewer token | `app.js` keeps the address's token in the tab's `sessionStorage` (`jharness.t:PATH`) and removes `t` with `history.replaceState`. `GET /` without `t` (and without a pairing cookie) is still a 403, now with a page whose script (`/reopen.js`, served without a token, holding none) reopens `?t=` from the tab's storage or says to open the printed link. A wrong token still gets the plain refusal |
-| Isolate imports | `ArchitectureTest#theIsolateClassesUseNoProcessNetworkOrMcpCode`: `IsolateManager` and `AgentIsolate` never name `dev.jharness.process`, `.net` or `.mcp` |
+| Viewer token | `app.js` keeps the address's token in the tab's `sessionStorage` (`jharness.t:PATH`) and removes `t` with `history.replaceState`. `GET /` without `t` (and without a pairing cookie) is still a 403, now with a page whose script (`/reopen.js`, served without a token, holding none) fetches the page with the stored token and writes it in place, so a reload never navigates with the token and the browser's history keeps only the first visit; with no stored token, or one the viewer refuses, it says to open the printed link. A wrong token still gets the plain refusal. Later, in a spec of its own: a one-time link exchanged for a cookie |
+| Isolate imports | `ArchitectureTest#theIsolateClassesUseNoProcessNetworkOrMcpCode` reads the constant pools of the compiled `IsolateManager` and `AgentIsolate` and their nested classes: no class of `dev.jharness.process`, `.net` or `.mcp` is referenced |
+| Stand-in and the host's /tmp | A run whose writable folders (workspace, temp, grants, serve folder) hold the stand-in's folder gets an empty tmpfs there; the hidden files' binds still take the host's file |
+| More hidden files | `~/.config/git/credentials`, `~/.local/share/gem/credentials`, `~/.config/containers/auth.json`, `~/.config/pnpm/rc`, `~/.mylogin.cnf` |
 | Proxy summary | After PR #294: each per-minute summary of refusals left out (the credential-less 407s above all) names up to 3 distinct hosts they went to, `host:port`, each cut to 64 characters, in a `hosts` field apart from the reason. Every reason is one of a fixed set of the proxy's texts; any other is logged as `the request was refused`. A test pins the set and that every refusal in the source names one |
 
 ## Acceptance criteria
@@ -46,16 +48,16 @@ Since spec 177 the OS sandbox hides `~/.m2/settings.xml`, and on Linux Maven sto
 | --- | --- |
 | AC-01 | With `~/.m2/settings.xml` present, a real Maven run through the sandbox succeeds and doesn't read it (regression test first, Linux and macOS) |
 | AC-02 | With `"reads": ["~/.m2/settings.xml"]` in the user's tool file, Maven reads the real file; another `reads` entry changes nothing |
-| AC-03 | On Linux a hidden file reads as empty and can't be written; the stand-in stays empty; Yarn runs with a hidden `~/.yarnrc.yml` and Gradle with a hidden `gradle.properties`; on macOS Yarn's failure carries the `reads` hint |
+| AC-03 | On Linux a hidden file reads as empty and can't be written; the stand-in stays empty, even for a run that can write the host's `/tmp`; the XDG places of the hidden files are hidden too; Yarn runs with a hidden `~/.yarnrc.yml` and Gradle with a hidden `gradle.properties`; on macOS Yarn's failure carries the `reads` hint |
 | AC-04 | Closing the terminal twice with the status open, then writing, throws nothing (pty test, failed first) |
 | AC-05 | Two questions of one step: no "Still waiting" line (failed first) |
 | AC-06 | `/mode`, `/reviewer`, `/checks` and `/network` at 80 columns wrap at words; a styled line keeps its colors |
 | AC-07 | The retry line at 100 and 80 columns keeps the server and `N of M`; Esc at a question says a question waited (failed first); no engine words for a cancelled step |
 | AC-08 | The start's note for a changed tool file names no reset as the way to update |
 | AC-09 | At `details`, git's empty config query reads `nothing found`, `git status` is named, a real failure still reads as one |
-| AC-10 | The viewer page drops `t` from the address; a reload reopens it through the token-less page; the paired cookie and a wrong token behave as before; Playwright check on Linux and macOS |
-| AC-11 | The architecture test fails on a process, network or MCP name in the isolate classes |
-| AC-12 | The proxy's summary names at most 3 hosts, bounded in length; a test pins the refusal reasons |
+| AC-10 | The viewer page drops `t` from the address; a reload reopens it through the token-less page and navigates nowhere with the token; the paired cookie and a wrong token behave as before; Playwright check on Linux and macOS |
+| AC-11 | The architecture test fails when the compiled isolate classes reference a process, network or MCP class |
+| AC-12 | The proxy's summary names at most 3 hosts, bounded in length, and `jharness log` shows them; a test pins the refusal reasons |
 | AC-13 | D-222, Q233, the threat model, the user guide, `docs/manual-checks.md` and the roadmap say so |
 
 ## Out of scope

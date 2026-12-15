@@ -318,6 +318,11 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     });
     const loaded = new Set();
     let reopened = 0;
+    // Spec 186 (review R1): every navigation with the token is a visit with it in the browser's history; only the first.
+    let tokenVisits = 0;
+    page.on("framenavigated", f => {
+      if (f === page.mainFrame() && new URL(f.url()).searchParams.has("t")) tokenVisits++;
+    });
     page.on("response", r => {
       const u = new URL(r.url());
       // Spec 186: a reload of the page, whose address no longer has the token, gets the 403 page that reopens it.
@@ -326,7 +331,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
       else loaded.add(u.pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
     // Spec 186 (D-222): the token leaves the address bar once the page loaded.
     if (new URL(page.url()).searchParams.has("t")) fails.push("the token is still in the address bar: " + page.url().replace(/t=[^&]+/, "t=…"));
@@ -354,9 +359,10 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     await page.reload();
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
     // Spec 186: the reload went through the page that reopens with the tab's token, and the token left the address again.
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     if (reopened !== 1) fails.push("the reload didn't go through the reopening page once (" + reopened + ")");
     if (new URL(page.url()).searchParams.has("t")) fails.push("after the reload the token is in the address bar again");
+    if (tokenVisits !== 1) fails.push("the token was in " + tokenVisits + " visits' addresses, want only the link opened");
     const kept = await page.evaluate(() => [document.getElementById("events").value === "details",
       [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length]);
     if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
@@ -424,7 +430,7 @@ async function checkEvents(pw, name, url, out, timeout) {
     page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
     await openSection(page, "pView");
     let f = await page.evaluate(levelFacts);
@@ -746,7 +752,7 @@ async function checkSettings(pw, name, url, out, timeout) {
     page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     const facts = () => page.evaluate(settingsFacts);
     // The menu keeps its working controls; the panel's settings aren't in it.
@@ -947,7 +953,7 @@ async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => document.querySelector("#plugins button.reload"), null, { timeout: timeout * 1000 });
     } catch (e) {
@@ -1014,7 +1020,7 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
         null, { timeout: timeout * 1000 });
@@ -1179,7 +1185,7 @@ async function checkCards(pw, name, url, out, timeout, ws) {
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.click("#pAgents > summary");
     await page.waitForFunction(() => document.querySelectorAll("#agents .agent-card").length === 2, null, { timeout: timeout * 1000 });
     await page.waitForTimeout(300);
@@ -1332,7 +1338,7 @@ async function checkTodoPanel(page, name, timeout) {
   await page.selectOption("#agent", "");
   await titles("main · 1/2|sub-2 · no todo items");
   await page.reload();
-  await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+  await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
   await titles("main · 1/2|sub-2 · no todo items");
   f = await facts();
   if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:false,sub-2:true") fails.push("after a reload: " + JSON.stringify(f.lists));
@@ -1443,7 +1449,7 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       page.on("pageerror", e => fails.push("page error: " + e.message));
       page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     // The control link in a wide window with the menu beside it; the watch link in a narrow one with the menu over it.
@@ -1681,7 +1687,7 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
       if (r.status() >= 400 && !isReopen(r) && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     const name0 = await page.evaluate(() => document.getElementById("micBtn").ariaLabel || "");
     if (!/^Dictate \(.+\)$/.test(name0)) fails.push("the microphone button's name is " + JSON.stringify(name0));
 
@@ -1835,7 +1841,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
       page.on("pageerror", e => fails.push("page error: " + e.message));
       page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     const page = await open(urls.control);
@@ -1872,7 +1878,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     await page.waitForTimeout(100);
     if ((await facts()).open.join() !== "view,session") fails.push("closing Agents left " + (await facts()).open.join(","));
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     f = await facts();
     if (f.open.join() !== "view,session") fails.push("after a reload open: " + f.open.join(","));
     // Everything open, at Largest, in a 390 px window with the menu over the page: nothing overflows.
@@ -1895,7 +1901,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     closedOnly(f, "after Reset to defaults");
     if (f.stored !== null) fails.push("Reset to defaults left jharness.sections " + f.stored);
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     closedOnly(await facts(), "after Reset and a reload");
     // The watch link: only View, closed; no working or idle.
     const watch = await open(urls.watch);

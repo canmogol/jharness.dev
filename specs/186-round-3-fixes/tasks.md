@@ -32,20 +32,28 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T021 `mvn test` on the changed modules
 - [ ] T022 CI green
 
+## Group 4 — Review of PR #303 (each test failed first)
+- [x] T023 R1: `reopen.js` fetches the page and writes it in place; `SessionViewerTest#theReopeningScriptNavigatesNowhere`; the browser check counts visits with the token (AC-10)
+- [x] T024 R2: the stand-in's folder hidden from a run that can write it; `ChildSandboxTest#aRunThatCanWriteTheTempFolderCantFillTheStandIn` (AC-03)
+- [x] T025 R3: `hosts` in `LogFormat`'s `network.refused` fields; `LogFormatTest#aRefusalSummaryShowsItsHosts` (AC-12)
+- [x] T026 R4: the architecture rule reads the compiled classes' constant pools (AC-11)
+- [x] T027 R5: the XDG credential files on the hidden list (AC-03)
+- [x] T028 D-222, the user guide, the threat model (AC-13)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T007, T019 |
 | AC-02 | T001, T007 |
-| AC-03 | T001, T002, T007 |
+| AC-03 | T001, T002, T007, T024, T027 |
 | AC-04 | T003, T008 |
 | AC-05 | T004, T009 |
 | AC-06 | T006, T010 |
 | AC-07 | T005, T011 |
 | AC-08 | T012 |
 | AC-09 | T013 |
-| AC-10 | T014, T020 |
-| AC-11 | T015 |
-| AC-12 | T016 |
-| AC-13 | T017, T018, T022 |
+| AC-10 | T014, T020, T023 |
+| AC-11 | T015, T026 |
+| AC-12 | T016, T025 |
+| AC-13 | T017, T018, T022, T028 |

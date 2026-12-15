@@ -393,7 +393,10 @@ class ChildSandboxTest {
             ".gradle/gradle.properties", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc", ".gem/credentials",
             ".terraform.d/credentials.tfrc.json", ".azure/msal_token_cache.json", ".config/op/config", ".vault-token", ".pgpass", ".my.cnf",
             ".s3cfg", ".boto", ".oci/config", ".composer/auth.json", ".config/composer/auth.json", ".huggingface/token",
-            ".cache/huggingface/token");
+            ".cache/huggingface/token",
+            // Spec 186 (review R5 of PR #303): the XDG places of the same files: git's credential store, RubyGems' credentials,
+            // Podman's registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
+            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf");
 
     private void plantCredentials() throws IOException {
         for (String c : MORE_CREDENTIALS) {
@@ -447,6 +450,34 @@ class ChildSandboxTest {
         assertFalse(o.contains("SECRET"), o);
         assertEquals("SECRET-.npmrc\n", Files.readString(home.resolve(".npmrc")));
         assertEquals(0, Files.size(ChildSandbox.emptyFile()), "the stand-in file stays empty");
+    }
+
+    /**
+     * Spec 186 (review R1 of PR #303): the stand-in for hidden files is shared by every run, so no child may write it, even one
+     * whose writable folders hold it, as a workspace at the host's /tmp does: the stand-in's folder is hidden from that run.
+     */
+    @Test
+    void aRunThatCanWriteTheTempFolderCantFillTheStandIn() throws Exception {
+        plantCredentials();
+        ChildSandbox s = sandbox();
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "the stand-in is Linux's");
+        Path standIn = ChildSandbox.emptyFile();
+        Path folder = standIn.getParent().getParent();
+        String o = run(s, String.join("\n",
+                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
+                "echo FILLED > " + standIn + " 2>/dev/null && echo filled",
+                "cat " + home.resolve(".npmrc") + " 2>/dev/null"), new ChildSandbox.Grants(List.of(folder), false, false)).output();
+        assertFalse(o.contains("FILLED"), o);
+        assertEquals(0, Files.size(standIn), "the stand-in stays empty: " + o);
+        assertFalse(Files.isWritable(standIn), "and read-only");
+        // The workspace at the stand-in's temp folder, the host's /tmp, gets the same (git's grant, which doesn't walk the
+        // workspace for deny-listed files: a shared /tmp holds too many).
+        ChildSandbox.Grants git = new ChildSandbox.Grants(List.of(), false, false, false, 0, null, false, false,
+                new ChildSandbox.Reads(List.of(), List.of(), true));
+        List<String> args = ChildSandbox.bubblewrapArgs(new ChildSandbox.Policy(folder, childTmp, List.of(home.resolve(".npmrc"))), folder, git, null);
+        int bind = args.indexOf("--bind");
+        int mask = args.indexOf(standIn.getParent().toString());
+        assertTrue(bind >= 0 && mask > bind && args.get(mask - 1).equals("--tmpfs"), "the stand-in's folder is hidden after the binds: " + args);
     }
 
     /** Spec 177 AC-02, F-02: deny-listed workspace files are empty and read-only to a child; .git and other files are not. */

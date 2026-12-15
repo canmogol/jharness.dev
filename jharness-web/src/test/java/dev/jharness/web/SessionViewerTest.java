@@ -84,6 +84,25 @@ class SessionViewerTest {
     }
 
     /**
+     * Spec 186 (review R1): a reload reopens the page without putting the token back in the address, since every address a
+     * tab visits stays in the browser's history: reopen.js fetches the page and shows it in place, and navigates nowhere.
+     */
+    @Test
+    void theReopeningScriptNavigatesNowhere() throws Exception {
+        String js;
+        try (InputStream in = SessionViewer.class.getResourceAsStream("reopen.js")) {
+            js = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String code = js.replaceAll("(?m)//.*$", "");
+        for (String nav : List.of("location.replace", "location.assign", "location.href", "location.search", "location =", "pushState",
+                "replaceState", "window.open")) {
+            assertFalse(code.contains(nav), "reopen.js navigates: " + nav);
+        }
+        assertTrue(code.contains("fetch(location.pathname + \"?t=\""), code);
+        assertTrue(code.contains("document.write(html)"), code);
+    }
+
+    /**
      * Spec 186 (D-222): an address without a token, as after a reload of a page that dropped it from the address bar,
      * gets a 403 page that reopens with the token the tab kept. That page and its script hold no token; a wrong token
      * still gets the plain refusal, and every other file still needs the token.
@@ -99,7 +118,7 @@ class SessionViewerTest {
         assertEquals(SessionViewer.CSP, reopen.headers().firstValue("Content-Security-Policy").orElse(""), "no inline script runs");
         var js = get("/reopen.js");
         assertEquals(200, js.statusCode());
-        assertTrue(js.body().contains("sessionStorage.getItem(key)") && js.body().contains("location.replace"), js.body());
+        assertTrue(js.body().contains("sessionStorage.getItem(key)") && js.body().contains("document.write(html)"), js.body());
         assertFalse(reopen.body().contains(t) || js.body().contains(t), "no token in either");
         assertEquals("403 missing or wrong token", get("/?t=" + t.substring(1) + "x").body(), "a wrong token: the plain refusal");
         assertEquals(403, get("/app.js").statusCode());

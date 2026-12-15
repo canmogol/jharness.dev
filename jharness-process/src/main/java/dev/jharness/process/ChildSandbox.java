@@ -39,7 +39,9 @@ public final class ChildSandbox {
             ".yarnrc.yml", ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".cargo/credentials",
             ".cargo/credentials.toml", ".pypirc", ".gem/credentials", ".terraform.d/credentials.tfrc.json", ".azure", ".config/op",
             ".vault-token", ".pgpass", ".my.cnf", ".s3cfg", ".boto", ".oci", ".composer/auth.json", ".config/composer/auth.json",
-            ".huggingface/token", ".cache/huggingface/token");
+            ".huggingface/token", ".cache/huggingface/token",
+            // Spec 186 (review R5 of PR #303): the XDG places of files above, and MySQL's login paths.
+            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf");
 
     /** Spec 177: a run with more deny-listed workspace files than this is refused rather than run with some of them readable. */
     static final int MAX_HIDDEN_FILES = 2000;
@@ -879,6 +881,23 @@ public final class ChildSandbox {
             a.addAll(List.of("--bind", dir, dir));
         }
         Hidden hidden = hidden(p, g, hideWorkspace);
+        if (hidden.paths().stream().anyMatch(h -> !Files.isDirectory(h) && Files.exists(h))) {
+            // Spec 186 (review R1 of PR #303): a folder bound writable above may hold the stand-in, as a workspace at the
+            // host's /tmp does; its folder is then an empty one here, so the run can't change the file every run shares.
+            // The binds below still take the host's file: bubblewrap reads a bind's source outside the sandbox.
+            Path standIn = realOrAbsolute(emptyFile().getParent());
+            List<Path> writable = new ArrayList<>(g.writable());
+            writable.add(p.tmp());
+            if (!hideWorkspace && !g.noWorkspace()) {
+                writable.add(p.workspace());
+            }
+            if (g.serves() != 0) {
+                writable.add(g.serveSocket().getParent());
+            }
+            if (writable.stream().anyMatch(w -> standIn.startsWith(realOrAbsolute(w)))) {
+                a.addAll(List.of("--tmpfs", standIn.toString()));
+            }
+        }
         for (Path h : hidden.paths()) {
             if (Files.isDirectory(h)) {
                 a.addAll(List.of("--tmpfs", h.toString()));
