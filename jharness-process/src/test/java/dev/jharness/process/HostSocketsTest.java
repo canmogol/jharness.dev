@@ -1,0 +1,353 @@
+package dev.jharness.process;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+
+/**
+ * Spec 194 (D-226): a bubblewrap child can't connect to a Unix socket of a service outside the sandbox. A read-only bind
+ * doesn't stop {@code connect()}, so the session bus under {@code /run/user}, the system bus, container engines and agent
+ * sockets were reachable. The host-side sockets here are made by a small Python helper, so stream, datagram, abstract and
+ * relative-path sockets can all be tested; the child connects with Python too.
+ */
+class HostSocketsTest {
+
+    static final Path PYTHON = Path.of("/usr/bin/python3");
+
+    @TempDir
+    Path tmp;
+    Path ws;
+    Path childTmp;
+    Path base;
+    Path home;
+    Path outside;
+    Process helper;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        childTmp = Files.createDirectories(tmp.resolve("child-tmp")).toRealPath();
+        // Outside /tmp, as a real home is: a bubblewrap child has its own /tmp (spec 101).
+        base = Files.createTempDirectory(Files.createDirectories(Path.of("target", "sandbox-test")).toAbsolutePath(), "s-").toRealPath();
+        home = Files.createDirectories(base.resolve("home")).toRealPath();
+        outside = Files.createDirectories(base.resolve("outside")).toRealPath();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        if (helper != null) {
+            helper.destroyForcibly().waitFor();
+        }
+        try (var w = Files.walk(base)) {
+            for (Path f : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(f);
+            }
+        }
+    }
+
+    private ChildSandbox sandbox() {
+        assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "Linux only");
+        assumeTrue(Files.isExecutable(PYTHON), "needs python3");
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        return s;
+    }
+
+    /**
+     * Starts the host-side helper. Each spec is {@code KIND:PATH}: {@code stream} and {@code dgram} bind PATH as given,
+     * {@code rel} binds its file name from inside its folder (so the kernel records a relative path), {@code renamed}
+     * binds a temporary name and renames it to PATH (as ssh's control sockets do), {@code abstract} binds the abstract name PATH.
+     */
+    private void serve(String... specs) throws Exception {
+        Path py = tmp.resolve("serve.py");
+        Files.writeString(py, """
+                import os, socket, sys
+                keep = []
+                for spec in sys.argv[1:]:
+                    kind, path = spec.split(':', 1)
+                    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM if kind == 'dgram' else socket.SOCK_STREAM)
+                    if kind == 'abstract':
+                        s.bind('\\0' + path)
+                    elif kind == 'rel':
+                        os.chdir(os.path.dirname(path))
+                        s.bind(os.path.basename(path))
+                    elif kind == 'renamed':
+                        s.bind(path + '.tmp')
+                        os.rename(path + '.tmp', path)
+                    else:
+                        s.bind(path)
+                    if kind != 'dgram':
+                        s.listen(8)
+                    keep.append(s)
+                print('ready', flush=True)
+                sys.stdin.read()
+                """);
+        List<String> cmd = new ArrayList<>(List.of(PYTHON.toString(), "-I", py.toString()));
+        cmd.addAll(List.of(specs));
+        helper = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String line = new BufferedReader(new InputStreamReader(helper.getInputStream(), StandardCharsets.UTF_8)).readLine();
+        assertEquals("ready", line, "the helper didn't start");
+    }
+
+    /** The child's side: for each path (or {@code @name}), OPEN when a stream, datagram or seqpacket connect succeeds. */
+    static final String CONNECT = """
+            import os, socket, sys
+            for p in sys.argv[1:]:
+                ok = False
+                for ty in (socket.SOCK_STREAM, socket.SOCK_DGRAM, socket.SOCK_SEQPACKET):
+                    s = socket.socket(socket.AF_UNIX, ty)
+                    try:
+                        if p.startswith('@'):
+                            s.connect('\\0' + p[1:])
+                        else:
+                            os.chdir(os.path.dirname(p))
+                            s.connect(os.path.basename(p))
+                        ok = True
+                        break
+                    except OSError:
+                        pass
+                    finally:
+                        s.close()
+                print(('OPEN ' if ok else 'closed ') + p)
+            """;
+
+    private String connect(ChildSandbox s, List<String> paths) throws Exception {
+        Path py = ws.resolve("connect.py");
+        Files.writeString(py, CONNECT);
+        Path sh = ws.resolve("connect-" + System.nanoTime() + ".sh");
+        StringBuilder b = new StringBuilder("#!/bin/bash\nexec " + PYTHON + " -I " + py);
+        for (String p : paths) {
+            b.append(" '").append(p).append('\'');
+        }
+        Files.writeString(sh, b + "\n");
+        Files.setPosixFilePermissions(sh, PosixFilePermissions.fromString("rwx------"));
+        ProcessResult r = new ProcessRunner(new EventBus("s-sock"), () -> Origin.main(1), 30_000, s)
+                .run(new Executable("script", sh), List.of(), ws, Duration.ofSeconds(30), Map.of());
+        return r.output();
+    }
+
+    private static void assertNoneOpen(String out, int expected) {
+        assertFalse(out.contains("OPEN "), "a child reached a socket outside the sandbox:\n" + out);
+        assertEquals(expected, out.lines().filter(l -> l.startsWith("closed ")).count(), out);
+    }
+
+    /** A short alias under the test's /tmp folder, for socket paths past the 108-byte limit. */
+    private Path alias(String name, Path target) throws Exception {
+        return Files.createSymbolicLink(tmp.resolve(name), target);
+    }
+
+    /**
+     * AC-02: sockets a service outside the sandbox bound, as Docker Desktop's under the home, a tool's in a folder outside the
+     * workspace, a datagram one, and one in the workspace itself: none is connectable.
+     */
+    @Test
+    void socketsBoundOutsideTheSandboxAreNotConnectable() throws Exception {
+        ChildSandbox s = sandbox();
+        Path dockerRun = Files.createDirectories(home.resolve(".docker/run"));
+        Path h = alias("h", dockerRun);
+        Path o = alias("o", outside);
+        serve("stream:" + h.resolve("docker.sock"), "stream:" + o.resolve("svc.sock"), "dgram:" + o.resolve("log.sock"),
+                "stream:" + ws.resolve("dev.sock"));
+        String out = connect(s, List.of(dockerRun.resolve("docker.sock").toString(), outside.resolve("svc.sock").toString(),
+                outside.resolve("log.sock").toString(), ws.resolve("dev.sock").toString()));
+        assertNoneOpen(out, 4);
+    }
+
+    /**
+     * AC-01: a socket in a runtime folder, here a test-made one standing in for /run/user/UID, bound by a relative path so the
+     * kernel's list can't place it: only emptying the folder keeps it out. The same child without the rule reaches it.
+     */
+    @Test
+    void aSocketInARuntimeFolderIsNotConnectable() throws Exception {
+        ChildSandbox s = sandbox();
+        Path run = Files.createDirectories(base.resolve("run"));
+        Path bus = Files.createDirectories(run.resolve("user/1000")).resolve("bus");
+        serve("rel:" + bus);
+        Path py = Files.writeString(ws.resolve("connect.py"), CONNECT);
+        for (boolean on : List.of(false, true)) {
+            HostSockets rule = on ? new HostSockets(List.of(run), List.of()) : HostSockets.NONE;
+            List<String> argv = new ArrayList<>(ChildSandbox.bubblewrapArgs(s.policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, rule));
+            argv.addAll(List.of("--", PYTHON.toString(), "-I", py.toString(), bus.toString()));
+            String out = ProcessRunner.probe(argv, ws, Duration.ofSeconds(30)).output();
+            if (!on) {
+                assertTrue(out.contains("OPEN " + bus), "without the rule the child reaches it, so the test means something: " + out);
+            } else {
+                assertNoneOpen(out, 1);
+            }
+        }
+    }
+
+    /** AC-02: a socket bound under a temporary name and renamed into place, which the kernel's list names by the old name. */
+    @Test
+    void aRenamedSocketIsCoveredToo() throws Exception {
+        ChildSandbox s = sandbox();
+        Path o = alias("o", outside);
+        serve("renamed:" + o.resolve("ctl.sock"));
+        assertNoneOpen(connect(s, List.of(outside.resolve("ctl.sock").toString())), 1);
+    }
+
+    /** AC-02: the proxy socket is let through; more than the cap refuse the run. */
+    @Test
+    void theProxySocketIsLetThroughAndTooManyFailClosed() {
+        Path proxy = Path.of("/srv/s/proxy.sock");
+        HostSockets hs = new HostSockets(List.of(Path.of("/run")), List.of(proxy, Path.of("/srv/s/other.sock"), Path.of("/run/user/1/bus"),
+                Path.of("/tmp/x.sock"), Path.of("/tmp/ws/dev.sock")));
+        List<Path> covered = hs.covered(List.of(Path.of("/run"), ChildSandbox.TMP), List.of(Path.of("/tmp/ws")), List.of(proxy), p -> true);
+        assertEquals(List.of(Path.of("/srv/s/other.sock"), Path.of("/tmp/ws/dev.sock")), covered,
+                "outside the emptied folders or bound back in, never the proxy's");
+        List<Path> many = new ArrayList<>();
+        for (int i = 0; i <= HostSockets.MAX_COVERED; i++) {
+            many.add(Path.of("/srv/many/s" + i + ".sock"));
+        }
+        OperationException e = assertThrows(OperationException.class,
+                () -> new HostSockets(List.of(), many).covered(List.of(), List.of(), List.of(), p -> true));
+        assertTrue(e.getMessage().contains("runs nothing"), e.getMessage());
+    }
+
+    /** The kernel's listing: paths only; unbound, abstract and relative ones are left out. */
+    @Test
+    void parsesTheKernelsListing() {
+        String list = """
+                Num       RefCount Protocol Flags    Type St Inode Path
+                0000000000000000: 00000002 00000000 00010000 0001 01 22710 /run/user/1000/bus
+                0000000000000000: 00000002 00000000 00000000 0002 01 13090 /run/systemd/notify
+                0000000000000000: 00000003 00000000 00000000 0001 03 31204
+                0000000000000000: 00000002 00000000 00010000 0001 01 17020 @/tmp/.X11-unix/X0
+                0000000000000000: 00000002 00000000 00010000 0001 01 17021 relative.sock
+                0000000000000000: 00000002 00000000 00010000 0001 01 17022 /home/u/a folder/with space.sock
+                """;
+        assertEquals(List.of(Path.of("/home/u/a folder/with space.sock"), Path.of("/run/systemd/notify"), Path.of("/run/user/1000/bus")),
+                HostSockets.parse(list));
+    }
+
+    /** /run always; /var/run only when it is a folder of its own rather than the link to /run. */
+    @Test
+    void theRuntimeFolders() {
+        assumeTrue(Files.isDirectory(HostSockets.RUN), "no /run here");
+        List<Path> f = HostSockets.runtimeFolders();
+        assertEquals(HostSockets.RUN, f.get(0));
+        assertEquals(!Files.isSymbolicLink(HostSockets.VAR_RUN) && Files.isDirectory(HostSockets.VAR_RUN), f.contains(HostSockets.VAR_RUN), f.toString());
+    }
+
+    /** AC-01: the real session bus, system bus, container engines and agents, wherever this machine has them. */
+    @Test
+    void theMachinesOwnServiceSocketsAreNotConnectable() throws Exception {
+        ChildSandbox s = sandbox();
+        int uid = (Integer) Files.getAttribute(Path.of("/proc/self"), "unix:uid");
+        String run = "/run/user/" + uid;
+        List<String> known = List.of(run + "/bus", "/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket", "/var/run/docker.sock",
+                "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock", run + "/podman/podman.sock",
+                run + "/docker.sock", "/run/libvirt/libvirt-sock", run + "/libvirt/libvirt-sock", "/run/snapd.socket", "/run/snapd-snap.socket",
+                "/run/systemd/private", "/run/systemd/notify", "/run/systemd/io.systemd.Manager", run + "/systemd/private",
+                run + "/systemd/notify", run + "/gnupg/S.gpg-agent", run + "/gnupg/S.gpg-agent.ssh", run + "/openssh_agent", run + "/keyring/ssh",
+                run + "/wayland-0", run + "/pulse/native", run + "/pipewire-0", "/run/polkit/agent-helper.socket", "/run/tailscale/tailscaled.sock",
+                "/var/lib/incus/unix.socket", "/var/lib/lxd/unix.socket", "/var/snap/lxd/common/lxd/unix.socket",
+                System.getProperty("user.home") + "/.docker/run/docker.sock");
+        List<String> present = known.stream().filter(p -> {
+            try {
+                return Files.readAttributes(Path.of(p), java.nio.file.attribute.BasicFileAttributes.class,
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS).isOther();
+            } catch (java.io.IOException e) {
+                return false;
+            }
+        }).distinct().toList();
+        assumeTrue(!present.isEmpty(), "no service sockets on this machine");
+        assertNoneOpen(connect(s, present), present.size());
+    }
+
+    /** AC-01: /run is empty but for NixOS's system links, so the next service there is gone too. */
+    @Test
+    void runIsEmptyButForTheSystemLinks() throws Exception {
+        ChildSandbox s = sandbox();
+        Path sh = ws.resolve("ls.sh");
+        Files.writeString(sh, "#!/bin/bash\nls -A /run; echo END\n");
+        Files.setPosixFilePermissions(sh, PosixFilePermissions.fromString("rwx------"));
+        String out = new ProcessRunner(new EventBus("s-sock"), () -> Origin.main(1), 30_000, s)
+                .run(new Executable("script", sh), List.of(), ws, Duration.ofSeconds(30), Map.of()).output();
+        List<String> names = out.lines().takeWhile(l -> !l.equals("END")).toList();
+        List<String> allowed = List.of("current-system", "booted-system", "wrappers", "opengl-driver", "opengl-driver-32", "systemd");
+        for (String n : names) {
+            assertTrue(allowed.contains(n), "/run shows " + n + ":\n" + out);
+        }
+    }
+
+    /** AC-03: abstract names live in the network namespace, and each child has its own. */
+    @Test
+    void aHostAbstractSocketIsOutOfReach() throws Exception {
+        ChildSandbox s = sandbox();
+        String name = "jharness-test-" + Long.toHexString(System.nanoTime());
+        serve("abstract:" + name);
+        assertNoneOpen(connect(s, List.of("@" + name)), 1);
+    }
+
+    /**
+     * AC-03: a scan of every socket a child can see (all of /, but /proc, /sys and /dev) finds none it can connect to but the
+     * session's proxy socket.
+     */
+    @Test
+    void aScanFromInsideFindsOnlyTheProxySocket() throws Exception {
+        ChildSandbox s = sandbox();
+        Path net = Files.createDirectories(tmp.resolve("net"));
+        Path sock = net.resolve("proxy.sock");
+        try (ServerSocketChannel proxy = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            proxy.bind(UnixDomainSocketAddress.of(sock));
+            var route = new ChildSandbox.ProxyRoute(4321, sock, "jharness", "TOKEN");
+            Path py = ws.resolve("scan.py");
+            Files.writeString(py, """
+                    import os, socket, stat
+                    seen = 0
+                    for root, dirs, files in os.walk('/', onerror=lambda e: None):
+                        if root in ('/proc', '/sys', '/dev'):
+                            dirs[:] = []
+                            continue
+                        for f in files + dirs:
+                            p = os.path.join(root, f)
+                            try:
+                                if not stat.S_ISSOCK(os.lstat(p).st_mode):
+                                    continue
+                            except OSError:
+                                continue
+                            seen += 1
+                            for ty in (socket.SOCK_STREAM, socket.SOCK_DGRAM, socket.SOCK_SEQPACKET):
+                                c = socket.socket(socket.AF_UNIX, ty)
+                                try:
+                                    os.chdir(os.path.dirname(p))
+                                    c.connect(os.path.basename(p))
+                                    print('OPEN ' + p)
+                                    break
+                                except OSError:
+                                    pass
+                                finally:
+                                    c.close()
+                    print('SEEN', seen)
+                    """);
+            List<String> argv = new ArrayList<>(ChildSandbox.bubblewrapArgs(s.policy(), ws, new ChildSandbox.Grants(List.of(), true), route));
+            argv.addAll(List.of("--", PYTHON.toString(), "-I", py.toString()));
+            ProcessRunner.Probe p = ProcessRunner.probe(argv, ws, Duration.ofSeconds(180));
+            assertEquals(0, p.exitCode(), p.output());
+            List<String> open = p.output().lines().filter(l -> l.startsWith("OPEN ")).toList();
+            assertEquals(List.of("OPEN " + sock), open, "only the proxy socket may be connectable:\n" + p.output());
+        }
+    }
+}

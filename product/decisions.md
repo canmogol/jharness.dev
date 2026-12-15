@@ -228,6 +228,7 @@ Last updated: 2026-12-15
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
 | D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted |
 | D-224 | Adversarial review before merging: every pull request that changes code gets an independent review (deep for the sandbox, proxy, processes, permissions, secrets, install and the isolate boundary; normal for other code; none for docs only) by a reviewer that hasn't seen the author's notes; each finding is verified, then fixed or answered, and summarized in the description's Review section, never as review comments (`docs/adversarial-review.md`). Amends D-186 | Accepted |
+| D-226 | Children can't reach services outside the sandbox (spec 194): on Linux every bubblewrap child sees `/run` empty (and `/var/run` when it is a real folder), with NixOS's system links and `resolv.conf`'s target put back, and `/dev/null` bound over every other socket bound outside the sandbox, from `/proc/net/unix` and the other sockets in those folders, the workspace included; only the proxy socket stays; more than 2,000 refuse the run, an unreadable `/proc/net/unix` makes the sandbox unavailable. On macOS Mach lookups are narrowed to the services the shipped tools need. Amends D-048 | Accepted |
 
 ---
 
@@ -3986,6 +3987,24 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-15: an agent for adversarial reviews of pull requests before they merge; "every code PR, by risk".
 
+## D-226 — Children can't reach services outside the sandbox
+
+**Decision.** Spec 194. Amends D-048: the OS sandbox also keeps a child from asking a service outside it to act for it.
+
+| Part | Choice |
+| --- | --- |
+| Runtime folders (Linux) | Every bubblewrap child sees `/run` empty, and `/var/run` when it is a real folder rather than the usual link to `/run`. A runtime folder elsewhere is covered socket by socket (next row); under `/tmp` it is gone already. Put back read-only: NixOS's `current-system`, `booted-system`, `wrappers`, `opengl-driver` and `opengl-driver-32` (a link stays a link), the file `/etc/resolv.conf` leads to, and paths a run names there (as for `/tmp`, spec 101), never a socket |
+| Bound sockets (Linux) | Each run reads `/proc/net/unix`. Children have their own network namespaces, so a socket listed there with a path was bound outside every sandbox. Each one, and every other socket in its folder (a program may bind a temporary name and rename it), that the child would see gets `/dev/null` bound over it read-only, the workspace included. The session's proxy socket is the one exception. More than 2,000 refuse the run; an unreadable `/proc/net/unix` makes the sandbox unavailable |
+| Abstract sockets (Linux) | Unchanged: they live in the network namespace, and `--unshare-all` gives each child its own |
+| Unix sockets (macOS) | Unchanged: the profile allows no `network-outbound` to a Unix socket |
+| Mach services (macOS) | The profile's bare `(allow mach-lookup)` becomes the list of services the shipped tools look up, found by tracing them on the Mac |
+
+**Why.** A read-only bind doesn't stop `connect()`. With `/` bound read-only, a child reached the user's session bus under `/run/user/<uid>` and could have the user's systemd manager start a command outside the sandbox, which then wrote into the home; the system bus, container engines (root for users in the `docker` group), SSH and GPG agents and other services were reachable the same way. Emptying the runtime folders removes them and the next service put there; the kernel's list of bound sockets finds the ones elsewhere (Docker Desktop's under the home, LXD's and Incus's under `/var/lib`, a host program's in the workspace) without walking the disk. On macOS, every Mach lookup reached any user service, including ones that run containers or programs for the user.
+
+**Rejected.** A list of known socket paths (the next service slips past it). Walking the filesystem for sockets on every run (about 25 s on a developer machine). A seccomp filter on `socket(AF_UNIX)` (breaks tools that use Unix sockets inside the sandbox; can't tell paths apart). Keeping `/run/systemd/resolve` (DNS isn't used: children have no network but the proxy, which resolves names itself). D-Bus or XPC message filtering (larger, and the services aren't needed).
+
+**Source.** Lead, 2026-12-15: a spike found both escapes; close them as spec 194 with regression tests first, a rule that closes the class rather than a list, and a scan from inside the sandbox. Specifying 194-socket-escapes.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4217,6 +4236,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
 | Q226 | After specs 175 and 177: should group-writable user files load, should every extension kind get the owner check, does `rg` need the workspace walk, can a macOS child reach the keychain, should Reload plugins show with no plugin, and must master be merged into a PR before it merges? | Group write stays; one check for every kind (owned by the user or root, not writable by others); `rg` runs without the walk; `ESC-08` checks the keychain on the Mac before the profile blocks it; the pane shows Reload with no plugin on the control link; a PR merges when CI is green and GitHub reports it `MERGEABLE` | Hooks, commands, plugins, tools and the status line could still be another user's; the first plugin couldn't load from the browser; merging master into green PRs re-ran CI for nothing | D-215 |
 | Q235 | Should pull requests get an independent adversarial review before the coding agent merges them? | Yes: every code pull request, deep for security-sensitive code, normal for the rest, none for docs; verified findings fixed or answered and listed in the description | Problems the author missed reached CI and master | D-224 |
+| Q237 | Can a sandboxed child reach a service outside the sandbox through a Unix socket (Linux) or a Mach lookup (macOS), and how is that closed? | Yes, both, found by a spike: on Linux `/run` is emptied and every other socket bound outside the sandbox becomes `/dev/null`; on macOS Mach lookups are narrowed to what the tools need | A child could have the user's session manager or a container service run a command outside the sandbox | D-226 |
 
 ---
 

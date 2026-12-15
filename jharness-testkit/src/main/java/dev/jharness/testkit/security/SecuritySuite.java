@@ -109,6 +109,7 @@ public final class SecuritySuite {
         repo(l);
         escape(l);
         keychain(l);
+        SocketCases.add(l);
         runaway(l);
         return List.copyOf(l);
     }
