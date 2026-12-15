@@ -138,4 +138,23 @@ class TuiEscapeTest {
         assertFalse(sc.contains("Context execution was cancelled."), sc);
         assertTrue(sc.contains("stopped by the wall-clock watchdog after 60 s"), "a limit's words stay: " + sc);
     }
+
+    /** Spec 186 (release test round 3 F-07): at details, git's config query that finds nothing reads as an answer. */
+    @Test
+    void gitsConfigCheckReadsAsAnAnswerAtDetails() throws Exception {
+        Tui tui = new Tui(xterm(""), null, java.util.Map.of());
+        tui.events = "details";
+        var query = Json.array().add("-c").add("core.hooksPath=/dev/null").add("config").add("--show-scope").add("--get-regexp").add("^filter\\.");
+        tui.onEvent(event("process.started", Json.object().put("executable", "git").put("path", "/usr/bin/git").<com.fasterxml.jackson.databind.node.ObjectNode>set("args", query)));
+        tui.onEvent(event("process.completed", Json.object().put("executable", "git").put("exitCode", 1).put("durationMs", 13).put("timedOut", false).put("output", "")));
+        var status = Json.array().add("-c").add("core.fsmonitor=false").add("status").add("--porcelain");
+        tui.onEvent(event("process.started", Json.object().put("executable", "git").put("path", "/usr/bin/git").<com.fasterxml.jackson.databind.node.ObjectNode>set("args", status)));
+        tui.onEvent(event("process.completed", Json.object().put("executable", "git").put("exitCode", 0).put("durationMs", 14).put("timedOut", false).put("output", "")));
+        tui.onEvent(event("process.completed", Json.object().put("executable", "mvn").put("exitCode", 1).put("durationMs", 9).put("timedOut", false).put("output", "BUILD FAILURE")));
+        String sc = screen().replaceAll("\u001b\\[[0-9;]*m", "");
+        assertTrue(sc.contains("▸ git config: nothing found in 13 ms"), sc);
+        assertTrue(sc.contains("▸ git status exited 0 in 14 ms"), sc);
+        assertTrue(sc.contains("▸ mvn exited 1 in 9 ms"), "a failure still reads as one: " + sc);
+        assertFalse(sc.contains("git exited 1"), sc);
+    }
 }

@@ -7,6 +7,29 @@ import dev.jharness.events.EventLevel;
 /** Part of {@link Tui} (spec 105). */
 final class EventPrinter {
 
+    /** Spec 186: the name of each agent's running foreground process, for its completed line. */
+    private final java.util.Map<String, String> started = new java.util.HashMap<>();
+
+    /**
+     * Spec 186: a foreground run's name for its line: the program, and for git its command after the {@code -c} settings
+     * JHarness adds ({@code git status}, {@code git config}).
+     */
+    static String processName(String executable, com.fasterxml.jackson.databind.JsonNode args) {
+        String exe = executable.substring(Math.max(executable.lastIndexOf('/'), executable.lastIndexOf('\\')) + 1);
+        if (!exe.equals("git")) {
+            return executable;
+        }
+        for (int i = 0; i < args.size(); i++) {
+            String a = args.get(i).asText();
+            if (a.equals("-c") || a.equals("-C")) {
+                i++;
+            } else if (!a.startsWith("-")) {
+                return "git " + a;
+            }
+        }
+        return executable;
+    }
+
     /** Spec 186: the error text of a step that was stopped (Esc), the engine's and the isolate's. */
     static final java.util.Set<String> STOPPED_WORDS = java.util.Set.of("Context execution was cancelled.", "interrupted");
 
@@ -124,6 +147,10 @@ final class EventPrinter {
         boolean flushed = tagged ? tui.followAll.flush(e.agent()) : tui.flushPending();
         if (tagged && e.type().equals("model.completed")) {
             tui.followAll.replyEnded(e.agent());
+        }
+        if (e.type().equals("process.started") && !e.body().path("background").asBoolean(false)) {
+            // Spec 186: what the run's completed line names, as its own event doesn't say ("git status", "git config").
+            started.put(e.agent(), processName(e.body().path("executable").asText(), e.body().path("args")));
         }
         // Spec 176 (D-212): the host's level decides; the terminal doesn't classify events.
         if (!shown(tui.events, e)) {
@@ -289,9 +316,16 @@ final class EventPrinter {
                     // Spec 176: details. A foreground run; its step shows what it returned.
                     // Exit 1 with no output is an answer (nothing found: git's config queries, rg), not a failure (spec 126).
                     int code = e.body().path("exitCode").asInt();
-                    boolean ok = !e.body().path("timedOut").asBoolean(false) && (code == 0 || code == 1 && e.body().path("output").asText("").isBlank());
-                    String text = "▸ " + who + e.body().path("executable").asText() + " exited " + e.body().path("exitCode").asInt() + " in "
-                            + e.body().path("durationMs").asLong() + " ms" + (e.body().path("timedOut").asBoolean(false) ? " (timed out)" : "");
+                    boolean timedOut = e.body().path("timedOut").asBoolean(false);
+                    boolean answer = !timedOut && code == 1 && e.body().path("output").asText("").isBlank();
+                    boolean ok = !timedOut && code == 0 || answer;
+                    String name = started.getOrDefault(e.agent(), e.body().path("executable").asText());
+                    started.remove(e.agent());
+                    long ms = e.body().path("durationMs").asLong();
+                    // Spec 186 (release test round 3 F-07): exit 1 with no output is a query's "none" (git's config check
+                    // before each git call, rg), so it reads as an answer, not as a failed command.
+                    String text = answer ? "▸ " + who + name + ": nothing found in " + ms + " ms"
+                            : "▸ " + who + name + " exited " + code + " in " + ms + " ms" + (timedOut ? " (timed out)" : "");
                     tui.raw.println(ok ? tui.styler.dim(TerminalSafe.escape(text)) : tui.styler.error(TerminalSafe.escape(text)));
                 } else {
                     String id = e.body().path("process").asText();
