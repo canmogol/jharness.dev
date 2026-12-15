@@ -11,6 +11,6 @@ public interface Hooks {
     /** Before the gate: null to go on, or why a hook blocked the call. */
     String preTool(String agent, String api, String kind, String summary, ObjectNode detail);
 
-    /** After the call ran, failed or was denied; hooks observe only. */
+    /** After the call ran, failed or was denied; hooks observe, and may leave a message for the step's result (spec 164). */
     void postTool(String agent, String api, String kind, String summary, String status, String result, String error);
 }

@@ -14,6 +14,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | --- | --- |
 | `/agents [NAME]` | List this session's subagents, or show one's last 20 events |
 | `/answer [NAME]` | Answer a held question (the main agent's or a background subagent's) and stay in the main chat |
+| `/checks [on\|off]` | Show the checks the settings run after edits and before done, with their last results, or turn them off or on for the session |
 | `/clear` | Empty the conversation so the model starts fresh; files stay as they are |
 | `/close NAME\|idle` | Close an idle subagent, or all idle ones but the one you talk to, to free its memory |
 | `/compact` | Summarize the conversation now to free context |

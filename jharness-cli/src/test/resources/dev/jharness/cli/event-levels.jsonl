@@ -58,3 +58,7 @@
 {"id":"e059","ts":"2026-12-14T10:00:59Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.stopped","server":"jdtls","root":".","reason":"idle","message":"idle for 10 min","restarting":false,"disabled":false,"durationMs":0}
 {"id":"e060","ts":"2026-12-14T10:01:00Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"lsp.stopped","server":"tsserver","root":".","reason":"crashed","message":"exit code 1","restarting":true,"disabled":false,"durationMs":0}
 {"id":"e061","ts":"2026-12-14T10:01:01Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"result","stopReason":"done","exitCode":0}
+{"id":"e062","ts":"2026-12-14T10:01:02Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"check.started","check":"tests","when":"beforeDone","tool":"maven"}
+{"id":"e063","ts":"2026-12-14T10:01:03Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"check.finished","check":"tests","when":"beforeDone","tool":"maven","outcome":"failed","exitCode":1,"timedOut":false,"durationMs":2100,"summary":"[ERROR] boom"}
+{"id":"e064","ts":"2026-12-14T10:01:04Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.still_failing","checks":["tests"],"tries":2}
+{"id":"e065","ts":"2026-12-14T10:01:05Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.toggled","on":false,"by":"user"}

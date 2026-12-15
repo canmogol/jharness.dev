@@ -61,6 +61,9 @@ public final class EventLevel {
             case "instructions.loaded" -> b.hasNonNull("folder") ? "steps" : "all";
             case "lsp.diagnostics", "lsp.started" -> "steps";
             case "hook.proposed", "hook.tested", "hook.saved", "hook.declined" -> "steps";
+            // Spec 164: the checks' lines are steps; checks still failing when the turn ends need you.
+            case "check.started", "check.finished", "checks.toggled" -> "steps";
+            case "checks.still_failing" -> "none";
             case "lsp.stopped" -> switch (b.path("reason").asText()) {
                 case "crashed", "limit", "start_failed" -> "none";
                 case "idle" -> "steps";

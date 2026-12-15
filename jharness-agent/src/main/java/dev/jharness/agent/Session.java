@@ -413,6 +413,9 @@ public final class Session implements AutoCloseable {
         if (hooks.any()) {
             loop.useStopHook(hooks);
         }
+        // Spec 164: checks after edits and before done; an untrusted project's never reach these settings (D-043).
+        Checks checks = settings.checks().any() ? new Checks(settings.checks(), bus, turns) : null;
+        loop.useChecks(checks);
         // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
         dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
                 access.trusted(), bus, turns);
@@ -2024,6 +2027,27 @@ public final class Session implements AutoCloseable {
 
     public EventBus bus() {
         return bus;
+    }
+
+    /** Spec 164: a duration such as {@code 2.1 s}, as check lines show it. */
+    public static String seconds(long ms) {
+        return Checks.seconds(ms);
+    }
+
+    /** Spec 164: {@code /checks}: the configured checks and their last results, or null when none are set. */
+    public java.util.List<String> describeChecks() {
+        Checks c = loop.checks();
+        return c == null ? null : c.describe();
+    }
+
+    /** Spec 164: {@code /checks on|off} for this session; false when no checks are set. */
+    public boolean checksOn(boolean on) {
+        Checks c = loop.checks();
+        if (c == null) {
+            return false;
+        }
+        c.turn(on, "user");
+        return true;
     }
 
     /** Spec 166: {@code /lsp}: the language servers, their state and their last diagnostics. */
