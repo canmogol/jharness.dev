@@ -223,6 +223,7 @@ Last updated: 2026-12-14
 | D-211 | Extensions changed while running: `/plugins reload` (and the browser pane's Reload) starts new plugins, restarts changed ones and stops removed ones under the start's trust rules; `/extensions reload` also restarts changed MCP servers, rereads tool definitions (the project's only as confirmed, D-066), instruction files and the status line script, after the main turn where a turn uses them; hooks stay start-only; `/c-` commands are read when their folders change; every "not loaded" message says why and what loads it | Accepted |
 | D-212 | One event level list on both sides, `none · steps · details · all`: the host stamps each event's envelope with `level` (the lowest choice that shows it) in one function, and the terminal's `/events` and the browser's Events select only compare it; `/follow all` shows main and every subagent in one terminal stream, subagents tagged, the prompt live; `/follow` and the browser's Agent select offer main, each subagent, all. Amends D-006 (the envelope) and spec 126's details | Accepted |
 | D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
+| D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
 
 ---
 
@@ -3879,6 +3880,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-13: fix F-06 (wider hidden list, a user tool may give one file back read-only, a hint naming the file), F-02 (hide deny-listed workspace files from children, a per-tool exception in the user's own settings) and F-03 (refuse others-writable agents, skills and functions), regression tests first. Specifying 177-sandbox-hardening.
 
+## D-214 — Supply chain: install attestation and pinned Maven artifacts
+
+**Decision.** Spec 178. Narrows F-04 and closes F-05 of D-197's threat model.
+
+| Part | Choice |
+| --- | --- |
+| Install | After the SHA-256 check, `install.sh` runs `gh attestation verify` on the archive with `--repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml` (and `--source-ref refs/tags/vX.Y.Z` for a named version) and installs nothing if it fails |
+| Without a check | `gh` missing, older than 2.49 or not logged in: installs after the checksum and prints the reason and the hand check. `--require-attestation` or `JHARNESS_ATTESTATION=require` refuses instead |
+| Homebrew, macOS | The formula isn't changed (no cheap check inside Homebrew; the user guide gives the hand check of `brew --cache jharness`); macOS signing waits for the Apple Developer account. Both stay in F-04 |
+| Maven | Maven Resolver's trusted checksums from `.mvn/maven.config`: SHA-256, one summary file, `failIfMissing`; every artifact a build resolves, plugins and `~/.m2` included |
+| Refresh | `scripts/maven-pins.py update [--native]` records what CI's builds resolve into an empty folder and adds new pins; it never writes over a changed one |
+| CI | Every Maven build checks; the `Maven pins` job names each missing or changed artifact with the command, then shows a changed and a missing pin fail a build |
+| Reproducible jars | `project.build.outputTimestamp` in the root POM; the `Maven pins` job builds the jars twice from two copies of the commit and compares them byte for byte, naming each differing entry. Native images aren't byte-stable and aren't compared |
+
+**Why.** The release's `SHA256SUMS` comes from the same place as the archive, so it shows a download is whole, not where it came from; the attestation exists already and `gh` checks it without a key to keep. Pinning in Maven's own resolver needs no plugin to trust, checks plugins before they load and covers the native builds, and a Dependabot bump costs one command whose added lines are reviewed with it.
+
+**Rejected.** PGP checks with `pgpverify-maven-plugin` and a key map (the plugin loads unchecked, key servers are flaky, a map entry per signer). A lockfile plugin such as `maven-lockfile` (a third-party plugin, runs after plugins load, plugins not covered by default). `checksumPolicy=fail` alone (the checksum comes from the same repository). Refusing to install without `gh` by default (most machines don't have it logged in). A workflow that refreshes pins on Dependabot pull requests by itself (it would trust whatever was served, unreviewed, with a write token).
+
+**Source.** User, 2026-12-14: close F-04 (check the attestation in `install.sh` when `gh` is there and refuse a failure; otherwise the checksum and one line on the hand check; a flag to require it; `jharness update` if it exists) and F-05 (pin Maven artifacts by checksum or signature, enforced in CI, workable with Dependabot, native builds on Linux and macOS). Then, approved through the lead: a reproducible-build check of the JVM jars in CI; native images not gated. Specifying 178-supply-chain.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4105,6 +4126,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q222 | A plugin copied in while JHarness runs isn't loaded, and `/plugins NAME` says `No plugin NAME.`: how should changed extensions load? | `/plugins reload` and `/extensions reload` (plugins, MCP servers, tools, instruction files, the status line script) under the start's trust rules, after the main turn where a turn uses them; hooks stay start-only; each "not loaded" message says why and what loads it | The messages read as if the folder were wrong, and the only way to load it was a restart | D-211 |
 | Q223 | Should the terminal and the browser view use one event level list, who decides an event's level, and can the terminal follow every agent at once? | One list, `none · steps · details · all`; the host stamps each event's `level` in one function and both sides only compare; `/follow all` tags subagent lines, keeps the prompt live and Esc goes back | The two views named and filtered events differently, and the browser classified events itself | D-212 |
 | Q224 | Which other credential files should the OS sandbox hide, how does a build that needs one get it, should children see deny-listed workspace files, and should agents, skills and functions refuse files others can write? | A wider home list for every child; `reads` in the user's own tool file gives one back read-only; deny-listed workspace files are hidden from every child but git; others-writable or foreign agents, skills and functions are refused | Builds and MCP servers of trusted projects could read tokens under the home and `.env`; a shared machine's other users could change agents, skills and functions | D-213 |
+| Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
 
 ---
 

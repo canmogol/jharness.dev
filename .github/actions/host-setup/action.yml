@@ -7,6 +7,9 @@ inputs:
   maven:
     description: GraalVM, the Maven cache and a first read of the build
     default: "true"
+  read-build:
+    description: read the build once (scripts/maven-resolve.sh); the Maven pins job reads it itself (spec 178)
+    default: "true"
   tools:
     description: ripgrep, bubblewrap (Linux), npm and the Maven and Gradle installs made owner-writable (Linux)
     default: "true"
@@ -38,7 +41,7 @@ runs:
         restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Read the build
-      if: inputs.maven == 'true'
+      if: inputs.maven == 'true' && inputs.read-build == 'true'
       shell: bash
       run: scripts/maven-resolve.sh
 
