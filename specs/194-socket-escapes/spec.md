@@ -47,7 +47,7 @@ services the shipped tools need.
 
 ## Out of scope
 
-- Sockets bound with a relative path outside the emptied folders, or renamed after binding: `/proc/net/unix` doesn't show where they are (a gap in the threat model).
+- Sockets the host's `/proc/net/unix` doesn't name when a child starts: bound with a relative path or moved after binding (F-08), bound after the child started (F-09), bound in another network namespace (F-10), or listed under another mount's path (F-11). Found in review; a rule that doesn't depend on the listing is being measured, and their tests report them as known gaps until it lands.
 - Filtering what a reachable service may be asked (D-Bus or XPC message filtering).
 - Windows.
 

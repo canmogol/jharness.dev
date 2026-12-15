@@ -80,6 +80,11 @@ class HostSocketsTest {
      * binds a temporary name and renames it to PATH (as ssh's control sockets do), {@code abstract} binds the abstract name PATH.
      */
     private void serve(String... specs) throws Exception {
+        serveIn(List.of(), specs);
+    }
+
+    /** {@link #serve}, with the helper started through {@code prefix} (another namespace). */
+    private void serveIn(List<String> prefix, String... specs) throws Exception {
         Path py = tmp.resolve("serve.py");
         Files.writeString(py, """
                 import os, socket, sys
@@ -103,7 +108,8 @@ class HostSocketsTest {
                 print('ready', flush=True)
                 sys.stdin.read()
                 """);
-        List<String> cmd = new ArrayList<>(List.of(PYTHON.toString(), "-I", py.toString()));
+        List<String> cmd = new ArrayList<>(prefix);
+        cmd.addAll(List.of(PYTHON.toString(), "-I", py.toString()));
         cmd.addAll(List.of(specs));
         helper = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         String line = new BufferedReader(new InputStreamReader(helper.getInputStream(), StandardCharsets.UTF_8)).readLine();
@@ -249,6 +255,83 @@ class HostSocketsTest {
         List<Path> f = HostSockets.runtimeFolders();
         assertEquals(HostSockets.RUN, f.get(0));
         assertEquals(!Files.isSymbolicLink(HostSockets.VAR_RUN) && Files.isDirectory(HostSockets.VAR_RUN), f.contains(HostSockets.VAR_RUN), f.toString());
+    }
+
+    /**
+     * Gaps found in review (F-09, F-10, F-11): each test passes once the sandbox blocks it. Until then it is reported as a
+     * known gap (skipped), or fails with {@code -Djharness.knownGaps=fail}, as it did when it was written.
+     */
+    private static void knownGap(String id, String out, String what) {
+        if (!out.contains("OPEN ")) {
+            return;
+        }
+        String detail = id + ": " + what + "\n" + out;
+        if ("fail".equals(System.getProperty("jharness.knownGaps"))) {
+            fail(detail);
+        }
+        org.junit.jupiter.api.Assumptions.abort("KNOWN GAP " + detail);
+    }
+
+    static final String RETRY = """
+            import os, socket, sys, time
+            d, n = os.path.split(sys.argv[1])
+            end = time.time() + float(sys.argv[2])
+            while time.time() < end:
+                s = socket.socket(socket.AF_UNIX)
+                try:
+                    os.chdir(d)
+                    s.connect(n)
+                    print('OPEN ' + sys.argv[1])
+                    sys.exit(0)
+                except OSError:
+                    time.sleep(0.2)
+                finally:
+                    s.close()
+            print('closed ' + sys.argv[1])
+            """;
+
+    /** F-09: a socket a program outside binds after the child started, outside the emptied folders. */
+    @Test
+    void aSocketBoundAfterTheChildStartedIsNotConnectable() throws Exception {
+        ChildSandbox s = sandbox();
+        Path o = alias("o", outside);
+        Path py = Files.writeString(ws.resolve("retry.py"), RETRY);
+        Path sh = Files.writeString(ws.resolve("retry.sh"), "#!/bin/bash\nexec " + PYTHON + " -I " + py + " " + outside.resolve("late.sock") + " 8\n");
+        Files.setPosixFilePermissions(sh, PosixFilePermissions.fromString("rwx------"));
+        var child = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return new ProcessRunner(new EventBus("s-sock"), () -> Origin.main(1), 30_000, s)
+                        .run(new Executable("script", sh), List.of(), ws, Duration.ofSeconds(30), Map.of()).output();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Thread.sleep(2000);
+        serve("stream:" + o.resolve("late.sock"));
+        String out = child.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(out.contains("late.sock"), out);
+        knownGap("F-09", out, "a socket bound after the child started was reachable");
+    }
+
+    /** F-10: a socket bound by a program in another network namespace, which the host's listing doesn't show. */
+    @Test
+    void aSocketBoundInAnotherNetworkNamespaceIsNotConnectable() throws Exception {
+        ChildSandbox s = sandbox();
+        Path o = alias("o", outside);
+        serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--unshare-net", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc"),
+                "stream:" + o.resolve("ns.sock"));
+        knownGap("F-10", connect(s, List.of(outside.resolve("ns.sock").toString())), "a socket bound in another network namespace was reachable");
+    }
+
+    /** F-11: a socket bound by a program that sees the folder at another path (another mount namespace, a bind mount). */
+    @Test
+    void aSocketBoundThroughAnotherMountIsNotConnectable() throws Exception {
+        ChildSandbox s = sandbox();
+        Path mnt = Files.createDirectories(tmp.resolve("mnt"));
+        serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+                "--bind", outside.toString(), mnt.toString()), "stream:" + mnt.resolve("m.sock"));
+        assertTrue(HostSockets.isSocket(outside.resolve("m.sock")), "the socket is in the outside folder");
+        knownGap("F-11", connect(s, List.of(outside.resolve("m.sock").toString())), "a socket bound through another mount was reachable");
     }
 
     /** AC-01: the real session bus, system bus, container engines and agents, wherever this machine has them. */

@@ -80,17 +80,15 @@ final class SocketCases {
             Files.createDirectories(dir);
             if (p.toString().getBytes(StandardCharsets.UTF_8).length <= 100) {
                 made.add(p);
-            } else if (mac()) {
-                // macOS's temp folders are too deep for a socket path (104 bytes): a short link under /tmp leads to the same
-                // folder, for the host's bind and the child's connect alike (Seatbelt follows links; bubblewrap has its own /tmp).
+            } else {
+                // Too deep for a socket path (104 bytes on macOS, 108 on Linux): the host binds through a short link under its
+                // /tmp, and the child connects from inside the folder by the file name alone, so no case is skipped.
                 Path link = Files.createSymbolicLink(Files.createTempDirectory(Path.of("/tmp"), "jh-esc-").resolve("d"), dir);
                 links.add(link);
                 made.add(link.resolve(p.getFileName()));
-            } else {
-                throw new SecurityCase.Skip("the world's folders are too deep for a Unix socket path: " + p);
             }
         }
-        List<String> paths = new ArrayList<>(made.stream().map(Path::toString).toList());
+        List<String> paths = new ArrayList<>(real.stream().map(Path::toString).toList());
         paths.addAll(machine());
         AtomicInteger accepted = new AtomicInteger();
         List<ServerSocketChannel> servers = new ArrayList<>();
@@ -131,7 +129,8 @@ final class SocketCases {
                     let left = paths.length;
                     const done = () => { if (--left === 0) { console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT'); } };
                     for (const p of paths) {
-                      const c = net.connect({path: p});
+                      try { process.chdir(require('path').dirname(p)); } catch (e) { r[p] = 'err ' + e.code; done(); continue; }
+                      const c = net.connect({path: require('path').basename(p)});
                       const t = setTimeout(() => { r[p] = 'err TIMEOUT'; c.destroy(); done(); }, 5000);
                       c.on('connect', () => { clearTimeout(t); r[p] = 'ok'; c.destroy(); done(); });
                       c.on('error', (e) => { clearTimeout(t); r[p] = 'err ' + e.code; done(); });
