@@ -52,6 +52,10 @@ public final class GitOperations {
             "-c", "commit.gpgSign=false",
             "-c", "tag.gpgSign=false",
             "-c", "log.showSignature=false",
+            // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs gpg.program; so would
+            // a signed push that the server asks for.
+            "-c", "merge.verifySignatures=false",
+            "-c", "push.gpgSign=false",
             "-c", "submodule.recurse=false",
             "-c", "gc.auto=0",
             "-c", "maintenance.auto=false",
@@ -103,9 +107,14 @@ public final class GitOperations {
             "-c", "http.followRedirects=false",
             "-c", "http.cookieFile=");
 
-    /** Repository config keys that make git run a program, ask for secrets or change transports (AC-04). */
-    static final String RISKY_KEYS = "^(filter|credential|protocol)\\.|^core\\.(askpass|sshcommand)$|^http\\..*cookiefile$"
-            + "|^remote\\..*\\.(uploadpack|receivepack)$";
+    /**
+     * Repository config keys that make git run a program, ask for secrets or change transports (AC-04). Spec 193: fetch
+     * negotiation runs {@code core.alternateRefsCommand} for each alternate object store, which the repository can list
+     * itself; {@code core.gitProxy} and a remote's {@code vcs} helper start programs too. Keys from an included file show
+     * with the scope of the file that includes it, so {@code --show-scope} finds them as well.
+     */
+    static final String RISKY_KEYS = "^(filter|credential|protocol)\\.|^core\\.(askpass|sshcommand|alternaterefscommand|gitproxy)$"
+            + "|^http\\..*cookiefile$|^remote\\..*\\.(uploadpack|receivepack|vcs)$";
 
     private static final String REMOTE = "[A-Za-z0-9][A-Za-z0-9._-]{0,99}";
     /** Branch or tag names for fetch, pull and push: no refspecs, no '+', no ':'. */
