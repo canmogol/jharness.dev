@@ -227,6 +227,7 @@ Last updated: 2026-12-15
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
 | D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted |
 | D-221 | Proxy credentials for tools that don't send them: on Linux the sandbox's bridge adds the run's own `Proxy-Authorization` to a request head that has none (Ubuntu's and Debian's npm 9 drops its proxy URL's credentials); a head with its own passes unchanged, so wrong ones still get a 407. The credentials reach the bridge in the caller's own owner-only file, never argv. Every request the proxy refuses before its rules is logged as `network.refused` (status, reason, method and host; never a header, path or query), at most 20 a minute per status and reason and then a count, and an allowed host it can't reach as `network.failed`; heads with whitespace before a colon, folded lines or two credential headers get a 400. macOS has no bridge: such a tool still gets a 407, now logged | Accepted |
+| D-224 | Adversarial review before merging: every pull request that changes code gets an independent review (deep for the sandbox, proxy, processes, permissions, secrets, install and the isolate boundary; normal for other code; none for docs only) by a reviewer that hasn't seen the author's notes; each finding is verified, then fixed or answered, and summarized in the description's Review section, never as review comments (`docs/adversarial-review.md`). Amends D-186 | Accepted |
 
 ---
 
@@ -3418,6 +3419,8 @@ After each merge the agent merges master into every other open PR and fixes the 
 
 **Amended by D-215** (2026-12-14): condition 2 is GitHub reporting the PR `MERGEABLE` (conflict-free against current master); master need not be merged into it first. After a merge, the other open PRs get master merged in only when they conflict.
 
+**Amended by D-224** (2026-12-15): a fifth condition: a pull request that changes code has had an independent adversarial review (`docs/adversarial-review.md`), and every finding is fixed or answered in the description's Review section.
+
 **Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
 
 ## D-187 — Every status row is drawn when the area grows or the screen was cleared
@@ -3965,6 +3968,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** Release test round 3 (`findings/v0.1.0-SNAPSHOT-3.md`, F-01, high): Ubuntu 24.04 x86-64 and arm64, npm 9.2.0 and Node 18 from Ubuntu's packages, every `api` npm `install` and `add` fails with `407 Proxy Authentication Required` and no `network.*` event. User, through the lead, 2026-12-15: find the cause, a regression test first, fix it without weakening the proxy, log every refused or failed proxy request, check pnpm, Yarn and uv. Specifying 185-npm-proxy-auth.
 
+## D-224 — Adversarial review before merging
+
+**Decision.** A fifth condition joins D-186's list before the coding agent merges: a pull request that changes code has had an independent adversarial review, and every finding is fixed or answered.
+
+| Part | Choice |
+| --- | --- |
+| Reviewer | A fresh agent that didn't write the change and doesn't read the author's notes; it reads the diff, the repository at the head commit, the constitution, the decisions, the spec and the threat model |
+| Depth | Deep for the OS sandbox, the egress proxy, `ProcessRunner`, permission questions, secrets, install and release integrity and the isolate boundary; normal for other code, tests, scripts, CI and the build; none for docs, findings files and `CHANGELOG.md` |
+| Findings | Only verified ones: lines quoted, a concrete failing input or sequence, a test or script where practical; high, medium or low |
+| After | Each is fixed on the branch (a regression test first for a bug) or answered in one line; the description's **Review** section lists the commit and depth reviewed and each finding's outcome; a later change to what was reviewed is reviewed again |
+| Where | The description and the commits, never review comments on the pull request (they would be posted from the repository owner's account) |
+
+The procedure is in `docs/adversarial-review.md`.
+
+**Why.** Several changes reached CI, or master, with problems the author had missed: one spec's golden files broken by another's, a CI check that never saw its report, pins made with one Maven version and not the one CI uses, a test fix built on a wrong diagnosis. The first reviews found real problems in a proxy change that CI and the lead's own reading had passed: an unbounded way for a local process to write to the session log, and a header check that missed spellings the proxy accepted. A reviewer that starts from the diff, not from the author's reasoning, doesn't share the author's assumptions.
+
+**Rejected.** Reviewing only security changes (ordinary bugs then reach CI first; the first reviews found as many there). The same depth for every pull request (docs-only changes gain little for the cost). Review comments on GitHub (they would speak for the owner).
+
+**Source.** User, 2026-12-15: an agent for adversarial reviews of pull requests before they merge; "every code PR, by risk".
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4195,6 +4218,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
 | Q226 | After specs 175 and 177: should group-writable user files load, should every extension kind get the owner check, does `rg` need the workspace walk, can a macOS child reach the keychain, should Reload plugins show with no plugin, and must master be merged into a PR before it merges? | Group write stays; one check for every kind (owned by the user or root, not writable by others); `rg` runs without the walk; `ESC-08` checks the keychain on the Mac before the profile blocks it; the pane shows Reload with no plugin on the control link; a PR merges when CI is green and GitHub reports it `MERGEABLE` | Hooks, commands, plugins, tools and the status line could still be another user's; the first plugin couldn't load from the browser; merging master into green PRs re-ran CI for nothing | D-215 |
 | Q232 | Why does Ubuntu's npm 9 get `407 Proxy Authentication Required` from the egress proxy, and how should tools that don't send proxy credentials reach it without weakening it? | Debian's npm 9 drops its proxy URL's credentials (agent 7 reads fields npm doesn't set). On Linux the sandbox's bridge adds the run's own credentials to a request without any; wrong ones still get a 407; every refusal is logged as `network.refused`, an unreachable allowed host as `network.failed`; macOS unchanged but logged | npm, Ubuntu's own build tool, couldn't install anything there, and the proxy's refusal left no event | D-221 |
+| Q235 | Should pull requests get an independent adversarial review before the coding agent merges them? | Yes: every code pull request, deep for security-sensitive code, normal for the rest, none for docs; verified findings fixed or answered and listed in the description | Problems the author missed reached CI and master | D-224 |
 
 ---
 
