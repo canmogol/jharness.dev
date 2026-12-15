@@ -48,7 +48,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
-            -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory=target/pnpm12-reports
+            -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory="$PWD/jharness-process/target/pnpm12-reports"
+          # Spec 185: a relative folder landed under the root's target/, so this check never saw a report.
+          ls jharness-process/target/pnpm12-reports/*.xml >/dev/null
           grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/pnpm12-reports/*.xml || true
           if grep -q '<skipped' jharness-process/target/pnpm12-reports/*.xml; then echo "::error::a pnpm 12 case was skipped"; exit 1; fi
 
@@ -59,7 +61,9 @@ jobs:
         run: |
           scripts/npm9-proxy-check.sh "$HOME/npm9" --setup
           PATH="$HOME/npm9/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
-            -Dtest='BuildToolsTest#npm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory=target/npm9-reports
+            -Dtest='BuildToolsTest#npm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory="$PWD/jharness-process/target/npm9-reports"
+          # Spec 185: a relative folder landed under the root's target/, so this check never saw a report.
+          ls jharness-process/target/npm9-reports/*.xml >/dev/null
           grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/npm9-reports/*.xml || true
           if grep -q '<skipped' jharness-process/target/npm9-reports/*.xml; then echo "::error::an npm 9 case was skipped"; exit 1; fi
 
