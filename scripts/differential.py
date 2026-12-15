@@ -108,8 +108,20 @@ class Normaliser:
         if isinstance(v, (int, float)) and key and VOLATILE.match(key):
             return "<N>"
         if isinstance(v, str):
-            return self.text(v)
+            inner = self.json_text(key, v)
+            return self.text(v) if inner is None else inner
         return v
+
+    def json_text(self, key, s):
+        """A string that is JSON text (a custom.result's value): normalised as JSON, since its lines are separated by
+        escaped newlines that the line patterns can't see."""
+        if s[:1] not in ("[", "{"):
+            return None
+        try:
+            parsed = json.loads(s)
+        except ValueError:
+            return None
+        return json.dumps(self.value(key, parsed), ensure_ascii=False, separators=(",", ":"))
 
     def event(self, e):
         return self.value(None, e)

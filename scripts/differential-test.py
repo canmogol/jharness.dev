@@ -59,6 +59,14 @@ class NormaliseTest(unittest.TestCase):
         self.assertEqual("[main <HASH>] notes\n<HASH> start", self.n.text("[main 1234567] notes\n7654321 start"))
         self.assertEqual("size 1234567", self.n.text("size 1234567"))
 
+    def test_commit_hashes_inside_a_json_encoded_result(self):
+        # A custom.result value is JSON text: git's lines there are separated by an escaped newline, so a digit-only
+        # hash at a line's start was missed in one build's run and replaced in the other's (CI, spec 170's PR).
+        for h in ("9014775", "1a2b3c4"):
+            raw = json.dumps([0, f"{h} notes\nb173118 start\n"])
+            e = self.n.event(ev("custom.result", value=raw))
+            self.assertEqual([0, "<HASH> notes\n<HASH> start\n"], json.loads(e["value"]), h)
+
     def test_limit_measurements_keep_the_limit(self):
         self.assertEqual("Maximum CPU time limit of 2000ms exceeded. Time executed <N>ms.",
                          self.n.text("Maximum CPU time limit of 2000ms exceeded. Time executed 2004ms."))
