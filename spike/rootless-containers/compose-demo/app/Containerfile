@@ -1,0 +1,6 @@
+FROM docker.io/library/alpine:3.20
+ARG http_proxy
+ARG https_proxy
+RUN apk add --no-cache postgresql16-client
+COPY run.sh /run.sh
+CMD ["/bin/sh", "/run.sh"]

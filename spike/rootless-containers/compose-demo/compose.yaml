@@ -1,0 +1,19 @@
+# Spike demo: an app built here, and Postgres. Proxy credentials are the spike stand-in's.
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: pw
+    ports:
+      - "127.0.0.1:5432:5432"
+  app:
+    build:
+      context: ./app
+      # The build's network is the sandbox's own namespace, where only the bridge's port is open.
+      network: host
+      args:
+        http_proxy: http://u:p@127.0.0.1:18080
+        https_proxy: http://u:p@127.0.0.1:18080
+    depends_on: [db]
+    environment:
+      PGPASSWORD: pw

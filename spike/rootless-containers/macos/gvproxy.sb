@@ -1,0 +1,6 @@
+(version 1)
+; Spike: gvproxy (the machine's user-space network stack) may connect only to the proxy's port on
+; loopback. Everything else it does (listen for ssh and published ports, Unix sockets) stays allowed.
+(allow default)
+(deny network-outbound (remote ip "*:*"))
+(allow network-outbound (remote ip "localhost:18081"))
