@@ -101,8 +101,15 @@ class ChildSandboxTest {
         Path keychains = Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
         var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
         var all = new ChildSandbox.Grants(List.of(keychains), true, true, true).withUserTemp();
-        String mach = "(allow mach-lookup)\n(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd\")"
-                + " (global-name \"com.apple.security.agent\") (global-name \"com.apple.security.agent.login\"))\n";
+        // The keychain's services on macOS 27 (the MachServices of securityd, secd, the security agents, KeychainStasher,
+        // the cloud keychain proxy, keychain sharing and CryptoTokenKit's clients); trustd isn't one of them.
+        List<String> services = List.of("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.systemkeychain",
+                "com.apple.securityd.xpc", "com.apple.securityd.general", "com.apple.securityd.ckks", "com.apple.securityd.sos",
+                "com.apple.securityd.aps", "com.apple.security.octagon", "com.apple.security.kcsharing", "com.apple.security.escrow-update",
+                "com.apple.security.KeychainStasher", "com.apple.security.cloudkeychainproxy3", "com.apple.keychainsharingmessagingd",
+                "com.apple.security.agent", "com.apple.security.agent.login", "com.apple.ctkd.token-client", "com.apple.ctkd.slot-client");
+        String mach = "(allow mach-lookup)\n(deny mach-lookup" + String.join("", services.stream().map(n -> " (global-name \"" + n + "\")").toList())
+                + ")\n";
         String files = "(deny file-read* file-write* (subpath " + ChildSandbox.quote(keychains) + ")";
         for (String p : List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
             assertTrue(p.contains(mach), p);

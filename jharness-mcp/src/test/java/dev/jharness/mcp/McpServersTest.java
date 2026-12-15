@@ -20,5 +20,10 @@ class McpServersTest {
                 "security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.").startsWith(". If"));
         assertEquals("", McpServers.keychainNote(Mechanism.BUBBLEWRAP, keytar), "Linux has no keychain to block");
         assertEquals("", McpServers.keychainNote(Mechanism.SEATBELT, "Error: ECONNREFUSED"), "other failures");
+        for (String name : java.util.List.of("Error: Cannot find module '/Users/u/x/node_modules/@napi-rs/keyring/index.js'",
+                "Exception in thread main java.lang.NoClassDefFoundError: org/bouncycastle/openpgp/PGPPublicKeyRing",
+                "Collecting keyring>=23", "keychain-mcp: missing config")) {
+            assertEquals("", McpServers.keychainNote(Mechanism.SEATBELT, name), name);
+        }
     }
 }
