@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.Value;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,7 @@ class ViewerEventsTest {
         engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
                 .err(OutputStream.nullOutputStream()).build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String fn : List.of("jharnessShows", "jharnessEventsChoice", "jharnessAgentChoices")) {
+        for (String fn : List.of("jharnessShows", "jharnessEventsChoice", "jharnessAgentChoices", "jharnessCheckLine")) {
             Matcher m = Pattern.compile("(?s)\nfunction " + fn + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + fn + " at the top level");
             js.eval(Source.create("js", m.group()));
@@ -116,5 +117,18 @@ class ViewerEventsTest {
         assertTrue(app.contains("store(\"jharness.events\", eventsSel.value); filterAll();"));
         assertTrue(app.contains("add(ev, raw, \"all\");"), "an event line shows at all");
         assertFalse(app.contains("jharnessDetail") || app.contains("classList.contains(\"detail\")"), "no classification of its own");
+    }
+
+    /** Spec 164: a check's result line in the page reads as the terminal's. */
+    @Test
+    void checkLines() {
+        Value line = js.eval("js", "(e) => jharnessCheckLine(JSON.parse(e))");
+        assertEquals("check maven test: failed (exit 1, 2.1 s) \u2014 [ERROR] boom", line.execute(
+                "{\"check\":\"maven test\",\"outcome\":\"failed\",\"exitCode\":1,\"durationMs\":2100,\"summary\":\"[ERROR] boom\"}").asString());
+        assertEquals("check lint: passed (0.3 s)", line.execute("{\"check\":\"lint\",\"outcome\":\"passed\",\"durationMs\":300,\"summary\":\"\"}").asString());
+        assertEquals("check lint: failed (timed out, 120.0 s)", line.execute(
+                "{\"check\":\"lint\",\"outcome\":\"failed\",\"timedOut\":true,\"exitCode\":-1,\"durationMs\":120000}").asString());
+        assertEquals("check x: could not run \u2014 no tool x", line.execute("{\"check\":\"x\",\"outcome\":\"error\",\"summary\":\"no tool x\"}").asString());
+        assertTrue(app.contains("case \"check.finished\":\n        step(ev, jharnessCheckLine(ev), ev.outcome === \"passed\" ? \"\" : \"bad\");"), "the page uses it");
     }
 }

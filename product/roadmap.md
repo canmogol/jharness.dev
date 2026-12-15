@@ -235,6 +235,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] SpotBugs and FindSecBugs as a gate on every pull request: each finding fixed or excluded with its reason; the requirements check and the code-line check bounded (D-196, spec 160)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
 - [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
+- [x] Checks after edits and before done: `checks.afterEdit` and `checks.beforeDone` run tool calls and hand their failures to the agent; `postTool` hooks return a message; `/checks` (D-200, spec 164)
 - [x] Instruction files in subfolders: read once per agent when it first works in a folder, as a labelled message with that step's result; the root files' checks and caps; `/context` lists them; `folderInstructions` turns it off (D-201, spec 165)
 - [x] Language-server diagnostics after edits: jdtls, typescript-language-server, gopls and pyright (or the user's own) start on the first edit in a trusted project, in the OS sandbox without network and within limits; their errors and warnings follow the step's result; `/lsp` (D-202, spec 166)
 - [x] `/hook-from-rule`: a rule from the instruction files becomes a hook the model drafts, the host tests against its cases in the hook sandbox and saves after the user's yes; project hooks only when trusted (D-203, spec 167)
