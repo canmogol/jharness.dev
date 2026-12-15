@@ -210,6 +210,7 @@ class HostSocketsTest {
     /** AC-02: the proxy socket is let through; more than the cap refuse the run. */
     @Test
     void theProxySocketIsLetThroughAndTooManyFailClosed() {
+        assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "bubblewrap: Linux only");
         Path proxy = Path.of("/srv/s/proxy.sock");
         HostSockets hs = new HostSockets(List.of(Path.of("/run")), List.of(proxy, Path.of("/srv/s/other.sock"), Path.of("/run/user/1/bus"),
                 Path.of("/tmp/x.sock"), Path.of("/tmp/ws/dev.sock")));

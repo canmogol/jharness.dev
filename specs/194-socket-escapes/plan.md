@@ -9,6 +9,24 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 - `ChildSandbox` empties the runtime folders and binds `/dev/null` over every host-bound socket a run would see.
 - macOS after spec 184 merges: trace the Mach lookups of the shipped tools on the Mac, then replace `(allow mach-lookup)` with the list, test first.
 
+## Mach services traced on macOS
+
+The process module's real-tool tests (git over https, Maven, Gradle, npm, pnpm, Yarn, Go, uv, pip, `rg`), an MCP server's session test and the security suite ran on macOS 27 with `(allow mach-lookup (with report))`; the unified log named every lookup a child made. Cargo isn't installed on the Mac and wasn't traced.
+
+| Service | Looked up by | Kept |
+| --- | --- | --- |
+| `com.apple.system.notification_center`, `com.apple.system.opendirectoryd.libinfo`, `com.apple.logd` | nearly every program (libSystem) | Yes |
+| `com.apple.system.opendirectoryd.membership` | the JDK, Python | Yes |
+| `com.apple.cfprefsd.agent`, `com.apple.cfprefsd.daemon` | curl, git, the JDK, Node, pnpm, uv | Yes: cfprefsd checks the client's own sandbox, which allows no preference writes |
+| `com.apple.SystemConfiguration.configd` | curl, git, the JDK, uv | Yes |
+| `com.apple.SystemConfiguration.DNSConfiguration` | Node | Yes |
+| `com.apple.trustd.agent` | pnpm | Yes, with `com.apple.trustd` |
+| `com.apple.bsd.dirhelper` | Apple's `/usr/bin` shims (`python3`), for the user's temp folder | Yes (seen when it was missing) |
+| `com.apple.coreservices.launchservicesd`, `com.apple.lsd.modifydb` | Node (its process title) | No: LaunchServices opens apps. Node's, npm's, pnpm's and Yarn's tests pass without it |
+| `com.apple.SecurityServer`, `com.apple.analyticsd` | `security`, only in `ESC-08` | No: the keychain (spec 184) |
+
+With the list in place the same tests passed on the Mac; the only denials from children were these two rows and the regression test's own lookups.
+
 ## Constitution check
 
 | Article | Answer | Pass |
@@ -36,9 +54,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-process -am test`
+- [x] `mvn -B -ntp -pl jharness-process -am test`
 - [ ] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=SecuritySuiteTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] The new tests fail with their fix removed
+- [x] The new tests fail with their fix removed
 - [ ] Native smoke `--security` on Linux and macOS
 - [ ] CI green
 

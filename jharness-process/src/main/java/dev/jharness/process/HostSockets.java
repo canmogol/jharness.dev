@@ -63,6 +63,14 @@ record HostSockets(List<Path> folders, List<Path> bound) {
     }
 
     /**
+     * {@link #read} on Linux; elsewhere, where only a test builds bubblewrap arguments, nothing. On Linux an unreadable
+     * listing still fails closed.
+     */
+    static HostSockets ofThisHost() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux") ? read() : NONE;
+    }
+
+    /**
      * {@code /run}, and {@code /var/run} when it is a folder rather than the usual link to /run. A runtime folder elsewhere
      * ({@code XDG_RUNTIME_DIR} under /tmp is already emptied) is covered socket by socket.
      */

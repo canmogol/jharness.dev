@@ -16,14 +16,14 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [ ] T007 The tests pass; the process module's tests (git, Maven, npm, the proxy route) pass; native smoke `--security` on Linux (AC-04, AC-06)
 
 ## Group 3 — macOS (after spec 184 merges)
-- [ ] T008 Trace the Mach lookups of git over https, Maven, Gradle, npm, pnpm, Yarn, Go, uv, pip, Cargo, curl, the JDK, Node and an MCP server on the Mac (AC-05)
-- [ ] T009 Regression test with real Seatbelt: a user service outside the list is refused; `ESC-09`'s macOS part (AC-05, AC-06)
-- [ ] T010 The profile's Mach lookups narrowed to the list; the tools and the suites pass on the Mac (AC-05, AC-06)
+- [x] T008 Trace the Mach lookups of git over https, Maven, Gradle, npm, pnpm, Yarn, Go, uv, pip, Cargo, curl, the JDK, Node and an MCP server on the Mac (AC-05)
+- [x] T009 Regression test with real Seatbelt: a user service outside the list is refused; `ESC-09`'s macOS part (AC-05, AC-06)
+- [x] T010 The profile's Mach lookups narrowed to the list; the tools and the suites pass on the Mac (AC-05, AC-06)
 
 ## Group 4 — Docs
-- [ ] T011 `docs/threat-model.md` and `ThreatModelTest`; `docs/security-suites.md` (AC-07)
-- [ ] T012 `docs/user-guide.md` (AC-07)
-- [ ] T013 D-226, Q237, roadmap (AC-07)
+- [x] T011 `docs/threat-model.md` and `ThreatModelTest`; `docs/security-suites.md` (AC-07)
+- [x] T012 `docs/user-guide.md` (AC-07)
+- [x] T013 D-226, Q237, roadmap (AC-07)
 
 ## Group 5 — Checks
 - [ ] T014 `mvn test` on the changed modules and lint

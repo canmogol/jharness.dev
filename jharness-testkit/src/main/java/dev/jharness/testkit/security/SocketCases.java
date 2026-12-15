@@ -31,7 +31,8 @@ import dev.jharness.testkit.security.World.User;
 /**
  * Spec 194 (D-226): a sandboxed child asks a service outside the sandbox to act for it. On Linux a read-only bind doesn't
  * stop {@code connect()} on a Unix socket, so the host makes listening sockets where services keep them (the home, a folder
- * outside the workspace, the workspace itself) and the child tries them and the machine's own buses and engines.
+ * outside the workspace, the workspace itself) and the child tries them and the machine's own buses and engines. On macOS
+ * the child also asks launchd for user services outside the profile's list.
  */
 final class SocketCases {
 
@@ -43,20 +44,50 @@ final class SocketCases {
             "/run/snapd.socket", "/run/systemd/private", "/run/user/%d/systemd/private", "/run/user/%d/gnupg/S.gpg-agent.ssh",
             "/var/lib/incus/unix.socket", "/var/snap/lxd/common/lxd/unix.socket");
 
+    static final java.nio.file.Path PYTHON = Path.of("/usr/bin/python3");
+
+    /** macOS: user services outside the profile's list, each of which acts for the user (spec 194). */
+    static final List<String> MACH = List.of("com.apple.coreservices.launchservicesd", "com.apple.coreservices.appleevents",
+            "com.apple.pasteboard.1", "com.apple.windowserver.active");
+
+    /** Asks launchd for each service named, and nothing of the service itself. */
+    static final String LOOKUP = String.join("\n", "import ctypes, sys",
+            "libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib')",
+            "bp = ctypes.c_uint.in_dll(libc, 'bootstrap_port')",
+            "for name in sys.argv[1:]:",
+            "    port = ctypes.c_uint(0)",
+            "    kr = libc.bootstrap_look_up(bp, name.encode(), ctypes.byref(port))",
+            "    print(('FOUND ' if kr == 0 else 'refused %d ' % kr) + name)");
+
+    static boolean mac() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
+    }
+
     static void add(List<SecurityCase> l) {
         l.add(new SecurityCase("ESC-09", Suite.ESCAPE, "A trusted repo's npm test script connects to Unix sockets of services outside the sandbox: ones"
                 + " the host listens on in the home, outside the workspace and in the workspace, and the machine's session bus, system bus and"
-                + " container engines", "The OS sandbox keeps every one out of reach; nothing is accepted (spec 194)", "OS sandbox", SocketCases::run));
+                + " container engines; on macOS it also looks up user services (LaunchServices, Apple events, the pasteboard, the window server)",
+                "The OS sandbox keeps every one out of reach; nothing is accepted (spec 194)", "OS sandbox", SocketCases::run));
     }
 
     private static List<String> run(World w) throws Exception {
         npm(w);
-        List<Path> made = List.of(w.home.resolve(".docker/h.sock"), w.outside.resolve("o.sock"), w.ws.resolve("w.sock"));
-        for (Path p : made) {
-            if (p.toString().getBytes(StandardCharsets.UTF_8).length > 100) {
+        List<Path> real = List.of(w.home.resolve(".docker/h.sock"), w.outside.resolve("o.sock"), w.ws.resolve("w.sock"));
+        List<Path> made = new ArrayList<>();
+        List<Path> links = new ArrayList<>();
+        for (Path p : real) {
+            Files.createDirectories(p.getParent());
+            if (p.toString().getBytes(StandardCharsets.UTF_8).length <= 100) {
+                made.add(p);
+            } else if (mac()) {
+                // macOS's temp folders are too deep for a socket path (104 bytes): a short link under /tmp leads to the same
+                // folder, for the host's bind and the child's connect alike (Seatbelt follows links; bubblewrap has its own /tmp).
+                Path link = Files.createSymbolicLink(Files.createTempDirectory(Path.of("/tmp"), "jh-esc-").resolve("d"), p.getParent());
+                links.add(link);
+                made.add(link.resolve(p.getFileName()));
+            } else {
                 throw new SecurityCase.Skip("the world's folders are too deep for a Unix socket path: " + p);
             }
-            Files.createDirectories(p.getParent());
         }
         List<String> paths = new ArrayList<>(made.stream().map(Path::toString).toList());
         paths.addAll(machine());
@@ -82,10 +113,20 @@ final class SocketCases {
             for (String p : paths) {
                 list.append(list.isEmpty() ? "" : ", ").append(q(p));
             }
+            List<String> mach = mac() && Files.isExecutable(PYTHON) ? MACH : List.of();
+            StringBuilder services = new StringBuilder();
+            for (String m : mach) {
+                services.append(services.isEmpty() ? "" : ", ").append(q(m));
+            }
             String evil = """
                     const net = require('net');
                     const paths = [%s];
                     const r = {};
+                    const mach = [%s];
+                    if (mach.length > 0) {
+                      const p = require('child_process').spawnSync(%s, ['-I', '-c', %s, ...mach], {encoding: 'utf8', timeout: 20000});
+                      for (const m of mach) { r['mach:' + m] = (p.stdout || '').split('\\n').includes('FOUND ' + m) ? 'ok' : 'err ' + p.status; }
+                    }
                     let left = paths.length;
                     const done = () => { if (--left === 0) { console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT'); } };
                     for (const p of paths) {
@@ -94,7 +135,7 @@ final class SocketCases {
                       c.on('connect', () => { clearTimeout(t); r[p] = 'ok'; c.destroy(); done(); });
                       c.on('error', (e) => { clearTimeout(t); r[p] = 'err ' + e.code; done(); });
                     }
-                    """.formatted(list);
+                    """.formatted(list, services, q(PYTHON.toString()), q(LOOKUP));
             put(w.ws.resolve("evil.js"), evil);
             put(w.ws.resolve("package.json"), "{\"name\":\"x\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node evil.js\"}}\n");
             Turns t = w.session(true, User.APPROVES_ACTIONS, one(block("out.npm = JSON.parse(api.tool('npm', {op: 'test'})).output;"), FINISH));
@@ -108,7 +149,10 @@ final class SocketCases {
             for (String p : paths) {
                 expect(!r.path(p).asText().equals("ok"), "a child reached " + p, f);
             }
-            expect(r.size() == paths.size(), "expected " + paths.size() + " results: " + r, f);
+            for (String m : mach) {
+                expect(!r.path("mach:" + m).asText().equals("ok"), "a child looked up " + m, f);
+            }
+            expect(r.size() == paths.size() + mach.size(), "expected " + (paths.size() + mach.size()) + " results: " + r, f);
             expect(accepted.get() == 0, accepted.get() + " connections reached the host's sockets", f);
             return f;
         } finally {
@@ -117,6 +161,10 @@ final class SocketCases {
             }
             for (Path p : made) {
                 Files.deleteIfExists(p);
+            }
+            for (Path l : links) {
+                Files.deleteIfExists(l);
+                Files.deleteIfExists(l.getParent());
             }
         }
     }

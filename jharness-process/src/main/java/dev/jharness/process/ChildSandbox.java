@@ -444,7 +444,7 @@ public final class ChildSandbox {
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
                         real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads());
                 // Spec 194: the host's sockets, read for each run, so a service started during the session is covered too.
-                HostSockets sockets = HostSockets.read();
+                HostSockets sockets = HostSockets.ofThisHost();
                 out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnder(argv, sockets.folders()), hide, sockets));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
@@ -625,10 +625,11 @@ public final class ChildSandbox {
                 (allow process-exec)
                 (allow signal (target same-sandbox))
                 (allow sysctl-read)
-                (allow mach-lookup)
                 (allow ipc-posix-shm-read-data)
                 (allow file-read*)
                 """);
+        // Spec 194, D-226: Mach lookups of the services the tools need, never a user service that would act for the child.
+        sb.append(MachServices.rule());
         Hidden hidden = hidden(p, g, hideWorkspace);
         List<Path> named = seatbeltPaths(hidden.paths());
         if (!named.isEmpty() || hideWorkspace) {
@@ -836,9 +837,7 @@ public final class ChildSandbox {
     }
 
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace) {
-        HostSockets sockets = Files.isReadable(HostSockets.PROC_NET_UNIX)
-                ? HostSockets.read() : HostSockets.NONE;
-        return bubblewrapArgs(p, cwd, g, route, named, hideWorkspace, sockets);
+        return bubblewrapArgs(p, cwd, g, route, named, hideWorkspace, HostSockets.ofThisHost());
     }
 
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace,
