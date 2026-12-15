@@ -245,7 +245,7 @@ class ChildSandboxTest {
         if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
             ChildSandbox withBridge = s.withProxy(route, List.of("bridge"));
             String w = String.join(" ", withBridge.wrap(List.of("server"), ws, g));
-            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --serve " + sock + " 8080 -- server"), w);
+            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --auth " + route.authFile() + " --serve " + sock + " 8080 -- server"), w);
             String n = String.join(" ", withBridge.wrap(List.of("server"), ws, new ChildSandbox.Grants(List.of(), false).serving(8080, sock)));
             assertTrue(n.endsWith("-- bridge - 0 --serve " + sock + " 8080 -- server"), "no proxy, still the bridge: " + n);
         }
@@ -667,6 +667,12 @@ class ChildSandboxTest {
             assertFalse(w.contains("MAIN-TOKEN"), os + ": " + w);
             if (os.equals("Linux")) {
                 assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
+                // Spec 185 (D-221): the bridge gets this caller's credentials in its own folder, owner-only, never main's.
+                Path auth = mine.resolve("proxy-auth");
+                assertTrue(w.contains(" --auth " + auth + " "), w);
+                assertEquals("jharness:TOKEN-OF-plugin-x", Files.readString(auth));
+                assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(auth)));
+                assertFalse(Files.exists(main.authFile()), "main's credentials are written only for main's runs");
             } else {
                 int allow = rule(w, "(allow file-read* ", mine);
                 assertTrue(allow >= 0, w);
