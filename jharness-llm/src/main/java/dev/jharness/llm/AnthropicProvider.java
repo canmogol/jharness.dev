@@ -184,8 +184,20 @@ public final class AnthropicProvider extends HttpProvider {
                     if (j.path("delta").hasNonNull("stop_reason")) {
                         stop[0] = j.path("delta").get("stop_reason").asText();
                     }
-                    if (j.path("usage").has("output_tokens")) {
-                        usage[1] = j.path("usage").get("output_tokens").asInt();
+                    JsonNode u = j.path("usage");
+                    if (u.has("output_tokens")) {
+                        usage[1] = u.get("output_tokens").asInt();
+                    }
+                    // Spec 168: message_delta's counts are cumulative; when it has input or cache counts they replace
+                    // message_start's (a request whose server tools ran the model more than once read more input).
+                    if (u.hasNonNull("input_tokens")) {
+                        usage[0] = u.get("input_tokens").asInt();
+                    }
+                    if (u.hasNonNull("cache_read_input_tokens")) {
+                        usage[2] = u.get("cache_read_input_tokens").asInt();
+                    }
+                    if (u.hasNonNull("cache_creation_input_tokens")) {
+                        usage[3] = u.get("cache_creation_input_tokens").asInt();
                     }
                 }
                 case "message_stop" -> {

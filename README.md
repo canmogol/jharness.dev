@@ -171,7 +171,7 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
 ```
 
-or `brew install canmogol/jharness/jharness`. JHarness needs bubblewrap on Linux to run processes. The [user guide](docs/user-guide.md#install) has the details, and [docs/releasing.md](docs/releasing.md) says how releases are made.
+or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256 and, when the GitHub CLI is installed and logged in, the build attestation; add `sh -s -- --require-attestation` to install nothing without it. JHarness needs bubblewrap on Linux to run processes. The [user guide](docs/user-guide.md#install) has the details, and [docs/releasing.md](docs/releasing.md) says how releases are made.
 
 ## Documentation
 

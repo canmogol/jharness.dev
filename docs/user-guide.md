@@ -30,13 +30,27 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
 ```
 
-It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, and puts `jharness` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo. `JHARNESS_VERSION=0.0.1` picks a version, and `JHARNESS_INSTALL_DIR` another folder. With Homebrew:
+It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness` and `jharness-model-helper` (the local reviewer's model process) in `~/.local/bin`, with no sudo. `JHARNESS_VERSION=0.0.1` picks a version, and `JHARNESS_INSTALL_DIR` another folder.
+
+The checksums come from the same release, so they only show the download is whole. The build attestation shows that this repository's release workflow built the archive (from the tag, when you name a version). `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
+
+| `gh` | What `install.sh` does |
+| --- | --- |
+| Installed and logged in | Checks the attestation; installs nothing if it fails |
+| Missing, logged out or too old | Installs after the checksum and prints how to check the attestation by hand |
+| Any, with `--require-attestation` or `JHARNESS_ATTESTATION=require` | Installs nothing unless the attestation passes |
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh -s -- --require-attestation
+```
+
+With Homebrew:
 
 ```bash
 brew install canmogol/jharness/jharness
 ```
 
-Every release file has a build attestation: `gh attestation verify FILE --repo canmogol/jharness.dev` shows that this repository's release workflow built it from the tag.
+Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way. macOS binaries aren't signed or notarized yet.
 
 Every process JHarness starts (git, `rg`, Maven, Gradle, npm, Go, MCP servers) runs in an OS sandbox: Seatbelt on macOS (built in), bubblewrap on Linux (`sudo apt install bubblewrap`). Without it JHarness runs no processes and searches with its Java fallback. `rg` (ripgrep) is used when installed. What the sandbox hides is under [Build tools](#build-tools).
 

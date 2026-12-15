@@ -45,6 +45,9 @@ Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per
 | actionlint, with shellcheck on `run:` blocks | CI `lint` job | `.github/workflows/` |
 | ruff (`ruff.toml`) | CI `lint` job | `scripts/*.py` |
 | `scripts/action-pins.py` (spec 156) | CI `lint` job, after its own cases (`scripts/action-pins-test.py`) | a `uses:` in `.github/` not pinned to a full commit SHA with a `# vX.Y.Z` comment; local `./` actions are exempt |
+| Maven trusted checksums (spec 178) | every Maven build (`.mvn/maven.config`); CI `Maven pins` job | an artifact missing from `.mvn/checksums/checksums.sha256` or not matching it |
+| `scripts/reproducible-check.py` (spec 178) | CI `Maven pins` job, its comparison checked in `lint` (`scripts/reproducible-check-test.py`) | a jar that differs between two builds of the same commit |
+| `scripts/install-check.sh` (spec 178) | CI `lint` job | `install.sh` installing after a failed attestation, or without one under `--require-attestation` |
 | `scripts/perf-bench.py` (spec 158, `docs/benchmarks.md`) | `native smoke` and `native jharness` jobs, every target; its cases in the `lint` job | a start-up, isolate or replayed-turn median over 1.5× the target's baseline in `scripts/perf-baselines/` and more than its floor above it; start-up at 2 s or isolate creation at 300 ms |
 | CodeQL `security-extended` | `codeql.yml` | a new alert on a pull request |
 | Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
@@ -60,6 +63,7 @@ shellcheck -S warning scripts/*.sh
 SHELLCHECK_OPTS="-S warning" actionlint
 ruff check scripts/*.py
 python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
+python3 -I scripts/maven-pins-test.py && python3 -I scripts/reproducible-check-test.py && scripts/install-check.sh
 python3 -I scripts/perf-bench-test.py
 mvn -DskipTests package spotbugs:check && scripts/spotbugs-summary.py
 NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD API key makes the first download minutes, not hours
@@ -75,6 +79,25 @@ Dependabot (`github-actions`, weekly, for `/` and `/.github/actions/*`) moves th
 2. If `type` is `tag` (an annotated tag), read the commit it points to: `gh api repos/OWNER/REPO/git/tags/SHA --jq .object.sha`.
 3. Put the commit's 40-hex SHA after `@` and `# vX.Y.Z` after it, in every place that uses the action (`grep -rn OWNER/REPO .github`).
 4. Run `python3 -I scripts/action-pins.py`.
+
+### Pinned Maven artifacts (spec 178, D-214)
+
+Every artifact Maven resolves (dependencies, plugins and their dependencies, POMs) must match its SHA-256 in `.mvn/checksums/checksums.sha256`. `.mvn/maven.config` turns this on for every build, local and CI, with Maven Resolver's trusted checksums; artifacts already in `~/.m2` are checked too. An artifact with no line fails the build (`Missing from summaryFile trusted checksum(s)`), and so does one whose file changed (`trusted checksum mismatch`). The `Maven pins` CI job names either, with what to do.
+
+After a dependency or plugin change (a Dependabot pull request, a new dependency):
+
+1. Check out the branch and run `python3 -I scripts/maven-pins.py update` (about 4 minutes). It runs what CI's builds run, records what they resolve in an empty folder, and adds the new lines. Maven 3.9 (CI's runners) and 3.10 read different POMs: if your `mvn` isn't 3.9, name both, `MVN=mvn:/path/to/maven-3.9/bin/mvn`.
+2. For a change to `native-maven-plugin`, add `--native`: it also runs the three native builds (about 20 minutes in all), which fetch the reachability metadata only when they really build.
+3. Read the added lines in `git diff`: each one trusts the file Maven Central serves now. Commit the file with the pom change.
+4. If `update` says a pinned artifact changed, it wrote nothing. A released artifact never changes on Maven Central; find out why (a mirror, a corrupt file in `~/.m2`) before you delete its line.
+
+`python3 -I scripts/maven-pins.py check` resolves CI's builds against the pins; `selftest` shows that a changed or missing pin fails a build. Old versions' lines stay until someone deletes them; they trust nothing the build uses. A one-off plugin that isn't in the build, such as `help:effective-pom`, has no pin: run it with `-Daether.artifactResolver.postProcessor.trustedChecksums=false`, never in CI. The spike (`spike/`) has its own empty `.mvn/maven.config` and isn't pinned.
+
+### Reproducible jars (spec 178, D-214)
+
+Two builds of one commit give byte-identical jars. `project.build.outputTimestamp` in the root `pom.xml` fixes every entry's time (the jar plugin's own default did too); the jar plugin sorts the entries. The `Maven pins` CI job runs `python3 -I scripts/reproducible-check.py`: two `mvn package -DskipTests` builds in two copies of the commit, two seconds apart, and every `*/target/*.jar` compared; a jar that differs fails the job with each differing entry named (content, timestamp, order, in one build only). About 4 minutes; locally it checks `HEAD`, so commit first.
+
+A change that breaks it usually writes the time, the build folder or a random value into a resource; take it from `project.build.outputTimestamp` or leave it out. Native images aren't byte-stable from build to build (GraalVM's image layout), so they aren't compared.
 
 ### Property tests, fuzzing and mutation testing (spec 103, D-136)
 
@@ -117,6 +140,23 @@ Fault-injection tests make each outside party fail the way real ones do and chec
 ```sh
 mvn -pl jharness-cli,jharness-testkit -am test -Dtest='*ChaosTest' -Dsurefire.failIfNoSpecifiedTests=false
 python3 -I scripts/chaos-check.py jharness-cli/target/jharness      # after a native build
+```
+
+### Contract tests (spec 168, D-204)
+
+The fakes the tests use are pinned to the real protocols: each contract is data under `contracts/`, written from the provider's public docs (sources and date in the file), and checked against JHarness's code and against the fakes. See [docs/contract-tests.md](docs/contract-tests.md).
+
+| Contract | Tests | Fails when |
+| --- | --- | --- |
+| Model providers (`contracts/models/`) | `ModelContractTest` (`jharness-testkit`) | a request field the API doesn't name, a docs example read wrong, a fake reply in `Streams`, a Python server, the chaos pass or a test's source that no real server would send |
+| MCP (`contracts/mcp/`) | `McpContractTest` (`jharness-mcp`) | a client message outside the 2025-06-18 schema, a spec example read wrong, a missing or wrong HTTP header, a fake server's answer outside the schema |
+| Events (`contracts/events/`) | `EventContractTest` (`jharness-events`), `EventStreamContractTest` (`jharness-testkit`), every `LogCheck.valid` | a type or field the code publishes or the viewer reads that the schema lacks, a schema type `EventTypes` lacks |
+| Git forges (`contracts/forges/`) | `ForgeContractTest` (`jharness-net`) | a request outside the operation's schema, a docs answer read wrong, a fake answer outside it, a forge folder without a runner |
+
+A new provider, MCP method, event type or field, viewer read or forge adds its contract entry in the same change ([how](docs/contract-tests.md#adding-a-contract)).
+
+```sh
+mvn -pl jharness-testkit,jharness-mcp,jharness-net -am test -Dtest='*ContractTest' -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 ### Code conventions (spec 103, D-136)
