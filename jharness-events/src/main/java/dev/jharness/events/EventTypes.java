@@ -142,6 +142,9 @@ public final class EventTypes {
         HOST.put("network.allowed", List.of("host", "port", "reason"));
         HOST.put("network.blocked", List.of("host", "port", "reason"));
         HOST.put("network.asked", List.of("host", "port", "reason"));
+        // Spec 185 (D-221): requests the proxy turned away before its rules, and allowed ones that failed upstream.
+        HOST.put("network.refused", List.of("status", "reason"));
+        HOST.put("network.failed", List.of("host", "port", "reason"));
         HOST.put("sandbox.os", List.of("mechanism", "available"));
         // Spec 128 (D-167): plugins.
         HOST.put("plugins.loaded", List.of("plugins", "errors"));
