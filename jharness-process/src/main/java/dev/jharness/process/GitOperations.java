@@ -266,7 +266,8 @@ public final class GitOperations {
                 }
                 rev(a, req, true);
             }
-            case "branch" -> a.addAll(List.of("branch", "--list", "--no-color", "--sort=refname"));
+            // Review F2: --no-sort drops the repository's branch.sort first; --sort alone adds to it (git 2.36 and later).
+            case "branch" -> a.addAll(List.of("branch", "--list", "--no-color", "--no-sort", "--sort=refname"));
             case "add" -> {
                 a.add("add");
                 paths(a, req, true);
