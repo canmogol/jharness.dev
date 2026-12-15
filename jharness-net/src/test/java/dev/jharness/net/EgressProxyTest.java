@@ -169,6 +169,81 @@ class EgressProxyTest {
         assertEquals("127.0.0.1", proxy.address().getAddress().getHostAddress());
     }
 
+    /**
+     * Spec 185 (review F3): RFC 9112 refuses whitespace before a field name's colon and folded lines; a proxy that strips or
+     * joins them can be made to read credentials the client never sent as written. Two credential headers are refused too.
+     */
+    @Test
+    void headsWrittenToSlipCredentialsPastAreRefused() throws Exception {
+        start("allow echo.test", true, null);
+        String good = auth().substring("Proxy-Authorization: ".length());
+        List<String> variants = List.of(
+                "Proxy-Authorization : " + good,
+                "Proxy-Authorization\t: " + good,
+                "X-Note: hi\r\n " + auth().strip(),
+                "X-Note: hi\r\n\tmore",
+                auth() + "Proxy-Authorization: Basic d3Jvbmc=\r\n".strip(),
+                "Proxy Authorization: " + good);
+        for (String v : variants) {
+            Socket c = client();
+            String extra = v.endsWith("\r\n") ? v : v + "\r\n";
+            c.getOutputStream().write(("CONNECT echo.test:443 HTTP/1.1\r\n" + extra + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), v + ": " + resp);
+        }
+        assertFalse(types().contains("network.allowed"), "none reaches the rules: " + types());
+        assertEquals(variants.size(), events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(),
+                types().toString());
+    }
+
+    /** Spec 185 (review F2): any local process can send bad requests; a burst writes a bounded number of lines and a summary. */
+    @Test
+    void aBurstOfRefusalsWritesABoundedLog() throws Exception {
+        start("", true, null);
+        long[] now = {0};
+        proxy.nanos = () -> now[0];
+        for (int i = 0; i < 100; i++) {
+            Socket c = client();
+            c.getOutputStream().write(("CONNECT x" + i + ".test:443 HTTP/1.1\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            assertTrue(readAll(c.getInputStream()).startsWith("HTTP/1.1 407"));
+        }
+        assertEquals(EgressProxy.REFUSALS_PER_MINUTE, events.stream().filter(e -> e.type().equals("network.refused")).count());
+        now[0] += EgressProxy.MINUTE_NANOS;
+        Socket c = client();
+        c.getOutputStream().write("CONNECT y.test:443 HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+        readAll(c.getInputStream());
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused")).toList();
+        assertEquals(EgressProxy.REFUSALS_PER_MINUTE + 2, refused.size(), "the summary, then the next minute's first: " + refused);
+        Event summary = refused.get(EgressProxy.REFUSALS_PER_MINUTE);
+        assertEquals(100 - EgressProxy.REFUSALS_PER_MINUTE, summary.body().path("suppressed").asInt(), summary.body().toString());
+        assertEquals(407, summary.body().path("status").asInt());
+        assertEquals("CONNECT y.test:443", refused.getLast().body().path("request").asText());
+        for (int i = 0; i < 30; i++) {
+            Socket d = client();
+            d.getOutputStream().write("CONNECT z.test:443 HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            readAll(d.getInputStream());
+        }
+        proxy.close();
+        Event last = events.stream().filter(e -> e.type().equals("network.refused")).reduce((a, b) -> b).orElseThrow();
+        assertEquals(11, last.body().path("suppressed").asInt(), "closing logs what is still counted: " + last.body());
+    }
+
+    /** Spec 185 (review F4): a body shorter than its Content-Length is the client's fault, not the host's. */
+    @Test
+    void aClientsShortBodyIsNotTheHostsFailure() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("POST http://upstream.test:" + up.port() + "/ HTTP/1.1\r\n" + auth() + "Content-Length: 10\r\n\r\nabc")
+                .getBytes(StandardCharsets.US_ASCII));
+        c.shutdownOutput();
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 400"), resp);
+        assertFalse(types().contains("network.failed"), types().toString());
+        Event r = events.stream().filter(e -> e.type().equals("network.refused")).findFirst().orElseThrow(() -> new AssertionError(types()));
+        assertEquals("the request body ended before its Content-Length", r.body().path("reason").asText());
+    }
+
     /** Spec 185: the refusal event names where a request went, never a URL's user part, path or query. */
     @Test
     void refusalEventsLeaveOutWhatAUrlCanCarry() {

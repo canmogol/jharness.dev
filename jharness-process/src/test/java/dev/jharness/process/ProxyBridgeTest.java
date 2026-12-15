@@ -38,6 +38,32 @@ class ProxyBridgeTest {
         }
     }
 
+    /**
+     * Spec 185 (review F3): credentials written with whitespace before the colon, a folded line or a line without a colon
+     * leave the head as it is, so the proxy (which refuses such heads) never sees the run's credentials next to them.
+     */
+    @Test
+    void credentialsWrittenOddlyOrLinesTheProxyRefusesLeaveTheHeadAlone() throws IOException {
+        for (String h : new String[] {"Proxy-Authorization : Basic d3Jvbmc=", "Proxy-Authorization\t: Basic d3Jvbmc=", " Proxy-Authorization: x",
+                "X-Note: a\r\n\tProxy-Authorization: x", "X-Note: a\r\n folded", "no colon here", " proxy-authorization :x"}) {
+            String req = "CONNECT h.test:443 HTTP/1.1\r\nHost: h.test:443\r\n" + h + "\r\n\r\n";
+            assertEquals(req, first(req), h);
+        }
+        String other = "CONNECT h.test:443 HTTP/1.1\r\nProxy-Authorization-Note: x\r\n\r\n";
+        assertNotEquals(other, first(other), "another header whose name only starts the same gets the credentials");
+    }
+
+    /** Spec 185: a head that would pass the proxy's 16 KiB limit with the header added goes unchanged and gets a 407, not a 431. */
+    @Test
+    void aHeadNearTheLimitPassesUnchanged() throws IOException {
+        String start = "GET http://h.test/ HTTP/1.1\r\nX: ";
+        String near = start + "a".repeat(ProxyBridge.MAX_HEAD - start.length() - 4 - AUTH.length + 1) + "\r\n\r\n";
+        assertTrue(near.length() <= ProxyBridge.MAX_HEAD && near.length() + AUTH.length > ProxyBridge.MAX_HEAD);
+        assertEquals(near, first(near));
+        String fits = start + "a".repeat(ProxyBridge.MAX_HEAD - start.length() - 4 - AUTH.length) + "\r\n\r\n";
+        assertEquals(ProxyBridge.MAX_HEAD, first(fits).length(), "one byte less and the header fits exactly");
+    }
+
     @Test
     void readsOnlyTheHeadAndPassesTheRestAsItIs() throws IOException {
         byte[] tunnel = {0x16, 0x03, 0x01, 0x00, 0x05, '\r', '\n', '\r', '\n'};

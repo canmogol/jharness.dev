@@ -32,11 +32,14 @@ final class TestProxy implements AutoCloseable {
     final Path sessionDir;
     /** Spec 149: paths the stub answers with a body of its own, such as a small npm registry; others get {@link #BODY}. */
     final java.util.Map<String, byte[]> routes = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The proxy's allow rules; {@link #tls} adds one for its server. */
+    private final List<Rule> allow = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private ServerSocket tlsStub;
 
     TestProxy(Path workspace, EventBus bus, Path tmp) throws Exception {
         stub = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
-        Thread.ofVirtual().start(this::serve);
-        List<Rule> allow = List.of(RulesFile.rule(Rule.Action.ALLOW, "127.0.0.1:" + stub.getLocalPort(), "test"));
+        Thread.ofVirtual().start(() -> serve(stub));
+        allow.add(RulesFile.rule(Rule.Action.ALLOW, "127.0.0.1:" + stub.getLocalPort(), "test"));
         proxy = EgressProxy.start(() -> new NetworkRules(RulesFile.empty(tmp.resolve("g")), RulesFile.empty(tmp.resolve("p")), true, allow),
                 null, bus, () -> Origin.main(1), tmp.resolve("p"));
         // Unix socket paths are short (104 bytes on macOS); @TempDir paths can be long.
@@ -63,8 +66,56 @@ final class TestProxy implements AutoCloseable {
         return "http://" + EgressProxy.USER + ":" + password() + "@127.0.0.1:" + proxy.address().getPort();
     }
 
+    /**
+     * Spec 185 (review F1): the same stub over TLS, with a certificate for 127.0.0.1 from a fresh CA, allowed by the proxy, so
+     * a client reaches it only by CONNECT through the proxy. The CA's PEM is written to {@code caPem}.
+     *
+     * @return the TLS port
+     */
+    int tls(Path caPem) throws Exception {
+        Path dir = Files.createTempDirectory(sessionDir, "tls-");
+        String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+        String pw = "changeit";
+        String ca = dir.resolve("ca.p12").toString();
+        String srv = dir.resolve("srv.p12").toString();
+        keytool(keytool, "-genkeypair", "-alias", "ca", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=jharness test CA",
+                "-ext", "bc:c", "-validity", "2", "-keystore", ca, "-storepass", pw, "-storetype", "PKCS12");
+        keytool(keytool, "-genkeypair", "-alias", "srv", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=127.0.0.1",
+                "-validity", "2", "-keystore", srv, "-storepass", pw, "-storetype", "PKCS12");
+        String csr = dir.resolve("srv.csr").toString();
+        String crt = dir.resolve("srv.pem").toString();
+        keytool(keytool, "-certreq", "-alias", "srv", "-keystore", srv, "-storepass", pw, "-file", csr);
+        keytool(keytool, "-gencert", "-alias", "ca", "-keystore", ca, "-storepass", pw, "-infile", csr, "-outfile", crt, "-rfc",
+                "-ext", "san=ip:127.0.0.1,dns:localhost", "-ext", "eku=serverAuth", "-validity", "2");
+        keytool(keytool, "-exportcert", "-rfc", "-alias", "ca", "-keystore", ca, "-storepass", pw, "-file", caPem.toString());
+        keytool(keytool, "-importcert", "-noprompt", "-alias", "ca", "-file", caPem.toString(), "-keystore", srv, "-storepass", pw);
+        keytool(keytool, "-importcert", "-noprompt", "-alias", "srv", "-file", crt, "-keystore", srv, "-storepass", pw);
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(Path.of(srv))) {
+            ks.load(in, pw.toCharArray());
+        }
+        javax.net.ssl.KeyManagerFactory kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm());
+        kmf.init(ks, pw.toCharArray());
+        javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+        ctx.init(kmf.getKeyManagers(), null, null);
+        tlsStub = ctx.getServerSocketFactory().createServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        allow.add(RulesFile.rule(Rule.Action.ALLOW, "127.0.0.1:" + tlsStub.getLocalPort(), "test"));
+        proxy.reload();
+        ServerSocket s = tlsStub;
+        Thread.ofVirtual().start(() -> serve(s));
+        return tlsStub.getLocalPort();
+    }
+
+    private static void keytool(String... argv) throws Exception {
+        Process p = new ProcessBuilder(argv).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (p.waitFor() != 0) {
+            throw new IllegalStateException(String.join(" ", argv) + ": " + out);
+        }
+    }
+
     /** Answers a request for a path in {@link #routes} with its body, and every other request with {@link #BODY}. */
-    private void serve() {
+    private void serve(ServerSocket stub) {
         while (!stub.isClosed()) {
             try (Socket c = stub.accept()) {
                 InputStream in = c.getInputStream();
@@ -98,5 +149,8 @@ final class TestProxy implements AutoCloseable {
     public void close() throws IOException {
         proxy.close();
         stub.close();
+        if (tlsStub != null) {
+            tlsStub.close();
+        }
     }
 }

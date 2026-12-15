@@ -250,10 +250,20 @@ public final class ProxyBridge {
         if (end < 0 || auth == null) {
             return h;
         }
+        if (h.length + auth.length > MAX_HEAD) {
+            // Spec 185: with the header it would pass the proxy's limit; without, the proxy answers a 407 the tool understands.
+            return h;
+        }
         String text = new String(h, StandardCharsets.ISO_8859_1);
         int line = text.indexOf("\r\n");
         for (String l : text.substring(line + 2).split("\r\n")) {
-            if (l.regionMatches(true, 0, "proxy-authorization:", 0, "proxy-authorization:".length())) {
+            if (l.isEmpty()) {
+                continue;
+            }
+            int c = l.indexOf(':');
+            if (l.charAt(0) == ' ' || l.charAt(0) == '\t' || c < 0 || l.substring(0, c).strip().equalsIgnoreCase("proxy-authorization")) {
+                // Spec 185: credentials of its own, however written, or a line the proxy refuses (a folded line, no colon):
+                // passed unchanged, so the proxy decides on what the client sent.
                 return h;
             }
         }

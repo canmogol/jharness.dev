@@ -250,6 +250,9 @@ public final class EgressProxy implements AutoCloseable {
 
     @Override
     public void close() {
+        if (!closed) {
+            flushRefusals();
+        }
         closed = true;
         try {
             server.close();
@@ -293,6 +296,9 @@ public final class EgressProxy implements AutoCloseable {
             Head head;
             try {
                 head = Head.read(in);
+            } catch (BadHead e) {
+                refuse(out, null, 400, "Bad Request", e.getMessage(), null, "");
+                return;
             } catch (SocketException e) {
                 if (e.getMessage() != null && e.getMessage().startsWith("head over")) {
                     // Spec 185: no answer fits after a head this long, but the refusal is still logged.
@@ -352,24 +358,25 @@ public final class EgressProxy implements AutoCloseable {
             return;
         }
         Socket up = new Socket();
-        boolean established = false;
         try (up) {
-            up.connect(new InetSocketAddress(ip, hp.port()), CONNECT_TIMEOUT_MS);
+            try {
+                up.connect(new InetSocketAddress(ip, hp.port()), CONNECT_TIMEOUT_MS);
+            } catch (IOException e) {
+                // Spec 185: only a failure to reach the host is the host's; the client's own failures below aren't logged as it.
+                failed(caller, hp.host(), hp.port(), e);
+                if (!client.isClosed()) {
+                    badGateway(out, hp.host() + ":" + hp.port(), e);
+                }
+                return;
+            }
             out.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
-            established = true;
             client.setSoTimeout(0);
             Thread toUp = Thread.ofVirtual().name("egress-proxy-tunnel").start(() -> pipe(in, up));
             pipe(up.getInputStream(), client);
             toUp.join(1000);
         } catch (IOException e) {
-            // Spec 163: once the tunnel is up, its bytes are the client's; a 502 then would land inside them.
-            if (!established) {
-                failed(caller, hp.host(), hp.port(), e);
-            }
-            if (!established && !client.isClosed()) {
-                badGateway(out, hp.host() + ":" + hp.port(), e);
-            }
+            // Spec 163: the client went away before or after the 200; once the tunnel is up, its bytes are the client's.
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -415,6 +422,7 @@ public final class EgressProxy implements AutoCloseable {
         }
         Socket up = new Socket();
         boolean relayed = false;
+        boolean toClient = false;
         try (up) {
             up.connect(new InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS);
             OutputStream uo = up.getOutputStream();
@@ -448,17 +456,24 @@ public final class EgressProxy implements AutoCloseable {
                 rh.append(h[0]).append(": ").append(h[1]).append("\r\n");
             }
             rh.append("Connection: close\r\n\r\n");
+            toClient = true;
             out.write(rh.toString().getBytes(StandardCharsets.ISO_8859_1));
             out.flush();
             relayed = true;
             ui.transferTo(new FlushingStream(out));
             out.flush();
+        } catch (ClientSide e) {
+            // Spec 185: the client's body ended early or stalled; the host did nothing wrong, so no network.failed.
+            if (!client.isClosed()) {
+                refuse(out, caller, 400, "Bad Request", e.getMessage(), method + " " + target, "");
+            }
         } catch (IOException e) {
             // Spec 163: after the response head went out, a 502 would land inside the body; the client sees the cut instead.
-            if (!relayed) {
+            // Spec 185: a failure writing to the client is the client's, not the host's.
+            if (!relayed && !toClient) {
                 failed(caller, host, port, e);
             }
-            if (!relayed && !client.isClosed()) {
+            if (!relayed && !toClient && !client.isClosed()) {
                 try {
                     badGateway(out, host + ":" + port, e);
                 } catch (IOException ignored) {
@@ -594,7 +609,69 @@ public final class EgressProxy implements AutoCloseable {
         respond(out, status, text, extra);
     }
 
+    /**
+     * Spec 185: at most this many {@code network.refused} events per status a minute. Any local process can open the proxy's
+     * port, so a flood of bad requests would otherwise flood the session log; past the limit, one summary line says how many
+     * weren't logged.
+     */
+    static final int REFUSALS_PER_MINUTE = 20;
+    static final long MINUTE_NANOS = 60_000_000_000L;
+    private final Object refusalLock = new Object();
+    private final java.util.Map<Integer, int[]> refusals = new java.util.TreeMap<>();
+    private long refusalWindow = Long.MIN_VALUE;
+    /** Tests replace the clock that the refusal limit counts minutes with. */
+    volatile java.util.function.LongSupplier nanos = System::nanoTime;
+
+    /** @return whether this refusal is logged; publishes the last minute's summaries when a new minute starts */
+    private boolean admitRefusal(int status) {
+        List<int[]> summaries = new ArrayList<>();
+        boolean admit;
+        synchronized (refusalLock) {
+            long now = nanos.getAsLong();
+            if (refusalWindow == Long.MIN_VALUE || now - refusalWindow >= MINUTE_NANOS) {
+                refusals.forEach((st, c) -> {
+                    if (c[1] > 0) {
+                        summaries.add(new int[] {st, c[1]});
+                    }
+                });
+                refusals.clear();
+                refusalWindow = now;
+            }
+            int[] c = refusals.computeIfAbsent(status, k -> new int[2]);
+            admit = c[0] < REFUSALS_PER_MINUTE;
+            if (admit) {
+                c[0]++;
+            } else {
+                c[1]++;
+            }
+        }
+        summaries.forEach(x -> publishSuppressed(x[0], x[1]));
+        return admit;
+    }
+
+    private void publishSuppressed(int status, int count) {
+        bus.publish(origin.get(), "network.refused", Json.object().put("status", status)
+                .put("reason", count + " more refusals with this status in a minute weren't logged one by one").put("suppressed", count));
+    }
+
+    /** Spec 185: the summaries of refusals not yet logged, when the proxy closes. */
+    private void flushRefusals() {
+        List<int[]> summaries = new ArrayList<>();
+        synchronized (refusalLock) {
+            refusals.forEach((st, c) -> {
+                if (c[1] > 0) {
+                    summaries.add(new int[] {st, c[1]});
+                }
+            });
+            refusals.clear();
+        }
+        summaries.forEach(x -> publishSuppressed(x[0], x[1]));
+    }
+
     private void refusedEvent(String caller, int status, String reason, String request) {
+        if (!admitRefusal(status)) {
+            return;
+        }
         var e = Json.object().put("status", status).put("reason", reason);
         if (request != null) {
             e.put("request", requestSummary(request));
@@ -679,12 +756,26 @@ public final class EgressProxy implements AutoCloseable {
         out.flush();
     }
 
+    /** Spec 185: reading the client's request body failed: the client's fault, not the host's. */
+    static final class ClientSide extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        ClientSide(String reason, Throwable cause) {
+            super(reason, cause);
+        }
+    }
+
     private static void copy(InputStream in, OutputStream out, long n) throws IOException {
         byte[] buf = new byte[8192];
         while (n > 0) {
-            int r = in.read(buf, 0, (int) Math.min(buf.length, n));
+            int r;
+            try {
+                r = in.read(buf, 0, (int) Math.min(buf.length, n));
+            } catch (IOException e) {
+                throw new ClientSide("the request body stalled or broke off: " + e.getMessage(), e);
+            }
             if (r < 0) {
-                throw new IOException("request body ended early");
+                throw new ClientSide("the request body ended before its Content-Length", null);
             }
             out.write(buf, 0, r);
             n -= r;
@@ -772,8 +863,22 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
+    /** Spec 185: a head the proxy reads to the end but refuses with a 400 for how it is written. */
+    static final class BadHead extends SocketException {
+        private static final long serialVersionUID = 1L;
+
+        BadHead(String reason) {
+            super(reason);
+        }
+    }
+
     /** A request or response head: the start line and headers, at most {@link #MAX_HEAD} bytes. */
     record Head(String start, List<String[]> headers) {
+
+        /** RFC 9110 5.6.2: the characters of a token, which a field name is. */
+        static boolean tokenChar(int c) {
+            return c > 32 && c < 127 && "()<>@,;:\\\"/[]?={}".indexOf(c) < 0;
+        }
 
         String header(String name) {
             for (String[] h : headers) {
@@ -815,13 +920,28 @@ public final class EgressProxy implements AutoCloseable {
                 if (lines[i].isEmpty()) {
                     continue;
                 }
+                char first = lines[i].charAt(0);
+                if (first == ' ' || first == '\t') {
+                    // Spec 185, RFC 9112 5.2: obsolete line folding is refused, not joined.
+                    throw new BadHead("a header line is folded onto the one before it");
+                }
                 int c = lines[i].indexOf(':');
                 if (c <= 0) {
                     throw new SocketException("bad header line");
                 }
-                headers.add(new String[] {lines[i].substring(0, c).strip(), lines[i].substring(c + 1).strip()});
+                String name = lines[i].substring(0, c);
+                if (!name.chars().allMatch(Head::tokenChar)) {
+                    // Spec 185, RFC 9112 5.1: no whitespace between a field name and its colon.
+                    throw new BadHead("a header name has whitespace or a character a name can't have");
+                }
+                headers.add(new String[] {name, lines[i].substring(c + 1).strip()});
             }
-            return new Head(lines[0], headers);
+            Head h = new Head(lines[0], headers);
+            if (h.headers.stream().filter(x -> x[0].equalsIgnoreCase("proxy-authorization")).count() > 1) {
+                // Spec 185: two sets of credentials; whichever was read first would win.
+                throw new BadHead("the request has more than one Proxy-Authorization header");
+            }
+            return h;
         }
     }
 }

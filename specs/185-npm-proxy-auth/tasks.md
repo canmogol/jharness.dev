@@ -17,6 +17,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T006 `scripts/npm9-proxy-check.sh`; passes on Linux, fails with `E407` without `--auth` (AC-02)
 - [x] T007 `Ubuntu npm 9 cases` step in `build.yml` (AC-02)
 
+## Group 3b — Review fixes
+- [x] T012 An https registry (TLS stub, test CA in `cafile`) reached by `CONNECT`, with `install` and `add`; fails with `E407` without `--auth` (AC-02)
+- [x] T013 `network.refused` at most 20 a minute per status, then a count; test of a burst (AC-04)
+- [x] T014 The proxy refuses whitespace before a colon, folded lines and two credential headers; the bridge leaves such heads and near-limit heads alone; tests of each (AC-03, AC-04)
+- [x] T015 A client's own failures aren't `network.failed`; a short body gets a 400; test (AC-04)
+
 ## Group 4 — Docs and checks
 - [x] T008 User guide, threat model T-54, `docs/manual-checks.md`, D-221, Q232, roadmap (AC-05)
 - [x] T009 `mvn verify` on the touched modules with `-am` and `ArchitectureTest`; lint tools (AC-01, AC-03, AC-04)
@@ -28,7 +34,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T002, T003, T009 |
-| AC-02 | T001, T006, T007, T011 |
-| AC-03 | T002, T003, T004, T009, T010 |
-| AC-04 | T005, T009, T010 |
+| AC-02 | T001, T006, T007, T011, T012 |
+| AC-03 | T002, T003, T004, T009, T010, T014 |
+| AC-04 | T005, T009, T010, T013, T014, T015 |
 | AC-05 | T008 |

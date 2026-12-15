@@ -204,7 +204,7 @@ Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's cre
 scripts/npm9-proxy-check.sh ~/jh-npm9
 ```
 
-It downloads Node 18.19.1 and Ubuntu's npm packages (pinned by SHA-256) into the folder, which must be outside `/tmp`, puts that npm first on `PATH` and runs `BuildToolsTest`'s npm tests, `ProxyNetworkTest` and `ProxyBridgeTest`. Without the bridge's credentials, `npmAddsAndRemovesPackagesWithoutRunningTheirScripts` fails with `npm ERR! 407 Proxy Authentication Required`.
+It downloads Node 18.19.1 and Ubuntu's npm packages (pinned by SHA-256) into the folder, which must be outside `/tmp`, puts that npm first on `PATH` and runs `BuildToolsTest`'s npm tests, `ProxyNetworkTest` and `ProxyBridgeTest`. Without the bridge's credentials, `npmAddsAndRemovesPackagesWithoutRunningTheirScripts` (http registry) and `npmInstallsFromAnHttpsRegistryThroughTheProxy` (https, by `CONNECT`, as release test 3 hit it) fail with `npm ERR! 407 Proxy Authentication Required`.
 
 ## Results
 

@@ -245,7 +245,7 @@
     "network.allowed": {"required": ["host", "port", "reason"], "properties": {"host": {"type": "string"}, "ip": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
     "network.blocked": {"required": ["host", "port", "reason"], "properties": {"host": {"type": "string"}, "ip": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
     "network.asked": {"required": ["host", "port", "reason"], "properties": {"caller": {"type": "string"}, "host": {"type": "string"}, "ip": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
-    "network.refused": {"required": ["status", "reason"], "properties": {"caller": {"type": "string"}, "reason": {"type": "string"}, "request": {"type": "string"}, "status": {"type": "integer"}}},
+    "network.refused": {"required": ["status", "reason"], "properties": {"caller": {"type": "string"}, "reason": {"type": "string"}, "request": {"type": "string"}, "status": {"type": "integer"}, "suppressed": {"type": "integer"}}},
     "network.failed": {"required": ["host", "port", "reason"], "properties": {"host": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
     "sandbox.os": {"required": ["mechanism", "available"], "properties": {"available": {"type": "boolean"}, "mechanism": {"type": "string"}, "reason": {"type": "string"}, "tmp": {"type": "string"}}},
     "plugins.loaded": {"required": ["plugins", "errors"], "properties": {"errors": {"type": "object"}, "plugins": {"type": "array"}}},
