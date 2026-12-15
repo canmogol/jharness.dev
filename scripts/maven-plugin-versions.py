@@ -36,7 +36,7 @@ GOAL = re.compile(r"^[a-z][\w.-]*(?::[\w.-]+){1,3}$")
 QUOTED = re.compile(r"""["']([a-z][\w.-]*(?::[\w.-]+){1,3})["']""")
 MVN = re.compile(r"(?:^|[\s\"'(/{-])mvnw?(?=$|[\s\"'):}])|\bMVN\b|MAVEN_ARGS")
 TOKEN = re.compile(r"[A-Za-z0-9_.:-]+")
-# Goal prefixes of widely used plugins (Apache, MojoHaus and others), so a prefix call is caught off a mvn line too.
+# Goal prefixes of widely used plugins (Apache, MojoHaus and others), so a common prefix call is seen off a mvn line too.
 KNOWN_PREFIXES = frozenset([
     "acr", "antrun", "app-client", "archetype", "assembly", "buildplan", "changelog", "changes", "checkstyle",
     "clean", "compiler", "dependency", "deploy", "doap", "ear", "ejb", "enforcer", "failsafe", "gpg", "help",

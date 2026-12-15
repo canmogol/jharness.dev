@@ -143,10 +143,15 @@ jobs:
       - name: Check the pins
         run: python3 -I scripts/maven-pins.py check
 
-      # Spec 187: before a new cache is saved, load the native-image plugin too, so the native jobs restore it.
+      # Spec 187: before a new cache is saved, load what the native jobs need too: the native-image plugin and its
+      # reachability metadata zip (which only an image build fetches), so a native job that only restores downloads nothing.
       - name: Native plugin into the Maven cache
         if: steps.setup.outputs.maven-cache-hit != 'true'
-        run: mvn -B -ntp -Pnative -pl jharness-testkit -am -DskipTests -DskipNativeBuild=true -Dcheckstyle.skip package
+        run: |
+          mvn -B -ntp -Pnative -pl jharness-testkit -am -DskipTests -DskipNativeBuild=true -Dcheckstyle.skip package
+          v=$(sed -n 's:.*<native.maven.plugin.version>\(.*\)</native.maven.plugin.version>.*:\1:p' pom.xml)
+          mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:get -Dtransitive=false \
+            -Dartifact="org.graalvm.buildtools:graalvm-reachability-metadata:${v}:zip:repository"
 
       - name: A changed or missing pin fails the build
         run: python3 -I scripts/maven-pins.py selftest

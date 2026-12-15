@@ -71,7 +71,7 @@ The six metadata files came from the two goals called by prefix (`spotbugs:spotb
 
 Fallback, with a stand-in mirror on `127.0.0.1` that answers 429 to every request (`-pl jharness-events -am test-compile`, an empty repository, one retry): Maven 3.9.12 asked it for 401 files twice each and got all 401 from Maven Central, build passing; Maven 3.10.1 the same with 390 files. With `Retry-After: 1` Maven 3.9 waits and still asks twice. Maven 3.10 ignores CI's `aether.connector.http.retryHandler.*` (its keys are `aether.transport.http.retryHandler.*`); CI runs 3.9.
 
-In CI the larger saving is the cache: a pull request that changes no pin restores its job's exact cache, so it downloads nothing; before, a POM edit missed the key and every job's cache held only what the first job to miss had downloaded.
+In CI the larger saving is the cache: a pull request that changes no pin restores its OS and architecture's exact cache, so it downloads nothing (the savers also load the native plugin and its reachability metadata zip); before, a POM edit missed the key and every job's cache held only what the first job to miss had downloaded.
 
 ## Checks
 
@@ -81,7 +81,7 @@ In CI the larger saving is the cache: a pull request that changes no pin restore
 - [x] `mvn verify -pl jharness-events,jharness-config -am` and `ArchitectureTest` with a clean repository on both Mavens
 - [x] actionlint, `action-pins.py`, ruff, shellcheck, `ThreatModelTest`
 - [x] `maven-pins.py selftest` (stand-in mirror) and `scripts/maven-metadata-guard-check.sh` on both Mavens; the reviewer's mirror-id experiment (offline install with empty settings after a mirror populate) on both
-- [x] CI green
+- [ ] CI green
 
 ## Risks
 

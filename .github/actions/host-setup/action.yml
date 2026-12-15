@@ -43,13 +43,15 @@ runs:
     # settings), not the poms, so it stays until the pinned set changes. Only the job that resolves the union saves it
     # (save-maven-cache: the Maven pins job on Linux x64, the JVM tests job elsewhere); every other job only restores,
     # so a pull request that changes no pin writes no cache. A miss restores the last cache of the OS and architecture.
+    # The `s2` names what the savers load beyond the pins (s2: the reachability metadata zip); raise it when that
+    # changes, so the next run saves a new cache.
     - name: Maven cache
       id: maven-cache
       if: inputs.maven == 'true' && inputs.save-maven-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
+        key: maven-${{ runner.os }}-${{ runner.arch }}-s2-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
         restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Maven cache (restore only)
@@ -58,7 +60,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
+        key: maven-${{ runner.os }}-${{ runner.arch }}-s2-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
         restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
 
     # Spec 187, D-223: Maven's metadata (maven-metadata.xml) isn't pinned, so no build may read it from a repository: a
