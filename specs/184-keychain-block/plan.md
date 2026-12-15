@@ -64,12 +64,21 @@ The adversarial review (deep, at 70c31915) found no way to the login keychain. I
 | R-01 | macOS 27 has no `com.apple.securityd` service; secd serves the data-protection and iCloud keychain under `com.apple.securityd.xpc` and its siblings, and a child still reached it | Every keychain service in the launchd plists' `MachServices` is denied (secd's eight, `com.apple.securityd.systemkeychain`, KeychainStasher, the cloud keychain proxy, keychain sharing, CryptoTokenKit's token and slot clients); `ESC-08` queries the data-protection keychain and fails on the first block (`-25300`), passes with the new one (`-25291`) |
 | R-02 | The hint matcher fired on any name with keychain or keyring in it (`@napi-rs/keyring`, `PGPPublicKeyRing`, `Collecting keyring>=23`) and replaced the write hint | Only real refusals match (Security framework names, `errSec` codes, the `security` tool's messages, OSStatus codes); a refused write's hint stays and comes first; tests for the three outputs, for both hints and for the MCP note |
 
+The second review (deep, at 25b39ec3) checked all 2,082 `MachServices` on macOS 27: the block holds and denying ctkd breaks nothing. Its findings were about the hint and the docs:
+
+| ID | Finding | Fix |
+| --- | --- | --- |
+| R-03, R-04 | The exact-text matcher missed what real libraries print in the sandbox: Python keyring `(-50, 'Unknown Error')`, @napi-rs/keyring `A default keychain could not be found.`, git-credential-osxkeychain `failed to get: -50`, keytar 7 `An unknown error occurred.`; the test's keytar text was made up | The tool hint is conditional ("If TOOL reads a token from the macOS keychain: …") with a loose match (keychain, keyring, `SecKeychain`, `SecItem`, `errSec`, "failed to get", OSStatus, -50, -25291, -25300, -25308, -34018), after any write hint; every stdio MCP server that fails its handshake on macOS gets the `secretEnv` note; tests use the real outputs |
+| R-06 | `SecItem…` still matched compiler deprecation warnings | Harmless now: the hint is a condition, so a false match costs a sentence |
+| R-05 | The docs said the system keychain stays open and that Java TLS works; the system keychain is out of reach (securityd is denied), and Java works only with its default `cacerts`, not `KeychainStore-ROOT`. "Every keychain Mach service" overstated it | T-65, D-220, the spec and the user guide say what stays open (trustd) and that the credential brokers left open need private entitlements |
+
 Apple tools that hold keychain access groups (`ssh`, `ssh-add`, `app-sso`, `shortcuts`) lose their keychain items in a child too. No JHarness tool needs them: git runs with `protocol.ssh.allow=never` and `~/.ssh` is hidden.
 
 ## Risks
 
 | Risk | Answer |
 | --- | --- |
-| A tool needs a Security service for something else | trustd stays open, and only the four keychain services are denied; git, npm, Maven, curl and the MCP server worked |
+| A tool needs a Security service for something else | trustd stays open, and only the keychain's services are denied; git, npm, Maven, curl and the MCP server worked |
 | A tool's token lived in the keychain | It fails to read it; the hint and the user guide name `secretEnv`, the tool's `env` and `reads` |
-| The Security framework's error doesn't say keychain | The hint also matches "One or more parameters passed to a function were not valid", what `security` prints when securityd is denied |
+| A library's error doesn't say keychain | The match is loose (an OSStatus such as -50, "failed to get") and the hint conditional; MCP servers get the note on every handshake failure, since keytar says only "An unknown error occurred." |
+| A tool trusts roots from the system keychain (Java's `KeychainStore-ROOT`) | It sees none: the system keychain goes with securityd. Java's default `cacerts`, `curl` and git work |

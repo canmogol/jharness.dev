@@ -29,6 +29,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T014 R-02: the matcher takes only real refusals, the write hint first; `BuildOperationsTest`, `McpServersTest` (AC-04)
 - [x] T015 The Mac checks and the native smoke again; the user guide, T-65, D-220 and the suites doc name what's blocked (AC-03, AC-05)
 - [x] T016 CI green again
+- [x] T017 R-03 to R-06: conditional hint with a loose match after the write hint, the MCP note on every handshake failure on macOS; tests with the real library outputs; the docs on trustd, the system keychain, Java and the brokers left open (AC-04, AC-05)
+- [ ] T018 CI green after the second review
 
 ## Traceability
 
@@ -37,5 +39,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T001, T002, T003 |
 | AC-02 | T001, T004, T006, T011, T013 |
 | AC-03 | T007, T008, T015 |
-| AC-04 | T005, T007, T011, T014 |
-| AC-05 | T009, T010, T011, T015 |
+| AC-04 | T005, T007, T011, T014, T017 |
+| AC-05 | T009, T010, T011, T015, T017 |
