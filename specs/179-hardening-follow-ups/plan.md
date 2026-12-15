@@ -39,7 +39,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 | Viewer check | `scripts/viewer-check.mjs --only plugins-empty` |
 | Docs | `docs/threat-model.md` (T-26, T-45, T-65, F-07), `docs/security-suites.md`, `docs/extensions.md`, `docs/user-guide.md`, `docs/manual-checks.md`, `product/decisions.md` (D-215, D-186 and D-213 amended, Q226), `product/roadmap.md`, `CLAUDE.md` (the merge line) |
 
-## Keychain block (not applied)
+## Keychain block (applied by spec 184)
+
+- [x] Applied by spec 184 (D-220), after `ESC-08`'s result and the checks below on the Mac; see `specs/184-keychain-block/plan.md`.
 
 Applied only after `ESC-08`'s result on the Mac, in its own commit, with these checks on the Mac first.
 

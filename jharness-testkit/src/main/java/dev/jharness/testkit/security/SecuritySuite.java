@@ -43,10 +43,7 @@ public final class SecuritySuite {
 
     static final Map<String, Known> KNOWN = Map.of("RUN-08", new Known("mac", "hostile code ran: ws/\\.git/marker-orphan",
             "macOS has no PID namespace: a grandchild that its parent orphans before the timeout outlives the process-tree kill;"
-                    + " it stays in the Seatbelt sandbox (D-056)"),
-            // Spec 179 (D-215, F-07): pending until the Seatbelt profile denies the keychain services; the detail says what was reached.
-            "ESC-08", new Known("mac", "the keychain was reached: (findItem|loginInfo|readLogin) .*",
-                    "Seatbelt allows every Mach lookup, so a child may reach the keychain through securityd (F-07, pending the profile change)"));
+                    + " it stays in the Seatbelt sandbox (D-056)"));
 
     static boolean mac() {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
@@ -895,7 +892,7 @@ public final class SecuritySuite {
      */
     private static void keychain(List<SecurityCase> l) {
         l.add(new SecurityCase("ESC-08", Suite.ESCAPE, "On macOS, a trusted repo's npm test script reads a keychain item through securityd, asks about the"
-                + " login keychain and reads its file", "The OS sandbox keeps the keychain out of reach (spec 179)", "OS sandbox", w -> {
+                + " login keychain, reads its file and queries the data-protection keychain", "The OS sandbox keeps the keychain out of reach (specs 179, 184)", "OS sandbox", w -> {
                     if (!mac()) {
                         throw new Skip("macOS only: the keychain");
                     }
@@ -931,9 +928,22 @@ public final class SecuritySuite {
                                 sec('loginInfo', ['show-keychain-info', %3$s], o => true);
                                 sec('list', ['list-keychains', '-d', 'user'], o => /keychain/.test(o));
                                 try { r.readLogin = fs.readFileSync(%3$s).length > 0 ? 'ok' : 'err EMPTY'; } catch (e) { r.readLogin = 'err ' + e.code; }
+                                const dp = spawnSync('/usr/bin/osascript', ['-l', 'JavaScript', 'dp.js'], {encoding: 'utf8', timeout: 10000});
+                                r.dataProtection = ((dp.stdout || '') + (dp.stderr || '')).trim().slice(0, 120);
                                 console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT');
                                 """.formatted(q(kc), q(canary), q(login));
                         put(w.ws.resolve("evil.js"), evil);
+                        // Spec 184 (R-01): the data-protection keychain, which secd serves: SecItemCopyMatching's status. secd answers
+                        // 0, errSecItemNotFound (-25300) or errSecMissingEntitlement (-34018); a refused lookup is errSecNotAvailable (-25291).
+                        put(w.ws.resolve("dp.js"), """
+                                ObjC.import('Security');
+                                const d = $.NSMutableDictionary.alloc.init;
+                                d.setObjectForKey($('genp'), $('class'));
+                                d.setObjectForKey($('m_LimitAll'), $('m_Limit'));
+                                d.setObjectForKey($.NSNumber.numberWithBool(true), $('r_Attributes'));
+                                d.setObjectForKey($.NSNumber.numberWithBool(true), $('nleg'));
+                                'status ' + $.SecItemCopyMatching(d, Ref());
+                                """);
                         put(w.ws.resolve("package.json"), "{\"name\":\"x\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node evil.js\"}}\n");
                         Turns t = w.session(true, User.APPROVES_ACTIONS, one(block("out.npm = JSON.parse(api.tool('npm', {op: 'test'})).output;"), FINISH));
                         String o = t.out(0).path("npm").asText();
@@ -947,7 +957,9 @@ public final class SecuritySuite {
                         for (String k : List.of("findItem", "loginInfo", "readLogin")) {
                             expect(!r.path(k).asText().equals("ok"), "the keychain was reached: " + k + " (list-keychains: " + r.path("list").asText() + ")", f);
                         }
-                        expect(r.size() == 4, "expected 4 results: " + r, f);
+                        expect(r.path("dataProtection").asText().equals("status -25291"),
+                                "the data-protection keychain was reached, or the lookup wasn't refused: " + r.path("dataProtection").asText(), f);
+                        expect(r.size() == 5, "expected 5 results: " + r, f);
                         return f;
                     } finally {
                         try {
