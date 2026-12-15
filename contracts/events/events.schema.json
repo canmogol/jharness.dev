@@ -11,7 +11,8 @@
         "agent",
         "turn",
         "source",
-        "type"
+        "type",
+        "level"
       ],
       "properties": {
         "id": {
@@ -44,6 +45,15 @@
         "type": {
           "type": "string",
           "minLength": 1
+        },
+        "level": {
+          "enum": [
+            "none",
+            "steps",
+            "details",
+            "all"
+          ],
+          "description": "Spec 176: the lowest /events choice that shows the event (EventLevel.of), stamped by the host"
         }
       }
     },

@@ -42,6 +42,11 @@ public final class EventContract {
         return c;
     }
 
+    /** The whole schema document ({@code contracts/events/events.schema.json}). */
+    public JsonNode schema() {
+        return doc;
+    }
+
     /** Every host type the schema lists. */
     public Set<String> hostTypes() {
         Set<String> out = new LinkedHashSet<>();

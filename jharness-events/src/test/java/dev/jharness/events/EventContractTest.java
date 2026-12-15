@@ -49,6 +49,28 @@ class EventContractTest {
         assertTrue(bad.isEmpty(), String.join("\n", bad));
     }
 
+    /** Spec 176: the envelope's fields are {@link Event#ENVELOPE}, all required, and its levels are {@link EventLevel#LEVELS}. */
+    @Test
+    void theEnvelopeIsTheBussAndCarriesALevel() {
+        JsonNode env = contract.schema().path("definitions").path("envelope");
+        List<String> required = new ArrayList<>();
+        env.path("required").forEach(r -> required.add(r.asText()));
+        assertEquals(new TreeSet<>(Event.ENVELOPE), new TreeSet<>(required), "the envelope's required fields");
+        assertEquals(new TreeSet<>(Event.ENVELOPE), new TreeSet<>(iterable(env.path("properties").fieldNames())), "the envelope's fields");
+        List<String> levels = new ArrayList<>();
+        env.path("properties").path("level").path("enum").forEach(l -> levels.add(l.asText()));
+        assertEquals(EventLevel.LEVELS, levels);
+        for (String type : contract.hostTypes()) {
+            assertTrue(EventLevel.LEVELS.contains(EventLevel.of("main", type, Json.object())), type + " has no level");
+        }
+    }
+
+    private static List<String> iterable(java.util.Iterator<String> it) {
+        List<String> out = new ArrayList<>();
+        it.forEachRemaining(out::add);
+        return out;
+    }
+
     /** An event built with the registry's required fields fits; the bus's envelope fits too. */
     @Test
     void publishedEventsFit() {
@@ -76,6 +98,10 @@ class EventContractTest {
         ObjectNode noId = ok.deepCopy();
         noId.remove("id");
         assertTrue(contract.errors(noId).toString().contains("no \"id\""));
+        ObjectNode noLevel = ok.deepCopy();
+        noLevel.remove("level");
+        assertTrue(contract.errors(noLevel).toString().contains("no \"level\""), contract.errors(noLevel).toString());
+        assertFalse(contract.errors(((ObjectNode) ok.deepCopy()).put("level", "loud")).isEmpty());
         assertTrue(contract.errors(((ObjectNode) ok.deepCopy()).put("source", "guest")).toString().contains("source is guest"));
         assertTrue(contract.isGuestType("custom.x-y_z") && contract.isGuestType("plugin.busy.a") && !contract.isGuestType("plugin.Bad.a"));
     }
