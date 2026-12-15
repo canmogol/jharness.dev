@@ -40,15 +40,22 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T021 macOS: `PortForward.checkFree` finds a program on any local address (AC-06)
 - [x] T022 Docs: D-225, Q236, the threat model (T-23, T-27, T-34, T-41), `CONTRIBUTING.md` (AC-08)
 
+## Group 8 — Follow-up review findings (each with a regression test first)
+- [x] T023 F1: everything an MCP server answers has its secrets replaced, in `McpClient` (AC-01)
+- [x] T024 F2: `branch` drops the repository's `branch.sort` (AC-02)
+- [x] T025 F3: the proxy refuses control characters and methods that are not tokens (AC-03)
+- [x] T026 F4: secrets under 4 characters aren't redacted and are named at start in `secrets.short` (AC-01)
+- [x] T027 Docs: D-225, the threat model (T-23, T-27, T-34, T-41) (AC-08)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T002, T019 |
-| AC-02 | T006, T007, T017 |
-| AC-03 | T003, T004, T018 |
+| AC-01 | T001, T002, T019, T023, T026 |
+| AC-02 | T006, T007, T017, T024 |
+| AC-03 | T003, T004, T018, T025 |
 | AC-04 | T005 |
 | AC-05 | T008 |
 | AC-06 | T009, T021 |
 | AC-07 | T010, T011, T012, T013, T020 |
-| AC-08 | T014, T016, T022 |
+| AC-08 | T014, T016, T022, T027 |
