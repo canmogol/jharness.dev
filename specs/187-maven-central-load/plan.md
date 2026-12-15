@@ -81,7 +81,7 @@ In CI the larger saving is the cache: a pull request that changes no pin restore
 - [x] `mvn verify -pl jharness-events,jharness-config -am` and `ArchitectureTest` with a clean repository on both Mavens
 - [x] actionlint, `action-pins.py`, ruff, shellcheck, `ThreatModelTest`
 - [x] `maven-pins.py selftest` (stand-in mirror) and `scripts/maven-metadata-guard-check.sh` on both Mavens; the reviewer's mirror-id experiment (offline install with empty settings after a mirror populate) on both
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
