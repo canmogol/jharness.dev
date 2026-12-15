@@ -70,16 +70,23 @@ jobs:
             if [ -n "$p" ]; then ls -ld "$(dirname "$p")" "$(readlink -f "$p")" "$(dirname "$(readlink -f "$p")")"; else echo "$t: not on PATH"; fi
           done
 
+      # Spec 193, D-225: Linux and macOS runners have the OS sandbox, so a test that skipped for want of one is a failure.
+      - name: No sandbox test skipped
+        run: python3 -I scripts/sandbox-skips.py .
+
+      # Spec 193, D-225: the aggregate report's floors for the security packages fail the job on a drop.
       - name: Coverage summary
         if: inputs.target == 'linux-amd64'
-        run: python3 -I scripts/coverage-summary.py . >> "$GITHUB_STEP_SUMMARY"
+        run: python3 -I scripts/coverage-summary.py --floors scripts/coverage-floors.txt . >> "$GITHUB_STEP_SUMMARY"
 
       - name: Coverage report
         if: inputs.target == 'linux-amd64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
-          path: "*/target/site/jacoco/"
+          path: |
+            */target/site/jacoco/
+            jharness-testkit/target/site/jacoco-aggregate/
           retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

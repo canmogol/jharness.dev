@@ -107,7 +107,8 @@ A change that breaks it usually writes the time, the build folder or a random va
 | Fuzz seeds (Jazzer `@FuzzTest`) | every `mvn test` replays them | `*FuzzTest`, seeds in `src/test/resources/…/<Test>Inputs/<method>/` |
 | Fuzzing | nightly, 5 minutes per test | `nightly.yml` |
 | Mutation testing (PIT) | nightly; fails below a module's `mutation.threshold`, so new code there needs tests that kill its mutants (spec 155) | `jharness-security`, `jharness-net`, part of `jharness-process` |
-| Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | report only |
+| Coverage (JaCoCo) | linux-amd64 CI job, in the job summary | per module: report only. Spec 193 (D-225): the aggregate over every module's tests fails below a floor for `sandbox`, `process`, `net` and `security` (`scripts/coverage-floors.txt`, today's level minus a small margin) |
+| Sandbox skips (spec 193, D-225) | every Linux and macOS CI job | fails when a test that needs the OS sandbox skipped (`scripts/sandbox-skips.py`); those runners have one |
 | Soak test (spec 159, [docs/soak-test.md](docs/soak-test.md)) | nightly, 5 minutes on linux-amd64 and macos-aarch64; `soak-minutes` for a manual run | fails on memory, file descriptors, threads, child processes or temporary files that keep growing after warm-up, or anything left at exit |
 | Load test (spec 169, [docs/load-test.md](docs/load-test.md)) | nightly, 3 rounds on linux-amd64 and macos-aarch64; `load-rounds` for a manual run | fails on a cap that gives, a hang, a measurement over its bound (latency, typed-key echo, RSS, threads, file descriptors) or a failed check: subagent limit, viewers, MCP tools, plugins, leftovers |
 | Native images with `--future-defaults=all` (spec 108) | nightly: build, smoke binary, a headless session, on CI's native smoke host setup (spec 155) | report only: each outcome in the job summary and as a warning, the job stays green; shows what the next GraalVM would break |
@@ -117,8 +118,10 @@ A failed property prints its try, seed and input; fix the bug, don't retry. `-Dj
 ```sh
 JAZZER_FUZZ=1 mvn -pl jharness-config test -Dtest=SettingsFuzzTest
 mvn -Pmutation -pl jharness-security,jharness-net,jharness-process org.pitest:pitest-maven:mutationCoverage
-mvn -Pcoverage install && scripts/coverage-summary.py
+mvn -Pcoverage install && scripts/coverage-summary.py --floors scripts/coverage-floors.txt
 ```
+
+Raise a floor when a package's coverage rises for good; lower one only with a reason in the pull request.
 
 A fuzz finding is saved as a file; copy it into the test's `Inputs` folder, then fix the bug, so it stays a regression test.
 

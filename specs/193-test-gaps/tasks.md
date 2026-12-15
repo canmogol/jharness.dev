@@ -1,0 +1,46 @@
+# Tasks 193 — Test gaps from an outside analysis
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-15
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+
+## Group 1 — Redaction
+- [x] T001 Regression tests: a secret across the 1 MiB cut, the tail's cut, the tail buffer's trim, two reads, a background process, a live process's stderr and its 4 KB window; results and `process.completed`; five failed on the old code (AC-01)
+- [x] T002 `StreamRedactor` with its split-invariance property test; `Capture`, `Background` and `Live` use it; `CommandExecutionTest#secretsAreRedactedFromOutputAndEvents` checks every event (AC-01)
+
+## Group 2 — Proxy
+- [ ] T003 Tests: `Host` is the checked authority; duplicate, signed, negative, empty and non-digit `Content-Length`s get 400 and `network.refused`, nothing upstream (AC-03)
+- [ ] T004 `EgressProxy.plain` on PR #294's `refuse()` (AC-03)
+
+## Group 3 — Sweeps
+- [x] T005 [P] `DenyAllSweepTest`: every exported `api` method, by reflection, against a deny-all gate (AC-04)
+- [x] T006 [P] `GitHostileConfigTest`: every git op with hostile keys set directly and through `include.path` and `includeIf`; network-only keys refused; failed on the old code (merge signature check, alternate refs) (AC-02)
+- [x] T007 `merge.verifySignatures=false`, `push.gpgSign=false` in the prefix; three risky keys (AC-02)
+- [x] T008 [P] `UnattendedDecisionsTest`: every kind in every mode, saved rules, a stricter limit, held questions (AC-05)
+
+## Group 4 — Unit tests
+- [ ] T009 Coverage of the named classes from the aggregate report; unit tests where nothing reached a class; the rest named in plan.md (AC-06)
+
+## Group 5 — CI
+- [x] T010 `scripts/sandbox-skips.py` after the JVM tests on every build job; the bare `assumeTrue` gets its reason (AC-07)
+- [ ] T011 JaCoCo aggregate in `jharness-testkit`; `coverage-summary.py --floors` with `scripts/coverage-floors.txt` from a measured run (AC-07)
+- [x] T012 `scripts/test-gates-test.py` in the lint job (AC-07)
+- [x] T013 The four kill-tree tests as `ProcessChaosTest#theTimeoutKillsEveryShapeOfTree` (AC-07)
+
+## Group 6 — Docs and checks
+- [ ] T014 D-225, Q236, the threat model's tests column (T-09, T-16, T-22, T-23, T-27, T-32, T-34), `CONTRIBUTING.md`, roadmap (AC-08)
+- [ ] T015 `mvn -Pcoverage verify`, ruff, actionlint, the scripts' cases
+- [ ] T016 CI green
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T001, T002 |
+| AC-02 | T006, T007 |
+| AC-03 | T003, T004 |
+| AC-04 | T005 |
+| AC-05 | T008 |
+| AC-06 | T009 |
+| AC-07 | T010, T011, T012, T013 |
+| AC-08 | T014, T016 |

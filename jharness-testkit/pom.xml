@@ -19,6 +19,27 @@
   </dependencies>
 
   <profiles>
+    <!-- Spec 193, D-225: under -Pcoverage, one report over every module this one depends on, from all their tests
+         (target/site/jacoco-aggregate/); scripts/coverage-summary.py checks its floors for the security packages. -->
+    <profile>
+      <id>coverage</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>${jacoco.version}</version>
+            <executions>
+              <execution>
+                <id>aggregate</id>
+                <phase>verify</phase>
+                <goals><goal>report-aggregate</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <!-- mvn -Pnative -pl jharness-testkit -am package -DskipTests: the native smoke binary (AC-14). -->
     <profile>
       <id>native</id>
