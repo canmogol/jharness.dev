@@ -495,7 +495,7 @@ allow localhost:8080
 - **Asking.** With `default ask`, a new host asks; "always" saves an `allow` line.
 - **`/network`** lists the rules, and `/network allow X`, `deny X`, `remove X` and `reload` change them.
 - **Offline.** `jharness --offline` (or `"offline": true`) denies everything no `allow` rule matches, and allows only model endpoints on this machine or your LAN. Maven runs with `-o`, Gradle with `--offline`, npm and Go from their caches, and git `fetch`, `pull`, `push` and `clone` fail at once.
-- **Refusals are logged.** A request the proxy turns away before its rules (no or wrong proxy credentials, a request it can't read) is logged as `network.refused` with its status and where it went, at most 20 a minute per status and then one line with how many more there were; an allowed host that can't be reached as `network.failed` (a client's own broken request isn't). `jharness log --type network.` shows them.
+- **Refusals are logged.** A request the proxy turns away before its rules (no or wrong proxy credentials, a request it can't read) is logged as `network.refused` with its status and where it went, at most 20 a minute for each status and reason and then one line with how many more there were; an allowed host that can't be reached as `network.failed` (a client's own broken request isn't). `jharness log --type network.` shows them.
 - **No phoning home.** JHarness never checks for updates.
 
 ## git

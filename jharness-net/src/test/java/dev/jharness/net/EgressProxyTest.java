@@ -228,6 +228,45 @@ class EgressProxyTest {
         assertEquals(11, last.body().path("suppressed").asInt(), "closing logs what is still counted: " + last.body());
     }
 
+    /**
+     * Spec 185 (re-review R1): clients such as the JDK's HttpClient and Maven send credentials only after a 407, so the
+     * credential-less 407 is a normal challenge. A burst of those can't use up the log's budget for a wrong password.
+     */
+    @Test
+    void challengesDontCrowdOutOtherRefusals() throws Exception {
+        start("", true, null);
+        proxy.nanos = () -> 0L;
+        for (int i = 0; i < EgressProxy.REFUSALS_PER_MINUTE + 5; i++) {
+            Socket c = client();
+            c.getOutputStream().write("CONNECT a.test:443 HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            readAll(c.getInputStream());
+        }
+        Socket c = client();
+        c.getOutputStream().write(("CONNECT b.test:443 HTTP/1.1\r\nProxy-Authorization: Basic "
+                + Base64.getEncoder().encodeToString("jharness:wrong".getBytes(StandardCharsets.UTF_8)) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        assertTrue(readAll(c.getInputStream()).startsWith("HTTP/1.1 407"));
+        assertTrue(events.stream().anyMatch(e -> e.type().equals("network.refused")
+                && e.body().path("reason").asText().equals("the request's proxy credentials are not this session's")
+                && e.body().path("request").asText().equals("CONNECT b.test:443")), "the wrong password is logged on its own: " + types());
+        proxy.close();
+        Event summary = events.stream().filter(e -> e.body().has("suppressed")).findFirst().orElseThrow(() -> new AssertionError(types()));
+        assertEquals(5, summary.body().path("suppressed").asInt());
+        assertTrue(summary.body().path("reason").asText().contains("the request came without proxy credentials"), summary.body().toString());
+    }
+
+    /** Spec 185 (re-review R2): a header line with no colon or no name is refused with a 400 and logged, not just closed. */
+    @Test
+    void headerLinesWithoutANameOrColonAreRefused() throws Exception {
+        start("allow echo.test", true, null);
+        for (String line : List.of("no colon here", ": x", auth().strip() + "\r\nbroken")) {
+            Socket c = client();
+            c.getOutputStream().write(("CONNECT echo.test:443 HTTP/1.1\r\n" + line + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), line + ": " + resp);
+        }
+        assertEquals(3, events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(), types().toString());
+    }
+
     /** Spec 185 (review F4): a body shorter than its Content-Length is the client's fault, not the host's. */
     @Test
     void aClientsShortBodyIsNotTheHostsFailure() throws Exception {

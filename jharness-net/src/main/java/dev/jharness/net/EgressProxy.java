@@ -610,34 +610,31 @@ public final class EgressProxy implements AutoCloseable {
     }
 
     /**
-     * Spec 185: at most this many {@code network.refused} events per status a minute. Any local process can open the proxy's
-     * port, so a flood of bad requests would otherwise flood the session log; past the limit, one summary line says how many
-     * weren't logged.
+     * Spec 185: at most this many {@code network.refused} events a minute for each status and reason. Any local process can
+     * open the proxy's port, so a flood of bad requests would otherwise flood the session log; past the limit, one summary line
+     * says how many weren't logged. The reason is part of the key (re-review R1) because the JDK's HttpClient and Maven send
+     * credentials only after a credential-less 407, a normal challenge each time; those can't use up the budget of a wrong
+     * password or a refused head. Every reason is a fixed text of the proxy's, so the keys stay few.
      */
     static final int REFUSALS_PER_MINUTE = 20;
     static final long MINUTE_NANOS = 60_000_000_000L;
     private final Object refusalLock = new Object();
-    private final java.util.Map<Integer, int[]> refusals = new java.util.TreeMap<>();
+    private final java.util.Map<String, int[]> refusals = new java.util.TreeMap<>();
     private long refusalWindow = Long.MIN_VALUE;
     /** Tests replace the clock that the refusal limit counts minutes with. */
     volatile java.util.function.LongSupplier nanos = System::nanoTime;
 
     /** @return whether this refusal is logged; publishes the last minute's summaries when a new minute starts */
-    private boolean admitRefusal(int status) {
-        List<int[]> summaries = new ArrayList<>();
+    private boolean admitRefusal(int status, String reason) {
+        List<Object[]> summaries = new ArrayList<>();
         boolean admit;
         synchronized (refusalLock) {
             long now = nanos.getAsLong();
             if (refusalWindow == Long.MIN_VALUE || now - refusalWindow >= MINUTE_NANOS) {
-                refusals.forEach((st, c) -> {
-                    if (c[1] > 0) {
-                        summaries.add(new int[] {st, c[1]});
-                    }
-                });
-                refusals.clear();
+                pending(summaries);
                 refusalWindow = now;
             }
-            int[] c = refusals.computeIfAbsent(status, k -> new int[2]);
+            int[] c = refusals.computeIfAbsent(status + " " + reason, k -> new int[2]);
             admit = c[0] < REFUSALS_PER_MINUTE;
             if (admit) {
                 c[0]++;
@@ -645,31 +642,38 @@ public final class EgressProxy implements AutoCloseable {
                 c[1]++;
             }
         }
-        summaries.forEach(x -> publishSuppressed(x[0], x[1]));
+        summaries.forEach(this::publishSuppressed);
         return admit;
     }
 
-    private void publishSuppressed(int status, int count) {
-        bus.publish(origin.get(), "network.refused", Json.object().put("status", status)
-                .put("reason", count + " more refusals with this status in a minute weren't logged one by one").put("suppressed", count));
+    /** Moves the counts of refusals not logged into {@code summaries} and clears them; call under {@link #refusalLock}. */
+    private void pending(List<Object[]> summaries) {
+        refusals.forEach((key, c) -> {
+            if (c[1] > 0) {
+                int sp = key.indexOf(' ');
+                summaries.add(new Object[] {Integer.parseInt(key.substring(0, sp)), key.substring(sp + 1), c[1]});
+            }
+        });
+        refusals.clear();
+    }
+
+    private void publishSuppressed(Object[] x) {
+        int count = (Integer) x[2];
+        bus.publish(origin.get(), "network.refused", Json.object().put("status", (Integer) x[0])
+                .put("reason", count + " more in a minute weren't logged one by one: " + x[1]).put("suppressed", count));
     }
 
     /** Spec 185: the summaries of refusals not yet logged, when the proxy closes. */
     private void flushRefusals() {
-        List<int[]> summaries = new ArrayList<>();
+        List<Object[]> summaries = new ArrayList<>();
         synchronized (refusalLock) {
-            refusals.forEach((st, c) -> {
-                if (c[1] > 0) {
-                    summaries.add(new int[] {st, c[1]});
-                }
-            });
-            refusals.clear();
+            pending(summaries);
         }
-        summaries.forEach(x -> publishSuppressed(x[0], x[1]));
+        summaries.forEach(this::publishSuppressed);
     }
 
     private void refusedEvent(String caller, int status, String reason, String request) {
-        if (!admitRefusal(status)) {
+        if (!admitRefusal(status, reason)) {
             return;
         }
         var e = Json.object().put("status", status).put("reason", reason);
@@ -772,7 +776,8 @@ public final class EgressProxy implements AutoCloseable {
             try {
                 r = in.read(buf, 0, (int) Math.min(buf.length, n));
             } catch (IOException e) {
-                throw new ClientSide("the request body stalled or broke off: " + e.getMessage(), e);
+                // A fixed reason: it keys the refusal limit (re-review R1).
+                throw new ClientSide("the request body stalled or broke off", e);
             }
             if (r < 0) {
                 throw new ClientSide("the request body ended before its Content-Length", null);
@@ -927,7 +932,8 @@ public final class EgressProxy implements AutoCloseable {
                 }
                 int c = lines[i].indexOf(':');
                 if (c <= 0) {
-                    throw new SocketException("bad header line");
+                    // Spec 185 (re-review R2): refused and logged like the other heads it can't read, not just closed.
+                    throw new BadHead("a header line has no name or no colon");
                 }
                 String name = lines[i].substring(0, c);
                 if (!name.chars().allMatch(Head::tokenChar)) {
