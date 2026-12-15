@@ -2,6 +2,7 @@ package dev.jharness.net;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -95,6 +96,8 @@ public final class EgressProxy implements AutoCloseable {
     private volatile ServerSocketChannel unix;
     private volatile Path unixPath;
     private volatile boolean closed;
+    /** Spec 185: the sockets of connections still open, closed with the proxy so their threads end with it. */
+    private final Set<Closeable> live = ConcurrentHashMap.newKeySet();
 
     private EgressProxy(ServerSocket server, RulesSource source, NetworkRules rules, Prompter prompter, EventBus bus,
             Supplier<Origin> origin, Path projectRules, Resolver resolver) {
@@ -206,7 +209,8 @@ public final class EgressProxy implements AutoCloseable {
     }
 
     private void relay(SocketChannel c) {
-        try (c; Socket up = new Socket(InetAddress.getLoopbackAddress(), server.getLocalPort())) {
+        try (c; Socket up = track(new Socket(InetAddress.getLoopbackAddress(), server.getLocalPort()))) {
+            track(c);
             Thread back = Thread.ofVirtual().name("egress-proxy-unix-back").start(() -> {
                 try {
                     InputStream in = up.getInputStream();
@@ -245,6 +249,8 @@ public final class EgressProxy implements AutoCloseable {
             // the TCP listener is closed
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            live.remove(c);
         }
     }
 
@@ -269,6 +275,32 @@ public final class EgressProxy implements AutoCloseable {
             }
         }
         acceptor.interrupt();
+        for (Closeable c : live) {
+            try {
+                c.close();
+            } catch (IOException e) {
+                // closing
+            }
+        }
+    }
+
+    /** Spec 185: a connection's socket, closed by {@link #close} if it's still open then (and at once if that's past). */
+    private <T extends Closeable> T track(T socket) throws IOException {
+        live.add(socket);
+        if (closed) {
+            socket.close();
+        }
+        return socket;
+    }
+
+    /**
+     * Spec 185: an event, unless the proxy is closed. A connection that ends as the session closes logs nothing; the
+     * session's log is closed by then.
+     */
+    private void emit(Origin o, String type, com.fasterxml.jackson.databind.node.ObjectNode payload) {
+        if (!closed) {
+            bus.publish(o, type, payload);
+        }
     }
 
     private void acceptLoop() {
@@ -290,6 +322,7 @@ public final class EgressProxy implements AutoCloseable {
 
     private void handle(Socket client) {
         try (client) {
+            track(client);
             client.setSoTimeout(HEAD_TIMEOUT_MS);
             InputStream in = new BufferedInputStream(client.getInputStream());
             OutputStream out = client.getOutputStream();
@@ -331,6 +364,8 @@ public final class EgressProxy implements AutoCloseable {
             }
         } catch (IOException e) {
             // the client or upstream went away
+        } finally {
+            live.remove(client);
         }
     }
 
@@ -357,7 +392,7 @@ public final class EgressProxy implements AutoCloseable {
             respond(out, 403, "Forbidden", DENIED_HEADER);
             return;
         }
-        Socket up = new Socket();
+        Socket up = track(new Socket());
         try (up) {
             try {
                 up.connect(new InetSocketAddress(ip, hp.port()), CONNECT_TIMEOUT_MS);
@@ -420,7 +455,7 @@ public final class EgressProxy implements AutoCloseable {
         if (u.getRawQuery() != null) {
             path += "?" + u.getRawQuery();
         }
-        Socket up = new Socket();
+        Socket up = track(new Socket());
         boolean relayed = false;
         boolean toClient = false;
         try (up) {
@@ -528,7 +563,7 @@ public final class EgressProxy implements AutoCloseable {
                 return null;
             }
         }
-        bus.publish(originOf(caller), "network.allowed", event(host, port, pinned, reason));
+        emit(originOf(caller), "network.allowed", event(host, port, pinned, reason));
         return pinned;
     }
 
@@ -541,7 +576,7 @@ public final class EgressProxy implements AutoCloseable {
         if (caller != null && !caller.equals("main") && asker != null) {
             // Another agent's or a plugin's connection: the question names it and goes where its other questions go. It may
             // be held for a while, so it doesn't hold up the session's other questions.
-            bus.publish(originOf(caller), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
+            emit(originOf(caller), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress()).put("caller", caller);
             Prompter.Answer a = asker.ask(caller, new Operation("network", Operation.Kind.NETWORK, "connect " + key + " (for " + caller + ")", detail));
             return answered(a, caller, host, port, ip, key);
@@ -550,7 +585,7 @@ public final class EgressProxy implements AutoCloseable {
             if (sessionAllows.contains(key)) {
                 return "allowed for this session";
             }
-            bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
+            emit(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress());
             return answered(prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)), caller, host, port, ip, key);
         }
@@ -659,7 +694,7 @@ public final class EgressProxy implements AutoCloseable {
 
     private void publishSuppressed(Object[] x) {
         int count = (Integer) x[2];
-        bus.publish(origin.get(), "network.refused", Json.object().put("status", (Integer) x[0])
+        emit(origin.get(), "network.refused", Json.object().put("status", (Integer) x[0])
                 .put("reason", count + " more in a minute weren't logged one by one: " + x[1]).put("suppressed", count));
     }
 
@@ -683,7 +718,7 @@ public final class EgressProxy implements AutoCloseable {
         if (caller != null && !caller.equals("main")) {
             e.put("caller", caller);
         }
-        bus.publish(originOf(caller), "network.refused", e);
+        emit(originOf(caller), "network.refused", e);
     }
 
     /**
@@ -715,12 +750,12 @@ public final class EgressProxy implements AutoCloseable {
     /** Spec 185: an allowed connection that failed upstream, answered with a 502, is logged as {@code network.failed}. */
     private void failed(String caller, String host, int port, IOException why) {
         String reason = why.getMessage() == null || why.getMessage().isBlank() ? why.getClass().getSimpleName() : why.getMessage();
-        bus.publish(originOf(caller), "network.failed", Json.object().put("host", host).put("port", port)
+        emit(originOf(caller), "network.failed", Json.object().put("host", host).put("port", port)
                 .put("reason", reason.replaceAll("[\\r\\n]+", " ")));
     }
 
     private void blocked(String caller, String host, int port, InetAddress ip, String reason) {
-        bus.publish(originOf(caller), "network.blocked", event(host, port, ip, reason));
+        emit(originOf(caller), "network.blocked", event(host, port, ip, reason));
     }
 
     /** The session's origin for main's connections; the caller's own for another agent's or a plugin's. */

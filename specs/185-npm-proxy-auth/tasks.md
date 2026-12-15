@@ -23,6 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T014 The proxy refuses whitespace before a colon, folded lines and two credential headers; the bridge leaves such heads and near-limit heads alone; tests of each (AC-03, AC-04)
 - [x] T015 A client's own failures aren't `network.failed`; a short body gets a 400; test (AC-04)
 - [x] T016 The refusal limit keys on status and reason, so challenges don't crowd out a wrong password; a line with no colon or name gets a 400 and an event; tests failing first (AC-04)
+- [x] T017 Nothing is logged after the session closes: the closed proxy ends its open connections and emits no event, and a closed session log writes nothing and doesn't make its file again (the race behind `TuiModelErrorsTest`'s temp-folder clean-up); tests failing first (AC-04)
 
 ## Group 4 — Docs and checks
 - [x] T008 User guide, threat model T-54, `docs/manual-checks.md`, D-221, Q232, roadmap (AC-05)
@@ -37,5 +38,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T001, T002, T003, T009 |
 | AC-02 | T001, T006, T007, T011, T012 |
 | AC-03 | T002, T003, T004, T009, T010, T014 |
-| AC-04 | T005, T009, T010, T013, T014, T015, T016 |
+| AC-04 | T005, T009, T010, T013, T014, T015, T016, T017 |
 | AC-05 | T008 |

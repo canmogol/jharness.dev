@@ -42,6 +42,8 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     /** Events not written since the last failure began, or -1 while writes work. */
     private long failing = -1;
     private long lost;
+    /** Set by {@link #close}: a later event writes nothing (spec 185). */
+    private boolean closed;
     private Consumer<String> notices = n -> {};
 
     private SessionLog(Path path, FileOutputStream out, long good) {
@@ -187,10 +189,12 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     /**
      * Writes the event as one line. Spec 163: a write that fails is cut back off the file, so no half line stays; the
      * event still reaches the bus's other subscribers, and {@link #onNotice} hears of the first failure and the recovery.
+     * Spec 185: after {@link #close} an event writes nothing; the failed write's clean-up would open the file again and put
+     * it back into a session folder that's being deleted.
      */
     @Override
     public synchronized void accept(Event event) {
-        if (LIVE_ONLY.contains(event.type())) {
+        if (closed || LIVE_ONLY.contains(event.type())) {
             return;
         }
         byte[] line = (event.toJsonLine() + "\n").getBytes(StandardCharsets.UTF_8);
@@ -251,6 +255,7 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
+        closed = true;
         out.close();
     }
 }

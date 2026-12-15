@@ -267,6 +267,43 @@ class EgressProxyTest {
         assertEquals(3, events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(), types().toString());
     }
 
+    /**
+     * Spec 185: closing the proxy ends its open connections, and a relay that fails after the close logs nothing (the session
+     * log is closed by then; a late write once put a file back into a folder being deleted).
+     */
+    @Test
+    void closingEndsOpenConnectionsAndLogsNothingAfter() throws Exception {
+        ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        closing.add(silent);
+        List<Socket> accepted = new CopyOnWriteArrayList<>();
+        Thread.ofVirtual().start(() -> {
+            try {
+                while (true) {
+                    accepted.add(silent.accept());
+                }
+            } catch (IOException e) {
+                // closed
+            }
+        });
+        start("allow upstream.test:" + silent.getLocalPort(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("GET http://upstream.test:" + silent.getLocalPort() + "/ HTTP/1.1\r\n" + auth() + "\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (accepted.isEmpty() && System.nanoTime() < end) {
+            Thread.onSpinWait();
+        }
+        assertFalse(accepted.isEmpty(), "the request reached the upstream");
+        proxy.close();
+        int before = events.size();
+        assertEquals(-1, c.getInputStream().read(), "the client's connection was closed with the proxy");
+        for (Socket a : accepted) {
+            a.close();
+        }
+        Thread.sleep(300); // real time: lets a relay thread that would log a late failure run
+        assertEquals(before, events.size(), "nothing logged after close: " + events.subList(before, events.size()));
+    }
+
     /** Spec 185 (review F4): a body shorter than its Content-Length is the client's fault, not the host's. */
     @Test
     void aClientsShortBodyIsNotTheHostsFailure() throws Exception {
