@@ -426,6 +426,14 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
+    /**
+     * Spec 193 (D-225): the Host a plain-http request is sent with: the checked URL's host and its port if the URL names
+     * one, without user info. The client's own Host lines are dropped.
+     */
+    static String hostHeader(URI u) {
+        return u.getPort() < 0 ? u.getHost() : u.getHost() + ":" + u.getPort();
+    }
+
     private void plain(Socket client, InputStream in, OutputStream out, Head head, String method, String target, String version,
             String caller) throws IOException {
         URI u;
@@ -718,7 +726,8 @@ public final class EgressProxy implements AutoCloseable {
         summaries.forEach(this::publishSuppressed);
     }
 
-    private void refusedEvent(String caller, int status, String reason, String request) {
+    // package-private for EgressProxyTest (spec 193)
+    void refusedEvent(String caller, int status, String reason, String request) {
         if (closed || !admitRefusal(status, reason)) {
             // Spec 185: a connection the close itself broke off isn't refused or failed; anything else is still logged.
             return;

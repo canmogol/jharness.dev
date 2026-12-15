@@ -14,6 +14,7 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -32,6 +33,7 @@ import dev.jharness.events.EventBus;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter;
+import dev.jharness.testing.Await;
 
 class EgressProxyTest {
 
@@ -598,5 +600,117 @@ class EgressProxyTest {
         assertNull(EgressProxy.HostPort.parse("example.com:0", -1));
         assertNull(EgressProxy.HostPort.parse(":443", -1));
         assertEquals("[::1]:80", EgressProxy.key("::1", 80));
+    }
+
+    /**
+     * Spec 193 (D-225): the upstream gets the checked target as Host, never the client's own Host, which could name another
+     * site on the same address (domain fronting on a shared host).
+     */
+    @Test
+    void plainHttpSendsTheCheckedHostNotTheClients() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("GET http://upstream.test:" + up.port() + "/x HTTP/1.1\r\nHost: evil.example\r\n" + auth()
+                + "host: second.example\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 200"), resp);
+        String req = up.requests.getFirst();
+        List<String> hosts = req.lines().filter(l -> l.toLowerCase(Locale.ROOT).startsWith("host:")).toList();
+        assertEquals(List.of("Host: upstream.test:" + up.port()), hosts, req);
+    }
+
+    @Test
+    void theHostHeaderNamesTheDefaultPortAndIpv6TargetsAsTheUrlDoes() {
+        assertEquals("upstream.test", EgressProxy.hostHeader(java.net.URI.create("http://upstream.test/a")));
+        assertEquals("upstream.test:8080", EgressProxy.hostHeader(java.net.URI.create("http://u:p@upstream.test:8080/a")));
+        assertEquals("[::1]:81", EgressProxy.hostHeader(java.net.URI.create("http://[::1]:81/")));
+    }
+
+    /**
+     * Spec 193 (D-225, RFC 9112 6.3): a Content-Length the proxy and the server could read differently is refused before any
+     * rule or connection: twice, signed, negative, empty, with other characters, or too long.
+     */
+    @Test
+    void ambiguousContentLengthsAreRefused() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        List<String> bad = List.of("Content-Length: 3\r\nContent-Length: 3\r\n", "Content-Length: 3\r\ncontent-length: 30\r\n",
+                "Content-Length: +3\r\n", "Content-Length: -3\r\n", "Content-Length: \r\n", "Content-Length: 3 3\r\n", "Content-Length: 0x3\r\n",
+                "Content-Length: 3,3\r\n", "Content-Length: 1234567890123456789\r\n");
+        for (String cl : bad) {
+            Socket c = client();
+            c.getOutputStream().write(("POST http://upstream.test:" + up.port() + "/ HTTP/1.1\r\n" + auth() + cl + "\r\nabc")
+                    .getBytes(StandardCharsets.US_ASCII));
+            c.shutdownOutput();
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), cl + ": " + resp);
+        }
+        assertEquals(List.of(), up.requests, "nothing reached the upstream");
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).toList();
+        assertEquals(bad.size(), refused.size(), types().toString());
+        assertTrue(refused.stream().allMatch(e -> e.body().path("reason").asText().contains("Content-Length")), refused.toString());
+        assertFalse(types().contains("network.allowed"), "refused before the rules: " + types());
+    }
+
+    @Test
+    void aPlainDigitContentLengthStillWorks() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("POST http://upstream.test:" + up.port() + "/ HTTP/1.1\r\n" + auth() + "Content-Length:  003 \r\n\r\nabc")
+                .getBytes(StandardCharsets.US_ASCII));
+        assertTrue(readAll(c.getInputStream()).startsWith("HTTP/1.1 200"));
+        assertTrue(up.requests.getFirst().endsWith("\nabc"), up.requests.getFirst());
+    }
+
+    /**
+     * Spec 193: a request cut off by the proxy's own close is not the client's fault, so no {@code network.refused}. The body
+     * is held: the upstream has read the head and the first 3 of 10 bytes, so the proxy waits in the body when it closes,
+     * and the handler's refusal can only come after the close.
+     */
+    @Test
+    void aBodyCutOffByClosingTheProxyLogsNoRefusal() throws Exception {
+        ServerSocket upstream = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        closing.add(upstream);
+        CountDownLatch bodyStarted = new CountDownLatch(1);
+        Thread.ofVirtual().start(() -> {
+            try (Socket a = upstream.accept()) {
+                InputStream in = a.getInputStream();
+                StringBuilder got = new StringBuilder();
+                int b;
+                while ((b = in.read()) >= 0) {
+                    got.append((char) b);
+                    if (got.toString().endsWith("\r\n\r\nabc")) {
+                        bodyStarted.countDown();
+                    }
+                }
+            } catch (IOException e) {
+                // the proxy closed it
+            }
+        });
+        start("allow upstream.test:" + upstream.getLocalPort(), true, null);
+        Path sock = tmp.resolve("p.sock");
+        proxy.serveUnix(sock);
+        var ch = java.nio.channels.SocketChannel.open(java.net.UnixDomainSocketAddress.of(sock));
+        closing.add(ch);
+        ch.write(java.nio.ByteBuffer.wrap(("POST http://upstream.test:" + upstream.getLocalPort() + "/ HTTP/1.1\r\n" + auth()
+                + "Content-Length: 10\r\n\r\nabc").getBytes(StandardCharsets.US_ASCII)));
+        assertTrue(bodyStarted.await(10, TimeUnit.SECONDS), "the upstream got the head and the first bytes");
+        proxy.close();
+        Await.until("the connection ended", Duration.ofSeconds(10), () -> proxy.openConnections() == 0);
+        assertFalse(types().contains("network.refused"), types().toString());
+    }
+
+    /**
+     * Spec 193: the deterministic half of the test above. Which socket {@link EgressProxy#close} shuts first decides whether a
+     * handler sees its body end while the proxy is closing, so this calls the refusal path directly once the proxy is closed.
+     */
+    @Test
+    void aRefusalAfterCloseIsNotLogged() throws Exception {
+        start("", true, null);
+        proxy.close();
+        proxy.refusedEvent(null, 400, "the request body ended before its Content-Length", "POST http://upstream.test/");
+        assertFalse(types().contains("network.refused"), types().toString());
     }
 }
