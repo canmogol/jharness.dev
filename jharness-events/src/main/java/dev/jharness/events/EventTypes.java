@@ -117,6 +117,11 @@ public final class EventTypes {
         HOST.put("command.ran", List.of("name", "from", "kind", "outcome"));
         HOST.put("hooks.loaded", List.of("hooks"));
         HOST.put("hook.ran", List.of("hook", "event", "outcome"));
+        // Spec 164: checks after edits and before done.
+        HOST.put("check.started", List.of("check", "when", "tool"));
+        HOST.put("check.finished", List.of("check", "when", "tool", "outcome", "exitCode", "timedOut", "durationMs", "summary"));
+        HOST.put("checks.still_failing", List.of("checks", "tries"));
+        HOST.put("checks.toggled", List.of("on", "by"));
         // Spec 167 (D-203): /hook-from-rule's steps: the model's draft, its test, then saved or not.
         HOST.put("hook.proposed", List.of("rule", "scope", "hookable"));
         HOST.put("hook.tested", List.of("name", "passed", "failed", "cases"));

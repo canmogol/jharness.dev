@@ -27,6 +27,16 @@ function jharnessAgentChoices(subagents) {
   return [{ value: "main", label: "main" }].concat(subs, [{ value: "", label: "all" }]);
 }
 
+// Spec 164: a check's result as the TUI writes it: "check maven test: failed (exit 1, 2.1 s) — the first failing line".
+function jharnessCheckLine(ev) {
+  const secs = ((Number(ev.durationMs) || 0) / 1000).toFixed(1) + " s";
+  const what = ev.outcome === "passed" ? "passed (" + secs + ")"
+    : ev.outcome === "failed" ? "failed (" + (ev.timedOut ? "timed out" : "exit " + ev.exitCode) + ", " + secs + ")"
+    : "could not run";
+  const summary = String(ev.summary || "");
+  return "check " + ev.check + ": " + what + (summary ? " \u2014 " + (summary.length > 300 ? summary.slice(0, 300) + "\u2026" : summary) : "");
+}
+
 // Spec 166: one language server's diagnostics after a step, as the TUI writes it: "lsp go: 1 error, 0 warnings in 1 file (0.4 s)".
 function jharnessLspLine(ev) {
   const head = "lsp " + ev.server + ": ";
@@ -1108,6 +1118,19 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "hook.ran":
         if (ev.outcome !== "ok") step(ev, "hook " + ev.hook + ": " + ev.outcome + (ev.reason ? " — " + ev.reason : ""), ev.outcome === "block" ? "bad" : "ask");
+        break;
+      case "check.started":
+        step(ev, "check " + ev.check + ": running");
+        break;
+      case "check.finished":
+        step(ev, jharnessCheckLine(ev), ev.outcome === "passed" ? "" : "bad");
+        break;
+      case "checks.still_failing":
+        onMain(step(ev, "checks still fail" + (ev.tries > 0 ? " after " + ev.tries + (ev.tries === 1 ? " try" : " tries") : "") + ": "
+          + (ev.checks || []).join(", "), "bad"));
+        break;
+      case "checks.toggled":
+        step(ev, "checks " + (ev.on ? "on" : "off for this session"));
         break;
       // Spec 167 (D-203): /hook-from-rule's steps.
       case "hook.proposed":

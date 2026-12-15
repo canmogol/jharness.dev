@@ -1,0 +1,11 @@
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "go", "op": "vet", "folder": "api", "paths": ["api/**"]}
+    ],
+    "beforeDone": [
+      {"tool": "go", "op": "test", "folder": "api"}
+    ],
+    "maxContinues": 3
+  }
+}
