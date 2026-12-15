@@ -26,9 +26,10 @@ public record UiSettings(String events, String thinking, List<String> statusLine
     public static final List<String> THINKING = List.of("hide", "show");
     /** The status line's built-in items, in their default order. */
     public static final List<String> STATUS_ITEMS = List.of("model", "context", "agent", "mode", "agents", "cache", "cost", "turn", "workspace");
-    /** Spec 121: the built-in themes, the default first, then the dark ones, then the light ones. */
-    public static final List<String> THEMES = List.of("default", "dracula", "night-owl", "catppuccin-mocha", "catppuccin-latte",
-            "ayu-light", "solarized-light");
+    /** Spec 121 and 198: the built-in themes, the default first, then the dark ones, then the light ones. */
+    public static final List<String> THEMES = List.of("default", "dracula", "night-owl", "catppuccin-mocha", "synthwave-84",
+            "vue-high-contrast", "slack-dark-mode", "solarized-dark", "darcula-darker", "poimandres", "catppuccin-latte", "ayu-light",
+            "solarized-light", "powershell-ise", "github-light", "gruvbox-material-light", "firefox-light");
 
     /** Spec 147: the default dictation key. */
     public static final String DICTATION_KEY = "Ctrl+G";

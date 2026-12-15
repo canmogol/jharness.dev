@@ -1,0 +1,25 @@
+{
+  "name": "powershell-ise",
+  "title": "PowerShell ISE",
+  "kind": "light",
+  "source": "PowerShell ISE from the PowerShell extension for Visual Studio Code, github.com/PowerShell/vscode-powershell (MIT), not affiliated with Microsoft; colors from themes/theme-psise/theme.json",
+  "colors": {
+    "background": "#ffffff",
+    "text": "#000000",
+    "dim": "#a9a9a9",
+    "step": "#008080",
+    "heading": "#0000ff",
+    "code": "#8b0000",
+    "added": "#006400",
+    "removed": "#ff4500",
+    "error": "#660000",
+    "warning": "#ff4500",
+    "line": "#a9a9a9",
+    "card": "#e1ecf9",
+    "keyword": "#00008b",
+    "string": "#8b0000",
+    "number": "#800080",
+    "comment": "#006400",
+    "function": "#0000ff"
+  }
+}
