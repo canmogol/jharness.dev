@@ -196,6 +196,25 @@ class TuiLiveTest {
     }
 
     /**
+     * Spec 186 (release test round 3 F-03): a step that asks twice: the second question takes the prompt as soon as the
+     * first is answered, and nothing says the main agent still waits for {@code /answer}.
+     */
+    @Test
+    void aSecondQuestionOfTheSameStepFollowsWithoutAStillWaitingLine() throws Exception {
+        live("write both\r", running(), shows("a1.txt"), shows("[y] once"), Keys.pause(300), "y\r", shows("a2.txt"), Keys.pause(300), "y\r",
+                shows("Both written."), settled(), "/exit\r");
+        Path ws;
+        try (Session s = open("twice", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a1.txt', 'a'); api.writeFile('a2.txt', 'b')\n```",
+                "Both written.")) {
+            ws = s.workspace().root();
+            tui[0].run(s);
+        }
+        String sc = plain();
+        assertFalse(sc.contains("Still waiting"), sc);
+        assertTrue(Files.exists(ws.resolve("a1.txt")) && Files.exists(ws.resolve("a2.txt")), sc);
+    }
+
+    /**
      * Spec 154 (D-190): keys typed as the main agent's question takes the prompt, after the prompt stopped reading and
      * before the question reads, come back in the prompt after the answer, in the order typed. Before, the watcher that
      * {@code /answer} starts read them and dropped them: CI lost "draft " this way.

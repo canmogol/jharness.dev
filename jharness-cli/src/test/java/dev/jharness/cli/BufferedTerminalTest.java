@@ -130,6 +130,33 @@ class BufferedTerminalTest {
         }
     }
 
+    /**
+     * Spec 186 (release test round 3 F-02): closing the terminal with the status rows still open, as when the window
+     * closed and the TUI couldn't clear them, is quiet. JLine's close clears the status through {@code writer()}, which
+     * refused once the terminal was marked closed ("Terminal has been closed"), and that became a crash report.
+     */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+    void closingWithTheStatusOpenIsQuiet() throws Exception {
+        Path result = tmp.resolve("closing.txt");
+        String jvm = ProcessHandle.current().info().command().orElseThrow();
+        ProcessBuilder pb = new ProcessBuilder("python3", "-I", "-c", "import pty, sys; pty.spawn(sys.argv[1:])", jvm,
+                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), ClosingPtyChild.class.getName(),
+                result.toString());
+        pb.environment().put("TERM", "xterm-256color");
+        pb.redirectErrorStream(true);
+        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        Process p = pb.start();
+        try {
+            Await.until("the child to close its terminal", Duration.ofSeconds(30), () -> read(result).contains("closed") || read(result).contains("failed"));
+            assertTrue(!read(result).contains("DumbTerminal"), "the child got no system terminal: " + read(result));
+            assertTrue(read(result).contains("closed"), read(result));
+        } finally {
+            p.descendants().forEach(ProcessHandle::destroyForcibly);
+            p.destroyForcibly();
+        }
+    }
+
     /** Spec 125: a terminal kind {@code around} doesn't know fails here instead of running unbuffered unnoticed. */
     @Test
     void anUnknownKindOfTerminalFailsLoudly() throws Exception {

@@ -278,7 +278,7 @@ class ChildSandboxTest {
         assertTrue(s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " " + ws.resolve(".jharness")), s);
         assertTrue(s.contains("--bind " + childTmp + " " + childTmp), s);
         assertTrue(s.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + s);
-        assertTrue(s.contains("--ro-bind /dev/null " + home.resolve(".netrc")), "hidden files become empty: " + s);
+        assertTrue(s.contains("--ro-bind " + ChildSandbox.emptyFile() + " " + home.resolve(".netrc")), "hidden files become empty: " + s);
         assertFalse(s.contains(home.resolve(".aws").toString()), "missing paths are skipped: " + s);
         assertTrue(s.endsWith("--chdir " + ws), s);
         assertTrue(a.contains("--unshare-all"), "includes the network namespace");
@@ -424,6 +424,31 @@ class ChildSandboxTest {
         }
     }
 
+    /**
+     * Spec 186 (D-222, release test round 3 F-06): a hidden file reads as empty on Linux, as the user guide says, and can't
+     * be written; on macOS Seatbelt refuses it. Before, Linux bound /dev/null, which bubblewrap's nodev binds refuse (EACCES).
+     */
+    @Test
+    void aHiddenFileReadsAsEmptyOnLinuxAndIsRefusedOnMacOs() throws Exception {
+        plantCredentials();
+        Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
+        ChildSandbox s = sandbox();
+        String o = run(s, String.join("\n",
+                "if cat " + home.resolve(".npmrc") + " >/dev/null 2>&1; then echo npmrc-read-$(wc -c < " + home.resolve(".npmrc") + "); else echo npmrc-refused; fi",
+                "if cat .env >/dev/null 2>&1; then echo env-read-$(wc -c < .env); else echo env-refused; fi",
+                "echo x > " + home.resolve(".npmrc") + " 2>/dev/null && echo wrote-npmrc",
+                "echo x > .env 2>/dev/null && echo wrote-env")).output().replace(" ", "");
+        if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertTrue(o.contains("npmrc-read-0") && o.contains("env-read-0"), "empty on Linux: " + o);
+        } else {
+            assertTrue(o.contains("npmrc-refused") && o.contains("env-refused"), "refused on macOS: " + o);
+        }
+        assertFalse(o.contains("wrote-"), o);
+        assertFalse(o.contains("SECRET"), o);
+        assertEquals("SECRET-.npmrc\n", Files.readString(home.resolve(".npmrc")));
+        assertEquals(0, Files.size(ChildSandbox.emptyFile()), "the stand-in file stays empty");
+    }
+
     /** Spec 177 AC-02, F-02: deny-listed workspace files are empty and read-only to a child; .git and other files are not. */
     @Test
     void denyListedWorkspaceFilesAreHidden() throws Exception {
@@ -466,7 +491,7 @@ class ChildSandboxTest {
         assertTrue(git.contains("SECRET-ENV") && git.contains("SECRET-VAULT") && git.contains("SECRET-NOTES"), "git sees them: " + git);
         List<String> b = ChildSandbox.bubblewrapArgs(s.policy(), ws, ChildSandbox.Grants.NONE, null);
         String j = String.join(" ", b);
-        assertTrue(j.contains("--ro-bind /dev/null " + ws.resolve(".env")) && j.contains("--tmpfs " + ws.resolve("vault")), j);
+        assertTrue(j.contains("--ro-bind " + ChildSandbox.emptyFile() + " " + ws.resolve(".env")) && j.contains("--tmpfs " + ws.resolve("vault")), j);
         assertFalse(j.contains("vault/inner"), "a hidden folder is one entry: " + j);
         assertFalse(String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, GitOperations.LOCAL, null)).contains(ws.resolve(".env").toString()));
     }
@@ -512,7 +537,7 @@ class ChildSandboxTest {
         String j = String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, g, null));
         assertTrue(j.contains("--tmpfs " + home.resolve(".config/gh")) && j.contains("--ro-bind " + home.resolve(".config/gh/hosts.yml") + " "
                 + home.resolve(".config/gh/hosts.yml")), j);
-        assertFalse(j.contains("/dev/null " + home.resolve(".m2/settings.xml")) || j.contains("/dev/null " + ws.resolve(".env")), j);
+        assertFalse(j.contains(ChildSandbox.emptyFile() + " " + home.resolve(".m2/settings.xml")) || j.contains(ChildSandbox.emptyFile() + " " + ws.resolve(".env")), j);
         assertTrue(j.contains("--ro-bind " + ws.resolve(".env") + " " + ws.resolve(".env")), "read-only over the writable workspace: " + j);
         assertFalse(o.contains("SECRET-.config/gh/other"));
     }

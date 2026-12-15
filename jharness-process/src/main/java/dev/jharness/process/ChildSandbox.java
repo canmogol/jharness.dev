@@ -730,6 +730,30 @@ public final class ChildSandbox {
 
     static final Path TMP = Path.of("/tmp");
 
+    private static Path empty;
+
+    /**
+     * Spec 186 (D-222): an empty, read-only file of this user's, bound over each hidden file on Linux. It lives in a
+     * folder only this user can open, under the host's temp folder, which no child sees (its {@code /tmp} is private), so
+     * no child can write it; it is made again if anything else did.
+     */
+    static synchronized Path emptyFile() {
+        try {
+            if (empty == null || !Files.isRegularFile(empty, java.nio.file.LinkOption.NOFOLLOW_LINKS) || Files.size(empty) != 0) {
+                Path dir = Files.createTempDirectory("jharness-empty-",
+                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+                Path f = Files.createFile(dir.resolve("empty"),
+                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("r--------")));
+                dir.toFile().deleteOnExit();
+                f.toFile().deleteOnExit();
+                empty = f;
+            }
+            return empty;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot make the empty file that stands in for hidden files", e);
+        }
+    }
+
     /**
      * What the private /tmp would hide from a run that the host itself named (spec 101): the folder of the program it
      * starts, and existing paths its arguments name, such as a folder {@code rg} searches. They are bound read-only, as
@@ -829,7 +853,9 @@ public final class ChildSandbox {
             if (Files.isDirectory(h)) {
                 a.addAll(List.of("--tmpfs", h.toString()));
             } else if (Files.exists(h)) {
-                a.addAll(List.of("--ro-bind", "/dev/null", h.toString()));
+                // Spec 186 (D-222): an empty regular file, so the file reads as empty. /dev/null on a bind mount, which
+                // bubblewrap makes nodev, refused every read (EACCES), and tools that read the file at start failed.
+                a.addAll(List.of("--ro-bind", emptyFile().toString(), h.toString()));
             }
         }
         for (Path b : hidden.back()) {
