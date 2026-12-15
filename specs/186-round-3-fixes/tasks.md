@@ -22,7 +22,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 Process lines at details (AC-09)
 - [x] T014 The viewer token: `app.js`, `reopen.html`, `reopen.js`, `SessionViewer` (AC-10)
 - [x] T015 `ArchitectureTest#theIsolateClassesUseNoProcessNetworkOrMcpCode` (AC-11)
-- [ ] T016 After #294: the proxy summary's hosts and the pinned reasons (AC-12)
+- [x] T016 After #294: the proxy summary's hosts and the pinned reasons (AC-12)
 
 ## Group 3 — Docs and checks
 - [x] T017 `docs/user-guide.md`, `docs/threat-model.md`, `docs/manual-checks.md` (AC-13)

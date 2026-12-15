@@ -38,7 +38,7 @@ Since spec 177 the OS sandbox hides `~/.m2/settings.xml`, and on Linux Maven sto
 | F-07 | Foreground process lines name git's command (`git status exited 0`), and exit 1 with no output reads `▸ git config: nothing found in 13 ms` |
 | Viewer token | `app.js` keeps the address's token in the tab's `sessionStorage` (`jharness.t:PATH`) and removes `t` with `history.replaceState`. `GET /` without `t` (and without a pairing cookie) is still a 403, now with a page whose script (`/reopen.js`, served without a token, holding none) reopens `?t=` from the tab's storage or says to open the printed link. A wrong token still gets the plain refusal |
 | Isolate imports | `ArchitectureTest#theIsolateClassesUseNoProcessNetworkOrMcpCode`: `IsolateManager` and `AgentIsolate` never name `dev.jharness.process`, `.net` or `.mcp` |
-| Proxy summary | After PR #294: the summary of refusals without proxy credentials names up to 3 distinct hosts, each cut to 64 characters; a test pins the fixed set of refusal reasons |
+| Proxy summary | After PR #294: each per-minute summary of refusals left out (the credential-less 407s above all) names up to 3 distinct hosts they went to, `host:port`, each cut to 64 characters, in a `hosts` field apart from the reason. Every reason is one of a fixed set of the proxy's texts; any other is logged as `the request was refused`. A test pins the set and that every refusal in the source names one |
 
 ## Acceptance criteria
 

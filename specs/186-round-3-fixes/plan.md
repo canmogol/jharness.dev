@@ -39,7 +39,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 | F-07 | `EventPrinter.processName`; `TuiEscapeTest` |
 | Viewer | `app.js`, `reopen.html`, `reopen.js`, `SessionViewer` (`REOPEN_JS`, the 403 page); `SessionViewerTest`; `scripts/viewer-check.mjs` |
 | Isolate imports | `ArchitectureTest` |
-| Proxy summary | `EgressProxy` (after #294); its test |
+| Proxy summary | `EgressProxy` (`REFUSAL_REASONS`, `summaryHost`, the summary's `hosts`), `contracts/events/events.schema.json`; `EgressProxyTest#refusalReasonsAreAFixedSet`, `EgressProxyTest#aBurstOfRefusalsWritesABoundedLog` |
 | Docs | `docs/user-guide.md`, `docs/threat-model.md` (T-01, T-20, T-49), `docs/manual-checks.md`, `product/decisions.md` (D-222, Q233), `product/roadmap.md` |
 
 ## Checks
