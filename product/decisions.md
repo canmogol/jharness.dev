@@ -3965,6 +3965,7 @@ The name drops control, format and space characters and is cut to 20 characters 
 **Rejected.** A `<mirror>` of `central` (no fallback: Google's lag on a new release would fail the build). The mirror for developers too (their settings may have a mirror of their own; Central rarely limits one machine). One shared cache per OS (the first job to miss decides its contents for all). Keying on the POMs plus the pins (a POM edit without a dependency change would still start over). A repository manager of our own (a service to run).
 
 **Source.** User, 2026-12-15: fewer 429s from Maven Central in CI; key the cache on the pin file, fix every plugin's version and check it, stop the prefix list download, add Google's mirror if small. Specifying 187-maven-central-load.
+
 ## D-224 — Adversarial review before merging
 
 **Decision.** A fifth condition joins D-186's list before the coding agent merges: a pull request that changes code has had an independent adversarial review, and every finding is fixed or answered.
