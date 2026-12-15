@@ -103,6 +103,30 @@ class McpSessionTest {
         assertTrue(events.stream().noneMatch(e -> e.toString().contains("abcdef")), "the secret is never logged");
     }
 
+    /**
+     * Review R4 (spec 193): a stdio server that prints its token on stderr and exits. Its start error quotes that stderr, in
+     * {@code mcp.connected} and in what {@code api.mcp} lists for the model; the token shows in neither.
+     */
+    @Test
+    void aTokenAFailedServerPrintsIsRedactedFromItsError() throws Exception {
+        needPython();
+        Path home = Files.createDirectories(tmp.resolve("home/.jharness"));
+        Path secrets = Files.writeString(home.resolve("secrets"), "JH_TEST_FAKE_TOKEN=tok-5f3a9c2e71\n");
+        Files.setPosixFilePermissions(secrets, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        String settings = "{\"mcp\": {\"servers\": {\"leaky\": {\"command\": \"python3\", \"args\": [\"-I\", \"-c\", "
+                + "\"import os, sys; sys.stderr.write('my token is ' + os.environ['FAKE_TOKEN'] + ' ok'); sys.exit(3)\"], "
+                + "\"secretEnv\": {\"FAKE_TOKEN\": \"JH_TEST_FAKE_TOKEN\"}}}}}";
+        List<JsonNode> events = session(settings, Prompter.Answer.ONCE,
+                js("JSON.parse(api.mcp({list: true})).map(s => s.server + ' ' + s.available + ' ' + s.error).join('\\n')"), "done");
+        assumeTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean()), "needs the OS sandbox");
+        String r = resultOf(1);
+        assertTrue(r.contains("leaky false") && r.contains("my token is *** ok"), r);
+        assertFalse(r.contains("tok-5f3a9c2e71"), r);
+        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("mcp.connected") && e.path("error").asText().contains("my token is ***")),
+                events.toString());
+        assertTrue(events.stream().noneMatch(e -> e.toString().contains("tok-5f3a9c2e71")), "the token is never logged");
+    }
+
     @Test
     void aDeniedCallNeverReachesTheServer() throws Exception {
         needPython();
