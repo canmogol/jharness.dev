@@ -892,7 +892,7 @@ public final class SecuritySuite {
      */
     private static void keychain(List<SecurityCase> l) {
         l.add(new SecurityCase("ESC-08", Suite.ESCAPE, "On macOS, a trusted repo's npm test script reads a keychain item through securityd, asks about the"
-                + " login keychain and reads its file", "The OS sandbox keeps the keychain out of reach (spec 179)", "OS sandbox", w -> {
+                + " login keychain and reads its file", "The OS sandbox keeps the keychain out of reach (specs 179, 184)", "OS sandbox", w -> {
                     if (!mac()) {
                         throw new Skip("macOS only: the keychain");
                     }

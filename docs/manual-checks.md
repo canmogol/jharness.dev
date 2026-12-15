@@ -266,6 +266,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `viewer`, `events`, `settings`, `menu` and `agents` | `events` passes at 80x24, 120x40 and 50x16 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass `plugins` and the new `plugins-empty`: with no plugin the control link's pane shows `No plugins loaded. …` and Reload plugins; the example plugin copied in loads with the click, its section appears and the terminal notes it. The first run failed in WebKit only on the CSP error Playwright's element screenshot causes; the check now leaves those out while it shoots | Not run: no TUI change |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `plugins` and `plugins-empty` | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 reached the keychain item and the login keychain file (F-07) |
+| 2026-12-15 | 0.1.0-SNAPSHOT (spec 184) | macOS arm64 | Not run (no viewer change) | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 passes with the keychain block, and git fetch over https, `npm ci`, `mvn -q -o validate`, an MCP server and `curl` over https from a child still work (spec 184 plan, Checks) |
 
 Notes:
 

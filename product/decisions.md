@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ---
 
@@ -226,6 +226,7 @@ Last updated: 2026-12-14
 | D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
 | D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted |
+| D-220 | Keychain block (spec 184): the Seatbelt profile denies the keychain's Mach services (`com.apple.SecurityServer`, `com.apple.securityd`, `com.apple.security.agent`, `com.apple.security.agent.login`) and reads and writes of the real user's `~/Library/Keychains`, after every allow; `com.apple.trustd` and the system keychain stay open. `ESC-08` loses its recorded exception. A run that fails on the keychain gets a hint naming `secretEnv`, the tool's `env` and `reads`. Closes F-07; follows D-215 | Accepted |
 
 ---
 
@@ -3944,6 +3945,25 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-14: keep group-writable files; extend the owner check to hooks, commands, plugins and tools with regression tests first; no workspace walk for `rg`; a check for the keychain from sandboxed children on macOS; Reload plugins always visible; merge a PR when CI is green and GitHub says it is mergeable. Specifying 179-hardening-follow-ups.
 
+## D-220 — Keychain block: Seatbelt denies securityd and the keychain files
+
+**Decision.** Spec 184. Follows D-215, which planned the block behind `ESC-08`'s result on the Mac. Closes F-07 (T-65).
+
+| Part | Choice |
+| --- | --- |
+| Mach services | `(deny mach-lookup …)` right after `(allow mach-lookup)`: `com.apple.SecurityServer`, `com.apple.securityd`, `com.apple.security.agent`, `com.apple.security.agent.login`. Every other lookup stays allowed |
+| Files | `(deny file-read* file-write* …)` of the real user's `~/Library/Keychains` (`user.home`, as securityd serves the OS user), named as given and as its real path, as the last rule of every profile, so no grant (`writable`, `reads`, the proxy folder) reopens it |
+| Stays open | `com.apple.trustd` and `/Library/Keychains/System.keychain`, so TLS trust works (SecureTransport, `curl`, git, Java) |
+| `ESC-08` | No recorded exception: a reached item, login keychain state or file fails the case on macOS |
+| Hints | A failed tool run on macOS whose output names the keychain (`keychain`, `keyring`, `SecItem`, `errSec`, `securityd`, the Security framework's "One or more parameters passed to a function were not valid") gets a `hint`: pass the token through the tool's `env` or a credential file given back with `reads`. An MCP server that fails to start that way gets the same note naming `secretEnv` and `~/.jharness/secrets` |
+| Checked on the Mac | Before the PR: git fetch over https through the proxy, `npm ci`, `mvn -q -o validate` and a Maven compile, a node MCP server listing and calling its tool, `curl` over https from a child (SecureTransport), the native smoke `--security`; keychain token stores fail with the hint (spec 184's plan, Checks) |
+
+**Why.** `ESC-08` showed on the reference Mac and on CI that a sandboxed npm script read a keychain item and the login keychain's file (D-215). The user, 2026-12-14: "Test first, then block". The checks found nothing the block breaks; tools that kept a token in the keychain have other ways to get it.
+
+**Rejected.** Blocking all Mach lookups but a list (too many services a build needs, none of them secret). Hiding `/Library/Keychains` too (the system roots are what TLS trust reads). Using the session's home for the folder (tests and other homes would leave the real keychain open). Keeping the recorded exception (it let a reached keychain pass).
+
+**Source.** User, 2026-12-14: test first, then block the keychain, after checking on the Mac what it breaks. Specifying 184-keychain-block.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4173,6 +4193,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q224 | Which other credential files should the OS sandbox hide, how does a build that needs one get it, should children see deny-listed workspace files, and should agents, skills and functions refuse files others can write? | A wider home list for every child; `reads` in the user's own tool file gives one back read-only; deny-listed workspace files are hidden from every child but git; others-writable or foreign agents, skills and functions are refused | Builds and MCP servers of trusted projects could read tokens under the home and `.env`; a shared machine's other users could change agents, skills and functions | D-213 |
 | Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
 | Q226 | After specs 175 and 177: should group-writable user files load, should every extension kind get the owner check, does `rg` need the workspace walk, can a macOS child reach the keychain, should Reload plugins show with no plugin, and must master be merged into a PR before it merges? | Group write stays; one check for every kind (owned by the user or root, not writable by others); `rg` runs without the walk; `ESC-08` checks the keychain on the Mac before the profile blocks it; the pane shows Reload with no plugin on the control link; a PR merges when CI is green and GitHub reports it `MERGEABLE` | Hooks, commands, plugins, tools and the status line could still be another user's; the first plugin couldn't load from the browser; merging master into green PRs re-ran CI for nothing | D-215 |
+| Q231 | After spec 179's `ESC-08` result: block the keychain for macOS children, and what does it break? | Yes, test first: `ESC-08` loses its exception and `ChildSandboxTest` checks the denies, both seen failing on the Mac; then Seatbelt denies the four keychain Mach services and `~/Library/Keychains`, with trustd and the system keychain open. Git over https, npm, Maven, an MCP server and https from a child still work; a token kept in the keychain goes through `secretEnv`, the tool's `env` or `reads` | A trusted build or MCP server could read keychain items and the login keychain file | D-220 |
 
 ---
 

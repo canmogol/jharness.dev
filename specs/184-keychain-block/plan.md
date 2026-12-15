@@ -1,0 +1,63 @@
+# Plan 184 — Keychain block
+
+Spec: `spec.md` · Status: Draft · Created: 2026-12-15
+
+## Approach
+
+- Read D-215, spec 179's plan section "Keychain block", `ChildSandbox.seatbeltProfile`, `ESC-08` and its `KNOWN` entry, `BuildOperations.toJson` and its hints, `McpServers.handshake`.
+- Tests first: `ChildSandboxTest#seatbeltProfileDeniesTheKeychain`, and `ESC-08` without its exception. Both run red on the Mac against master's profile, in their own commit.
+- Then the block from spec 179's plan, in its own commit: the Mach denies right after `(allow mach-lookup)`; the folder deny as the profile's last rule, since the last matching rule wins and the proxy folder and `writable` grants are allows that come later.
+- The folder is `user.home`'s, not the session home's: securityd serves the OS user, and a test's home is a temp folder.
+- Hints: `ChildSandbox.keychainRefused(mechanism, output)` is the one check, Seatbelt only; `BuildOperations.keychainHint` (between the reads and the write hints) and `McpServers.keychainNote` word it for tools and MCP servers.
+- The Mac checks run through the test kit's `World` (a real session with a scripted model), with network rules allowing the hosts used, from a throwaway check class that isn't committed. The world's home isn't the user's, so its copies of `npm.json` and `maven.json` point npm's cache and Maven's local repository into that home, which the tools' grants name; in a real session the home is the user's and nothing changes.
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I One binary | No new dependency or binary | Yes |
+| II Host owns side effects | Unchanged | Yes |
+| III Untrusted | No isolate change | Yes |
+| IV No shell | No process change; the profile only narrows what children reach | Yes |
+| V Proxy | No network change; the checks' https goes through the egress proxy | Yes |
+| VI Strings | The hint is a string in the result JSON, as the other hints | Yes |
+| VII Safe by default | Closes T-65: children lose the keychain; nothing is loosened | Yes |
+| VIII Events | No new action | Yes |
+| IX Native first | Profile text only; the native smoke `--security` runs on the Mac | Yes |
+| X Tested | Both tests failed on the Mac before the change; `ESC-08` passes after; the hints have unit tests | Yes |
+| XI Spec first | This spec | Yes |
+
+## Design
+
+| Piece | Where |
+| --- | --- |
+| Profile | `ChildSandbox.seatbeltProfile`, `ChildSandbox.keychains()`; `ChildSandboxTest#seatbeltProfileDeniesTheKeychain` |
+| Suite | `SecuritySuite.KNOWN` (no `ESC-08`) |
+| Hints | `ChildSandbox.keychainRefused`, `BuildOperations.keychainHint`, `McpServers.keychainNote`; `BuildOperationsTest#aKeychainRefusalGetsAHintOnMacOs`, `McpServersTest` |
+| Docs | `docs/user-guide.md`, `docs/threat-model.md`, `docs/security-suites.md`, `product/decisions.md` (D-220, Q231), `product/roadmap.md`, `specs/179-hardening-follow-ups/plan.md` |
+
+## Checks
+
+macOS 27.2.1 (arm64), Oracle GraalVM 25.0.5.1, node 26.13.1, npm 11.20.0, git 2.56.1; 2026-12-15.
+
+| Check | Before the block | With the block |
+| --- | --- | --- |
+| `ChildSandboxTest#seatbeltProfileDeniesTheKeychain` | Fails (no denies) | Passes; `ChildSandboxTest` 30 run, 0 failures |
+| `ESC-08` (`SecuritySuiteTest`) | Fails: `the keychain was reached: findItem`, `readLogin` | Passes; 44 run, 0 failures, 1 skipped (RUN-08's recorded exception) |
+| `api.git({op: 'fetch'})` from `https://github.com/octocat/Hello-World.git` through the proxy | — | Works: three branches fetched, `git log` reads `origin/master` |
+| `npm ci` (after `npm add is-number@7.0.0`) through the proxy | — | Works: `added 1 package` |
+| `mvn -q -o validate`, and `mvn compile` through the proxy | — | Both exit 0 |
+| MCP: a node stdio server lists and calls its tool; `McpSessionTest` (python server) | — | Works: `hello` listed and called; `McpSessionTest` 5 run, 0 failures |
+| https from a child: `/usr/bin/curl` (SecureTransport, trust through trustd) to `example.com` and `www.apple.com` through the proxy | — | `200`, `ssl_verify_result=0` |
+| A `gh`-style read (`security find-generic-password -s gh:github.com -w`) | Readable (spec 179) | Fails, exit 44: `SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.`, then `could not be found in the keychain`; `api.tool`'s result has the keychain hint |
+| A keytar-style token in a keychain on the search list, which the host reads | Readable (`ESC-08`) | Fails in the child with the same error; an MCP server that exits on it is reported unavailable with the `secretEnv` note |
+| `find-internet-password -s github.com` (git's osxkeychain store) | — | Fails with the same error |
+| Native smoke `--security` (`-Pnative`, built in 2m 20s) | — | Exit 0, 44 cases: `ESC-08` `pass`, `RUN-08` its recorded `exception`, every other case `pass` |
+
+## Risks
+
+| Risk | Answer |
+| --- | --- |
+| A tool needs a Security service for something else | trustd stays open, and only the four keychain services are denied; git, npm, Maven, curl and the MCP server worked |
+| A tool's token lived in the keychain | It fails to read it; the hint and the user guide name `secretEnv`, the tool's `env` and `reads` |
+| The Security framework's error doesn't say keychain | The hint also matches "One or more parameters passed to a function were not valid", what `security` prints when securityd is denied |
