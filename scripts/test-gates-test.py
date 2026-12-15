@@ -46,7 +46,7 @@ def sandbox_cases():
     for reason, fails in [
         ("Assumption failed: no OS sandbox here: bwrap: setting up uid map: Permission denied", True),
         ("Assumption failed: needs the OS sandbox", True),
-        ("Assumption failed: needs the OS sandbox and npm", False),
+        ("Assumption failed: needs npm", False),
         ("Assumption failed: macOS 15.5 refuses mapped loopback in the sandbox", False),
         ("Assumption failed: Linux only", False),
     ]:
@@ -58,6 +58,19 @@ def sandbox_cases():
         write(os.path.join(d, "m", "target", "surefire-reports", "TEST-x.xml"), REPORT.format(n=0, cases=""))
         code, out = run("sandbox-skips.py", d)
         check("no skips pass", code == 0, out)
+    with tempfile.TemporaryDirectory() as d:
+        code, out = run("sandbox-skips.py", d)
+        check("no reports at all fail", code != 0 and "no TEST-*.xml report" in out, out)
+    with tempfile.TemporaryDirectory() as d:
+        write(os.path.join(d, "a", "pom.xml"), "<project/>")
+        write(os.path.join(d, "a", "src", "test", "java", "x", "ATest.java"), "class ATest {}")
+        write(os.path.join(d, "a", "target", "surefire-reports", "TEST-x.ATest.xml"), REPORT.format(n=0, cases=""))
+        write(os.path.join(d, "b", "pom.xml"), "<project/>")
+        write(os.path.join(d, "b", "src", "test", "java", "x", "BTest.java"), "class BTest {}")
+        write(os.path.join(d, "c", "pom.xml"), "<project/>")
+        code, out = run("sandbox-skips.py", d)
+        check("a module with tests but no report fails", code != 0 and "b has tests but no TEST-*.xml report" in out
+              and "c has" not in out, out)
 
 
 def coverage_cases():
