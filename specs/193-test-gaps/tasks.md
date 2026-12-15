@@ -30,7 +30,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 6 — Docs and checks
 - [x] T014 D-225, Q236, the threat model's tests column (T-09, T-16, T-22, T-23, T-27, T-32, T-34), `CONTRIBUTING.md`, roadmap (AC-08)
 - [x] T015 `mvn -Pcoverage verify`, ruff, actionlint, the scripts' cases
-- [ ] T016 CI green
+- [x] T016 CI green
 
 ## Group 7 — Deep review and macOS findings (each with a regression test first)
 - [x] T017 R1, R2: no git call runs the repository's signature program, whatever its merge options, formats or sort set (AC-02)
