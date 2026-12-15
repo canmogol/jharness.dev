@@ -22,7 +22,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T009 `docs/user-guide.md`, `docs/threat-model.md` (T-65, F-07), `docs/security-suites.md`, spec 179's plan section (AC-05)
 - [x] T010 D-220, Q231, the roadmap (AC-05)
 - [x] T011 `mvn verify` on the changed modules with `-am`, `ArchitectureTest`, `SecuritySuiteTest`, `ThreatModelTest` (AC-02, AC-04, AC-05)
-- [ ] T012 CI green
+- [x] T012 CI green
 
 ## Traceability
 
