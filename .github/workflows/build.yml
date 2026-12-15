@@ -47,12 +47,14 @@ jobs:
       - name: pnpm 12 cases
         if: runner.os == 'Linux'
         run: |
+          # The full run's report, put back after the npm 9 cases for the skipped-cases step.
+          cp jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml "$RUNNER_TEMP/BuildToolsTest.xml"
           PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
-            -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory="$PWD/jharness-process/target/pnpm12-reports"
-          # Spec 185: a relative folder landed under the root's target/, so this check never saw a report.
-          ls jharness-process/target/pnpm12-reports/*.xml >/dev/null
-          grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/pnpm12-reports/*.xml || true
-          if grep -q '<skipped' jharness-process/target/pnpm12-reports/*.xml; then echo "::error::a pnpm 12 case was skipped"; exit 1; fi
+            -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false
+          # Spec 185: surefire has no reportsDirectory property; this run rewrites the usual report, checked here.
+          ls jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml >/dev/null
+          grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml || true
+          if grep -q '<skipped' jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml; then echo "::error::a pnpm 12 case was skipped"; exit 1; fi
 
       # Spec 185, D-221: the npm cases again with Ubuntu 24.04's own npm 9.2.0, which sends no proxy credentials, so the
       # Linux bridge must add them (release test 3's F-01).
@@ -61,11 +63,12 @@ jobs:
         run: |
           scripts/npm9-proxy-check.sh "$HOME/npm9" --setup
           PATH="$HOME/npm9/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
-            -Dtest='BuildToolsTest#npm*' -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.reportsDirectory="$PWD/jharness-process/target/npm9-reports"
-          # Spec 185: a relative folder landed under the root's target/, so this check never saw a report.
-          ls jharness-process/target/npm9-reports/*.xml >/dev/null
-          grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/npm9-reports/*.xml || true
-          if grep -q '<skipped' jharness-process/target/npm9-reports/*.xml; then echo "::error::an npm 9 case was skipped"; exit 1; fi
+            -Dtest='BuildToolsTest#npm*' -Dsurefire.failIfNoSpecifiedTests=false
+          # Spec 185: surefire has no reportsDirectory property; this run rewrites the usual report, checked here.
+          ls jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml >/dev/null
+          grep -h -o 'tests="[0-9]*"[^>]*skipped="[0-9]*"[^>]*failures="[0-9]*"' jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml || true
+          if grep -q '<skipped' jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml; then echo "::error::an npm 9 case was skipped"; exit 1; fi
+          cp "$RUNNER_TEMP/BuildToolsTest.xml" jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml
 
       # Spec 118: the real-tool cases skip when a tool is missing; name each skip and its reason, so a skipped
       # security check is seen.
