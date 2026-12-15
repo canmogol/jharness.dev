@@ -32,15 +32,23 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T015 `mvn -Pcoverage verify`, ruff, actionlint, the scripts' cases
 - [ ] T016 CI green
 
+## Group 7 — Deep review and macOS findings (each with a regression test first)
+- [x] T017 R1, R2: no git call runs the repository's signature program, whatever its merge options, formats or sort set (AC-02)
+- [x] T018 R3: the proxy refuses a bare CR or LF in the request head and HTTP versions other than 1.0 and 1.1; the test upstream reads raw bytes (AC-03)
+- [x] T019 R4: an MCP server's secret variables are redacted from its stderr and start error (AC-01)
+- [x] T020 R5: the skip gate fails with no reports or a module without them; `SessionBuildTest` gives the sandbox and npm separate reasons (AC-07)
+- [x] T021 macOS: `PortForward.checkFree` finds a program on any local address (AC-06)
+- [x] T022 Docs: D-225, Q236, the threat model (T-23, T-27, T-34, T-41), `CONTRIBUTING.md` (AC-08)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T002 |
-| AC-02 | T006, T007 |
-| AC-03 | T003, T004 |
+| AC-01 | T001, T002, T019 |
+| AC-02 | T006, T007, T017 |
+| AC-03 | T003, T004, T018 |
 | AC-04 | T005 |
 | AC-05 | T008 |
-| AC-06 | T009 |
-| AC-07 | T010, T011, T012, T013 |
-| AC-08 | T014, T016 |
+| AC-06 | T009, T021 |
+| AC-07 | T010, T011, T012, T013, T020 |
+| AC-08 | T014, T016, T022 |
