@@ -72,6 +72,13 @@ class TuiLiveTest {
         return () -> screen().contains(text);
     }
 
+    /** Spec 186: the second question of {@code write both} shows its choices, after its own diff. */
+    private boolean secondQuestionAsks() {
+        String p = plain();
+        int at = p.indexOf("write a2.txt");
+        return at >= 0 && p.indexOf("[y] once", at) >= 0;
+    }
+
     private BooleanSupplier settled() {
         return Keys.settled(() -> tui[0]);
     }
@@ -201,7 +208,7 @@ class TuiLiveTest {
      */
     @Test
     void aSecondQuestionOfTheSameStepFollowsWithoutAStillWaitingLine() throws Exception {
-        live("write both\r", running(), shows("a1.txt"), shows("[y] once"), Keys.pause(300), "y\r", shows("a2.txt"), Keys.pause(300), "y\r",
+        live("write both\r", running(), shows("a1.txt"), shows("[y] once"), Keys.pause(300), "y\r", (BooleanSupplier) this::secondQuestionAsks, Keys.pause(300), "y\r",
                 shows("Both written."), settled(), "/exit\r");
         Path ws;
         try (Session s = open("twice", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a1.txt', 'a'); api.writeFile('a2.txt', 'b')\n```",
