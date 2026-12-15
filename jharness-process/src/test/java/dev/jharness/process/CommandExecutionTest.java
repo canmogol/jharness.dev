@@ -285,7 +285,8 @@ class CommandExecutionTest {
     @Test
     void hardeningPrefixHasTheNewFlags() {
         for (String f : List.of("commit.gpgSign=false", "tag.gpgSign=false", "log.showSignature=false",
-                "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false", "core.hooksPath=/dev/null")) {
+                "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false", "core.hooksPath=/dev/null", "merge.verifySignatures=false",
+                "push.gpgSign=false")) {
             assertTrue(GitOperations.HARDENING.contains(f), f);
         }
         assertEquals(GitOperations.HARDENING, GitOperations.FILTER_QUERY.subList(0, GitOperations.HARDENING.size()));
