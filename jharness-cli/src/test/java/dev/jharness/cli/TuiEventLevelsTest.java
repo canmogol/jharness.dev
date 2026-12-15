@@ -135,18 +135,22 @@ class TuiEventLevelsTest {
         Keys keys = new Keys("go\r", (java.util.function.BooleanSupplier) () -> screen().contains("[sub-1] started"),
                 "/follow all\r", (java.util.function.BooleanSupplier) () -> screen().contains("Following all agents"),
                 (java.util.function.BooleanSupplier) () -> plain(screen()).contains("▸ [sub-1] done after"),
-                // Main replies only after its 2 s step: on a slow machine the subagent is done and the screen settles first.
                 (java.util.function.BooleanSupplier) () -> plain(screen()).contains("Started it."), Keys.settled(() -> ref[0]),
                 "\u001b", (java.util.function.BooleanSupplier) () -> screen().contains("Stopped following all agents"),
                 "/follow main\r", Keys.pause(300), "/exit\r");
         Tui tui = new Tui(xterm(keys), null, java.util.Map.of());
         ref[0] = tui;
         try (Session session = replaySession(tmp.resolve("home-all"), ws, "{\"agent\": {\"autoTurns\": 0}}", tui,
+                // The replies come from one queue in the order they're asked for. Main's step waits until the subagent has
+                // finished (its 2 s step, then its reply), so main's reply comes last: after /follow all, which is typed as
+                // soon as the subagent starts. Before, main replied while the subagent's step still ran, sometimes before
+                // /follow all was typed, and the reply landed outside the followed view.
                 "```js\napi.spawnAgent({task: 'count to two', background: true});\n"
-                        + "for (let i = 0; i < 200 && JSON.parse(api.agents())[0].steps < 1; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'ok'\n```",
+                        + "const sub = () => JSON.parse(api.agents())[0];\n"
+                        + "for (let i = 0; i < 400 && (sub().steps < 1 || sub().status === 'running'); i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n'ok'\n```",
                 "```js\nconst t = Date.now(); while (Date.now() - t < 2000) {}\n'slept'\n```",
-                "Started it.",
-                "Sub says hi.\nAll done.")) {
+                "Sub says hi.\nAll done.",
+                "Started it.")) {
             tui.run(session);
         }
         keys.check();
