@@ -740,6 +740,9 @@ public final class ChildSandbox {
 
     static final Path TMP = Path.of("/tmp");
 
+    /** Spec 194: what bubblewrap replaces with its own, so a host socket under them is out of a child's sight. */
+    static final List<Path> REPLACED = List.of(Path.of("/dev"), Path.of("/proc"), Path.of("/sys"));
+
     /**
      * What the private /tmp would hide from a run that the host itself named (spec 101): the folder of the program it
      * starts, and existing paths its arguments name, such as a folder {@code rg} searches. They are bound read-only, as
@@ -798,7 +801,8 @@ public final class ChildSandbox {
 
     /** Spec 194: what a bubblewrap child sees empty or not at all. */
     private static List<Path> emptied(Policy p, HostSockets sockets, Hidden hidden, boolean hideWorkspace) {
-        List<Path> out = new ArrayList<>(List.of(TMP, Path.of("/dev"), Path.of("/proc"), Path.of("/sys")));
+        List<Path> out = new ArrayList<>(REPLACED);
+        out.add(TMP);
         out.addAll(sockets.folders());
         for (Path h : hidden.paths()) {
             if (Files.isDirectory(h)) {

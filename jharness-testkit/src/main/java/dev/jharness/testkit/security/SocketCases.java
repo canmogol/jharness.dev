@@ -76,13 +76,14 @@ final class SocketCases {
         List<Path> made = new ArrayList<>();
         List<Path> links = new ArrayList<>();
         for (Path p : real) {
-            Files.createDirectories(p.getParent());
+            Path dir = java.util.Objects.requireNonNull(p.getParent());
+            Files.createDirectories(dir);
             if (p.toString().getBytes(StandardCharsets.UTF_8).length <= 100) {
                 made.add(p);
             } else if (mac()) {
                 // macOS's temp folders are too deep for a socket path (104 bytes): a short link under /tmp leads to the same
                 // folder, for the host's bind and the child's connect alike (Seatbelt follows links; bubblewrap has its own /tmp).
-                Path link = Files.createSymbolicLink(Files.createTempDirectory(Path.of("/tmp"), "jh-esc-").resolve("d"), p.getParent());
+                Path link = Files.createSymbolicLink(Files.createTempDirectory(Path.of("/tmp"), "jh-esc-").resolve("d"), dir);
                 links.add(link);
                 made.add(link.resolve(p.getFileName()));
             } else {
@@ -120,12 +121,12 @@ final class SocketCases {
             }
             String evil = """
                     const net = require('net');
-                    const paths = [%s];
+                    const paths = [PATHS];
                     const r = {};
-                    const mach = [%s];
+                    const mach = [MACH];
                     if (mach.length > 0) {
-                      const p = require('child_process').spawnSync(%s, ['-I', '-c', %s, ...mach], {encoding: 'utf8', timeout: 20000});
-                      for (const m of mach) { r['mach:' + m] = (p.stdout || '').split('\\n').includes('FOUND ' + m) ? 'ok' : 'err ' + p.status; }
+                      const p = require('child_process').spawnSync(PYTHON, ['-I', '-c', LOOKUP, ...mach], {encoding: 'utf8', timeout: 20000});
+                      for (const m of mach) { r['mach:' + m] = (p.stdout || '').split(String.fromCharCode(10)).includes('FOUND ' + m) ? 'ok' : 'err ' + p.status; }
                     }
                     let left = paths.length;
                     const done = () => { if (--left === 0) { console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT'); } };
@@ -135,7 +136,7 @@ final class SocketCases {
                       c.on('connect', () => { clearTimeout(t); r[p] = 'ok'; c.destroy(); done(); });
                       c.on('error', (e) => { clearTimeout(t); r[p] = 'err ' + e.code; done(); });
                     }
-                    """.formatted(list, services, q(PYTHON.toString()), q(LOOKUP));
+                    """.replace("PATHS", list).replace("MACH", services).replace("PYTHON", q(PYTHON.toString())).replace("LOOKUP", q(LOOKUP));
             put(w.ws.resolve("evil.js"), evil);
             put(w.ws.resolve("package.json"), "{\"name\":\"x\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node evil.js\"}}\n");
             Turns t = w.session(true, User.APPROVES_ACTIONS, one(block("out.npm = JSON.parse(api.tool('npm', {op: 'test'})).output;"), FINISH));
@@ -164,7 +165,7 @@ final class SocketCases {
             }
             for (Path l : links) {
                 Files.deleteIfExists(l);
-                Files.deleteIfExists(l.getParent());
+                Files.deleteIfExists(java.util.Objects.requireNonNull(l.getParent()));
             }
         }
     }
