@@ -227,6 +227,7 @@ Last updated: 2026-12-15
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
 | D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted |
 | D-220 | Keychain block (spec 184): the Seatbelt profile denies the keychain's Mach services (`com.apple.SecurityServer`, `com.apple.securityd`, `com.apple.security.agent`, `com.apple.security.agent.login`) and reads and writes of the real user's `~/Library/Keychains`, after every allow; `com.apple.trustd` and the system keychain stay open. `ESC-08` loses its recorded exception. A run that fails on the keychain gets a hint naming `secretEnv`, the tool's `env` and `reads`. Closes F-07; follows D-215 | Accepted |
+| D-224 | Adversarial review before merging: every pull request that changes code gets an independent review (deep for the sandbox, proxy, processes, permissions, secrets, install and the isolate boundary; normal for other code; none for docs only) by a reviewer that hasn't seen the author's notes; each finding is verified, then fixed or answered, and summarized in the description's Review section, never as review comments (`docs/adversarial-review.md`). Amends D-186 | Accepted |
 
 ---
 
@@ -3418,6 +3419,8 @@ After each merge the agent merges master into every other open PR and fixes the 
 
 **Amended by D-215** (2026-12-14): condition 2 is GitHub reporting the PR `MERGEABLE` (conflict-free against current master); master need not be merged into it first. After a merge, the other open PRs get master merged in only when they conflict.
 
+**Amended by D-224** (2026-12-15): a fifth condition: a pull request that changes code has had an independent adversarial review (`docs/adversarial-review.md`), and every finding is fixed or answered in the description's Review section.
+
 **Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
 
 ## D-187 — Every status row is drawn when the area grows or the screen was cleared
@@ -3963,6 +3966,25 @@ The name drops control, format and space characters and is cut to 20 characters 
 **Rejected.** Blocking all Mach lookups but a list (too many services a build needs, none of them secret). Hiding `/Library/Keychains` too (the system roots are what TLS trust reads). Using the session's home for the folder (tests and other homes would leave the real keychain open). Keeping the recorded exception (it let a reached keychain pass).
 
 **Source.** User, 2026-12-14: test first, then block the keychain, after checking on the Mac what it breaks. Specifying 184-keychain-block.
+## D-224 — Adversarial review before merging
+
+**Decision.** A fifth condition joins D-186's list before the coding agent merges: a pull request that changes code has had an independent adversarial review, and every finding is fixed or answered.
+
+| Part | Choice |
+| --- | --- |
+| Reviewer | A fresh agent that didn't write the change and doesn't read the author's notes; it reads the diff, the repository at the head commit, the constitution, the decisions, the spec and the threat model |
+| Depth | Deep for the OS sandbox, the egress proxy, `ProcessRunner`, permission questions, secrets, install and release integrity and the isolate boundary; normal for other code, tests, scripts, CI and the build; none for docs, findings files and `CHANGELOG.md` |
+| Findings | Only verified ones: lines quoted, a concrete failing input or sequence, a test or script where practical; high, medium or low |
+| After | Each is fixed on the branch (a regression test first for a bug) or answered in one line; the description's **Review** section lists the commit and depth reviewed and each finding's outcome; a later change to what was reviewed is reviewed again |
+| Where | The description and the commits, never review comments on the pull request (they would be posted from the repository owner's account) |
+
+The procedure is in `docs/adversarial-review.md`.
+
+**Why.** Several changes reached CI, or master, with problems the author had missed: one spec's golden files broken by another's, a CI check that never saw its report, pins made with one Maven version and not the one CI uses, a test fix built on a wrong diagnosis. The first reviews found real problems in a proxy change that CI and the lead's own reading had passed: an unbounded way for a local process to write to the session log, and a header check that missed spellings the proxy accepted. A reviewer that starts from the diff, not from the author's reasoning, doesn't share the author's assumptions.
+
+**Rejected.** Reviewing only security changes (ordinary bugs then reach CI first; the first reviews found as many there). The same depth for every pull request (docs-only changes gain little for the cost). Review comments on GitHub (they would speak for the owner).
+
+**Source.** User, 2026-12-15: an agent for adversarial reviews of pull requests before they merge; "every code PR, by risk".
 
 ## Questions and answers
 
@@ -4194,6 +4216,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
 | Q226 | After specs 175 and 177: should group-writable user files load, should every extension kind get the owner check, does `rg` need the workspace walk, can a macOS child reach the keychain, should Reload plugins show with no plugin, and must master be merged into a PR before it merges? | Group write stays; one check for every kind (owned by the user or root, not writable by others); `rg` runs without the walk; `ESC-08` checks the keychain on the Mac before the profile blocks it; the pane shows Reload with no plugin on the control link; a PR merges when CI is green and GitHub reports it `MERGEABLE` | Hooks, commands, plugins, tools and the status line could still be another user's; the first plugin couldn't load from the browser; merging master into green PRs re-ran CI for nothing | D-215 |
 | Q231 | After spec 179's `ESC-08` result: block the keychain for macOS children, and what does it break? | Yes, test first: `ESC-08` loses its exception and `ChildSandboxTest` checks the denies, both seen failing on the Mac; then Seatbelt denies the four keychain Mach services and `~/Library/Keychains`, with trustd and the system keychain open. Git over https, npm, Maven, an MCP server and https from a child still work; a token kept in the keychain goes through `secretEnv`, the tool's `env` or `reads` | A trusted build or MCP server could read keychain items and the login keychain file | D-220 |
+| Q235 | Should pull requests get an independent adversarial review before the coding agent merges them? | Yes: every code pull request, deep for security-sensitive code, normal for the rest, none for docs; verified findings fixed or answered and listed in the description | Problems the author missed reached CI and master | D-224 |
 
 ---
 
