@@ -412,6 +412,21 @@ function jharnessFollowing(following, y, lastY, gap) {
   // The token the server put in this script's address: the one in the page's address, or, for a paired browser (spec 100),
   // the control token, as its address has none.
   const token = new URL(document.getElementById("js").src).searchParams.get("t") || "";
+  // Spec 186 (D-222): the token leaves the address bar once the page has it, so it isn't in the history, a copied address
+  // or over a shoulder. This tab keeps it in sessionStorage; a reload gets reopen.js, which opens the page with it again.
+  // A paired browser's address has none, and its cookie still opens the page.
+  (function dropTokenFromAddress() {
+    const here = new URL(location.href);
+    const fromAddress = here.searchParams.get("t");
+    if (!fromAddress) return;
+    try {
+      sessionStorage.setItem("jharness.t:" + here.pathname, fromAddress);
+    } catch (e) {
+      // No storage (a private window that refuses it): a reload then needs the link again.
+    }
+    here.searchParams.delete("t");
+    history.replaceState(history.state, "", here.pathname + here.search + here.hash);
+  })();
   const log = document.getElementById("log");
   const where = document.getElementById("where");
   const statusLine = document.getElementById("statusLine");

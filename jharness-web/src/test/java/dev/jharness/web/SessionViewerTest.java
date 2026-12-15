@@ -66,6 +66,32 @@ class SessionViewerTest {
     }
 
     /**
+     * Spec 186 (D-222): an address without a token, as after a reload of a page that dropped it from the address bar,
+     * gets a 403 page that reopens with the token the tab kept. That page and its script hold no token; a wrong token
+     * still gets the plain refusal, and every other file still needs the token.
+     */
+    @Test
+    void anAddressWithoutTheTokenGetsThePageThatReopens() throws Exception {
+        viewer = SessionViewer.start(new EventFeed(), 0);
+        String t = viewer.token();
+        var reopen = get("/");
+        assertEquals(403, reopen.statusCode());
+        assertTrue(reopen.headers().firstValue("Content-Type").orElse("").startsWith("text/html"), reopen.headers().toString());
+        assertTrue(reopen.body().contains("<script src=\"reopen.js\"></script>"), reopen.body());
+        assertEquals(SessionViewer.CSP, reopen.headers().firstValue("Content-Security-Policy").orElse(""), "no inline script runs");
+        var js = get("/reopen.js");
+        assertEquals(200, js.statusCode());
+        assertTrue(js.body().contains("sessionStorage.getItem(key)") && js.body().contains("location.replace"), js.body());
+        assertFalse(reopen.body().contains(t) || js.body().contains(t), "no token in either");
+        assertEquals("403 missing or wrong token", get("/?t=" + t.substring(1) + "x").body(), "a wrong token: the plain refusal");
+        assertEquals(403, get("/app.js").statusCode());
+        assertEquals(403, get("/events").statusCode());
+
+        String app = new String(SessionViewer.class.getResourceAsStream("app.js").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(app.contains("history.replaceState(") && app.contains("sessionStorage.setItem(\"jharness.t:\""), "the page drops the token and keeps it");
+    }
+
+    /**
      * Spec 161 (threat model T-51): the policy runs only the page's own files, never inline or evaluated code or another
      * site's, and no page may frame the viewer; refusals carry the same headers.
      */
