@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ---
 
@@ -226,6 +226,7 @@ Last updated: 2026-12-14
 | D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
 | D-215 | Hardening follow-ups (spec 179): hooks, commands, plugins, tool definitions and the status line script get the owner check of D-213, one shared check for every user extension (owned by the user or root, not writable by others, group write allowed); `rg` runs without the workspace walk, as git; `ESC-08` tells whether a macOS child reaches the keychain, and the Seatbelt block waits for its result; the browser's plugins pane offers Reload plugins with no plugin loaded; a PR merges once every CI check passes and GitHub reports it `MERGEABLE` against current master, without merging master in first. Amends D-186 and D-213 | Accepted |
+| D-224 | Adversarial review before merging: every pull request that changes code gets an independent review (deep for the sandbox, proxy, processes, permissions, secrets, install and the isolate boundary; normal for other code; none for docs only) by a reviewer that hasn't seen the author's notes; each finding is verified, then fixed or answered, and summarized in the description's Review section, never as review comments (`docs/adversarial-review.md`). Amends D-186 | Accepted |
 
 ---
 
@@ -3417,6 +3418,8 @@ After each merge the agent merges master into every other open PR and fixes the 
 
 **Amended by D-215** (2026-12-14): condition 2 is GitHub reporting the PR `MERGEABLE` (conflict-free against current master); master need not be merged into it first. After a merge, the other open PRs get master merged in only when they conflict.
 
+**Amended by D-224** (2026-12-15): a fifth condition: a pull request that changes code has had an independent adversarial review (`docs/adversarial-review.md`), and every finding is fixed or answered in the description's Review section.
+
 **Source.** User, 2026-12-12: "Me doing the merges slowing us down. I think we are now at a point where, if the build pipeline is green (except Sonar), you can [merge] the PRs. We should amend the decision so that, from now on, you merge the PRs. When you're done with a spec, at the end you update the spec docs anyway. So, when a spec is done I can still read the docs." Amends CLAUDE.md's "the user merges".
 
 ## D-187 — Every status row is drawn when the area grows or the screen was cleared
@@ -3944,6 +3947,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-14: keep group-writable files; extend the owner check to hooks, commands, plugins and tools with regression tests first; no workspace walk for `rg`; a check for the keychain from sandboxed children on macOS; Reload plugins always visible; merge a PR when CI is green and GitHub says it is mergeable. Specifying 179-hardening-follow-ups.
 
+## D-224 — Adversarial review before merging
+
+**Decision.** A fifth condition joins D-186's list before the coding agent merges: a pull request that changes code has had an independent adversarial review, and every finding is fixed or answered.
+
+| Part | Choice |
+| --- | --- |
+| Reviewer | A fresh agent that didn't write the change and doesn't read the author's notes; it reads the diff, the repository at the head commit, the constitution, the decisions, the spec and the threat model |
+| Depth | Deep for the OS sandbox, the egress proxy, `ProcessRunner`, permission questions, secrets, install and release integrity and the isolate boundary; normal for other code, tests, scripts, CI and the build; none for docs, findings files and `CHANGELOG.md` |
+| Findings | Only verified ones: lines quoted, a concrete failing input or sequence, a test or script where practical; high, medium or low |
+| After | Each is fixed on the branch (a regression test first for a bug) or answered in one line; the description's **Review** section lists the commit and depth reviewed and each finding's outcome; a later change to what was reviewed is reviewed again |
+| Where | The description and the commits, never review comments on the pull request (they would be posted from the repository owner's account) |
+
+The procedure is in `docs/adversarial-review.md`.
+
+**Why.** Several changes reached CI, or master, with problems the author had missed: one spec's golden files broken by another's, a CI check that never saw its report, pins made with one Maven version and not the one CI uses, a test fix built on a wrong diagnosis. The first reviews found real problems in a proxy change that CI and the lead's own reading had passed: an unbounded way for a local process to write to the session log, and a header check that missed spellings the proxy accepted. A reviewer that starts from the diff, not from the author's reasoning, doesn't share the author's assumptions.
+
+**Rejected.** Reviewing only security changes (ordinary bugs then reach CI first; the first reviews found as many there). The same depth for every pull request (docs-only changes gain little for the cost). Review comments on GitHub (they would speak for the owner).
+
+**Source.** User, 2026-12-15: an agent for adversarial reviews of pull requests before they merge; "every code PR, by risk".
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4173,6 +4196,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q224 | Which other credential files should the OS sandbox hide, how does a build that needs one get it, should children see deny-listed workspace files, and should agents, skills and functions refuse files others can write? | A wider home list for every child; `reads` in the user's own tool file gives one back read-only; deny-listed workspace files are hidden from every child but git; others-writable or foreign agents, skills and functions are refused | Builds and MCP servers of trusted projects could read tokens under the home and `.env`; a shared machine's other users could change agents, skills and functions | D-213 |
 | Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
 | Q226 | After specs 175 and 177: should group-writable user files load, should every extension kind get the owner check, does `rg` need the workspace walk, can a macOS child reach the keychain, should Reload plugins show with no plugin, and must master be merged into a PR before it merges? | Group write stays; one check for every kind (owned by the user or root, not writable by others); `rg` runs without the walk; `ESC-08` checks the keychain on the Mac before the profile blocks it; the pane shows Reload with no plugin on the control link; a PR merges when CI is green and GitHub reports it `MERGEABLE` | Hooks, commands, plugins, tools and the status line could still be another user's; the first plugin couldn't load from the browser; merging master into green PRs re-ran CI for nothing | D-215 |
+| Q235 | Should pull requests get an independent adversarial review before the coding agent merges them? | Yes: every code pull request, deep for security-sensitive code, normal for the rest, none for docs; verified findings fixed or answered and listed in the description | Problems the author missed reached CI and master | D-224 |
 
 ---
 
