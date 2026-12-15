@@ -267,6 +267,81 @@ class EgressProxyTest {
         assertEquals(3, events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(), types().toString());
     }
 
+    /** Spec 185 (review F1): a connection that ended leaves none of its sockets behind, on any path. */
+    @Test
+    void endedConnectionsLeaveNoSocketsBehind() throws Exception {
+        ServerSocket up = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        closing.add(up);
+        Thread.ofVirtual().start(() -> {
+            while (true) {
+                try (Socket s = up.accept()) {
+                    InputStream in = s.getInputStream();
+                    int b = in.read();
+                    if (b == 'x') {
+                        s.getOutputStream().write('x'); // a tunnel: echo one byte, then end it
+                    } else {
+                        int seen = 0; // the head ends at CR LF CR LF
+                        while (b >= 0 && seen < 4) {
+                            seen = (b == (seen % 2 == 0 ? '\r' : '\n')) ? seen + 1 : (b == '\r' ? 1 : 0);
+                            b = seen < 4 ? in.read() : b;
+                        }
+                        s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".getBytes(StandardCharsets.US_ASCII));
+                    }
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        });
+        start("allow upstream.test:" + up.getLocalPort(), true, null);
+        String get = "GET http://upstream.test:" + up.getLocalPort() + "/ HTTP/1.1\r\n" + auth() + "\r\n";
+        for (int i = 0; i < 5; i++) {
+            Socket c = client();
+            c.getOutputStream().write(get.getBytes(StandardCharsets.US_ASCII));
+            assertTrue(readAll(c.getInputStream()).endsWith("ok"), "plain request " + i);
+            c.close();
+        }
+        for (int i = 0; i < 5; i++) {
+            Socket c = client();
+            c.getOutputStream().write(("CONNECT upstream.test:" + up.getLocalPort() + " HTTP/1.1\r\n" + auth() + "\r\nx")
+                    .getBytes(StandardCharsets.US_ASCII));
+            assertTrue(readAll(c.getInputStream()).endsWith("\r\n\r\nx"), "tunnel " + i);
+            c.close();
+        }
+        Path sock = tmp.resolve("live.sock");
+        proxy.serveUnix(sock);
+        for (int i = 0; i < 5; i++) {
+            try (var ch = java.nio.channels.SocketChannel.open(java.net.UnixDomainSocketAddress.of(sock))) {
+                ch.write(java.nio.ByteBuffer.wrap(get.getBytes(StandardCharsets.US_ASCII)));
+                assertTrue(readAll(java.nio.channels.Channels.newInputStream(ch)).endsWith("ok"), "relayed request " + i);
+            }
+        }
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (proxy.openConnections() > 0 && System.nanoTime() < end) {
+            Thread.sleep(10); // real time: the connection threads finish after the client has its answer
+        }
+        assertEquals(0, proxy.openConnections(), "15 ended connections left sockets in the set");
+    }
+
+    /**
+     * Spec 185 (review F2): a question answered "always" while the session closes still logs its allow, since the rule
+     * was saved; the session's log closes only after the proxy.
+     */
+    @Test
+    void anAlwaysAnsweredDuringCloseIsLogged() throws Exception {
+        start("", true, op -> {
+            Thread closer = Thread.ofVirtual().start(() -> proxy.close());
+            try {
+                closer.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Prompter.Answer.ALWAYS;
+        });
+        assertNotNull(proxy.check("newhost.example", 443));
+        assertEquals("allow newhost.example:443\n", Files.readString(tmp.resolve("ws/.jharness/network.rules")));
+        assertEquals(List.of("network.asked", "network.allowed"), types());
+    }
+
     /**
      * Spec 185: closing the proxy ends its open connections, and a relay that fails after the close logs nothing (the session
      * log is closed by then; a late write once put a file back into a folder being deleted).

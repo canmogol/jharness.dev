@@ -209,49 +209,60 @@ public final class EgressProxy implements AutoCloseable {
     }
 
     private void relay(SocketChannel c) {
-        try (c; Socket up = track(new Socket(InetAddress.getLoopbackAddress(), server.getLocalPort()))) {
+        Socket up = null;
+        try (c) {
             track(c);
-            Thread back = Thread.ofVirtual().name("egress-proxy-unix-back").start(() -> {
-                try {
-                    InputStream in = up.getInputStream();
-                    byte[] buf = new byte[16 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        ByteBuffer b = ByteBuffer.wrap(buf, 0, n);
-                        while (b.hasRemaining()) {
-                            c.write(b);
-                        }
-                    }
-                } catch (IOException e) {
-                    // either side closed
-                } finally {
-                    try {
-                        c.shutdownOutput();
-                    } catch (IOException e) {
-                        // closed
-                    }
-                }
-            });
-            try {
-                OutputStream out = up.getOutputStream();
-                ByteBuffer b = ByteBuffer.allocate(16 * 1024);
-                while (c.read(b) > 0) {
-                    out.write(b.array(), 0, b.position());
-                    out.flush();
-                    b.clear();
-                }
-                up.shutdownOutput();
-            } catch (IOException e) {
-                // either side closed
+            up = track(new Socket(InetAddress.getLoopbackAddress(), server.getLocalPort()));
+            try (Socket u = up) {
+                relay(c, u);
             }
-            back.join();
         } catch (IOException e) {
             // the TCP listener is closed
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
             live.remove(c);
+            if (up != null) {
+                live.remove(up);
+            }
         }
+    }
+
+    private void relay(SocketChannel c, Socket up) throws InterruptedException {
+        Thread back = Thread.ofVirtual().name("egress-proxy-unix-back").start(() -> {
+            try {
+                InputStream in = up.getInputStream();
+                byte[] buf = new byte[16 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    ByteBuffer b = ByteBuffer.wrap(buf, 0, n);
+                    while (b.hasRemaining()) {
+                        c.write(b);
+                    }
+                }
+            } catch (IOException e) {
+                // either side closed
+            } finally {
+                try {
+                    c.shutdownOutput();
+                } catch (IOException e) {
+                    // closed
+                }
+            }
+        });
+        try {
+            OutputStream out = up.getOutputStream();
+            ByteBuffer b = ByteBuffer.allocate(16 * 1024);
+            while (c.read(b) > 0) {
+                out.write(b.array(), 0, b.position());
+                out.flush();
+                b.clear();
+            }
+            up.shutdownOutput();
+        } catch (IOException e) {
+            // either side closed
+        }
+        back.join();
     }
 
     @Override
@@ -284,6 +295,11 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
+    /** The connections still open, for tests (spec 185). */
+    int openConnections() {
+        return live.size();
+    }
+
     /** Spec 185: a connection's socket, closed by {@link #close} if it's still open then (and at once if that's past). */
     private <T extends Closeable> T track(T socket) throws IOException {
         live.add(socket);
@@ -293,15 +309,6 @@ public final class EgressProxy implements AutoCloseable {
         return socket;
     }
 
-    /**
-     * Spec 185: an event, unless the proxy is closed. A connection that ends as the session closes logs nothing; the
-     * session's log is closed by then.
-     */
-    private void emit(Origin o, String type, com.fasterxml.jackson.databind.node.ObjectNode payload) {
-        if (!closed) {
-            bus.publish(o, type, payload);
-        }
-    }
 
     private void acceptLoop() {
         while (!closed) {
@@ -414,6 +421,8 @@ public final class EgressProxy implements AutoCloseable {
             // Spec 163: the client went away before or after the 200; once the tunnel is up, its bytes are the client's.
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            live.remove(up);
         }
     }
 
@@ -515,6 +524,8 @@ public final class EgressProxy implements AutoCloseable {
                     // the client went away too
                 }
             }
+        } finally {
+            live.remove(up);
         }
     }
 
@@ -563,7 +574,7 @@ public final class EgressProxy implements AutoCloseable {
                 return null;
             }
         }
-        emit(originOf(caller), "network.allowed", event(host, port, pinned, reason));
+        bus.publish(originOf(caller), "network.allowed", event(host, port, pinned, reason));
         return pinned;
     }
 
@@ -576,7 +587,7 @@ public final class EgressProxy implements AutoCloseable {
         if (caller != null && !caller.equals("main") && asker != null) {
             // Another agent's or a plugin's connection: the question names it and goes where its other questions go. It may
             // be held for a while, so it doesn't hold up the session's other questions.
-            emit(originOf(caller), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
+            bus.publish(originOf(caller), "network.asked", event(host, port, ip, "no rule matched").put("caller", caller));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress()).put("caller", caller);
             Prompter.Answer a = asker.ask(caller, new Operation("network", Operation.Kind.NETWORK, "connect " + key + " (for " + caller + ")", detail));
             return answered(a, caller, host, port, ip, key);
@@ -585,7 +596,7 @@ public final class EgressProxy implements AutoCloseable {
             if (sessionAllows.contains(key)) {
                 return "allowed for this session";
             }
-            emit(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
+            bus.publish(origin.get(), "network.asked", event(host, port, ip, "no rule matched"));
             var detail = Json.object().put("host", host).put("port", port).put("ip", ip.getHostAddress());
             return answered(prompter.ask(new Operation("network", Operation.Kind.NETWORK, "connect " + key, detail)), caller, host, port, ip, key);
         }
@@ -694,7 +705,7 @@ public final class EgressProxy implements AutoCloseable {
 
     private void publishSuppressed(Object[] x) {
         int count = (Integer) x[2];
-        emit(origin.get(), "network.refused", Json.object().put("status", (Integer) x[0])
+        bus.publish(origin.get(), "network.refused", Json.object().put("status", (Integer) x[0])
                 .put("reason", count + " more in a minute weren't logged one by one: " + x[1]).put("suppressed", count));
     }
 
@@ -708,7 +719,8 @@ public final class EgressProxy implements AutoCloseable {
     }
 
     private void refusedEvent(String caller, int status, String reason, String request) {
-        if (!admitRefusal(status, reason)) {
+        if (closed || !admitRefusal(status, reason)) {
+            // Spec 185: a connection the close itself broke off isn't refused or failed; anything else is still logged.
             return;
         }
         var e = Json.object().put("status", status).put("reason", reason);
@@ -718,7 +730,7 @@ public final class EgressProxy implements AutoCloseable {
         if (caller != null && !caller.equals("main")) {
             e.put("caller", caller);
         }
-        emit(originOf(caller), "network.refused", e);
+        bus.publish(originOf(caller), "network.refused", e);
     }
 
     /**
@@ -749,13 +761,16 @@ public final class EgressProxy implements AutoCloseable {
 
     /** Spec 185: an allowed connection that failed upstream, answered with a 502, is logged as {@code network.failed}. */
     private void failed(String caller, String host, int port, IOException why) {
+        if (closed) {
+            return; // Spec 185: closing the proxy broke the connection off; the host did nothing wrong
+        }
         String reason = why.getMessage() == null || why.getMessage().isBlank() ? why.getClass().getSimpleName() : why.getMessage();
-        emit(originOf(caller), "network.failed", Json.object().put("host", host).put("port", port)
+        bus.publish(originOf(caller), "network.failed", Json.object().put("host", host).put("port", port)
                 .put("reason", reason.replaceAll("[\\r\\n]+", " ")));
     }
 
     private void blocked(String caller, String host, int port, InetAddress ip, String reason) {
-        emit(originOf(caller), "network.blocked", event(host, port, ip, reason));
+        bus.publish(originOf(caller), "network.blocked", event(host, port, ip, reason));
     }
 
     /** The session's origin for main's connections; the caller's own for another agent's or a plugin's. */
