@@ -56,15 +56,29 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 
 ## Measurements
 
-MEASUREMENTS
+One clean resolve: an empty local repository, then the three runs CI's builds make (`install -Pcoverage -Dtest=VersionTest`, the `maven-pins.py` tools run with SpotBugs, PIT and dependency-check, and `package` with the SpotBugs gate), counted from Maven's transfer log (`Downloading from`; Maven 3.10's prefix list from its `auto-discovered prefixes` lines). 2026-12-15, this machine.
+
+| Requests | 3.9.12 before | 3.9.12 after | 3.9.12 after, CI settings | 3.10.1 before | 3.10.1 after | 3.10.1 after, CI settings |
+| --- | --- | --- | --- | --- | --- | --- |
+| To Maven Central | 1,125 | 1,119 | 0 | 1,071 + prefix list | 1,071 | 0 |
+| Group `maven-metadata.xml` | 6 | 0 | 0 | 0 | 0 | 0 |
+| `.meta/prefixes.txt` | 0 | 0 | 0 | loaded 3 times (one per run), and 3 failed tries at `maven.java.net`, a repository a dependency's POM names | 0 | 0 |
+| To Google's copy | 0 | 0 | 1,119 | 0 | 0 | 1,071 |
+| Build | passes | passes | passes | passes | passes | passes |
+
+The six metadata files came from the two goals called by prefix (`spotbugs:spotbugs`, `dependency-check:aggregate`): one prefix call alone (`spotbugs:spotbugs` on `jharness-events`) asked for five of them, the same call by coordinates for none. They expire daily, so a cache older than a day asked again.
+
+Fallback, with a stand-in mirror on `127.0.0.1` that answers 429 to every request (`-pl jharness-events -am test-compile`, an empty repository, one retry): Maven 3.9.12 asked it for 401 files twice each and got all 401 from Maven Central, build passing; Maven 3.10.1 the same with 390 files. With `Retry-After: 1` Maven 3.9 waits and still asks twice. Maven 3.10 ignores CI's `aether.connector.http.retryHandler.*` (its keys are `aether.transport.http.retryHandler.*`); CI runs 3.9.
+
+In CI the larger saving is the cache: a pull request that changes no pin restores its job's exact cache, so it downloads nothing; before, a POM edit missed the key and every job's cache held only what the first job to miss had downloaded.
 
 ## Checks
 
-- [ ] `python3 -I scripts/maven-plugin-versions-test.py` and the script on the repository
-- [ ] `maven-pins.py update` with both Mavens; `check` with each
-- [ ] Clean resolves before and after on both Mavens; with the CI settings; with a 429 mirror
-- [ ] `mvn verify -pl jharness-events,jharness-config -am` and `ArchitectureTest` with a clean repository on both Mavens
-- [ ] actionlint, `action-pins.py`, ruff, shellcheck, `ThreatModelTest`
+- [x] `python3 -I scripts/maven-plugin-versions-test.py` and the script on the repository
+- [x] `maven-pins.py update` with both Mavens; `check` with each
+- [x] Clean resolves before and after on both Mavens; with the CI settings; with a 429 mirror
+- [x] `mvn verify -pl jharness-events,jharness-config -am` and `ArchitectureTest` with a clean repository on both Mavens
+- [x] actionlint, `action-pins.py`, ruff, shellcheck, `ThreatModelTest`
 - [ ] CI green
 
 ## Risks
@@ -72,6 +86,7 @@ MEASUREMENTS
 | Risk | Response |
 | --- | --- |
 | Google's copy lags a new release (a Dependabot bump) | Maven falls back to Central for the missing file |
+| Google's copy answers 429 or fails for every file | Each file falls back to Central after CI's retries (6, 10 s apart, on Maven 3.9), so a run gets slow, not red; if it lasts, delete the `activeProfile` line in `.github/maven-settings.xml` |
 | A cache per job uses more of the 10 GB cache space | About 15 caches of 160 to 480 MB; a pull request that changes no pin writes none, where every POM edit wrote three before |
 | A runner image ships `~/.m2/settings.xml` | The host setup keeps it and warns; builds read Central only |
 | Maven 3.10 needs a file Maven 3.9 doesn't (or the reverse) | Pins are refreshed and checked with both |

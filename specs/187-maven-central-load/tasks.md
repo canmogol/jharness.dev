@@ -5,23 +5,23 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-15
 Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
 
 ## Group 1 — Survey
-- [ ] T001 Count the requests of one clean resolve on Maven 3.9.12 and 3.10.1 before any change; find the 429s in CI logs (AC-06)
-- [ ] T002 List every workflow job that runs Maven and how it caches; every goal called by prefix or without a version (AC-01, AC-02)
+- [x] T001 Count the requests of one clean resolve on Maven 3.9.12 and 3.10.1 before any change; find the 429s in CI logs (AC-06)
+- [x] T002 List every workflow job that runs Maven and how it caches; every goal called by prefix or without a version (AC-01, AC-02)
 
 ## Group 2 — Cache and plugin versions
-- [ ] T003 The host setup's cache key on the pins, `.mvn/maven.config` and the CI settings, per job, with restore keys; `dependencies.yml`, `release.yml` and `nightly.yml` through the action (AC-01)
-- [ ] T004 `scripts/maven-plugin-versions-test.py`, then `scripts/maven-plugin-versions.py`; the spike's `dependency:build-classpath` with full coordinates; a `lint` step (AC-02)
+- [x] T003 The host setup's cache key on the pins, `.mvn/maven.config` and the CI settings, per job, with restore keys; `dependencies.yml`, `release.yml` and `nightly.yml` through the action (AC-01)
+- [x] T004 `scripts/maven-plugin-versions-test.py`, then `scripts/maven-plugin-versions.py`; the spike's `dependency:build-classpath` with full coordinates; a `lint` step (AC-02)
 
 ## Group 3 — Prefix list and mirror
-- [ ] T005 `-Daether.remoteRepositoryFilter.prefixes=false` in `.mvn/maven.config` (AC-04)
-- [ ] T006 `.github/maven-settings.xml` with Google's copy of Maven Central first; the host setup copies it to `~/.m2/settings.xml` (AC-05)
-- [ ] T007 Refresh the pins with Maven 3.9.12 and 3.10.1; `check` with each (AC-03)
+- [x] T005 `-Daether.remoteRepositoryFilter.prefixes=false` in `.mvn/maven.config` (AC-04)
+- [x] T006 `.github/maven-settings.xml` with Google's copy of Maven Central first; the host setup copies it to `~/.m2/settings.xml` (AC-05)
+- [x] T007 Refresh the pins with Maven 3.9.12 and 3.10.1; `check` with each (AC-03)
 
 ## Group 4 — Checks
-- [ ] T008 Clean resolves on both Mavens after the change: no `prefixes.txt`, no group metadata, the request count; with the CI settings, downloads from the mirror; a mirror answering 429 falls back to Central (AC-04, AC-05, AC-06)
-- [ ] T009 `mvn verify` with `-am` of two modules and `ArchitectureTest` with a clean local repository on both Mavens, with and without the CI settings (AC-04)
-- [ ] T010 CONTRIBUTING, threat model T-66, D-223, Q234, roadmap; `ThreatModelTest` (AC-07)
-- [ ] T011 actionlint, `action-pins.py`, ruff, the touched scripts' tests (AC-07)
+- [x] T008 Clean resolves on both Mavens after the change: no `prefixes.txt`, no group metadata, the request count; with the CI settings, downloads from the mirror; a mirror answering 429 falls back to Central (AC-04, AC-05, AC-06)
+- [x] T009 `mvn verify` with `-am` of two modules and `ArchitectureTest` with a clean local repository on both Mavens, with and without the CI settings (AC-04)
+- [x] T010 CONTRIBUTING, threat model T-66, D-223, Q234, roadmap; `ThreatModelTest` (AC-07)
+- [x] T011 actionlint, `action-pins.py`, ruff, the touched scripts' tests (AC-07)
 - [ ] T012 CI green (AC-01, AC-07)
 
 ## Traceability

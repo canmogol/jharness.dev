@@ -22,7 +22,7 @@ CI jobs fail or slow down on HTTP 429 from Maven Central: GitHub's hosted runner
 
 | Request | Who makes it | Why |
 | --- | --- | --- |
-| `.meta/prefixes.txt` (350 KB) | Maven 3.10 (Resolver 2), once per repository and local repository | Its prefix filter is on by default and downloads the repository's prefix list; Maven 3.9 (Resolver 1.9) reads only a local file |
+| `.meta/prefixes.txt` (350 KB) | Maven 3.10 (Resolver 2), once per run and repository (a dependency's POM may name more repositories, which get asked too) | Its prefix filter is on by default and downloads the repository's prefix list; Maven 3.9 (Resolver 1.9) reads only a local file |
 | Group `maven-metadata.xml` (`org.apache.maven.plugins`, `org.codehaus.mojo`, and each group of the POM's plugins) | Maven 3.9, for every goal called by prefix (`spotbugs:check`), even one whose plugin the POM manages: five or six requests per clean build, again each day the metadata expires | It reads the plugin groups' metadata to map the prefix; a 429 there failed the `Maven pins` job four times in a row on 2026-12-15 (a branch's `dependency:` goal, which no plugin in the POM has) |
 | Plugin and artifact POMs and jars | Every job with a cache that misses them | The cache key was the POMs' hash, so any POM edit started a new key; a cache is written only on a miss, so the first job to miss (often a small one) fixed its contents for every job after it |
 
