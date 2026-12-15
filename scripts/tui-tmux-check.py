@@ -31,6 +31,8 @@ the status line ends with the workspace and its branch, `ws-branch (master)`, an
 one made outside JHarness (spec 137). Against a fake System One server, one write's review answers and one times out;
 `/reviewer` then shows the server, `timeoutMs`, the counts, the times, the last failure and the timeout hint (spec 143).
 In a workspace with AGENTS.md and JHARNESS.md, `/context` names both, in that order (spec 144).
+With `checks` set (spec 164), a write runs a slow afterEdit check whose lines show while the prompt takes typing and `/checks`
+answers at once; a failing beforeDone check ends with `checks still fail`, and `/checks off` turns them off.
 A subagent started with `/a-tester Hi` goes by its name: `[tester] started …` and `[tester] done …` on the main view; after
 `/switch tester` the line `Talking to tester (sub-1).`, the end of its last reply, a `tester (sub-1)> ` prompt and `tester` in
 the status line (spec 152).
@@ -58,7 +60,7 @@ drafted hook's test results and where it would be saved, the save question takes
 `/extensions hooks` says to restart; the status line stays on the last row (spec 167).
 
 `--only` runs just the named checks (comma-separated: tui, waiting, subagent, waiting-line, dictation, dictation-key, plugins,
-plugin-reload, branch, reviewer, instructions, named-agent, model-errors, hook-from-rule, events), and `--repeat N` runs them N times, for a stress
+plugin-reload, branch, reviewer, instructions, named-agent, model-errors, hook-from-rule, events, checks), and `--repeat N` runs them N times, for a stress
 run such as `--only plugins --repeat 30` (spec 151); the summary line counts the runs that failed.
 
 Each capture is saved with its escape codes (DIR/tui-WxH-*.ansi; `cat` one to see it) and as plain text.
@@ -1115,6 +1117,68 @@ def check_instructions(args, w, h, tmp):
     return []
 
 
+def check_checks(args, w, h, tmp):
+    """Spec 164: check lines while the prompt takes typing; /checks during the turn; still failing; /checks off."""
+    fails = []
+    if not shutil.which("git") or not shutil.which("sleep"):
+        return ["git or sleep isn't installed"]
+    home = os.path.join(tmp, "home-checks")
+    ws = os.path.join(tmp, "ws-checks")
+    tools = os.path.join(home, ".jharness", "tools")
+    os.makedirs(tools)
+    os.makedirs(ws)
+    with open(os.path.join(tools, "pause.json"), "w", encoding="utf-8") as f:
+        json.dump({"description": "waits 4 s", "executable": "sleep", "proxy": "none", "operations": {"wait": {"args": ["4"]}}}, f)
+    with open(os.path.join(tools, "gitv.json"), "w", encoding="utf-8") as f:
+        json.dump({"description": "fails", "executable": "git", "proxy": "none",
+                   "operations": {"bad": {"args": ["rev-parse", "--verify", "no-such-ref-164"]}}}, f)
+    with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
+        json.dump({"permissions": {"mode": "auto"}, "checks": {
+            "afterEdit": [{"tool": "pause", "op": "wait", "label": "slow check", "paths": ["*.txt"]}],
+            "beforeDone": [{"tool": "gitv", "op": "bad", "label": "bad ref"}], "maxContinues": 0}}, f)
+    replay = os.path.join(tmp, "checks.jsonl")
+    with open(replay, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"reply": "```js\napi.writeFile('a.txt', 'x')\n```"}) + "\n")
+        f.write(json.dumps({"reply": "Wrote it."}) + "\n")
+    cmd = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [args.bin, "--home", home, "--cwd", ws, "--replay", replay])
+    tmux("new-session", "-d", "-s", "t", "-x", str(w), "-y", str(h), "env TERM=xterm-256color COLORTERM=truecolor " + cmd)
+    tmux("set-option", "-t", "=t:", "remain-on-exit", "on")
+    try:
+        if not wait_for("[y] trust"):
+            return ["no trust question"]
+        tmux("send-keys", "-t", "=t:", "y", "Enter")
+        if not wait_for("/help for commands"):
+            return ["no banner"]
+        tmux("send-keys", "-t", "=t:", "write", "Enter")
+        if not scroll_wait("check slow check: running", 15):
+            save(args.out, "checks-norun", w, h)
+            return ["no line for the running check"]
+        # The main chat stays live: /checks answers at once, while the check runs.
+        tmux("send-keys", "-t", "=t:", "/checks", "Enter")
+        if not scroll_wait("slow check (*.txt) · not run yet", 3):
+            save(args.out, "checks-busy", w, h)
+            fails.append("/checks didn't answer while the check ran")
+        tmux("send-keys", "-t", "=t:", "typed meanwhile")
+        if not wait_for("> typed meanwhile", 3):
+            save(args.out, "checks-typing", w, h)
+            fails.append("the prompt didn't take typing while the check ran")
+        tmux("send-keys", "-t", "=t:", "C-u")
+        if not scroll_wait("check slow check: passed (", 15):
+            save(args.out, "checks-nopass", w, h)
+            fails.append("no passed line for the slow check")
+        if not scroll_wait("check bad ref: failed (exit ", 10) or not scroll_wait("checks still fail: bad ref", 10):
+            save(args.out, "checks-nofail", w, h)
+            fails.append("no failed line or no still-failing line for the beforeDone check")
+        tmux("send-keys", "-t", "=t:", "/checks off", "Enter")
+        if not scroll_wait("Checks are off for this session", 5):
+            fails.append("/checks off didn't answer")
+        save(args.out, "checks", w, h)
+        tmux("send-keys", "-t", "=t:", "C-d")
+    finally:
+        tmux("kill-server", check=False)
+    return fails
+
+
 def check_named_agent(args, w, h, tmp):
     """Spec 152: a subagent started with /a-tester goes by its name: its lines, the /switch line, the prompt, the status line."""
     fails = []
@@ -1382,7 +1446,7 @@ def check_model_errors(args, w, h, tmp):
 
 
 CHECKS = ["tui", "waiting", "subagent", "waiting-line", "dictation", "dictation-key", "plugins", "plugin-reload", "branch", "reviewer", "instructions",
-          "named-agent", "model-errors", "hook-from-rule", "events"]
+          "named-agent", "model-errors", "hook-from-rule", "events", "checks"]
 
 
 def run_checks(args, sizes, only, tmp, run):
@@ -1504,6 +1568,13 @@ def run_checks(args, sizes, only, tmp, run):
                 fails = [str(e)]
             failed = failed or bool(fails)
             print("hook from rule %dx%d %s%s" % (hw, hh, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
+    if "checks" in only:
+        try:
+            fails = check_checks(args, w, h, tmp)
+        except RuntimeError as e:
+            fails = [str(e)]
+        failed = failed or bool(fails)
+        print("checks %dx%d %s%s" % (w, h, "fail" if fails else "pass", "".join("\n  " + f for f in fails)), flush=True)
     return not failed
 
 
