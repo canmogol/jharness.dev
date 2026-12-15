@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-13
+Last updated: 2026-12-15
 
 ---
 
@@ -249,3 +249,14 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] The OS sandbox hides more credential files and the deny-listed workspace files from children; a user tool can give one back read-only; others-writable agents, skills and functions are refused (D-213, spec 177)
 - [x] `install.sh` checks the release's build attestation with `gh` and refuses a failing one; every Maven artifact is pinned by SHA-256 and checked by every build; CI checks that two builds give identical jars (D-214, spec 178)
 - [x] One owner check for every user extension (owned by the user or root, not writable by others; group write allowed), `rg` without the workspace walk, a keychain check for macOS children, the browser's Reload plugins with no plugin loaded, and merging a conflict-free PR without merging master first (D-215, spec 179)
+- [ ] Bitbucket Cloud and Data Center pull requests on the adapter interface: their URL forms (`/scm/`, SSH port 7999), Cloud API tokens and Data Center access tokens, drafts where the version has them; fake-server and contract tests (spec 173)
+- [ ] Syntax-tree edits through the language servers: `api.code` rename, organize imports and quick-fixes (spec 180)
+- [ ] Model-based tests of the turn, question, queue, Esc and subagent flow as seeded JUnit tests, and a TLA+ model of it checked by TLC in CI (spec 181)
+- [ ] An unused-code check, a formatter gate, and golden tests for the event stream and TUI frames (spec 182)
+- [ ] Deterministic simulation: a controllable clock and scheduler for the session and TUI tests (spec 183, after 181)
+- [ ] Release test round 3's low findings: no crash report when the terminal closes, no "Still waiting" between questions, command output cut at a line not mid-word, hidden files on Linux and the `tools reset` hint, a plain `/events details` line for a failed git call (spec 186)
+- [ ] The model knows what the host runs for it: the system prompt names each active language server, after-edit check and hook (host-run, not tools; servers listed once configured and installed); a subagent's reply carries a host-written line of what ran on its edits; a golden test pins the wording (spec 188)
+- [ ] Browser view, session explorer and playback: live and past sessions with search, filter and sort, the subagent tree and timeline, event detail; playback re-shows a recorded session or part of it with its recorded replies, no model calls and no tools (spec 189)
+- [ ] Browser view, context inspector: what the model saw at step N and how full the context was, tokens and cost over time, an audit view (permissions, egress allowed and denied, sandbox refusals), the diff of each step (spec 190)
+- [ ] Re-run from step N: change the context, a subagent's prompt, the model, the mode or the step limit; it runs in a throwaway worktree copy deleted afterwards, writes outside it refused, approvals fresh, no network unless turned on for that re-run, its cost shown (spec 191)
+- [ ] Compare two runs side by side and save a run or part of one as a test case; warnings for loops, the step limit, repeated failures and a nearly full context; bookmarks and notes; a redacted export (spec 192, after 182 and 183)
