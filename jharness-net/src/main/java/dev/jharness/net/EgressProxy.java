@@ -290,18 +290,30 @@ public final class EgressProxy implements AutoCloseable {
             client.setSoTimeout(HEAD_TIMEOUT_MS);
             InputStream in = new BufferedInputStream(client.getInputStream());
             OutputStream out = client.getOutputStream();
-            Head head = Head.read(in);
+            Head head;
+            try {
+                head = Head.read(in);
+            } catch (SocketException e) {
+                if (e.getMessage() != null && e.getMessage().startsWith("head over")) {
+                    // Spec 185: no answer fits after a head this long, but the refusal is still logged.
+                    refusedEvent(null, 431, "the request head is over " + MAX_HEAD + " bytes", null);
+                }
+                throw e;
+            }
             if (head == null) {
                 return;
             }
             String caller = caller(head);
             if (caller == null) {
-                respond(out, 407, "Proxy Authentication Required", "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
+                // Spec 185 (D-221): a 407 is logged too, so a tool that never sends its proxy credentials shows in the log.
+                refuse(out, null, 407, "Proxy Authentication Required", head.header("proxy-authorization") == null
+                        ? "the request came without proxy credentials" : "the request's proxy credentials are not this session's",
+                        head.start(), "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
                 return;
             }
             String[] start = head.start().split(" ");
             if (start.length != 3) {
-                respond(out, 400, "Bad Request", "");
+                refuse(out, caller, 400, "Bad Request", "the request line is not METHOD TARGET VERSION", head.start(), "");
                 return;
             }
             if (start[0].equals("CONNECT")) {
@@ -309,7 +321,7 @@ public final class EgressProxy implements AutoCloseable {
             } else if (start[1].toLowerCase(Locale.ROOT).startsWith("http://")) {
                 plain(client, in, out, head, start[0], start[1], start[2], caller);
             } else {
-                respond(out, 400, "Bad Request", "");
+                refuse(out, caller, 400, "Bad Request", "only CONNECT and absolute http:// requests are proxied", head.start(), "");
             }
         } catch (IOException e) {
             // the client or upstream went away
@@ -331,7 +343,7 @@ public final class EgressProxy implements AutoCloseable {
     private void connect(Socket client, InputStream in, OutputStream out, String authority, String caller) throws IOException {
         HostPort hp = HostPort.parse(authority, -1);
         if (hp == null) {
-            respond(out, 400, "Bad Request", "");
+            refuse(out, caller, 400, "Bad Request", "the CONNECT target is not host:port", "CONNECT " + authority, "");
             return;
         }
         InetAddress ip = check(hp.host(), hp.port(), caller);
@@ -352,6 +364,9 @@ public final class EgressProxy implements AutoCloseable {
             toUp.join(1000);
         } catch (IOException e) {
             // Spec 163: once the tunnel is up, its bytes are the client's; a 502 then would land inside them.
+            if (!established) {
+                failed(caller, hp.host(), hp.port(), e);
+            }
             if (!established && !client.isClosed()) {
                 badGateway(out, hp.host() + ":" + hp.port(), e);
             }
@@ -366,15 +381,15 @@ public final class EgressProxy implements AutoCloseable {
         try {
             u = URI.create(target);
         } catch (IllegalArgumentException e) {
-            respond(out, 400, "Bad Request", "");
+            refuse(out, caller, 400, "Bad Request", "the request's URL is not valid", method + " " + target, "");
             return;
         }
         if (u.getHost() == null) {
-            respond(out, 400, "Bad Request", "");
+            refuse(out, caller, 400, "Bad Request", "the request's URL has no host", method + " " + target, "");
             return;
         }
         if (head.header("transfer-encoding") != null) {
-            respond(out, 411, "Length Required", "");
+            refuse(out, caller, 411, "Length Required", "a request body must have a Content-Length", method + " " + target, "");
             return;
         }
         long length = 0;
@@ -383,7 +398,7 @@ public final class EgressProxy implements AutoCloseable {
             try {
                 length = Long.parseLong(cl.strip());
             } catch (NumberFormatException e) {
-                respond(out, 400, "Bad Request", "");
+                refuse(out, caller, 400, "Bad Request", "the request's Content-Length is not a number", method + " " + target, "");
                 return;
             }
         }
@@ -419,7 +434,9 @@ public final class EgressProxy implements AutoCloseable {
             InputStream ui = new BufferedInputStream(up.getInputStream());
             Head resp = Head.read(ui);
             if (resp == null) {
-                badGateway(out, host + ":" + port, new SocketException("the server closed the connection without an answer"));
+                SocketException why = new SocketException("the server closed the connection without an answer");
+                failed(caller, host, port, why);
+                badGateway(out, host + ":" + port, why);
                 return;
             }
             StringBuilder rh = new StringBuilder(resp.start()).append("\r\n");
@@ -438,6 +455,9 @@ public final class EgressProxy implements AutoCloseable {
             out.flush();
         } catch (IOException e) {
             // Spec 163: after the response head went out, a 502 would land inside the body; the client sees the cut instead.
+            if (!relayed) {
+                failed(caller, host, port, e);
+            }
             if (!relayed && !client.isClosed()) {
                 try {
                     badGateway(out, host + ":" + port, e);
@@ -562,6 +582,60 @@ public final class EgressProxy implements AutoCloseable {
 
     static String ruleTarget(String host, int port) {
         return key(host.toLowerCase(Locale.ROOT), port);
+    }
+
+    /**
+     * Spec 185 (D-221): answers {@code status} and logs {@code network.refused}, for a request the proxy turned away before its
+     * rules: no or wrong credentials, a request it can't read. {@code request} is the method and target, never a header.
+     */
+    private void refuse(OutputStream out, String caller, int status, String text, String reason, String request, String extra)
+            throws IOException {
+        refusedEvent(caller, status, reason, request);
+        respond(out, status, text, extra);
+    }
+
+    private void refusedEvent(String caller, int status, String reason, String request) {
+        var e = Json.object().put("status", status).put("reason", reason);
+        if (request != null) {
+            e.put("request", requestSummary(request));
+        }
+        if (caller != null && !caller.equals("main")) {
+            e.put("caller", caller);
+        }
+        bus.publish(originOf(caller), "network.refused", e);
+    }
+
+    /**
+     * The method and where the request goes, for an event: {@code CONNECT host:port} or {@code GET http://host:port}. The
+     * path, the query and any user part are left out, since a URL can carry a token.
+     */
+    static String requestSummary(String request) {
+        String[] p = request.replaceAll("\\p{Cntrl}", " ").strip().split(" +");
+        String method = p[0].length() > 20 ? p[0].substring(0, 20) : p[0];
+        if (p.length < 2) {
+            return method;
+        }
+        String t = p[1];
+        if (method.equals("CONNECT")) {
+            t = t.substring(t.lastIndexOf('@') + 1);
+            return method + " " + (t.length() > 200 ? t.substring(0, 200) : t);
+        }
+        try {
+            URI u = URI.create(t);
+            if (u.getScheme() != null && u.getHost() != null) {
+                return method + " " + u.getScheme() + "://" + u.getHost() + (u.getPort() < 0 ? "" : ":" + u.getPort());
+            }
+        } catch (IllegalArgumentException ex) {
+            // not a URL
+        }
+        return method + " (a target that is not an absolute URL)";
+    }
+
+    /** Spec 185: an allowed connection that failed upstream, answered with a 502, is logged as {@code network.failed}. */
+    private void failed(String caller, String host, int port, IOException why) {
+        String reason = why.getMessage() == null || why.getMessage().isBlank() ? why.getClass().getSimpleName() : why.getMessage();
+        bus.publish(originOf(caller), "network.failed", Json.object().put("host", host).put("port", port)
+                .put("reason", reason.replaceAll("[\\r\\n]+", " ")));
     }
 
     private void blocked(String caller, String host, int port, InetAddress ip, String reason) {

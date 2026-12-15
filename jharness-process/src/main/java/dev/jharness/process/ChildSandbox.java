@@ -2,8 +2,11 @@ package dev.jharness.process;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,6 +109,14 @@ public final class ChildSandbox {
          */
         public Path settingsFile() {
             return callerDir().resolve("maven-settings.xml");
+        }
+
+        /**
+         * Spec 185 (D-221): this caller's {@code user:password}, next to its Maven settings, for the Linux bridge to add to a
+         * request that comes without credentials.
+         */
+        public Path authFile() {
+            return callerDir().resolve("proxy-auth");
         }
 
         /** The folder of this caller's own files, under {@link #callersDir}; only its own runs see it. */
@@ -434,6 +445,10 @@ public final class ChildSandbox {
                 out.add("--");
             }
             case BUBBLEWRAP -> {
+                if (real.network() && !bridge.isEmpty()) {
+                    // Before the binds: the caller's folder is bound into the run only when it exists.
+                    writeAuthFile(route);
+                }
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
                         real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads());
                 out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv), hide));
@@ -443,7 +458,8 @@ public final class ChildSandbox {
                         throw new OperationException("this run needs the network, but there is no proxy bridge");
                     }
                     out.addAll(bridge);
-                    out.addAll(real.network() ? List.of(route.socket().toString(), Integer.toString(route.port())) : List.of("-", "0"));
+                    out.addAll(real.network() ? List.of(route.socket().toString(), Integer.toString(route.port()), ProxyBridge.AUTH,
+                            route.authFile().toString()) : List.of("-", "0"));
                     if (real.serves() != 0) {
                         out.addAll(List.of(ProxyBridge.SERVE, real.serveSocket().toString(), Integer.toString(real.serves())));
                     }
@@ -454,6 +470,20 @@ public final class ChildSandbox {
         }
         out.addAll(argv);
         return out;
+    }
+
+    /** Spec 185: the caller's credentials for the bridge, owner-only, written whole (D-221). */
+    static void writeAuthFile(ProxyRoute route) {
+        Path f = route.authFile();
+        try {
+            Files.createDirectories(route.callerDir());
+            Path t = Files.createTempFile(route.callerDir(), "proxy-auth", ".tmp",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            Files.writeString(t, route.user() + ":" + route.password(), StandardCharsets.UTF_8);
+            Files.move(t, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot write " + f, e);
+        }
     }
 
     /**

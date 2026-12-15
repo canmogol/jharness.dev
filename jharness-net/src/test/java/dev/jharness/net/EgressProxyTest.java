@@ -156,8 +156,46 @@ class EgressProxyTest {
             assertTrue(resp.startsWith("HTTP/1.1 407"), resp);
             assertTrue(resp.contains("Proxy-Authenticate: Basic realm=\"jharness\""), resp);
         }
-        assertTrue(types().isEmpty(), "no decision without credentials: " + types());
+        // Spec 185 (D-221): no decision without credentials, but each 407 is logged, with what was asked and never a header.
+        assertEquals(List.of("network.refused", "network.refused"), types(), "no decision without credentials: " + types());
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused")).toList();
+        assertEquals(407, refused.get(0).body().path("status").asInt());
+        assertEquals("the request came without proxy credentials", refused.get(0).body().path("reason").asText());
+        assertEquals("the request's proxy credentials are not this session's", refused.get(1).body().path("reason").asText());
+        for (Event e : refused) {
+            assertEquals("CONNECT echo.test:443", e.body().path("request").asText(), e.body().toString());
+            assertFalse(e.body().toString().contains("Basic") || e.body().toString().contains("d3Jvbmc"), e.body().toString());
+        }
         assertEquals("127.0.0.1", proxy.address().getAddress().getHostAddress());
+    }
+
+    /** Spec 185: the refusal event names where a request went, never a URL's user part, path or query. */
+    @Test
+    void refusalEventsLeaveOutWhatAUrlCanCarry() {
+        assertEquals("GET http://registry.npmjs.org", EgressProxy.requestSummary("GET http://u:secret@registry.npmjs.org/left-pad?token=t HTTP/1.1"));
+        assertEquals("GET http://h.test:8080", EgressProxy.requestSummary("GET http://h.test:8080/x HTTP/1.1"));
+        assertEquals("CONNECT registry.npmjs.org:443", EgressProxy.requestSummary("CONNECT u:secret@registry.npmjs.org:443 HTTP/1.1"));
+        assertEquals("GET (a target that is not an absolute URL)", EgressProxy.requestSummary("GET /relative?token=t HTTP/1.1"));
+        assertEquals("garbage", EgressProxy.requestSummary("garbage"));
+        assertEquals("GET http://x", EgressProxy.requestSummary("GET \u0001http://x\u0000 HTTP/1.1"), "control characters split, never kept");
+    }
+
+    /** Spec 185: an allowed host that can't be reached gets a 502 and a network.failed event. */
+    @Test
+    void anUnreachableAllowedHostIsLogged() throws Exception {
+        int closed;
+        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closed = s.getLocalPort();
+        }
+        start("allow upstream.test", true, null);
+        Socket c = client();
+        c.getOutputStream().write(("CONNECT upstream.test:" + closed + " HTTP/1.1\r\n" + auth() + "\r\n").getBytes(StandardCharsets.UTF_8));
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 502"), resp);
+        Event f = events.stream().filter(e -> e.type().equals("network.failed")).findFirst().orElseThrow(() -> new AssertionError(types()));
+        assertEquals("upstream.test", f.body().path("host").asText());
+        assertEquals(closed, f.body().path("port").asInt());
+        assertFalse(f.body().path("reason").asText().isBlank());
     }
 
     @Test
@@ -247,6 +285,9 @@ class EgressProxyTest {
             String resp = readAll(c.getInputStream());
             assertTrue(resp.startsWith("HTTP/1.1 400") || resp.startsWith("HTTP/1.1 411"), req + ": " + resp);
         }
+        // Spec 185: each is logged with its status.
+        List<Integer> statuses = events.stream().filter(e -> e.type().equals("network.refused")).map(e -> e.body().path("status").asInt()).toList();
+        assertEquals(List.of(400, 400, 400, 411), statuses, types().toString());
     }
 
     // --- Ask (AC-06); check() decides without connecting ---------------------------------------
