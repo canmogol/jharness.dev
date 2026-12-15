@@ -249,7 +249,7 @@ class BuildOperationsTest {
     void aKeychainMentionGetsAConditionalHintOnMacOs() {
         List<String> real = List.of("security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.",
                 "keyring.errors.KeyringError: Can't get password from keychain: (-50, 'Unknown Error')",
-                "Error: Platform failure: A default keychain could not be found.", "fatal: failed to get: -50",
+                "Error: Platform failure: A default keychain could not be found.", "fatal: failed to get: -50", "Error: An unknown error occurred.",
                 "secret not found in keyring", "SecItemCopyMatching failed: -25291", "errSecNotAvailable", "OSStatus error -25308");
         for (String out : real) {
             String hint = BuildOperations.keychainHint("npm", new ProcessResult(1, out + "\n", false, "", false, false, 5), ChildSandbox.Mechanism.SEATBELT);

@@ -94,7 +94,7 @@ class ChildSandboxTest {
 
     /**
      * Spec 184 (D-220, F-07): every profile denies the keychain's Mach services and the real user's keychain folder, after
-     * every allow, so no grant reopens them; trustd and the system keychain stay reachable for TLS trust.
+     * every allow, so no grant reopens them; trustd stays reachable for TLS trust (the system keychain goes with securityd).
      */
     @Test
     void seatbeltProfileDeniesTheKeychain() {

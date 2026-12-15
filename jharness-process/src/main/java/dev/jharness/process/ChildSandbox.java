@@ -752,8 +752,8 @@ public final class ChildSandbox {
             sb.append("(allow network-outbound (remote ip \"localhost:*\"))\n");
         }
         // Spec 184 (D-220, F-07): the real user's keychain files, after every allow of reads and writes so no grant reopens
-        // them; with the Mach denies above a child can't reach a keychain item. The system keychain and trustd stay open,
-        // so TLS trust still works.
+        // them; with the Mach denies above a child can't reach a keychain item. trustd stays open, so TLS trust still works;
+        // the system keychain goes with securityd.
         sb.append("(deny file-read* file-write*");
         for (Path k : seatbeltPaths(List.of(keychains()))) {
             sb.append(" (subpath ").append(quote(k)).append(')');
@@ -765,11 +765,12 @@ public final class ChildSandbox {
     /**
      * Spec 184 (D-220): output that may come from a keychain read, matched loosely on purpose. Libraries word a refused
      * read in many ways (Python's keyring: "Can't get password from keychain: (-50, ...)", git-credential-osxkeychain:
-     * "failed to get: -50", @napi-rs/keyring: "A default keychain could not be found"), so exact texts keep missing
+     * "failed to get: -50", @napi-rs/keyring: "A default keychain could not be found", keytar: "An unknown error occurred."),
+     * so exact texts keep missing
      * some. The hint it adds is conditional, so a false match costs a sentence.
      */
     static final java.util.regex.Pattern KEYCHAIN_MENTIONED = java.util.regex.Pattern.compile(
-            "keychain|keyring|\\bSecKeychain|\\bSecItem|\\berrSec|failed to get|OSStatus|(?<![\\w.-])-(?:50|25291|25300|25308|34018)\\b",
+            "keychain|keyring|An unknown error occurred\\.|\\bSecKeychain|\\bSecItem|\\berrSec|failed to get|OSStatus|(?<![\\w.-])-(?:50|25291|25300|25308|34018)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /** Spec 184 (D-220): whether a failed child's output may be a keychain read the Seatbelt profile refused. */

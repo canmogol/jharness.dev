@@ -150,7 +150,7 @@ public final class McpServers implements AutoCloseable {
             }
         }
         List<Thread> threads = new ArrayList<>();
-        ChildSandbox.Mechanism mechanism = runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism();
+        ChildSandbox.Mechanism mechanism = mechanism(runner);
         for (McpSettings.Server cfg : configs) {
             Object o = opened.get(cfg.name());
             String kind = cfg.stdio() ? "stdio" : "http";
@@ -251,14 +251,23 @@ public final class McpServers implements AutoCloseable {
                 if (!err.isEmpty()) {
                     why += " (stderr: " + (err.length() > 500 ? err.substring(err.length() - 500) : err) + ")";
                 }
-
                 live.close();
             }
             if (client != null) {
                 client.close();
             }
-            return new Server(cfg.name(), kind, null, Json.array(), cfg.stdio() ? why + keychainNote(mechanism) : why, cfg.timeout(), null);
+            return new Server(cfg.name(), kind, null, Json.array(), handshakeError(cfg, why, mechanism), cfg.timeout(), null);
         }
+    }
+
+    /** The OS sandbox the servers' processes run in. */
+    static ChildSandbox.Mechanism mechanism(ProcessRunner runner) {
+        return runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism();
+    }
+
+    /** Spec 184: a failed handshake's error; a stdio server's gets the keychain note on macOS. */
+    static String handshakeError(McpSettings.Server cfg, String why, ChildSandbox.Mechanism mechanism) {
+        return cfg.stdio() ? why + keychainNote(mechanism) : why;
     }
 
     /**
