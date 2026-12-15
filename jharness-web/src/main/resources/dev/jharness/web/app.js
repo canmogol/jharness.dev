@@ -271,6 +271,15 @@ function jharnessWhere(w) {
     .filter(Boolean).join(" · ");
 }
 
+// Spec 169: whether an event is new to this page. A stream that fell behind is cut by the server, and the browser's
+// reconnect gets the whole backlog again; events already shown are skipped by their id.
+function jharnessFresh(seen, ev) {
+  if (!ev || typeof ev.id !== "string" || !ev.id) return true;
+  if (seen.has(ev.id)) return false;
+  seen.add(ev.id);
+  return true;
+}
+
 // Spec 167 (D-203): the step line for one of /hook-from-rule's events, as text and its class ("", "ask" or "bad").
 function jharnessHookStep(ev) {
   const cut = (s, n) => { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -1914,11 +1923,17 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
 
   const source = new EventSource("events?t=" + encodeURIComponent(token));
-  source.onopen = () => { status.textContent = "live"; status.className = "status live"; };
-  source.onerror = () => { status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
+  const shownIds = new Set();
+  let dropped = false;
+  source.onopen = () => {
+    status.textContent = dropped ? "live (reconnected; caught up from the backlog)" : "live";
+    status.className = "status live";
+  };
+  source.onerror = () => { dropped = true; status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
   source.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch (e) { return; }
+    if (!jharnessFresh(shownIds, ev)) return;
     show(ev);
     if (refreshSoon) refreshSoon();
   };

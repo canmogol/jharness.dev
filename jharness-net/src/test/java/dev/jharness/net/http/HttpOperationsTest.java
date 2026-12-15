@@ -393,4 +393,22 @@ class HttpOperationsTest {
             assertFalse(HttpOperations.secret(n), n);
         }
     }
+
+    private static long selectorThreads() {
+        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.isAlive() && t.getName().endsWith("SelectorManager")).count();
+    }
+
+    /**
+     * Spec 169: each request builds its client (the caller's proxy credentials), and the client is shut down after it.
+     * Before, each one kept its selector thread and file descriptors until a garbage collection, so 16 subagents at
+     * once left hundreds of threads and descriptors (macOS gives a process 256 descriptors by default).
+     */
+    @Test
+    void eachRequestsClientIsShutDown() {
+        long before = selectorThreads();
+        for (int i = 0; i < 20; i++) {
+            assertEquals(200, http("{\"url\":\"" + url("/json") + "\"}").get("status").asInt());
+        }
+        dev.jharness.testing.Await.until("the clients' selector threads ended", Duration.ofSeconds(10), () -> selectorThreads() <= before + 2);
+    }
 }
