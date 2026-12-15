@@ -223,6 +223,7 @@ def js(code):
 
 
 LONG = "LONG"
+CHUNK = {"id": "chatcmpl-load", "object": "chat.completion.chunk", "created": 1700000000, "model": "load"}
 
 
 def reply_for(rid, step, ctx):
@@ -332,9 +333,11 @@ class Model:
             # A 2 MB reply in 2 KB chunks, with no code: the model stream's own size.
             part = "This is a very long reply from the load test's model, line after line of it. " * 26 + "\n"
             chunks = [part] * 1000
-        pieces = [("data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": c}, "finish_reason": None}]}) + "\n\n").encode()
-                  for c in chunks]
-        pieces.append(b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+        # Each chunk carries the fields the OpenAI contract requires (contracts/models/openai-chat, spec 168).
+        pieces = [("data: " + json.dumps({**CHUNK, "choices": [{"index": 0, "delta": {"content": c}, "finish_reason": None}]})
+                   + "\n\n").encode() for c in chunks]
+        pieces.append(b'data: {"id":"chatcmpl-load","object":"chat.completion.chunk","created":1700000000,"model":"load",'
+                      b'"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
         # A subagent's first reply waits longer, so the burst's spawns all happen while the first ones still run and the
         # limit is what refuses the extra ones.
         time.sleep(SUB_FIRST_DELAY if rid and rid.startswith("sub-") and step == 0 else MODEL_DELAY)
