@@ -1,0 +1,39 @@
+title: JHarness session s-2026-01-02T030405Z-edge
+where: /home/user/shop · trusted
+section.turn
+  div.raw.hidden "03:04:05  t0  main  session.started"
+section.turn
+  div.raw.hidden "03:04:06  t1  main  turn.started"
+  div.prompt "hello \u001b[31mred\u001b[0m and a bell \u0007"
+  div.reply
+    div.md
+      p "Here:"
+      pre.code
+        code
+          "api."
+          span.tok-function "readFile"
+          "("
+          span.tok-string "\"a.txt\""
+          ")"
+  div.raw.hidden "03:04:07  t1  main  model.completed"
+  details.think.hidden
+    summary "thinking"
+    div.thinking "a <b>bold</b> thought"
+  div.raw.hidden "03:04:07  t1  main  loop.code"
+  div.step "▸ step 1: running 1 line"
+  div.raw.hidden "03:04:08  t1  main  loop.result"
+  div.step.bad "▸ step 1: error — Error: <script>alert(1)</script>"
+  div.raw.hidden "03:04:08  t1  main  some.future_event"
+  div.raw.hidden "03:04:09  t1  main  custom.note"
+section.turn
+  div.raw.hidden "  tundefined    turn.completed"
+  div.step "▸ turn undefined done after 1 step"
+section.turn
+  div.raw.hidden [sub-1] "03:04:10  t1  sub-1  subagent.started"
+  div.step [sub-1]
+    span.who "[sub-1]"
+    "▸ started on replay: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… (Agent: sub-1 shows its steps)"
+  div.raw.hidden [sub-1] "  t1  sub-1  subagent.completed"
+  div.step [sub-1]
+    span.who "[sub-1]"
+    "▸ done after 0 steps"

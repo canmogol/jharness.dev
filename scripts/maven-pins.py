@@ -37,10 +37,11 @@ BUILD = ["clean", "install", "-Dmaven.install.skip=true", "-Pcoverage", "-Dtest=
          "-Dsurefire.failIfNoSpecifiedTests=false"]
 PLATFORM = ["-pl", "jharness-sandbox", "-am", "-DskipTests", "-Dcheckstyle.skip", "test-compile"]
 # The nightly and weekly tools: SpotBugs runs on one module (it loads FindSecBugs when it runs); PIT and
-# dependency-check load their plugins and stop.
+# dependency-check load their plugins and stop. The dependency plugin writes the CLI's class path for the differential
+# test's JVM side (spec 170, build.yml's native job).
 TOOLS = ["-Pmutation", "-pl", "jharness-events", "-DskipTests", "-Dcheckstyle.skip", "-DskipPitest=true",
          "-Ddependency-check.skip=true", "test-compile", "spotbugs:spotbugs",
-         "org.pitest:pitest-maven:mutationCoverage", "dependency-check:aggregate"]
+         "org.pitest:pitest-maven:mutationCoverage", "dependency-check:aggregate", "dependency:build-classpath"]
 NATIVE = ["-Pnative", "-pl", "jharness-cli,jharness-testkit,jharness-model-helper", "-am", "-DskipTests", "package"]
 
 MISSING = re.compile(r"Missing from \S+ trusted checksum\(s\) \[[^\]]*\] for artifact (\S+)")
