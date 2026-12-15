@@ -85,7 +85,7 @@ public final class ProcessRunner {
             Process p = pb.start();
             byte[] out = p.getInputStream().readNBytes(4096);
             if (!p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                killTree(p);
+                killTree(p, argv.getFirst().equals(ChildSandbox.BWRAP.toString()), ProcessRunner::nothing);
                 return new Probe(-1, "timed out");
             }
             return new Probe(p.exitValue(), new String(out, java.nio.charset.StandardCharsets.UTF_8));
@@ -177,11 +177,11 @@ public final class ProcessRunner {
         try {
             if (!p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 timedOut = true;
-                killTree(p);
+                kill(p);
             }
             reader.join(Duration.ofSeconds(5));
         } catch (InterruptedException ie) {
-            killTree(p);
+            kill(p);
             // Spec 103, AC-10: a process stopped by Esc is logged as stopped, with what it printed, like every other end.
             long ms = (System.nanoTime() - t0) / 1_000_000;
             ProcessResult stopped = capture.result(-1, false, ms);
@@ -210,11 +210,18 @@ public final class ProcessRunner {
         private final StringBuilder err = new StringBuilder();
         private final long t0 = System.nanoTime();
         private final Thread errReader;
+        private final boolean wrapped;
         private boolean closed;
 
         Live(Process process, String name) {
+            this(process, name, false);
+        }
+
+        /** {@code wrapped}: the process is the bubblewrap that runs the program, as every {@link #start} on Linux gives. */
+        Live(Process process, String name, boolean wrapped) {
             this.process = process;
             this.name = name;
+            this.wrapped = wrapped;
             errReader = Thread.ofPlatform().daemon().name("stderr-" + name).start(() -> {
                 try (var in = process.getErrorStream()) {
                     byte[] b = new byte[1024];
@@ -286,7 +293,7 @@ public final class ProcessRunner {
                 closed = true;
             }
             if (process.isAlive()) {
-                killTree(process);
+                killTree(process, wrapped, ProcessRunner::nothing);
             }
             bus.publish(origin.get(), "process.completed", Json.object().put("executable", name)
                     .put("exitCode", process.isAlive() ? -1 : process.exitValue()).put("durationMs", (System.nanoTime() - t0) / 1_000_000)
@@ -327,7 +334,7 @@ public final class ProcessRunner {
         args.forEach(argsJson::add);
         bus.publish(origin.get(), "process.started", started);
         try {
-            return new Live(pb.start(), exe.name());
+            return new Live(pb.start(), exe.name(), wrapsInBubblewrap());
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -487,7 +494,7 @@ public final class ProcessRunner {
         public void stop() {
             if (process.isAlive()) {
                 stopped = true;
-                killTree(process);
+                kill(process);
             }
             ended.join();
         }
@@ -736,14 +743,55 @@ public final class ProcessRunner {
         return new UncheckedIOException(why, ex);
     }
 
-    /** Kills every descendant first (they would be re-parented once the parent dies), then the process. */
-    static void killTree(Process p) {
+    /** How long a kill waits for bubblewrap to start its sandbox child before it kills what there is. */
+    static final Duration WRAPPER_START = Duration.ofSeconds(2);
+
+    /** What a kill runs between its snapshot and its signals, outside tests. */
+    private static void nothing() {
+    }
+
+    private boolean wrapsInBubblewrap() {
+        return sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP;
+    }
+
+    /** Kills {@code p}, started through this runner's sandbox, and everything it started. */
+    private void kill(Process p) {
+        killTree(p, wrapsInBubblewrap(), ProcessRunner::nothing);
+    }
+
+    /**
+     * Kills every descendant first (they would be re-parented once the parent dies), then the process.
+     *
+     * <p>A bubblewrap root ({@code wrapper}) clones its sandbox child once, shortly after it starts, and that child sets
+     * no parent-death signal until its setup is done. A kill whose snapshot (a walk of /proc that takes milliseconds) missed
+     * the fresh child left it running with nothing to stop it, and the sandboxed program ran to its end. So the
+     * kill first waits, up to {@link #WRAPPER_START}, for the root to have its child or to end. That child is the pid
+     * namespace's first process: killing it kills every process in the sandbox, and the root clones no other.
+     *
+     * @param afterLook runs between the snapshot of the tree and the kill; tests use it to widen that window
+     */
+    static void killTree(Process p, boolean wrapper, Runnable afterLook) {
+        boolean interrupted = false;
+        if (wrapper) {
+            long end = System.nanoTime() + WRAPPER_START.toNanos();
+            while (p.isAlive() && p.children().findAny().isEmpty() && System.nanoTime() < end) {
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
         List<ProcessHandle> tree = p.descendants().toList();
+        afterLook.run();
         tree.forEach(ProcessHandle::destroyForcibly);
         p.destroyForcibly();
         try {
             p.waitFor(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
+            interrupted = true;
+        }
+        if (interrupted) {
             Thread.currentThread().interrupt();
         }
     }

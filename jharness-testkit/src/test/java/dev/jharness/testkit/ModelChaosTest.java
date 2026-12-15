@@ -125,7 +125,7 @@ class ModelChaosTest {
     @Test
     void aStreamDroppedMidReplyIsNotSentAgain() {
         server.enqueue(new DropAfter("text/event-stream",
-                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"half a rep\"},\"finish_reason\":null}]}\n\n"));
+                Streams.chunk("half a rep", null)));
         List<String> seen = new ArrayList<>();
         ModelProvider p = openAi(3);
         ModelException e = assertThrows(ModelException.class, () -> p.stream(req(), seen::add));
@@ -177,7 +177,7 @@ class ModelChaosTest {
     @Test
     void aStreamThatStallsMidReplyTimesOut() {
         server.enqueue(new StallAfter("text/event-stream",
-                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"thinking\"},\"finish_reason\":null}]}\n\n", 60_000));
+                Streams.chunk("thinking", null), 60_000));
         ModelProvider p = provider(ModelProfile.OPENAI_COMPATIBLE, server.baseUrl(), 3, Duration.ofSeconds(1));
         ModelException e = fails(p);
         assertTrue(e.getMessage().contains("no data") && e.getMessage().contains("1 s"), e.getMessage());

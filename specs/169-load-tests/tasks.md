@@ -23,7 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Runs and docs
 - [x] T011 Nightly-length and longer runs on Linux; bounds from them; findings in `spec.md` (AC-09); a run on macOS arm64 by hand is still to do
 - [x] T012 `docs/load-test.md`, `CONTRIBUTING.md`, D-205, Q216, roadmap (AC-10)
-- [ ] T013 CI green
+- [x] T013 CI green
 
 ## Traceability
 
