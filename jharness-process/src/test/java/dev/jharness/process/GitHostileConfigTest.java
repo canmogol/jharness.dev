@@ -73,7 +73,8 @@ class GitHostileConfigTest {
     /** Test setup's own git, outside JHarness: with the repository's fsmonitor, hooks and pager off, so it runs nothing either. */
     private String out(Path repo, String... args) throws Exception {
         List<String> cmd = new java.util.ArrayList<>(List.of(srv.git.toString(), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-                "-c", "core.pager=cat", "-c", "merge.verifySignatures=false"));
+                "-c", "core.pager=cat", "-c", "merge.verifySignatures=false", "-c", "gpg.program=", "-c", "gpg.ssh.program=",
+                "-c", "gpg.x509.program="));
         cmd.addAll(List.of(args));
         return GitServer.sh(repo, cmd.toArray(String[]::new));
     }
@@ -106,6 +107,13 @@ class GitHostileConfigTest {
                 new String[] {"merge.verifySignatures", "true"},
                 new String[] {"gpg.program", program(repo, "gpg")},
                 new String[] {"gpg.ssh.program", program(repo, "gpg-ssh")},
+                new String[] {"gpg.x509.program", program(repo, "gpg-x509")},
+                // Review R1, R2: options a merge reads like its own arguments, formats that verify signatures, a sort by them.
+                new String[] {"branch.main.mergeOptions", "--verify-signatures"},
+                new String[] {"branch.up.mergeOptions", "--verify-signatures"},
+                new String[] {"format.pretty", "sig"},
+                new String[] {"pretty.sig", "format:%h %G? %s"},
+                new String[] {"branch.sort", "signature"},
                 new String[] {"push.gpgSign", "if-asked"},
                 new String[] {"core.editor", program(repo, "editor")},
                 new String[] {"sequence.editor", program(repo, "sequence-editor")},
@@ -147,6 +155,8 @@ class GitHostileConfigTest {
         ok(g, "{\"op\":\"log\",\"max\":5}");
         ok(g, "{\"op\":\"show\",\"rev\":\"HEAD\"}");
         ok(g, "{\"op\":\"show\",\"rev\":\"HEAD\",\"stat\":true}");
+        ok(g, "{\"op\":\"show\",\"rev\":\"origin/main\"}");
+        ok(g, "{\"op\":\"log\",\"max\":5,\"oneline\":true}");
         ok(g, "{\"op\":\"branch\"}");
         Files.writeString(a.resolve("a.txt"), "again\n");
         ok(g, "{\"op\":\"restore\",\"paths\":[\"a.txt\"]}");
@@ -211,6 +221,25 @@ class GitHostileConfigTest {
         // The markers work: git without JHarness's flags runs the repository's diff program.
         out(a, "diff", "HEAD~2");
         assertEquals(List.of("ran-diff-command"), ran(a));
+    }
+
+    /** Review R2: a format the repository sets directly, not through an alias, verifies no signature in log or show either. */
+    @Test
+    void logAndShowVerifyNoSignatureWhateverFormatTheRepositorySets() throws Exception {
+        signedCommitUpstream();
+        Path a = hostileClone("repo");
+        git(a, "config", "gpg.program", program(a, "gpg"));
+        for (String format : List.of("format:%h %G?", "tformat:%GS", "%GK")) {
+            git(a, "config", "format.pretty", format);
+            GitOperations g = ops(a);
+            ok(g, "{\"op\":\"log\",\"max\":3}");
+            ok(g, "{\"op\":\"log\",\"max\":3,\"oneline\":true}");
+            ok(g, "{\"op\":\"show\",\"rev\":\"HEAD\"}");
+            assertEquals(List.of(), ran(a), format);
+        }
+        // The marker works: git without JHarness's flags verifies the signature with the repository's program.
+        GitServer.sh(a, srv.git.toString(), "-c", "core.pager=cat", "log", "-1");
+        assertEquals(List.of("ran-gpg"), ran(a));
     }
 
     @Test
