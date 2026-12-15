@@ -314,6 +314,15 @@ public final class ProcessRunner {
 
     /** Starts {@code exe} in the OS sandbox with pipes, for a process that keeps running (spec 037). */
     public Live start(Executable exe, List<String> args, Path cwd, Map<String, String> env, ChildSandbox.Grants grants) {
+        return start(exe, args, cwd, env, grants, List.of());
+    }
+
+    /**
+     * @param secrets values passed in {@code env} that must never show in the process's stderr, such as an MCP server's
+     *     secret variables (review R4, spec 193); the proxy password always is
+     */
+    public Live start(Executable exe, List<String> args, Path cwd, Map<String, String> env, ChildSandbox.Grants grants,
+            List<String> secrets) {
         if (!sandbox.available()) {
             throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
         }
@@ -346,7 +355,11 @@ public final class ProcessRunner {
         bus.publish(origin.get(), "process.started", started);
         ChildSandbox.ProxyRoute route = sandbox.route();
         try {
-            return new Live(pb.start(), exe.name(), wrapsInBubblewrap(), route == null ? List.of() : List.of(route.password()));
+            List<String> hidden = new ArrayList<>(secrets);
+            if (route != null) {
+                hidden.add(route.password());
+            }
+            return new Live(pb.start(), exe.name(), wrapsInBubblewrap(), hidden);
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }

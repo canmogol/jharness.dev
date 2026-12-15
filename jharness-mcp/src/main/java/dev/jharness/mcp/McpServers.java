@@ -204,12 +204,14 @@ public final class McpServers implements AutoCloseable {
                 env.put("NO_PROXY", "localhost,127.0.0.1");
                 env.put("no_proxy", "localhost,127.0.0.1");
                 env.putAll(cfg.env());
+                List<String> hidden = new ArrayList<>();
                 for (var e : cfg.secretEnv().entrySet()) {
                     String v = secrets.apply(e.getValue());
                     if (v == null || v.isBlank()) {
                         throw new IllegalStateException("secret " + e.getValue() + " for " + e.getKey() + " is not set (environment or ~/.jharness/secrets)");
                     }
                     env.put(e.getKey(), v.strip());
+                    hidden.add(v.strip());
                 }
                 List<Path> writable = new ArrayList<>();
                 for (String w : cfg.writable()) {
@@ -217,7 +219,7 @@ public final class McpServers implements AutoCloseable {
                     Files.createDirectories(p);
                     writable.add(p);
                 }
-                live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false));
+                live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false), hidden);
                 client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name());
             } else {
                 String token = null;
