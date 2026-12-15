@@ -28,7 +28,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 R-01: `ESC-08` queries the data-protection keychain; seen failing on the first block on the Mac; every keychain Mach service denied; `ChildSandboxTest` lists them (AC-02)
 - [x] T014 R-02: the matcher takes only real refusals, the write hint first; `BuildOperationsTest`, `McpServersTest` (AC-04)
 - [x] T015 The Mac checks and the native smoke again; the user guide, T-65, D-220 and the suites doc name what's blocked (AC-03, AC-05)
-- [ ] T016 CI green again
+- [x] T016 CI green again
 
 ## Traceability
 
