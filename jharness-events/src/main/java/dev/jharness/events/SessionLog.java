@@ -179,6 +179,8 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
         this.notices = notices;
     }
 
+    private boolean closed;
+
     /** Events that could not be written. */
     public synchronized long lost() {
         return lost;
@@ -190,7 +192,9 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
      */
     @Override
     public synchronized void accept(Event event) {
-        if (LIVE_ONLY.contains(event.type())) {
+        // Spec 193: an event after close (a model request that ended late) is dropped; a failed write's clean-up would
+        // otherwise create the file again, in a folder that may be on its way out.
+        if (closed || LIVE_ONLY.contains(event.type())) {
             return;
         }
         byte[] line = (event.toJsonLine() + "\n").getBytes(StandardCharsets.UTF_8);
@@ -251,6 +255,7 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
+        closed = true;
         out.close();
     }
 }
