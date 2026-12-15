@@ -11,6 +11,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 - Tests first for `scripts/maven-plugin-versions.py`, then the script and its `lint` step.
 - `.mvn/maven.config`: the prefix filter off. Refresh the pins with both Mavens; `check` with each.
 - Check the mirror: downloads come from it first; a stand-in mirror that answers 429 to everything still gives a passing build.
+- After review (#300 at 02c649ac): one cache per OS and architecture saved by one job, restore-only elsewhere; the mirror as `central` with Central as `central-fallback`; `.github/actions/maven-metadata-guard` (local node24 action: main drops downloaded metadata from a restored cache, post fails the job on any); the lint over the whole repository and off the `mvn` line; a stand-in mirror case in `maven-pins.py selftest`.
 
 ## Constitution check
 
@@ -25,7 +26,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 | VII Safe by default | The pins hold for every repository; a missing pin still fails; no check is removed | Yes |
 | VIII Events | No new action | Yes |
 | IX Native first | Native builds resolve through the same settings and pins on Linux and macOS | Yes |
-| X Tested | The checker's cases; clean resolves on both Mavens; a 429 mirror falls back | Yes |
+| X Tested | The checker's cases; the guard's check; clean resolves on both Mavens; a 429 mirror falls back; a mirror's changed artifact fails the build (selftest) | Yes |
 | XI Spec first | This spec | Yes |
 
 ## Design
@@ -79,6 +80,7 @@ In CI the larger saving is the cache: a pull request that changes no pin restore
 - [x] Clean resolves before and after on both Mavens; with the CI settings; with a 429 mirror
 - [x] `mvn verify -pl jharness-events,jharness-config -am` and `ArchitectureTest` with a clean repository on both Mavens
 - [x] actionlint, `action-pins.py`, ruff, shellcheck, `ThreatModelTest`
+- [x] `maven-pins.py selftest` (stand-in mirror) and `scripts/maven-metadata-guard-check.sh` on both Mavens; the reviewer's mirror-id experiment (offline install with empty settings after a mirror populate) on both
 - [ ] CI green
 
 ## Risks
@@ -87,6 +89,8 @@ In CI the larger saving is the cache: a pull request that changes no pin restore
 | --- | --- |
 | Google's copy lags a new release (a Dependabot bump) | Maven falls back to Central for the missing file |
 | Google's copy answers 429 or fails for every file | Each file falls back to Central after CI's retries (6, 10 s apart, on Maven 3.9), so a run gets slow, not red; if it lasts, delete the `activeProfile` line in `.github/maven-settings.xml` |
-| A cache per job uses more of the 10 GB cache space | About 15 caches of 160 to 480 MB; a pull request that changes no pin writes none, where every POM edit wrote three before |
+| The cache space (GitHub's 10 GB per repository) | One cache per OS and architecture per pinned set: about 0.5 GB (Linux x64) + 0.2 GB (Linux arm64) + 0.2 GB (macOS), so about 0.9 GB for master and 0.9 GB for each open pull request that changes pins; one that changes none writes none. A per-job cache (the first try) reached 10.7 GB in 40 caches |
+| A job that resolves something the saver didn't | It downloads that file (through the mirror) every run; the saver jobs resolve the union, the native plugin included |
+| A build reads `maven-metadata.xml` (a prefix goal, a version range) | The metadata guard fails the job, naming the file |
 | A user's own `~/.m2/settings.xml` breaks JHarness's `maven` tool: the sandbox hides it as an empty file and Maven refuses that (found here, a product bug from D-213, not fixed in this spec) | Reported as an open question; CI avoids it by using the global settings |
 | Maven 3.10 needs a file Maven 3.9 doesn't (or the reverse) | Pins are refreshed and checked with both |

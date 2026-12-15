@@ -95,10 +95,38 @@ class MavenPluginVersionsTest(unittest.TestCase):
         self.assertIn("scripts/a.sh:1: versions:display-updates", out)
         self.assertIn("scripts/b.py:2: buildplan:list", out)
 
-    def test_lines_without_maven_and_comments_are_ignored(self):
-        code, out = run({"pom.xml": pom(), ".github/workflows/ci.yml": workflow("docker run node:20 help:me") +
+    def test_other_colons_and_comments_are_ignored(self):
+        code, out = run({"pom.xml": pom(), ".github/workflows/ci.yml": workflow("docker run node:20 foo:bar ubuntu:24.04") +
                          "      # mvn help:effective-pom, by hand only\n",
-                         "scripts/c.py": 'print("help:me")\n'})
+                         "scripts/c.py": 'print("node:20", "a:b")\n'})
+        self.assertEqual(0, code, out)
+
+    def test_a_prefix_off_the_mvn_line_is_caught(self):
+        folded = "jobs:\n  a:\n    steps:\n      - run: >-\n          mvn -B -ntp package\n          spotbugs:check\n"
+        env = "env:\n  MAVEN_ARGS: -B spotbugs:check\njobs:\n  a:\n    steps:\n      - run: mvn package\n"
+        cases = {
+            "folded": {".github/workflows/a.yml": folded},
+            "env": {".github/workflows/a.yml": env},
+            "variable": {"scripts/a.sh": 'goals="package spotbugs:check"\nmvn $goals\n'},
+            "mvn variable": {"scripts/a.sh": '"${MVN:-mvn}" -B versions:display-plugin-updates\n'},
+            "maven.config": {".mvn/maven.config": "-B\nspotbugs:check\n"},
+            "elsewhere": {"tools/build.sh": "mvn -B help:effective-pom\n"},
+            "javascript": {".github/actions/x/main.js": "run(['mvn', 'jacoco:report'])\n"},
+        }
+        for name, tree in cases.items():
+            with self.subTest(name):
+                code, out = run({"pom.xml": pom(SPOTBUGS), **tree})
+                self.assertEqual(1, code, out)
+                self.assertIn("calls a plugin by its prefix", out)
+
+    def test_coordinates_of_an_unmanaged_plugin_are_caught_anywhere(self):
+        code, out = run({"pom.xml": pom(), "scripts/a.sh": 'goals="org.codehaus.mojo:versions-maven-plugin:display"\n'})
+        self.assertEqual(1, code, out)
+        self.assertIn("versions-maven-plugin:display has no version", out)
+
+    def test_the_products_own_sources_and_the_spike_are_left_out(self):
+        code, out = run({"pom.xml": pom(), "jharness-x/src/main/resources/t.yml": "op: quarkus:dev\n",
+                         "spike/run.sh": "mvn dependency:tree\n"})
         self.assertEqual(0, code, out)
 
     def test_a_module_plugin_without_any_version_fails(self):

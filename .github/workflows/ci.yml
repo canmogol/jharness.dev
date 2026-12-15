@@ -108,6 +108,10 @@ jobs:
           python3 -I scripts/maven-plugin-versions-test.py
           python3 -I scripts/maven-plugin-versions.py
 
+      # Spec 187: the host setup's guard that fails a job whose Maven build downloaded maven-metadata.xml.
+      - name: Maven metadata guard check
+        run: scripts/maven-metadata-guard-check.sh
+
   # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
   # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
   # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);
@@ -123,14 +127,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: ./.github/actions/host-setup
+      # Spec 187, D-223: this job resolves what every Linux x64 job needs, so it saves that Maven cache.
+      - id: setup
+        uses: ./.github/actions/host-setup
         with:
           read-build: "false"
           tools: "false"
           go: "false"
+          save-maven-cache: "true"
 
       - name: Check the pins
         run: python3 -I scripts/maven-pins.py check
+
+      # Spec 187: before a new cache is saved, load the native-image plugin too, so the native jobs restore it.
+      - name: Native plugin into the Maven cache
+        if: steps.setup.outputs.maven-cache-hit != 'true'
+        run: mvn -B -ntp -Pnative -pl jharness-testkit -am -DskipTests -DskipNativeBuild=true -Dcheckstyle.skip package
 
       - name: A changed or missing pin fails the build
         run: python3 -I scripts/maven-pins.py selftest

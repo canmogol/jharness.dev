@@ -35,13 +35,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: ./.github/actions/host-setup
+      # Spec 187, D-223: this job saves the target's Maven cache, except on linux-amd64 where the Maven pins job does.
+      - id: setup
+        uses: ./.github/actions/host-setup
         with:
           build-tools: "true"
+          save-maven-cache: ${{ inputs.target != 'linux-amd64' }}
 
       # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
       - name: JVM tests
         run: mvn -B -ntp install ${{ inputs.target == 'linux-amd64' && '-Pcoverage' || '' }}
+
+      # Spec 187: before a new cache is saved, load the native-image plugin too, so the native jobs restore it.
+      - name: Native plugin into the Maven cache
+        if: inputs.target != 'linux-amd64' && steps.setup.outputs.maven-cache-hit != 'true'
+        run: mvn -B -ntp -Pnative -pl jharness-testkit -DskipTests -DskipNativeBuild=true -Dcheckstyle.skip package
 
       # Spec 118: the pnpm cases again with pnpm 12, which reads other settings than pnpm 10 (pnpm_config_, pmOnFail).
       - name: pnpm 12 cases
