@@ -14,6 +14,7 @@
 //   - the reply rendered as Markdown: <strong>, <pre>, <li>, <table>, and <a> with an https href;
 //   - the step's routine lines (spec 126) are hidden until Events is "details" (spec 176), which the browser remembers;
 //   - the menu's edge (spec 130) resizes it by mouse and keyboard, within its limits, remembered, reset by a double-click;
+//   - the token leaves the address bar after load, and a reload reopens the page with it through the token-less page (spec 186);
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
 // Spec 131: it then runs a live session in tmux (its own server) whose main agent starts a subagent that finishes and a
 // background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
@@ -297,14 +298,19 @@ async function withPlaywright(pw, name, url, shot, timeout) {
       if (!r.url().includes("/events?")) fails.push("request failed: " + r.url().replace(/t=[^&]+/, "t=…") + " " + (r.failure() || {}).errorText);
     });
     const loaded = new Set();
+    let reopened = 0;
     page.on("response", r => {
       const u = new URL(r.url());
-      if (r.status() >= 400) fails.push(r.status() + " for " + u.pathname);
+      // Spec 186: a reload of the page, whose address no longer has the token, gets the 403 page that reopens it.
+      if (r.status() === 403 && u.pathname === "/" && !u.searchParams.has("t")) reopened++;
+      else if (r.status() >= 400) fails.push(r.status() + " for " + u.pathname);
       else loaded.add(u.pathname);
     });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    // Spec 186 (D-222): the token leaves the address bar once the page loaded.
+    if (new URL(page.url()).searchParams.has("t")) fails.push("the token is still in the address bar: " + page.url().replace(/t=[^&]+/, "t=…"));
     await page.waitForTimeout(1500); // late requests, such as a favicon
     for (const f of ["/app.css", "/app.js", "/markdown.js", "/highlight.js"]) {
       if (!loaded.has(f)) fails.push(f + " not loaded");
@@ -328,6 +334,10 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const resize = await dragMenu(page);
     await page.reload();
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    // Spec 186: the reload went through the page that reopens with the tab's token, and the token left the address again.
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    if (reopened !== 1) fails.push("the reload didn't go through the reopening page once (" + reopened + ")");
+    if (new URL(page.url()).searchParams.has("t")) fails.push("after the reload the token is in the address bar again");
     const kept = await page.evaluate(() => [document.getElementById("events").value === "details",
       [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length]);
     if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
