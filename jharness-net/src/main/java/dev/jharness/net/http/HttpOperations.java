@@ -98,6 +98,8 @@ public final class HttpOperations {
     private final HttpSettings settings;
     private final Timeouts timeouts;
     private final Supplier<HttpClient> client;
+    /** Spec 169: whether each client from {@link #client} is this object's, built for one request and shut down after it. */
+    private final boolean ownsClients;
 
     public HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts) {
         this(bus, origin, settings, timeouts, () -> {
@@ -105,15 +107,21 @@ public final class HttpOperations {
                 throw new HttpException("no egress proxy in this session, so no request can be sent");
             }
             return HttpClients.create();
-        });
+        }, true);
     }
 
     HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts, Supplier<HttpClient> client) {
+        this(bus, origin, settings, timeouts, client, false);
+    }
+
+    private HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts, Supplier<HttpClient> client,
+            boolean ownsClients) {
         this.bus = bus;
         this.origin = origin;
         this.settings = settings;
         this.timeouts = timeouts;
         this.client = client;
+        this.ownsClients = ownsClients;
     }
 
     /** Spec 114: GitHub's pull request API, through this session's client (the egress proxy and its rules). */
@@ -360,9 +368,11 @@ public final class HttpOperations {
                 : HttpRequest.BodyPublishers.ofString(r.body(), StandardCharsets.UTF_8));
         Capped capped = new Capped(r.method().equals("HEAD") ? 0 : settings.maxResponseBytes());
         CompletableFuture<HttpResponse<Capped>> f;
+        HttpClient c = client.get();
         try {
-            f = client.get().sendAsync(b.build(), info -> capped);
+            f = c.sendAsync(b.build(), info -> capped);
         } catch (IllegalArgumentException e) {
+            shutDown(c);
             throw new IllegalArgumentException(e.getMessage());
         }
         HttpResponse<Capped> resp;
@@ -381,6 +391,8 @@ public final class HttpOperations {
             throw new HttpException("timed out after " + r.timeout().toMillis() + " ms");
         } catch (ExecutionException e) {
             throw failure(uri, e.getCause());
+        } finally {
+            shutDown(c);
         }
         if (resp.statusCode() == 403 && resp.headers().firstValue(EgressProxy.DENIED).isPresent()) {
             throw blocked(uri);
@@ -389,6 +401,16 @@ public final class HttpOperations {
         boolean binary = !isText(type);
         String text = binary ? "" : decode(capped.bytes(), charset(type));
         return new Response(resp.statusCode(), uri, resp.headers(), type, text, capped.size(), capped.truncated(), binary, redirects);
+    }
+
+    /**
+     * Spec 169: a client built for one request is shut down after it (its body is read by then); left to the garbage
+     * collector, each kept a selector thread and file descriptors, hundreds of them when many subagents ran at once.
+     */
+    private void shutDown(HttpClient c) {
+        if (ownsClients) {
+            c.shutdownNow();
+        }
     }
 
     private static HttpException blocked(URI uri) {

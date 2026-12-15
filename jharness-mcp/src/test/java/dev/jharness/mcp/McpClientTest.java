@@ -36,15 +36,19 @@ class McpClientTest {
         ObjectNode r = Json.object().put("jsonrpc", "2.0");
         r.set("id", m.get("id"));
         switch (method) {
-            case "initialize" -> r.putObject("result").put("protocolVersion", McpClient.PROTOCOL).putObject("serverInfo").put("name", "fake");
+            case "initialize" -> {
+                var res = r.putObject("result").put("protocolVersion", McpClient.PROTOCOL);
+                res.putObject("capabilities").putObject("tools");
+                res.putObject("serverInfo").put("name", "fake").put("version", "1");
+            }
             case "tools/list" -> {
                 var res = r.putObject("result");
                 var tools = res.putArray("tools");
                 if (!m.path("params").has("cursor")) {
-                    tools.addObject().put("name", "echo").put("description", "Echoes text");
+                    tools.addObject().put("name", "echo").put("description", "Echoes text").putObject("inputSchema").put("type", "object");
                     res.put("nextCursor", "page2");
                 } else {
-                    tools.addObject().put("name", "fail").put("description", "Always fails");
+                    tools.addObject().put("name", "fail").put("description", "Always fails").putObject("inputSchema").put("type", "object");
                 }
             }
             case "tools/call" -> {
@@ -59,7 +63,8 @@ class McpClientTest {
                 return null;
             }
         }
-        return r;
+        // Spec 168: the fake answers only as the MCP schema allows.
+        return dev.jharness.testing.McpContract.get().requireFromServer(r, method);
     }
 
     @Test
@@ -77,7 +82,9 @@ class McpClientTest {
                     seen.add(m.path("method").asText(m.has("result") ? "reply" : "?"));
                     if (m.path("method").asText().equals("tools/list") && !m.path("params").has("cursor")) {
                         // A server-side ping and a notification before the answer.
-                        w.write("{\"jsonrpc\":\"2.0\",\"id\":\"p1\",\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\nnot json\n".getBytes(StandardCharsets.UTF_8));
+                        w.write(("{\"jsonrpc\":\"2.0\",\"id\":\"p1\",\"method\":\"ping\"}\n"
+                                + "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\",\"params\":{\"level\":\"info\",\"data\":\"working\"}}\n"
+                                + "not json\n").getBytes(StandardCharsets.UTF_8));
                     }
                     if (m.path("method").asText().equals("tools/call") && m.path("params").path("name").asText().equals("bye")) {
                         return;
@@ -131,7 +138,7 @@ class McpClientTest {
             byte[] body;
             if (m.path("method").asText().equals("tools/call")) {
                 x.getResponseHeaders().add("Content-Type", "text/event-stream");
-                body = ("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\nevent: message\ndata: " + Json.write(a) + "\n\n")
+                body = ("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":1,\"progress\":0.5}}\n\nevent: message\ndata: " + Json.write(a) + "\n\n")
                         .getBytes(StandardCharsets.UTF_8);
             } else {
                 x.getResponseHeaders().add("Content-Type", "application/json");

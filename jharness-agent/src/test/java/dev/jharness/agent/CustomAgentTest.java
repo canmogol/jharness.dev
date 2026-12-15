@@ -220,4 +220,21 @@ class CustomAgentTest {
         Files.setPosixFilePermissions(home.resolve(".jharness/agents"), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
         assertThrows(ConfigException.class, () -> AgentDefinition.resolve(home, ws, false, "fine"), "the agents folder counts too");
     }
+
+    /** Spec 179 (D-215): group write stays allowed for a user agent's files and folders, for shared-group setups. */
+    @Test
+    void aGroupWritableUserAgentIsUsed() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        agent(home, "shared", "{\"description\":\"shared\"}", "Prompt.", "function h() {}");
+        Path d = home.resolve(".jharness/agents/shared");
+        var rw = java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-r--");
+        var rwx = java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxr-x");
+        for (String f : List.of("agent.json", "prompt.md", "helpers.js")) {
+            Files.setPosixFilePermissions(d.resolve(f), rw);
+        }
+        Files.setPosixFilePermissions(d, rwx);
+        Files.setPosixFilePermissions(d.getParent(), rwx);
+        assertEquals("user", AgentDefinition.resolve(home, ws, false, "shared").source());
+    }
 }

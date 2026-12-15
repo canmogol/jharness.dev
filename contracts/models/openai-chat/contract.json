@@ -1,0 +1,126 @@
+{
+  "$comment": "Spec 168: OpenAI Chat Completions streaming as JHarness uses it (OpenAiCompatibleProvider, for Ollama, llama.cpp, vLLM, LM Studio and hosted OpenAI-compatible servers). Written from OpenAI's OpenAPI description (openai/openai-openapi, openapi.yaml, info.version 2.3.0, main on 2026-12-12) on 2026-12-14. stream-basic.sse is its streaming example, unchanged. Requests are checked closed, answers open.",
+  "contract": {
+    "provider": "openai-compatible",
+    "endpoint": "POST {baseUrl}/chat/completions",
+    "checked": "2026-12-14",
+    "sources": [
+      "https://github.com/openai/openai-openapi/blob/main/openapi.yaml (CreateChatCompletionRequest, CreateChatCompletionStreamResponse, ChatCompletionStreamResponseDelta, CompletionUsage, ErrorResponse)",
+      "https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create",
+      "https://docs.vllm.ai/en/latest/features/reasoning_outputs.html (reasoning, reasoning_content)",
+      "https://docs.ollama.com/api/openai-compatibility (reasoning)"
+    ],
+    "rules": [
+      "Data-only events: one chunk per data: line; comments (:) may come between them.",
+      "A whole stream has a chunk with a finish_reason and ends with data: [DONE].",
+      "With stream_options.include_usage the last chunk before [DONE] has an empty choices array and the usage.",
+      "OpenAI-compatible servers may put thinking in delta.reasoning_content or delta.reasoning, and an error in a chunk of its own ({\"error\": ...})."
+    ],
+    "notes": [
+      "max_tokens is deprecated by OpenAI in favour of max_completion_tokens, which OpenAI's reasoning models require; JHarness sends max_tokens, which every local OpenAI-compatible server reads."
+    ]
+  },
+  "headers": {
+    "equal": {
+      "content-type": "application/json",
+      "accept": "text/event-stream"
+    },
+    "bearerWhenKey": "authorization"
+  },
+  "fixtures": [
+    {"file": "stream-basic.sse", "source": "openapi.yaml: POST /chat/completions, the Streaming example's response",
+      "expect": {"text": "Hello", "thinking": "", "stopReason": "stop", "inputTokens": 0, "outputTokens": 0}},
+    {"file": "stream-usage.sse", "source": "built from CreateChatCompletionStreamResponse and CompletionUsage: the docs have no streamed example with include_usage",
+      "expect": {"text": "Hello", "thinking": "", "stopReason": "stop", "inputTokens": 19, "outputTokens": 10}}
+  ],
+  "errorBodies": [
+    {"status": 404, "source": "openapi.yaml: ErrorResponse",
+      "body": {"error": {"message": "The model `nope` does not exist or you do not have access to it.", "type": "invalid_request_error", "param": null, "code": "model_not_found"}},
+      "expect": "The model `nope` does not exist or you do not have access to it."}
+  ],
+  "definitions": {
+    "request": {
+      "type": "object",
+      "required": ["model", "messages", "stream"],
+      "additionalProperties": false,
+      "properties": {
+        "model": {"type": "string", "minLength": 1},
+        "stream": {"const": true},
+        "max_tokens": {"type": "integer", "minimum": 1},
+        "stream_options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"include_usage": {"type": "boolean"}}
+        },
+        "messages": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/message"}}
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": ["role", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "role": {"enum": ["system", "user", "assistant"]},
+        "content": {"type": "string"}
+      }
+    },
+    "event": {"$comment": "A chunk; an event with an error field is an errorBody instead (an OpenAI-compatible server's error mid-stream).", "$ref": "#/definitions/chunk"},
+    "chunk": {
+      "type": "object",
+      "required": ["id", "object", "created", "model", "choices"],
+      "properties": {
+        "id": {"type": "string"},
+        "object": {"const": "chat.completion.chunk"},
+        "created": {"type": "integer"},
+        "model": {"type": "string"},
+        "choices": {"type": "array", "items": {"$ref": "#/definitions/choice"}},
+        "usage": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/usage"}]}
+      }
+    },
+    "choice": {
+      "type": "object",
+      "required": ["index", "delta"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "delta": {
+          "type": "object",
+          "properties": {
+            "role": {"enum": ["developer", "system", "user", "assistant", "tool"]},
+            "content": {"type": ["string", "null"]},
+            "refusal": {"type": ["string", "null"]},
+            "tool_calls": {"type": "array"},
+            "reasoning_content": {"type": ["string", "null"]},
+            "reasoning": {"type": ["string", "null"]}
+          }
+        },
+        "finish_reason": {"enum": ["stop", "length", "tool_calls", "content_filter", "function_call", null]}
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": ["prompt_tokens", "completion_tokens", "total_tokens"],
+      "properties": {
+        "prompt_tokens": {"type": "integer"},
+        "completion_tokens": {"type": "integer"},
+        "total_tokens": {"type": "integer"},
+        "prompt_tokens_details": {"type": "object", "properties": {"cached_tokens": {"type": "integer"}}}
+      }
+    },
+    "errorBody": {
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": ["message", "type", "param", "code"],
+          "properties": {
+            "message": {"type": "string"},
+            "type": {"type": "string"},
+            "param": {"type": ["string", "null"]},
+            "code": {"type": ["string", "null"]}
+          }
+        }
+      }
+    }
+  }
+}

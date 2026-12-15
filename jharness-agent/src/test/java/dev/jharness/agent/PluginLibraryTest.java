@@ -91,6 +91,32 @@ class PluginLibraryTest {
         assertTrue(e.get("~/.jharness/plugins/link-file/").contains("not a link"));
     }
 
+    /** Spec 179 (D-215): plugins get the shared check: another owner, or a plugin folder others can write, is refused. */
+    @Test
+    void aUserPluginAnotherUserOwnsOrInAnOpenFolderIsRefused() throws Exception {
+        Path u = user();
+        Path p = write(u, "planted", OK, "function onEvents() {}");
+        Files.setPosixFilePermissions(p.resolve("plugin.js"), PosixFilePermissions.fromString("rw-rw-r--"));
+        assertEquals(List.of("planted"), load(false).plugins().stream().map(x -> x.name()).toList(), "group write is allowed");
+        String me = Files.getOwner(p).getName();
+        String was = System.getProperty("user.name");
+        System.setProperty("user.name", "someone-else");
+        PluginLibrary.Loaded foreign;
+        try {
+            foreign = load(false);
+        } finally {
+            System.setProperty("user.name", was);
+        }
+        assertTrue(foreign.plugins().isEmpty(), foreign.plugins().toString());
+        String e = foreign.errors().get("~/.jharness/plugins/planted/");
+        assertTrue(e != null && e.contains("belongs to " + me + ", not you") && e.contains("chown"), foreign.errors().toString());
+        Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwxrwxrwx"));
+        var open = load(false);
+        assertTrue(open.plugins().isEmpty(), open.plugins().toString());
+        assertTrue(open.errors().get("~/.jharness/plugins/planted/").contains("others can write it or its folder; run chmod o-w on them"),
+                open.errors().toString());
+    }
+
     @Test
     void aProjectPluginCantTakeAUserPluginsName() throws Exception {
         write(user(), "same", OK, "function onEvents() {}");

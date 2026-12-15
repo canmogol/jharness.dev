@@ -358,6 +358,74 @@ class SessionViewerTest {
         assertEquals("403 wrong Host", viewer.refused("POST", "evil.example:" + viewer.port(), origin, URI.create("/control/send"), c, "application/json"));
     }
 
+    /**
+     * Spec 169: a viewer opened late in a long session gets the whole backlog, in order; before, more than 20,000 lines
+     * cut it at once, and the line after each full 256 KB batch was lost.
+     */
+    @Test
+    void aLateViewerGetsTheWholeBacklog() throws Exception {
+        EventFeed feed = new EventFeed();
+        int lines = SessionViewer.CLIENT_QUEUE + 5_000;
+        for (int i = 0; i < lines; i++) {
+            feed.add("{\"type\":\"model.delta\",\"n\":" + i + "}");
+        }
+        viewer = SessionViewer.start(feed, 0);
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token())).build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+        BufferedReader r = new BufferedReader(new InputStreamReader(res.body(), StandardCharsets.UTF_8));
+        List<String> data = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<Exception> failed = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Thread t = new Thread(() -> {
+            try {
+                readData(r, data, lines);
+            } catch (Exception e) {
+                failed.add(e);
+            }
+        });
+        t.start();
+        t.join(20_000);
+        // Closing the viewer ends the stream, so a reader still waiting for a lost line returns.
+        viewer.close();
+        viewer = null;
+        t.join(5_000);
+        List<String> want = new ArrayList<>();
+        for (int i = 0; i < lines; i++) {
+            // Spec 176: the viewer stamps each line's level, as the host stamps a live event's.
+            want.add(dev.jharness.events.EventLevel.stampLine("{\"type\":\"model.delta\",\"n\":" + i + "}"));
+        }
+        assertEquals(lines, data.size(), "every line");
+        assertEquals(want, new ArrayList<>(data), "in order");
+        assertEquals(List.of(), failed);
+        r.close();
+    }
+
+    /**
+     * Spec 169: a viewer that stops reading (a stuck tab) is cut once its queue fills, and its slot is free again; before,
+     * its thread stayed blocked in the write and held one of the eight slots for the rest of the session.
+     */
+    @Test
+    void aViewerThatStopsReadingIsCutAndFreesItsSlot() throws Exception {
+        EventFeed feed = new EventFeed();
+        viewer = SessionViewer.start(feed, 0);
+        try (var stuck = new java.net.Socket()) {
+            stuck.setReceiveBufferSize(4096);
+            stuck.connect(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), viewer.port()), 5000);
+            stuck.getOutputStream().write(("GET /events?t=" + viewer.token() + " HTTP/1.1\r\nHost: 127.0.0.1:" + viewer.port() + "\r\n\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            Await.until("the stuck viewer took a slot", () -> viewer.viewers() == 1);
+            String line = "{\"type\":\"model.delta\",\"text\":\"" + "x".repeat(100) + "\"}";
+            // One string, so the queue holds references; more lines than the queue and the socket buffers hold.
+            for (int i = 0; i < 3 * (EventFeed.MAX_BACKLOG + SessionViewer.CLIENT_QUEUE); i++) {
+                feed.add(line);
+            }
+            Await.until("the stuck viewer was cut", Duration.ofSeconds(20), () -> viewer.viewers() == 0);
+        }
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token())).build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, res.statusCode(), "a new viewer gets the slot");
+        res.body().close();
+    }
+
     @Test
     void theBacklogIsCapped() {
         EventFeed feed = new EventFeed();

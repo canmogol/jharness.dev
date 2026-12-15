@@ -30,7 +30,8 @@ class GitHubPullsTest {
     private final List<Map<String, String>> seen = new ArrayList<>();
     private final AtomicReference<String> body = new AtomicReference<>();
     private volatile int status = 201;
-    private volatile String answer = "{\"number\": 7, \"html_url\": \"https://github.com/o/r/pull/7\", \"draft\": false}";
+    /** Spec 168: a whole pull request, as the contract requires of a 201 (contracts/forges/github). */
+    private volatile String answer = ForgeContractTest.pullRequest(7, "https://github.com/o/r/pull/7", false);
 
     /**
      * Loads {@link HttpClients} first, as a session does when it starts its proxy. Otherwise this class's first request,
@@ -51,7 +52,7 @@ class GitHubPullsTest {
                     "accept", String.valueOf(ex.getRequestHeaders().getFirst("Accept")),
                     "version", String.valueOf(ex.getRequestHeaders().getFirst("X-GitHub-Api-Version"))));
             body.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] out = answer.getBytes(StandardCharsets.UTF_8);
+            byte[] out = ForgeContractTest.fakeAnswer(status, answer).getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(status, out.length);
             ex.getResponseBody().write(out);
             ex.close();
@@ -111,13 +112,18 @@ class GitHubPullsTest {
     /** Spec 135 AC-02: a draft says so at the end of the line. */
     @Test
     void aDraftSaysSo() {
-        answer = "{\"number\": 8, \"html_url\": \"https://github.com/o/r/pull/8\", \"draft\": true}";
+        answer = ForgeContractTest.pullRequest(8, "https://github.com/o/r/pull/8", true);
         ObjectNode r = pulls().create(new GitHubPulls.Request("o", "r", "Move the docs", null, "main", "docs-move", true), "tok-123",
                 Duration.ofSeconds(10));
         assertTrue(r.get("draft").asBoolean());
         assertEquals(0, r.get("exitCode").asInt());
         assertEquals("opened pull request #8: https://github.com/o/r/pull/8 (docs-move → main) (draft)\n", r.get("output").asText());
         assertTrue(Json.parse(body.get()).get("draft").asBoolean());
+    }
+
+    /** GitHub's 422 with one error, as components.schemas.validation-error has it (spec 168). */
+    private static String invalid(String error) {
+        return "{\"message\": \"Validation Failed\", \"errors\": [" + error + "], \"documentation_url\": \"https://docs.github.com/rest/pulls/pulls#create-a-pull-request\", \"status\": \"422\"}";
     }
 
     private static List<String> iterable(java.util.Iterator<String> it) {
@@ -129,13 +135,13 @@ class GitHubPullsTest {
     @Test
     void refusalsSayWhy() {
         status = 422;
-        answer = "{\"message\": \"Validation Failed\", \"errors\": [{\"message\": \"A pull request already exists for o:docs-move.\"}]}";
+        answer = invalid("{\"resource\": \"PullRequest\", \"code\": \"custom\", \"message\": \"A pull request already exists for o:docs-move.\"}");
         HttpException e = assertThrows(HttpException.class, () -> pulls().create(PR, "tok-123", Duration.ofSeconds(10)));
         assertTrue(e.getMessage().contains("HTTP 422") && e.getMessage().contains("already open"), e.getMessage());
-        answer = "{\"message\": \"Validation Failed\", \"errors\": [{\"message\": \"No commits between main and docs-move\"}]}";
+        answer = invalid("{\"resource\": \"PullRequest\", \"code\": \"custom\", \"message\": \"No commits between main and docs-move\"}");
         e = assertThrows(HttpException.class, () -> pulls().create(PR, "tok-123", Duration.ofSeconds(10)));
         assertTrue(e.getMessage().contains("has no commits that main lacks"), e.getMessage());
-        answer = "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"PullRequest\", \"field\": \"head\", \"code\": \"invalid\"}]}";
+        answer = invalid("{\"resource\": \"PullRequest\", \"field\": \"head\", \"code\": \"invalid\"}");
         e = assertThrows(HttpException.class, () -> pulls().create(PR, "tok-123", Duration.ofSeconds(10)));
         assertTrue(e.getMessage().contains("push docs-move first"), e.getMessage());
         status = 401;
@@ -182,7 +188,7 @@ class GitHubPullsTest {
         assertTrue(e.getMessage().contains(source + " was refused") && e.getMessage().contains("~/.jharness/secrets (mode 0600)")
                 && e.getMessage().contains("restarts JHarness"), e.getMessage());
         status = 403;
-        answer = "{\"message\": \"Resource not accessible by personal access token tok-123\"}";
+        answer = "{\"message\": \"Resource not accessible by personal access token tok-123\", \"documentation_url\": \"https://docs.github.com/rest\", \"status\": \"403\"}";
         e = assertThrows(HttpException.class, () -> pulls().create(PR, "tok-123", source, Duration.ofSeconds(10)));
         assertEquals(403, e.status());
         assertTrue(e.getMessage().contains("Pull requests: read and write") && e.getMessage().contains("github.com/o/r")

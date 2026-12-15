@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +21,7 @@ import dev.jharness.sandbox.AgentIsolate;
 import dev.jharness.sandbox.ApiServices;
 import dev.jharness.sandbox.IsolateManager;
 import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.UserFiles;
 
 /**
  * Slash commands (spec 035, D-074): {@code NAME.md} prompt templates and {@code NAME.js} commands in
@@ -121,8 +121,9 @@ public final class CommandRunner {
                 if (Files.size(f) > MAX_FILE_BYTES) {
                     throw new IOException("is larger than 64 KB");
                 }
-                if (source.equals("user") && Files.getPosixFilePermissions(f, LinkOption.NOFOLLOW_LINKS).contains(PosixFilePermission.OTHERS_WRITE)) {
-                    throw new IOException("others can write it; run chmod o-w on it");
+                if (source.equals("user")) {
+                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder writable by others.
+                    UserFiles.check(dir, f);
                 }
                 String text = Files.readString(f, StandardCharsets.UTF_8);
                 Command c = kind.equals("md") ? template(name, source, f, text) : script(name, source, f, text);
