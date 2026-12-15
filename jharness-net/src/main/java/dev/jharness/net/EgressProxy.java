@@ -357,7 +357,17 @@ public final class EgressProxy implements AutoCloseable {
                         head.start(), "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
                 return;
             }
+            // Review R3 (RFC 9112 2.2): a bare CR or LF inside a line could carry a second Host or a Transfer-Encoding past
+            // these checks to an upstream that reads it as a line end.
+            if (bareLineBreak(head)) {
+                refuse(out, caller, 400, "Bad Request", "a line of the request head has a bare CR or LF", head.start(), "");
+                return;
+            }
             String[] start = head.start().split(" ");
+            if (start.length == 3 && !start[2].equals("HTTP/1.1") && !start[2].equals("HTTP/1.0")) {
+                refuse(out, caller, 400, "Bad Request", "the request's version is not HTTP/1.0 or HTTP/1.1", head.start(), "");
+                return;
+            }
             if (start.length != 3) {
                 refuse(out, caller, 400, "Bad Request", "the request line is not METHOD TARGET VERSION", head.start(), "");
                 return;
@@ -374,6 +384,18 @@ public final class EgressProxy implements AutoCloseable {
         } finally {
             live.remove(client);
         }
+    }
+
+    private static boolean bareLineBreak(Head head) {
+        if (head.start().indexOf('\r') >= 0 || head.start().indexOf('\n') >= 0) {
+            return true;
+        }
+        for (String[] h : head.headers()) {
+            if ((h[0] + h[1]).indexOf('\r') >= 0 || (h[0] + h[1]).indexOf('\n') >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The caller the credentials name: {@code main} for the session's own, null for none or wrong ones. */
