@@ -155,6 +155,7 @@ public final class McpServers implements AutoCloseable {
             Object o = opened.get(cfg.name());
             String kind = cfg.stdio() ? "stdio" : "http";
             if (o instanceof String err) {
+                // Not started (no program, no secret): nothing read the keychain, so no note.
                 started.put(cfg.name(), new Server(cfg.name(), kind, null, Json.array(), err, cfg.timeout(), null));
                 continue;
             }
@@ -250,22 +251,26 @@ public final class McpServers implements AutoCloseable {
                 if (!err.isEmpty()) {
                     why += " (stderr: " + (err.length() > 500 ? err.substring(err.length() - 500) : err) + ")";
                 }
-                why += keychainNote(mechanism, err);
+
                 live.close();
             }
             if (client != null) {
                 client.close();
             }
-            return new Server(cfg.name(), kind, null, Json.array(), why, cfg.timeout(), null);
+            return new Server(cfg.name(), kind, null, Json.array(), cfg.stdio() ? why + keychainNote(mechanism) : why, cfg.timeout(), null);
         }
     }
 
-    /** Spec 184 (D-220): what a server that failed on the macOS keychain is told to do instead, or nothing. */
-    static String keychainNote(ChildSandbox.Mechanism mechanism, String stderr) {
-        if (!ChildSandbox.keychainRefused(mechanism, stderr)) {
+    /**
+     * Spec 184 (D-220): on macOS, every stdio server that started but failed its handshake is told what to do if it read its
+     * token from the keychain. Keytar says only "An unknown error occurred.", so no output test can tell; the note is
+     * conditional.
+     */
+    static String keychainNote(ChildSandbox.Mechanism mechanism) {
+        if (mechanism != ChildSandbox.Mechanism.SEATBELT) {
             return "";
         }
-        return ". If it read its token from the macOS keychain: the OS sandbox keeps the keychain out of reach of MCP servers;"
+        return ". If it reads its token from the macOS keychain: the OS sandbox keeps the keychain out of reach of MCP servers;"
                 + " pass the token with \"secretEnv\" in ~/.jharness/settings.json and its value in ~/.jharness/secrets (the user"
                 + " guide's \"Tokens kept in the keychain\" section)";
     }

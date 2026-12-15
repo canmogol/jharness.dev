@@ -241,46 +241,41 @@ class BuildOperationsTest {
                 "never a reads entry for ~/.jharness");
     }
 
-    /** Spec 184 AC-04: on macOS a failed run that names the keychain gets a hint naming the tool's env and reads instead. */
+    /**
+     * Spec 184 AC-04: on macOS a failed run whose output mentions the keychain, even loosely, gets a conditional hint naming
+     * env and reads. The outputs are what real libraries print in the sandbox.
+     */
     @Test
-    void aKeychainRefusalGetsAHintOnMacOs() {
-        var gh = new ProcessResult(1, "security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.\n",
-                false, "", false, false, 5);
-        String hint = BuildOperations.keychainHint("npm", gh, ChildSandbox.Mechanism.SEATBELT);
-        assertTrue(hint.contains("the OS sandbox keeps the keychain out of reach of every tool"), hint);
-        assertTrue(hint.contains("\"env\" in ~/.jharness/tools/npm.json") && hint.contains("\"reads\""), hint);
-        for (String refused : List.of("secret not found in keyring", "Error: The specified item could not be found in the keychain.",
-                "SecItemCopyMatching failed: -25291", "errSecNotAvailable", "OSStatus error -25308", "No keychain is available.")) {
-            assertNotNull(BuildOperations.keychainHint("npm", new ProcessResult(1, refused + "\n", false, "", false, false, 5),
-                    ChildSandbox.Mechanism.SEATBELT), refused);
+    void aKeychainMentionGetsAConditionalHintOnMacOs() {
+        List<String> real = List.of("security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.",
+                "keyring.errors.KeyringError: Can't get password from keychain: (-50, 'Unknown Error')",
+                "Error: Platform failure: A default keychain could not be found.", "fatal: failed to get: -50",
+                "secret not found in keyring", "SecItemCopyMatching failed: -25291", "errSecNotAvailable", "OSStatus error -25308");
+        for (String out : real) {
+            String hint = BuildOperations.keychainHint("npm", new ProcessResult(1, out + "\n", false, "", false, false, 5), ChildSandbox.Mechanism.SEATBELT);
+            assertNotNull(hint, out);
+            assertTrue(hint.startsWith("If npm reads a token from the macOS keychain: the OS sandbox keeps the keychain out of reach"), hint);
+            assertTrue(hint.contains("\"env\" in ~/.jharness/tools/npm.json") && hint.contains("\"reads\""), hint);
+            assertNull(BuildOperations.keychainHint("npm", new ProcessResult(1, out + "\n", false, "", false, false, 5), ChildSandbox.Mechanism.BUBBLEWRAP),
+                    "Linux: " + out);
         }
-        // A name with keychain or keyring in it is not a refusal.
-        for (String name : List.of("npm ERR! code EPERM\nnpm ERR! EPERM: operation not permitted, open '/Users/u/.npm/_cacache/x/node_modules/@napi-rs/keyring/package.json'",
-                "error: cannot find symbol org.bouncycastle.openpgp.PGPPublicKeyRing", "Collecting keyring>=23\nERROR: No matching distribution found",
-                "src/keychain/Store.java:3: error: ';' expected")) {
-            assertNull(BuildOperations.keychainHint("npm", new ProcessResult(1, name + "\n", false, "", false, false, 5), ChildSandbox.Mechanism.SEATBELT),
-                    name);
-        }
-        assertNull(BuildOperations.keychainHint("npm", gh, ChildSandbox.Mechanism.BUBBLEWRAP), "Linux");
         assertNull(BuildOperations.keychainHint("npm", new ProcessResult(0, "keychain test passed\n", false, "", false, false, 5),
                 ChildSandbox.Mechanism.SEATBELT), "success");
         assertNull(BuildOperations.keychainHint("npm", new ProcessResult(1, "x.go:3: undefined: y\n", false, "", false, false, 5),
                 ChildSandbox.Mechanism.SEATBELT), "other failures");
     }
 
-    /** Spec 184: a refused write keeps its hint next to a keychain name, and with a real keychain refusal both show, the write first. */
+    /** Spec 184: a refused write keeps its hint, first; the keychain's follows when the output mentions it. */
     @Test
-    void aRefusedWriteKeepsItsHintBesideTheKeychain() {
+    void aRefusedWriteKeepsItsHintBeforeTheKeychains() {
         var napi = new ProcessResult(1, "npm ERR! EPERM: operation not permitted, open '/Users/u/x/node_modules/@napi-rs/keyring/package.json'\n",
                 false, "", false, false, 5);
         String hint = ops().hint("npm", napi, ChildSandbox.Mechanism.SEATBELT);
-        assertTrue(hint.startsWith("If this failed on a refused write") && !hint.contains("keychain"), hint);
-        var both = new ProcessResult(1, "EROFS: read-only file system, open '/Users/u/x'\nsecurity: SecKeychainSearchCreateFromAttributes: x\n",
-                false, "", false, false, 5);
-        String two = ops().hint("npm", both, ChildSandbox.Mechanism.SEATBELT);
-        assertTrue(two.startsWith("If this failed on a refused write"), two);
-        assertTrue(two.indexOf("from the macOS keychain") > two.indexOf("refused write"), two);
-        assertFalse(ops().hint("npm", both, ChildSandbox.Mechanism.BUBBLEWRAP).contains("keychain"), "Linux: the write hint alone");
+        assertTrue(hint.startsWith("If this failed on a refused write"), hint);
+        assertTrue(hint.indexOf("If npm reads a token from the macOS keychain") > hint.indexOf("refused write"), hint);
+        assertFalse(ops().hint("npm", napi, ChildSandbox.Mechanism.BUBBLEWRAP).contains("keychain"), "Linux: the write hint alone");
+        assertTrue(ops().hint("npm", new ProcessResult(1, "fatal: failed to get: -50\n", false, "", false, false, 5), ChildSandbox.Mechanism.SEATBELT)
+                .startsWith("If npm reads a token"), "the keychain hint alone");
     }
 
     /** Spec 060: a failed run whose output reads like a refused write gets a hint with the folders it may write. */

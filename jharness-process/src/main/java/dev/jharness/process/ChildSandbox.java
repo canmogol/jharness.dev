@@ -733,18 +733,18 @@ public final class ChildSandbox {
     }
 
     /**
-     * How a refused keychain read looks in a child's output, and nothing else: the Security framework's function names and
-     * {@code errSec} codes, the {@code security} tool's messages (exit 44 and -50), errSecNotAvailable, keytar's and Go's
-     * keyring's wording, and the OSStatus codes. A file or package with keychain or keyring in its name doesn't match.
+     * Spec 184 (D-220): output that may come from a keychain read, matched loosely on purpose. Libraries word a refused
+     * read in many ways (Python's keyring: "Can't get password from keychain: (-50, ...)", git-credential-osxkeychain:
+     * "failed to get: -50", @napi-rs/keyring: "A default keychain could not be found"), so exact texts keep missing
+     * some. The hint it adds is conditional, so a false match costs a sentence.
      */
-    static final java.util.regex.Pattern KEYCHAIN_REFUSED = java.util.regex.Pattern.compile(
-            "\\bSecKeychain[A-Z]\\w*|\\bSecItem[A-Z]\\w*|\\berrSec[A-Z]\\w*|One or more parameters passed to a function were not valid"
-                    + "|could not be found in the keychain|No keychain is available|User interaction is not allowed|secret not found in keyring"
-                    + "|OSStatus(?: error)?:? ?-(?:25291|25300|25308|34018)\\b");
+    static final java.util.regex.Pattern KEYCHAIN_MENTIONED = java.util.regex.Pattern.compile(
+            "keychain|keyring|\\bSecKeychain|\\bSecItem|\\berrSec|failed to get|OSStatus|(?<![\\w.-])-(?:50|25291|25300|25308|34018)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
 
-    /** Spec 184 (D-220): whether a failed child's output reads like the Seatbelt profile kept the keychain from it. */
-    public static boolean keychainRefused(Mechanism m, String output) {
-        return m == Mechanism.SEATBELT && output != null && KEYCHAIN_REFUSED.matcher(output).find();
+    /** Spec 184 (D-220): whether a failed child's output may be a keychain read the Seatbelt profile refused. */
+    public static boolean keychainMentioned(Mechanism m, String output) {
+        return m == Mechanism.SEATBELT && output != null && KEYCHAIN_MENTIONED.matcher(output).find();
     }
 
     /** The real user's keychain folder: {@code user.home}, not the session's home, as securityd serves the OS user. */
