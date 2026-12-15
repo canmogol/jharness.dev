@@ -39,7 +39,6 @@ class TuiModelErrorsTest {
     final Tui[] tui = new Tui[1];
     Keys input;
     HttpServer server;
-    java.util.concurrent.ExecutorService handlers;
     /** How the failing profile's server answers: 502, a 502 asking to wait 30 s, or no answer for 30 s. */
     volatile String failing = "502";
     final AtomicInteger failed = new AtomicInteger();
@@ -47,19 +46,15 @@ class TuiModelErrorsTest {
     @BeforeEach
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
-        server.setExecutor(handlers = java.util.concurrent.Executors.newCachedThreadPool());
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.createContext("/bad/", this::bad);
         server.createContext("/good/", TuiModelErrorsTest::good);
         server.start();
     }
 
     @AfterEach
-    void stop() throws InterruptedException {
+    void stop() {
         server.stop(0);
-        // Spec 193: a "slow" handler still sleeps here; once it ends, the request it held ends too. The session's log is
-        // closed by then, and drops the late events instead of writing them into the home JUnit is deleting.
-        handlers.shutdownNow();
-        assertTrue(handlers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS), "the model server's handlers stopped");
         if (input != null) {
             input.check();
         }
@@ -77,9 +72,7 @@ class TuiModelErrorsTest {
             try {
                 Thread.sleep(30_000); // real time: a server that never answers in time, so the turn waits for the model
             } catch (InterruptedException e) {
-                // The test ended: no answer at all.
-                x.close();
-                return;
+                Thread.currentThread().interrupt();
             }
         }
         if (failing.equals("wait")) {

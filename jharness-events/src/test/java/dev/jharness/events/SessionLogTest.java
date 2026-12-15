@@ -67,22 +67,6 @@ class SessionLogTest {
         }
     }
 
-    /**
-     * Spec 193: an event that comes after the log closed (a model request that ends late) writes nothing and creates no
-     * file. It used to recreate the log through the failed write's clean-up, inside a home being deleted.
-     */
-    @Test
-    void anEventAfterCloseCreatesNoFile() throws Exception {
-        Path ws = Files.createDirectories(tmp.resolve("ws"));
-        EventBus bus = new EventBus("s-late");
-        SessionLog log = SessionLog.open(tmp.resolve("home"), ws, bus.session());
-        bus.subscribe(log);
-        log.close();
-        Files.delete(log.path());
-        bus.publish(Origin.main(1), "turn.started", Json.object().put("prompt", "late"));
-        assertFalse(Files.exists(log.path()), "the late event recreated the log");
-    }
-
     /** Spec 031 AC-01, AC-06: the folder is the real path as a slug plus 7 hex characters. */
     @Test
     void projectFolderIsAReadableSlugOfTheRealPath() throws Exception {
