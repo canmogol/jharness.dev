@@ -100,29 +100,34 @@ class EgressProxyTest {
     final class Upstream implements AutoCloseable {
         final ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         final List<String> requests = new CopyOnWriteArrayList<>();
+        final List<String> heads = new CopyOnWriteArrayList<>();
         final CountDownLatch firstPartRead = new CountDownLatch(1);
 
         Upstream(String... parts) throws IOException {
             closing.add(this);
             Thread.ofVirtual().start(() -> {
                 try (Socket s = server.accept()) {
+                    // Review R3: the head as raw bytes, split only at CRLF, so a bare CR or LF the proxy let through shows.
                     InputStream in = s.getInputStream();
-                    BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.ISO_8859_1));
+                    java.io.ByteArrayOutputStream h = new java.io.ByteArrayOutputStream();
+                    int b;
+                    while (!h.toString(StandardCharsets.ISO_8859_1).endsWith("\r\n\r\n") && (b = in.read()) >= 0) {
+                        h.write(b);
+                    }
+                    String raw = h.toString(StandardCharsets.ISO_8859_1);
+                    heads.add(raw);
                     StringBuilder req = new StringBuilder();
-                    String line;
                     int length = 0;
-                    while ((line = r.readLine()) != null && !line.isEmpty()) {
+                    for (String line : raw.split("\r\n")) {
+                        if (line.isEmpty()) {
+                            continue;
+                        }
                         req.append(line).append('\n');
                         if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
                             length = Integer.parseInt(line.substring(15).strip());
                         }
                     }
-                    char[] body = new char[length];
-                    int got = 0;
-                    while (got < length) {
-                        got += r.read(body, got, length - got);
-                    }
-                    req.append('\n').append(body);
+                    req.append('\n').append(new String(in.readNBytes(length), StandardCharsets.ISO_8859_1));
                     requests.add(req.toString());
                     OutputStream out = s.getOutputStream();
                     for (int i = 0; i < parts.length; i++) {
@@ -618,6 +623,7 @@ class EgressProxyTest {
         String req = up.requests.getFirst();
         List<String> hosts = req.lines().filter(l -> l.toLowerCase(Locale.ROOT).startsWith("host:")).toList();
         assertEquals(List.of("Host: upstream.test:" + up.port()), hosts, req);
+        assertFalse(up.heads.getFirst().replace("\r\n", "").matches("(?s).*[\r\n].*"), "no bare CR or LF: " + up.heads.getFirst());
     }
 
     @Test
@@ -651,6 +657,37 @@ class EgressProxyTest {
         assertEquals(bad.size(), refused.size(), types().toString());
         assertTrue(refused.stream().allMatch(e -> e.body().path("reason").asText().contains("Content-Length")), refused.toString());
         assertFalse(types().contains("network.allowed"), "refused before the rules: " + types());
+    }
+
+    /**
+     * Review R3 (RFC 9112 2.2, 2.3): a bare CR or LF inside the request line or a header line could smuggle a second Host or
+     * a Transfer-Encoding to a lenient upstream, and a version other than HTTP/1.0 or HTTP/1.1 is not one the proxy speaks.
+     * Each is refused with 400 and {@code network.refused}, and nothing reaches the upstream.
+     */
+    @Test
+    void bareLineBreaksAndOtherVersionsAreRefused() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        List<String[]> bad = List.of(new String[] {"HTTP/1.1", "X-A: a\nHost: other.vhost\r\n"},
+                new String[] {"HTTP/1.1", "X-A: a\nTransfer-Encoding: chunked\r\n"},
+                new String[] {"HTTP/1.1", "X-A: a\rHost: other.vhost\r\n"},
+                new String[] {"HTTP/1.1\nHost: other.vhost", ""},
+                new String[] {"HTTP/1.1\r", ""},
+                new String[] {"HTTP/2.0", ""}, new String[] {"HTTP/1.1x", ""}, new String[] {"http/1.1", ""}, new String[] {"HTTP/1", ""});
+        for (String[] v : bad) {
+            Socket c = client();
+            c.getOutputStream().write(("GET http://upstream.test:" + up.port() + "/x " + v[0] + "\r\n" + auth() + v[1] + "\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), v[0] + " / " + v[1] + ": " + resp);
+        }
+        assertEquals(List.of(), up.requests, "nothing reached the upstream");
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).toList();
+        assertEquals(bad.size(), refused.size(), types().toString());
+        assertFalse(types().contains("network.allowed"), "refused before the rules: " + types());
+        for (Event e : refused) {
+            e.body().elements().forEachRemaining(v -> assertFalse(v.asText().matches("(?s).*[\r\n].*"), "a line break logged: " + e.body()));
+        }
     }
 
     @Test
