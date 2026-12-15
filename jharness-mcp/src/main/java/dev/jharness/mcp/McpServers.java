@@ -150,15 +150,17 @@ public final class McpServers implements AutoCloseable {
             }
         }
         List<Thread> threads = new ArrayList<>();
+        ChildSandbox.Mechanism mechanism = mechanism(runner);
         for (McpSettings.Server cfg : configs) {
             Object o = opened.get(cfg.name());
             String kind = cfg.stdio() ? "stdio" : "http";
             if (o instanceof String err) {
+                // Not started (no program, no secret): nothing read the keychain, so no note.
                 started.put(cfg.name(), new Server(cfg.name(), kind, null, Json.array(), err, cfg.timeout(), null));
                 continue;
             }
             Opened op = (Opened) o;
-            threads.add(Thread.ofPlatform().daemon().name("mcp-start-" + cfg.name()).start(() -> started.put(cfg.name(), handshake(cfg, op))));
+            threads.add(Thread.ofPlatform().daemon().name("mcp-start-" + cfg.name()).start(() -> started.put(cfg.name(), handshake(cfg, op, mechanism))));
         }
         for (Thread t : threads) {
             try {
@@ -236,7 +238,7 @@ public final class McpServers implements AutoCloseable {
         return new Opened(client, live);
     }
 
-    private static Server handshake(McpSettings.Server cfg, Opened op) {
+    private static Server handshake(McpSettings.Server cfg, Opened op, ChildSandbox.Mechanism mechanism) {
         String kind = cfg.stdio() ? "stdio" : "http";
         ProcessRunner.Live live = op.live();
         McpClient client = op.client();
@@ -256,8 +258,32 @@ public final class McpServers implements AutoCloseable {
             if (client != null) {
                 client.close();
             }
-            return new Server(cfg.name(), kind, null, Json.array(), why, cfg.timeout(), null);
+            return new Server(cfg.name(), kind, null, Json.array(), handshakeError(cfg, why, mechanism), cfg.timeout(), null);
         }
+    }
+
+    /** The OS sandbox the servers' processes run in. */
+    static ChildSandbox.Mechanism mechanism(ProcessRunner runner) {
+        return runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism();
+    }
+
+    /** Spec 184: a failed handshake's error; a stdio server's gets the keychain note on macOS. */
+    static String handshakeError(McpSettings.Server cfg, String why, ChildSandbox.Mechanism mechanism) {
+        return cfg.stdio() ? why + keychainNote(mechanism) : why;
+    }
+
+    /**
+     * Spec 184 (D-220): on macOS, every stdio server that started but failed its handshake is told what to do if it read its
+     * token from the keychain. Keytar says only "An unknown error occurred.", so no output test can tell; the note is
+     * conditional.
+     */
+    static String keychainNote(ChildSandbox.Mechanism mechanism) {
+        if (mechanism != ChildSandbox.Mechanism.SEATBELT) {
+            return "";
+        }
+        return ". If it reads its token from the macOS keychain: the OS sandbox keeps the keychain out of reach of MCP servers;"
+                + " pass the token with \"secretEnv\" in ~/.jharness/settings.json and its value in ~/.jharness/secrets (the user"
+                + " guide's \"Tokens kept in the keychain\" section)";
     }
 
     public Map<String, Server> servers() {
