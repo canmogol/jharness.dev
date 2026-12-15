@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Spec 187, D-223: CI's Maven settings (the host setup action installs them as the runner Maven's conf/settings.xml).
+     The repository named `central` is Google's copy of Maven Central, so the local repository records what it serves as
+     from `central` and a Maven run without these settings (JHarness's sandboxed Maven in the tests) still uses it.
+     Maven Central itself follows as `central-fallback`: Maven tries a build's repositories in order and moves on when
+     a file isn't there or the request fails (a 429 included). Every artifact must match its SHA-256 in
+     .mvn/checksums/checksums.sha256 whichever repository served it, so neither can change what is built; Maven's
+     metadata isn't pinned, so no CI build may read it (the host setup's metadata guard fails the job if one does). -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <profiles>
+    <profile>
+      <id>google-maven-central</id>
+      <repositories>
+        <repository>
+          <id>central</id>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+        <repository>
+          <id>central-fallback</id>
+          <url>https://repo.maven.apache.org/maven2</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>central</id>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </pluginRepository>
+        <pluginRepository>
+          <id>central-fallback</id>
+          <url>https://repo.maven.apache.org/maven2</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>google-maven-central</activeProfile>
+  </activeProfiles>
+</settings>

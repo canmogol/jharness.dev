@@ -35,13 +35,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: ./.github/actions/host-setup
+      # Spec 187, D-223: this job saves the target's Maven cache, except on linux-amd64 where the Maven pins job does.
+      - id: setup
+        uses: ./.github/actions/host-setup
         with:
           build-tools: "true"
+          save-maven-cache: ${{ inputs.target != 'linux-amd64' }}
 
       # Spec 103: linux-amd64 also measures coverage, as a report in the job summary (no gate).
       - name: JVM tests
         run: mvn -B -ntp install ${{ inputs.target == 'linux-amd64' && '-Pcoverage' || '' }}
+
+      # Spec 187: before a new cache is saved, load what the native jobs need too: the native-image plugin and its
+      # reachability metadata zip (which only an image build fetches), so a native job that only restores downloads nothing.
+      - name: Native plugin into the Maven cache
+        if: inputs.target != 'linux-amd64' && steps.setup.outputs.maven-cache-hit != 'true'
+        run: |
+          mvn -B -ntp -Pnative -pl jharness-testkit -DskipTests -DskipNativeBuild=true -Dcheckstyle.skip package
+          v=$(sed -n 's:.*<native.maven.plugin.version>\(.*\)</native.maven.plugin.version>.*:\1:p' pom.xml)
+          mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:get -Dtransitive=false \
+            -Dartifact="org.graalvm.buildtools:graalvm-reachability-metadata:${v}:zip:repository"
 
       # Spec 118: the pnpm cases again with pnpm 12, which reads other settings than pnpm 10 (pnpm_config_, pmOnFail).
       - name: pnpm 12 cases
@@ -49,7 +62,7 @@ jobs:
         run: |
           # The full run's report, put back after the npm 9 cases for the skipped-cases step.
           cp jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml "$RUNNER_TEMP/BuildToolsTest.xml"
-          PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
+          PATH="$HOME/pnpm12/bin:$PATH" mvn -B -ntp -o -pl jharness-process org.apache.maven.plugins:maven-surefire-plugin:test \
             -Dtest='BuildToolsTest#pnpm*' -Dsurefire.failIfNoSpecifiedTests=false
           # Spec 185: surefire has no reportsDirectory property; this run rewrites the usual report, checked here.
           ls jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml >/dev/null
@@ -62,7 +75,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           scripts/npm9-proxy-check.sh "$HOME/npm9" --setup
-          PATH="$HOME/npm9/bin:$PATH" mvn -B -ntp -o -pl jharness-process surefire:test \
+          PATH="$HOME/npm9/bin:$PATH" mvn -B -ntp -o -pl jharness-process org.apache.maven.plugins:maven-surefire-plugin:test \
             -Dtest='BuildToolsTest#npm*' -Dsurefire.failIfNoSpecifiedTests=false
           # Spec 185: surefire has no reportsDirectory property; this run rewrites the usual report, checked here.
           ls jharness-process/target/surefire-reports/TEST-dev.jharness.process.BuildToolsTest.xml >/dev/null
@@ -200,7 +213,7 @@ jobs:
         env:
           NATIVE_IMAGE_OPTIONS: ${{ github.event_name == 'pull_request' && '-Ob' || '' }}
         run: >-
-          mvn -B -ntp -Pnative -pl jharness-cli -am package dependency:build-classpath -DskipTests
+          mvn -B -ntp -Pnative -pl jharness-cli -am package org.apache.maven.plugins:maven-dependency-plugin:build-classpath -DskipTests
           -Dmdep.includeScope=runtime -Dmdep.outputFile="$RUNNER_TEMP/cli-deps.txt"
 
       # The binary this job checks is the one the package job archives (download-artifact checks its digest).

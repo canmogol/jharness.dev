@@ -53,23 +53,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+      # GraalVM, the Maven cache and mirror, and a first read of the build (spec 187: the host setup, as CI's jobs).
+      - uses: ./.github/actions/host-setup
         with:
-          java-version: "25"
-          distribution: graalvm
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
-      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
-      - name: Maven cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Read the build
-        run: scripts/maven-resolve.sh
+          tools: "false"
+          go: "false"
 
       - name: Native binary
         run: mvn -B -ntp -Pnative -pl jharness-cli,jharness-model-helper -am package -DskipTests

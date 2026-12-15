@@ -680,7 +680,8 @@ def classpath():
     """The CLI's runtime class path from Maven: its own classes and every dependency (reactor modules as target/classes)."""
     with tempfile.TemporaryDirectory() as t:
         cp = os.path.join(t, "cp.txt")
-        subprocess.run(["mvn", "-q", "-B", "-ntp", "-pl", "jharness-cli", "-am", "compile", "dependency:build-classpath",
+        subprocess.run(["mvn", "-q", "-B", "-ntp", "-pl", "jharness-cli", "-am", "compile",
+                        "org.apache.maven.plugins:maven-dependency-plugin:build-classpath",
                         "-Dmdep.includeScope=runtime", f"-Dmdep.outputFile={cp}", "-Dcheckstyle.skip", "-Dspotbugs.skip"],
                        cwd=REPO, check=True)
         with open(cp) as f:
@@ -707,7 +708,7 @@ def main(argv=None):
     j = sub.add_parser("jvm-vs-native", help="run the JVM build and the native binary and compare them")
     j.add_argument("binary")
     j.add_argument("--classpath", help="the CLI's class path (default: from Maven)")
-    j.add_argument("--deps-file", help="a file with the CLI's dependency class path (dependency:build-classpath's output); "
+    j.add_argument("--deps-file", help="a file with the CLI's dependency class path (maven-dependency-plugin's build-classpath output); "
                                        "jharness-cli/target/classes goes first")
     j.add_argument("--out", help="a new or empty folder (default: a new temporary one)")
     j.add_argument("--no-tui", action="store_true")
