@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ---
 
@@ -224,6 +224,7 @@ Last updated: 2026-12-14
 | D-212 | One event level list on both sides, `none · steps · details · all`: the host stamps each event's envelope with `level` (the lowest choice that shows it) in one function, and the terminal's `/events` and the browser's Events select only compare it; `/follow all` shows main and every subagent in one terminal stream, subagents tagged, the prompt live; `/follow` and the browser's Agent select offer main, each subagent, all. Amends D-006 (the envelope) and spec 126's details | Accepted |
 | D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
+| D-221 | Proxy credentials for tools that don't send them: on Linux the sandbox's bridge adds the run's own `Proxy-Authorization` to a request head that has none (Ubuntu's and Debian's npm 9 drops its proxy URL's credentials); a head with its own passes unchanged, so wrong ones still get a 407. The credentials reach the bridge in the caller's own owner-only file, never argv. Every request the proxy refuses before its rules is logged as `network.refused` (status, reason, method and host; never a header, path or query), and an allowed host it can't reach as `network.failed`. macOS has no bridge: such a tool still gets a 407, now logged | Accepted |
 
 ---
 
@@ -3900,6 +3901,26 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-14: close F-04 (check the attestation in `install.sh` when `gh` is there and refuse a failure; otherwise the checksum and one line on the hand check; a flag to require it; `jharness update` if it exists) and F-05 (pin Maven artifacts by checksum or signature, enforced in CI, workable with Dependabot, native builds on Linux and macOS). Then, approved through the lead: a reproducible-build check of the JVM jars in CI; native images not gated. Specifying 178-supply-chain.
 
+## D-221 — Proxy credentials for tools that don't send them, and every refusal logged
+
+**Decision.** Spec 185. Release test 3's F-01: Ubuntu 24.04's npm 9.2.0 (Debian's packaging, with `https-proxy-agent` and `http-proxy-agent` 7 in place of npm's bundled 5) can't download through the egress proxy.
+
+| Part | Choice |
+| --- | --- |
+| Cause | Debian's npm passes `make-fetch-happen`'s options object (`host`, `port`, `auth`) as the agent's proxy; agent 7 reads `username` and `password` from it, finds none and sends no `Proxy-Authorization`. No npm setting, environment variable or URL form gets the credentials through; nodejs.org's and Homebrew's npm (bundled agents 5, or npm 10 and later with `@npmcli/agent`) send them |
+| Bridge | On Linux, `ProxyBridge` (inside the run's network namespace) reads the first request head of each connection, up to 16 KiB, and adds the run's `Proxy-Authorization` after the request line when the head has none. A head with one of its own, any case, passes unchanged; a longer or unfinished head passes as it is; the rest of the connection is copied untouched (the proxy reads one request a connection, and a tunnel's bytes are the client's) |
+| Credentials | `ChildSandbox.wrap` writes the caller's `user:password` to `proxy-auth` in that caller's own folder (owner-only, written whole), which only that caller's runs see (spec 128's review), and passes its path as `--auth`; never the value in argv |
+| Events | Every request the proxy turns away before its rules is logged as `network.refused` with `status` (407, 400, 411, 431), `reason`, `request` (the method and `host:port` or `scheme://host:port`; never a header, user part, path or query) and the caller when it isn't main. An allowed host that fails before the tunnel or the answer is `network.failed` (`host`, `port`, `reason`) |
+| macOS | No bridge: Seatbelt lets the tool reach the proxy's port directly, and a host-side helper that added credentials would let any local process use the proxy. Such a tool still gets a 407, now with an event; Debian's npm doesn't run there |
+| Other tools | pnpm (its own `@pnpm/network.proxy-agent`), Yarn classic (`request` and `tunnel-agent`, Debian's `yarnpkg` too), Yarn Berry, uv, pip and Cargo send the credentials of their proxy URL, so they never needed the bridge; on Linux any that didn't would now be covered too |
+| Check | `ProxyNetworkTest` drives the requests npm 9 sends (curl through a proxy URL without credentials) in CI; `scripts/npm9-proxy-check.sh` runs the npm build tool tests with Ubuntu's own npm 9.2.0 by hand on Linux |
+
+**Why.** The credentials exist so that only the session's own runs, each as its caller, use the proxy (T-54). The bridge is reachable only from inside one run's private network namespace, by processes that can already read the same credentials from their environment, so adding them there lets nothing new in; the allow-list and the questions are unchanged. A 407 that left no trace made F-01 look like a rule problem.
+
+**Rejected.** Accepting requests without credentials on the Unix socket (one socket serves every caller, so a plugin's run could act as main). Putting the credentials on the bridge's command line (other local users can read argv). Patching npm through `NODE_OPTIONS` or a preloaded script (a reserved variable, and code injected into a tool). An `.npmrc` or `npm_config_*` form (none reaches the agent's header). A credential-adding listener on the host for macOS (any local process could use it). Overwriting credentials a request brings (wrong ones would then pass).
+
+**Source.** Release test round 3 (`findings/v0.1.0-SNAPSHOT-3.md`, F-01, high): Ubuntu 24.04 x86-64 and arm64, npm 9.2.0 and Node 18 from Ubuntu's packages, every `api` npm `install` and `add` fails with `407 Proxy Authentication Required` and no `network.*` event. User, through the lead, 2026-12-15: find the cause, a regression test first, fix it without weakening the proxy, log every refused or failed proxy request, check pnpm, Yarn and uv. Specifying 185-npm-proxy-auth.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4127,6 +4148,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q223 | Should the terminal and the browser view use one event level list, who decides an event's level, and can the terminal follow every agent at once? | One list, `none · steps · details · all`; the host stamps each event's `level` in one function and both sides only compare; `/follow all` tags subagent lines, keeps the prompt live and Esc goes back | The two views named and filtered events differently, and the browser classified events itself | D-212 |
 | Q224 | Which other credential files should the OS sandbox hide, how does a build that needs one get it, should children see deny-listed workspace files, and should agents, skills and functions refuse files others can write? | A wider home list for every child; `reads` in the user's own tool file gives one back read-only; deny-listed workspace files are hidden from every child but git; others-writable or foreign agents, skills and functions are refused | Builds and MCP servers of trusted projects could read tokens under the home and `.env`; a shared machine's other users could change agents, skills and functions | D-213 |
 | Q225 | How should installs check that a release archive is the one the release workflow built, and how are Maven artifacts pinned so a changed one fails the build? | `install.sh` checks the build attestation with `gh` and refuses a failure, says how to check by hand without `gh`, and `--require-attestation` refuses without it; Maven Resolver's trusted checksums pin every artifact by SHA-256, `scripts/maven-pins.py` refreshes them and a CI job names a missing or changed one; CI checks that two builds give identical jars | The checksums came from the same release as the archive, and no Maven artifact was pinned (F-04, F-05) | D-214 |
+| Q232 | Why does Ubuntu's npm 9 get `407 Proxy Authentication Required` from the egress proxy, and how should tools that don't send proxy credentials reach it without weakening it? | Debian's npm 9 drops its proxy URL's credentials (agent 7 reads fields npm doesn't set). On Linux the sandbox's bridge adds the run's own credentials to a request without any; wrong ones still get a 407; every refusal is logged as `network.refused`, an unreachable allowed host as `network.failed`; macOS unchanged but logged | npm, Ubuntu's own build tool, couldn't install anything there, and the proxy's refusal left no event | D-221 |
 
 ---
 

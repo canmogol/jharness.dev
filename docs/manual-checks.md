@@ -190,6 +190,16 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --only events
 
 `--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`, `hook-from-rule`, `events`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
+## Ubuntu's npm through the proxy
+
+Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. CI's npm comes from nodejs.org and sends them, so CI's Linux JVM tests run the npm build tool tests again with Ubuntu 24.04's npm 9.2.0 (the `Ubuntu npm 9 cases` step). To run the same by hand on Linux x86-64 or arm64:
+
+```
+scripts/npm9-proxy-check.sh ~/jh-npm9
+```
+
+It downloads Node 18.19.1 and Ubuntu's npm packages (pinned by SHA-256) into the folder, which must be outside `/tmp`, puts that npm first on `PATH` and runs `BuildToolsTest`'s npm tests, `ProxyNetworkTest` and `ProxyBridgeTest`. Without the bridge's credentials, `npmAddsAndRemovesPackagesWithoutRunningTheirScripts` fails with `npm ERR! 407 Proxy Authentication Required`.
+
 ## Results
 
 Record notable runs here: date, version, machine, result.
@@ -258,6 +268,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 167) | macOS arm64 | Not run (the browser only gains step lines) | `hook-from-rule` passes at 80x24, 120x40 and 50x16 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, every check, the events check included: on a log with its levels taken out, Events offers none, steps, details and all, starts at steps, shows at each exactly the lines whose level it includes (event lines only at all) and keeps the choice after a reload; the Agent select is `main, all` there and `main, sub-1, sub-2, all` in the agents check; looked at none and details. The first run's settings and menu checks still expected the old details box, and WebKit's events screenshot came before the judging; fixed in the script | 80x24, 120x40 and 50x16 pass, every check, the events check twice more: `/events` lists the four, Tab offers them and `/follow`'s main and all, `/follow all` during a turn shows `[sub-1]` steps and reply lines and main's reply once and untagged with the typed text kept in the prompt, Esc goes back, details adds `▸ api readFile`. A first run showed main's reply twice while following all (fixed, with a test) and, in the full run, missed the subagent's lines once (its step now takes 3 s) |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `viewer`, `events`, `settings`, `menu` and `agents` | `events` passes at 80x24, 120x40 and 50x16 |
+| 2026-12-15 | 0.1.0-SNAPSHOT (spec 185) | Linux x86-64 | Not run (no viewer change) | Not run (no TUI change). `npm9-proxy-check.sh` passes: Ubuntu's npm 9.2.0 adds and removes packages through the proxy; with the bridge's `--auth` taken out it fails with `E407` as in release test 3's F-01 |
 
 Notes:
 
