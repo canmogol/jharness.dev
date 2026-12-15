@@ -698,6 +698,11 @@ final class SubagentRunner implements Subagents {
             }
             // Spec 166: language-server diagnostics for the files this subagent changes, from the session's servers.
             loop.useStepFeedback(parent.stepFeedback());
+            // Spec 164: subagents run the checks only with checks.subagents; else main's cover their changes.
+            Checks ck = parent.checks();
+            if (ck != null && ck.settings().subagents()) {
+                loop.useChecks(ck);
+            }
             FolderInstructions ff = folderFiles;
             if (ff != null) {
                 java.util.List<String> listed = run.listed;

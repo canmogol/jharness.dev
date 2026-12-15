@@ -19,8 +19,9 @@ public final class EventFeed {
     private final List<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
     private int dropped;
 
-    /** Adds one JSON line. */
-    public synchronized void add(String jsonLine) {
+    /** Adds one JSON line; spec 176: one without a level (an older log's) gets it from {@link dev.jharness.events.EventLevel}. */
+    public synchronized void add(String line) {
+        String jsonLine = dev.jharness.events.EventLevel.stampLine(line);
         if (backlog.size() == MAX_BACKLOG) {
             backlog.removeFirst();
             dropped++;
