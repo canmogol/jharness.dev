@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,6 +21,7 @@ import dev.jharness.events.Origin;
 import dev.jharness.sandbox.AgentIsolate;
 import dev.jharness.sandbox.IsolateManager;
 import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.UserFiles;
 
 /**
  * {@code ~/.jharness/statusline.js} (spec 042, D-080): {@code status(snapshot)} returns the whole status line.
@@ -77,13 +77,8 @@ final class StatusScript implements AutoCloseable {
         if (Files.size(f) > MAX_FILE_BYTES) {
             throw new IOException("is larger than 64 KB");
         }
-        try {
-            if (Files.getPosixFilePermissions(f, LinkOption.NOFOLLOW_LINKS).contains(PosixFilePermission.OTHERS_WRITE)) {
-                throw new IOException("others can write it; run chmod o-w on it");
-            }
-        } catch (UnsupportedOperationException ignored) {
-            // Not a POSIX file system.
-        }
+        // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor ~/.jharness writable by others.
+        UserFiles.check(f.getParent(), f);
         String text = Files.readString(f, StandardCharsets.UTF_8);
         EventBus quiet = new EventBus("statusline");
         AgentIsolate iso = new IsolateManager(sandbox, quiet, () -> Origin.main(0)).create("statusline", "subagent");

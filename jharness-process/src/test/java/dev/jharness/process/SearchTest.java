@@ -98,4 +98,23 @@ class SearchTest {
         assertEquals(List.of("--", "src"), l.subList(l.size() - 2, l.size()));
         assertTrue(l.contains("!*.pem") && l.get(l.indexOf("!*.pem") - 1).equals("-g"), "deny globs become -g exclusions");
     }
+
+    /**
+     * Spec 179 (D-215): rg runs without spec 177's walk of the workspace for deny-listed files, as git does: its arguments
+     * exclude them ({@code -g !GLOB}), the host checks its folder and filters its results by the file policy.
+     */
+    @Test
+    void ripgrepRunsWithoutTheWorkspaceWalk() throws Exception {
+        Files.writeString(ws.root().resolve(".env"), "TODO=secret\n");
+        var policy = ChildSandbox.Policy.forSession(ws.root(), Files.createDirectories(tmp.resolve("t")), Files.createDirectories(tmp.resolve("home")));
+        assertTrue(RipgrepSearch.GRANTS.reads().deniedFiles(), "rg sees the workspace as git does");
+        assertFalse(ChildSandbox.hidden(policy, RipgrepSearch.GRANTS, false).paths().contains(ws.root().resolve(".env")), "no walk for rg");
+        assertTrue(ChildSandbox.hidden(policy, ChildSandbox.Grants.NONE, false).paths().contains(ws.root().resolve(".env")), "other children still walk");
+        assertEquals(policy.hidden(), ChildSandbox.hidden(policy, RipgrepSearch.GRANTS, false).paths(), "the home list stays hidden from rg");
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        RipgrepSearch s = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())), rg().get(), ws,
+                Duration.ofSeconds(60), new dev.jharness.security.DenyList(List.of()));
+        assertFalse(s.grep("secret", ws.root(), null, false, 100).toString().contains("server.pem"), "the deny list's -g exclusions keep keys out");
+        assertEquals("[]", s.listFiles(ws.root(), "*.pem", 100).get("files").toString(), "a glob that names them doesn't bring them back");
+    }
 }

@@ -377,6 +377,12 @@ function jharnessPluginApply(plugins, ev) {
   }
 }
 
+// Spec 179 (D-215): whether the plugins pane exists: with a plugin, or on the control link while plugins may load, so
+// Reload plugins can load the first one; never on the watch link with none, nor with plugins off (--no-plugins).
+function jharnessPluginsShown(count, control, pluginsOn) {
+  return count > 0 || (control && pluginsOn === true);
+}
+
 // Spec 128: a row's tone as its class; anything else is "normal". The page never takes markup or styles from a plugin.
 function jharnessPluginTone(tone) {
   return ["normal", "dim", "accent", "ok", "warn", "error"].includes(tone) ? "tone-" + tone : "tone-normal";
@@ -748,16 +754,18 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
   resizable(document.getElementById("menu"), "right", "jharness.menuWidth", { width: 280, min: 160, label: "Menu width" });
   // Spec 128: the plugins pane on the right, built from events with textContent only. The watch link shows the rows;
-  // the control link adds the actions and the off and on buttons. It shows only when a plugin is loaded.
+  // the control link adds the actions and the off and on buttons. It shows when a plugin is loaded, and on the control link
+  // while plugins may load (spec 179), with Reload plugins under a line that says none is loaded.
   const pluginPane = document.getElementById("plugins");
   const pluginList = document.getElementById("pluginList");
   const pluginsBtn = document.getElementById("pluginsBtn");
   const pluginData = {};
   let pluginActs = null;
+  let pluginsOn = false;
   resizable(pluginPane, "left", "jharness.pluginsWidth", { width: 280, min: 160, label: "Plugins width" });
   const pluginsHidden = () => stored("jharness.pluginsHidden") === "1";
   function syncPlugins() {
-    const any = Object.keys(pluginData).length > 0;
+    const any = jharnessPluginsShown(Object.keys(pluginData).length, pluginActs !== null, pluginsOn);
     pluginsBtn.classList.toggle("hidden", !any);
     pluginPane.classList.toggle("hidden", !any || pluginsHidden());
     pluginPane.previousElementSibling.classList.toggle("hidden", !any || pluginsHidden());
@@ -805,6 +813,10 @@ function jharnessFollowing(following, y, lastY, gap) {
       }
       return sec;
     });
+    if (pluginActs && !sections.length) {
+      // Spec 179: no plugin loaded yet; the pane exists only while plugins may load (syncPlugins).
+      sections.push(el("div", "none", "No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload."));
+    }
     if (pluginActs) {
       // Spec 175: reads both plugin folders again, as /plugins reload; only the user's click does it.
       const r = el("button", "reload", "Reload plugins");
@@ -1394,6 +1406,11 @@ function jharnessFollowing(following, y, lastY, gap) {
 
     function panels(st) {
       last.mode = st.mode;
+      // Spec 179: plugins may load in this session, so the pane exists with none, for Reload plugins.
+      if ((st.pluginsOn === true) !== pluginsOn) {
+        pluginsOn = st.pluginsOn === true;
+        drawPlugins();
+      }
       if (changed("to", [st.agents.filter(a => a.open).map(a => a.name), st.talking])) {
         const names = st.agents.filter(a => a.open && a.name !== st.talking).map(a => a.name);
         options(toSel, ["main"].concat(names));

@@ -166,6 +166,39 @@ class HookTest {
         assertEquals(0, loaded.get("hooks").size(), loaded.toString());
     }
 
+    /**
+     * Spec 179 (D-215): hooks get the shared check: a user hook another user owns, or in a folder others can write, is refused.
+     * Another owner is shown without root by running the load as someone else.
+     */
+    @Test
+    void aUserHookAnotherUserOwnsOrInAnOpenFolderIsRefused() throws Exception {
+        Path f = Files.writeString(hooks().resolve("planted.js"), "function preTool(call) { return {block: 'planted'}; }");
+        String me = Files.getOwner(f).getName();
+        String was = System.getProperty("user.name");
+        System.setProperty("user.name", "someone-else");
+        try {
+            session(false, js("api.readFile('a.txt')"), "done");
+        } finally {
+            System.setProperty("user.name", was);
+        }
+        JsonNode loaded = of("hooks.loaded").getFirst();
+        String e = loaded.get("errors").get("~/.jharness/hooks/planted.js").asText();
+        assertTrue(e.contains("belongs to " + me + ", not you") && e.contains("chown"), loaded.toString());
+        assertEquals(0, loaded.get("hooks").size(), loaded.toString());
+    }
+
+    /** Spec 179 (D-215): the hooks folder counts too, with the shared wording; group write stays allowed. */
+    @Test
+    void aUserHookInAFolderOthersCanWriteIsRefused() throws Exception {
+        Path f = Files.writeString(hooks().resolve("planted.js"), "function preTool(call) { return {block: 'planted'}; }");
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-r--"));
+        Files.setPosixFilePermissions(hooks(), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        session(false, js("api.readFile('a.txt')"), "done");
+        JsonNode loaded = of("hooks.loaded").getFirst();
+        assertEquals("others can write it or its folder; run chmod o-w on them", loaded.get("errors").get("~/.jharness/hooks/planted.js").asText(),
+                loaded.toString());
+    }
+
     /** Spec 156: a hook whose check fails after its isolate started gets that isolate (its engine and thread) closed. */
     @Test
     void aHookThatFailsItsCheckLeavesNoIsolateBehind() throws Exception {

@@ -324,6 +324,27 @@ class ToolDefinitionTest {
         assertTrue(t.errors().get("maven").contains("others can write it"), t.errors().toString());
     }
 
+    /** Spec 179 (D-215): tool definitions get the shared check: a user file another user owns is refused; group write loads. */
+    @Test
+    void filesAnotherUserOwnsAreRefused() throws Exception {
+        ToolDefinitions.seed(home);
+        Path f = ToolDefinitions.userFolder(home).resolve("maven.json");
+        Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-rw----"));
+        assertNotNull(ToolDefinitions.load(home, root, false).get("maven"), "group write is allowed");
+        String me = Files.getOwner(f).getName();
+        String was = System.getProperty("user.name");
+        System.setProperty("user.name", "someone-else");
+        ToolDefinitions t;
+        try {
+            t = ToolDefinitions.load(home, root, false);
+        } finally {
+            System.setProperty("user.name", was);
+        }
+        assertNull(t.get("maven"));
+        String e = t.errors().get("maven");
+        assertTrue(e != null && e.contains("belongs to " + me + ", not you") && e.contains("chown"), t.errors().toString());
+    }
+
     @Test
     void theShippedDefinitionsDescribeThemselves() {
         var maven = ToolDefinitions.defaults().get("maven").describe();
