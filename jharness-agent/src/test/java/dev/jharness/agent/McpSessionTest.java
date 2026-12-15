@@ -125,6 +125,27 @@ class McpSessionTest {
         assertEquals(2, events.stream().filter(e -> e.get("type").asText().equals("mcp.connected") && e.has("error")).count());
     }
 
+    /**
+     * Spec 184 (D-220): through the real start path, a stdio server that starts but fails its handshake gets the keychain
+     * note exactly when the session's sandbox is Seatbelt (macOS); an HTTP server that fails its handshake never does.
+     */
+    @Test
+    void aFailedHandshakeGetsTheKeychainNoteOnMacOsOnly() throws Exception {
+        needPython();
+        List<JsonNode> events = session("{\"mcp\": {\"servers\": {\"quits\": {\"command\": \"python3\", \"args\": [\"-I\", \"-c\", \"import sys; sys.exit(3)\"]}, "
+                + "\"down\": {\"url\": \"https://127.0.0.1:9/mcp\"}}}}", Prompter.Answer.ONCE,
+                js("JSON.parse(api.mcp({list: true})).map(s => s.server + ' ' + s.available + ' ' + s.error).join('\\n')"), "done");
+        String r = resultOf(1);
+        String mechanism = events.stream().filter(e -> e.get("type").asText().equals("sandbox.os")).map(e -> e.path("mechanism").asText()).findFirst()
+                .orElse("");
+        String note = "If it reads its token from the macOS keychain";
+        String quits = r.lines().filter(l -> l.contains("quits false ")).findFirst().orElseThrow(() -> new AssertionError(r));
+        String down = r.lines().filter(l -> l.contains("down false ")).findFirst().orElseThrow(() -> new AssertionError(r));
+        assertTrue(quits.contains("the server's output ended"), "it started and failed its handshake: " + quits);
+        assertEquals(mechanism.equals("seatbelt"), quits.contains(note), mechanism + ": " + quits);
+        assertFalse(down.contains(note), down);
+    }
+
     @Test
     void aProjectCantAddMcpServers() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("home2"));
