@@ -759,19 +759,24 @@ public final class BuildOperations {
      */
     public String toJson(String tool, ProcessResult r) {
         String json = GitOperations.toJson(r);
-        String hint = readHint(tool, r);
-        if (hint == null) {
-            hint = keychainHint(tool, r, runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism());
-        }
-        if (hint == null) {
-            hint = writeHint(tool, r);
-        }
+        String hint = hint(tool, r, runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism());
         if (hint == null) {
             return json;
         }
         ObjectNode o = Json.parseObject(json);
         o.put("hint", hint);
         return Json.write(o);
+    }
+
+    /** The hint for a failed run, or null: a hidden file's, else a refused write's and a refused keychain's, the write first (spec 184). */
+    String hint(String tool, ProcessResult r, ChildSandbox.Mechanism m) {
+        String read = readHint(tool, r);
+        if (read != null) {
+            return read;
+        }
+        String write = writeHint(tool, r);
+        String keychain = keychainHint(tool, r, m);
+        return write == null ? keychain : keychain == null ? write : write + " " + keychain;
     }
 
     /**

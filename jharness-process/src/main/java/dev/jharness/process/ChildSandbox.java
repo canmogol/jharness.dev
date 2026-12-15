@@ -618,7 +618,14 @@ public final class ChildSandbox {
                 (allow sysctl-read)
                 (allow mach-lookup)
                 (deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") \
-                (global-name "com.apple.security.agent") (global-name "com.apple.security.agent.login"))
+                (global-name "com.apple.securityd.systemkeychain") (global-name "com.apple.securityd.xpc") \
+                (global-name "com.apple.securityd.general") (global-name "com.apple.securityd.ckks") \
+                (global-name "com.apple.securityd.sos") (global-name "com.apple.securityd.aps") \
+                (global-name "com.apple.security.octagon") (global-name "com.apple.security.kcsharing") \
+                (global-name "com.apple.security.escrow-update") (global-name "com.apple.security.KeychainStasher") \
+                (global-name "com.apple.security.cloudkeychainproxy3") (global-name "com.apple.keychainsharingmessagingd") \
+                (global-name "com.apple.security.agent") (global-name "com.apple.security.agent.login") \
+                (global-name "com.apple.ctkd.token-client") (global-name "com.apple.ctkd.slot-client"))
                 (allow ipc-posix-shm-read-data)
                 (allow file-read*)
                 """);
@@ -726,12 +733,14 @@ public final class ChildSandbox {
     }
 
     /**
-     * How a refused keychain read looks in a child's output: the {@code security} tool and keytar print Security
-     * framework errors, Go's keyring and others say keychain or keyring.
+     * How a refused keychain read looks in a child's output, and nothing else: the Security framework's function names and
+     * {@code errSec} codes, the {@code security} tool's messages (exit 44 and -50), errSecNotAvailable, keytar's and Go's
+     * keyring's wording, and the OSStatus codes. A file or package with keychain or keyring in its name doesn't match.
      */
     static final java.util.regex.Pattern KEYCHAIN_REFUSED = java.util.regex.Pattern.compile(
-            "keychain|keyring|SecItem|errSec|securityd|one or more parameters passed to a function were not valid",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
+            "\\bSecKeychain[A-Z]\\w*|\\bSecItem[A-Z]\\w*|\\berrSec[A-Z]\\w*|One or more parameters passed to a function were not valid"
+                    + "|could not be found in the keychain|No keychain is available|User interaction is not allowed|secret not found in keyring"
+                    + "|OSStatus(?: error)?:? ?-(?:25291|25300|25308|34018)\\b");
 
     /** Spec 184 (D-220): whether a failed child's output reads like the Seatbelt profile kept the keychain from it. */
     public static boolean keychainRefused(Mechanism m, String output) {
