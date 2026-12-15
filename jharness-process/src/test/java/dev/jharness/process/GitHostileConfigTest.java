@@ -242,6 +242,23 @@ class GitHostileConfigTest {
         assertEquals(List.of("ran-gpg"), ran(a));
     }
 
+    /**
+     * Review F2: a repository's {@code branch.sort} by signature is dropped, not just followed by JHarness's own sort, so
+     * git checks no signature for the list (with no program to run, it would print "cannot run" lines into it).
+     */
+    @Test
+    void theBranchListIgnoresTheRepositorysSortOrder() throws Exception {
+        signedCommitUpstream();
+        Path a = hostileClone("repo");
+        git(a, "branch", "signed", "origin/main");
+        git(a, "config", "gpg.program", program(a, "gpg"));
+        git(a, "config", "branch.sort", "signature");
+        ProcessResult r = ok(ops(a), "{\"op\":\"branch\"}");
+        assertFalse(r.full().contains("cannot run"), r.full());
+        assertEquals(List.of("* main", "  signed"), r.full().stripTrailing().lines().toList(), r.full());
+        assertEquals(List.of(), ran(a));
+    }
+
     @Test
     void keysOnlyANetworkOperationRunsAreRefusedDirectlyAndThroughAnInclude() throws Exception {
         Path a = hostileClone("repo");
