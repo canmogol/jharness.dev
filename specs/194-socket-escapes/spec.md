@@ -47,7 +47,7 @@ services the shipped tools need.
 
 ## Out of scope
 
-- Sockets the host's `/proc/net/unix` doesn't name when a child starts: bound with a relative path or moved after binding (F-08), bound after the child started (F-09), bound in another network namespace (F-10), or listed under another mount's path (F-11). Found in review; a rule that doesn't depend on the listing is being measured, and their tests report them as known gaps until it lands.
+- Sockets the host's `/proc/net/unix` doesn't name when a child starts: bound with a relative path or moved after binding (F-08), bound after the child started (F-09), bound in another network namespace (F-10), or listed under another mount's path (F-11). Found in review; spec 197 closes them with a root built from an allowlist (Q238), and their tests report them as known gaps until it lands.
 - Filtering what a reachable service may be asked (D-Bus or XPC message filtering).
 - Windows.
 
