@@ -19,11 +19,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 [P] `UnattendedDecisionsTest`: every kind in every mode, saved rules, a stricter limit, held questions (AC-05)
 
 ## Group 4 — Unit tests
-- [ ] T009 Coverage of the named classes from the aggregate report; unit tests where nothing reached a class; the rest named in plan.md (AC-06)
+- [x] T009 Coverage of the named classes from the aggregate report; unit tests where nothing reached a class; the rest named in plan.md (AC-06)
 
 ## Group 5 — CI
 - [x] T010 `scripts/sandbox-skips.py` after the JVM tests on every build job; the bare `assumeTrue` gets its reason (AC-07)
-- [ ] T011 JaCoCo aggregate in `jharness-testkit`; `coverage-summary.py --floors` with `scripts/coverage-floors.txt` from a measured run (AC-07)
+- [x] T011 JaCoCo aggregate in `jharness-testkit`; `coverage-summary.py --floors` with `scripts/coverage-floors.txt` from a measured run (AC-07)
 - [x] T012 `scripts/test-gates-test.py` in the lint job (AC-07)
 - [x] T013 The four kill-tree tests as `ProcessChaosTest#theTimeoutKillsEveryShapeOfTree` (AC-07)
 

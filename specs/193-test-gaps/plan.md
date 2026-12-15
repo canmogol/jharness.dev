@@ -30,7 +30,19 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 
 ## Unit tests per class
 
-COVERAGE_TABLE
+Lines covered, from this branch's JaCoCo reports (2026-12-15, Linux x86-64): the module's own tests, and the aggregate over every module's tests.
+
+| Class | Module's tests | All tests | Covered by | Done |
+| --- | --- | --- | --- | --- |
+| `PortForward` | 62 % | 62 % | `BackgroundProcessesTest` (spec 093's `listen`), Linux only | `PortForwardTest`: both ways, loopback only, a late bridge, no bridge, a taken port, close |
+| `Reads` | 98 % | 98 % | `ReadsApiTest` (5 tests through `api.readFile` and `api.readBytes`) | None needed |
+| `TuiCommands` | 84 % | — (cli isn't in the aggregate) | `TuiTest`, `TuiLiveTest` and the other `Tui*Test`s drive every command | None needed |
+| `LspServer` | 87 % | 87 % | `LanguageServersTest`, `LspConnectionTest`, `ProcessUsageTest` | None needed |
+| `McpServers` | 0 % | 89 % | `McpSessionTest` and `ExtensionReloadTest` in `jharness-agent` (start, list, call, reload with real stdio servers); `DenyAllSweepTest` | None needed: a unit test would need the same stdio server |
+| `ModelProfiles` | 95 % | 95 % | `SettingsTest`, `InstructionsSettingsTest`, `PriceSettingsTest` and the other settings tests | None needed |
+| `AgentStore`, `CommandStore`, `FunctionStore`, `MountStore`, `SkillStore` | 85 to 88 % | 85 to 88 % | `CustomAgentTest`, `CommandTest`, `FunctionsTest`, `MountsTest`, `SkillsTest` | None needed |
+
+Floors (`scripts/coverage-floors.txt`): `net` 92.8 % measured, floor 90.8; `process` 88.2, 86.2; `sandbox` 87.3, 85.3; `security` 91.0, 89.0.
 
 ## Constitution check
 

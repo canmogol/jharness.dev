@@ -23,6 +23,16 @@
          (target/site/jacoco-aggregate/); scripts/coverage-summary.py checks its floors for the security packages. -->
     <profile>
       <id>coverage</id>
+      <!-- report-aggregate reads only direct dependencies; these are already on the classpath through the ones above. -->
+      <dependencies>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-events</artifactId></dependency>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-config</artifactId></dependency>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-security</artifactId></dependency>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-process</artifactId></dependency>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-net</artifactId></dependency>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-mcp</artifactId></dependency>
+        <dependency><groupId>dev.jharness</groupId><artifactId>jharness-lsp</artifactId></dependency>
+      </dependencies>
       <build>
         <plugins>
           <plugin>

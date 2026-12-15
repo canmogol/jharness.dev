@@ -100,8 +100,8 @@ class ProcessChaosTest {
         }
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0) < 10_000, "every run returned soon after its timeout");
         assertEquals("ready\n", runs.get("ignores-term").get().output());
-        // Real time: past the moment each child, started before its 1 s timeout, would have written its file.
-        Thread.sleep(Math.max(0, 3_500 - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)));
+        long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        Thread.sleep(Math.max(0, 3_500 - waited)); // real time: past the moment each child, started before its timeout, would have written its file
         for (String shape : shapes.keySet()) {
             assertTrue(Files.exists(tmp.resolve(shape + ".started")), shape + ": the child never started, so the kill proved nothing");
             assertFalse(Files.exists(tmp.resolve(shape + ".late")), shape + ": a child outlived the kill");
