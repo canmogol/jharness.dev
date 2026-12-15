@@ -254,6 +254,7 @@ jobs:
           scripts/runner-memory.sh
 
       - name: Native jharness binary
+        id: native
         run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
 
       - name: Soak
@@ -282,6 +283,53 @@ jobs:
             ${{ runner.temp }}/soak/transcript.txt
           retention-days: 30
           if-no-files-found: ignore
+
+      # Spec 170, D-206: this binary's normalised event stream of the differential sessions, for differential-os below.
+      - name: Differential stream
+        if: always() && steps.native.outcome == 'success'
+        run: python3 -I scripts/differential.py run --binary jharness-cli/target/jharness --out "$RUNNER_TEMP/differential"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: differential-stream-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/differential/stream.jsonl
+            ${{ runner.temp }}/differential/run.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Spec 170, D-206: the native binary's normalised event streams on Linux and macOS must match, apart from the
+  # differences scripts/differential-allow.json lists for the pair "os", each with its reason.
+  differential-os:
+    name: differential (linux-amd64 vs macos-aarch64)
+    needs: soak
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: differential-stream-*
+          path: ${{ runner.temp }}/streams
+
+      - name: Compare
+        run: |
+          dir="$RUNNER_TEMP/streams"
+          for t in linux-amd64 macos-aarch64; do
+            if [ ! -s "$dir/differential-stream-$t/stream.jsonl" ]; then
+              echo "## Differential test (os): no stream from $t (its build or run failed)" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::no differential stream from $t"
+              exit 1
+            fi
+          done
+          python3 -I scripts/differential.py compare --pair os "$dir/differential-stream-linux-amd64/stream.jsonl" \
+            "$dir/differential-stream-macos-aarch64/stream.jsonl" --names linux,macos --summary "$GITHUB_STEP_SUMMARY"
 
   # Spec 169, D-205: one native TUI session under load (scripts/load.py): 16 background subagents at once and 2 the
   # limit refuses, keys typed during each burst, large outputs (rg, git diff, a 20 MB file, 10 MB printed, a 2 MB

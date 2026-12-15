@@ -177,6 +177,13 @@
           <artifactId>maven-install-plugin</artifactId>
           <version>3.2.0</version>
         </plugin>
+        <!-- Spec 170: build.yml's native job writes the CLI's class path with dependency:build-classpath; a fixed version,
+             so a new release on Maven Central doesn't need pins before the build can run. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-dependency-plugin</artifactId>
+          <version>3.11.0</version>
+        </plugin>
         <!-- Spec 178, D-214: pinned so Maven 3.9 and 3.10 run the same clean plugin, which the checksum pins cover. -->
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
