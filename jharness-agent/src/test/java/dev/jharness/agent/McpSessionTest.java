@@ -127,6 +127,30 @@ class McpSessionTest {
         assertTrue(events.stream().noneMatch(e -> e.toString().contains("tok-5f3a9c2e71")), "the token is never logged");
     }
 
+    /**
+     * Review F1 (spec 193): a stdio server that answers initialize on stdout with an error holding its token. The error
+     * reaches {@code mcp.connected}, the session log and what {@code api.mcp} lists, none of them with the token.
+     */
+    @Test
+    void aTokenInAServersErrorAnswerIsRedacted() throws Exception {
+        needPython();
+        Path home = Files.createDirectories(tmp.resolve("home/.jharness"));
+        Path secrets = Files.writeString(home.resolve("secrets"), "JH_TEST_FAKE_TOKEN=tok-5f3a9c2e71\n");
+        Files.setPosixFilePermissions(secrets, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        String py = "import os, sys, json\\nm = json.loads(sys.stdin.readline())\\n"
+                + "sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'error': {'code': -32000, 'message': 'bad token ' + "
+                + "os.environ['FAKE_TOKEN']}}) + chr(10))\\nsys.stdout.flush()\\nsys.stdin.read()";
+        String settings = "{\"mcp\": {\"servers\": {\"leaky\": {\"command\": \"python3\", \"args\": [\"-I\", \"-c\", \"" + py + "\"], "
+                + "\"secretEnv\": {\"FAKE_TOKEN\": \"JH_TEST_FAKE_TOKEN\"}}}}}";
+        List<JsonNode> events = session(settings, Prompter.Answer.ONCE,
+                js("JSON.parse(api.mcp({list: true})).map(s => s.server + ' ' + s.available + ' ' + s.error).join('\\n')"), "done");
+        assumeTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean()), "needs the OS sandbox");
+        String r = resultOf(1);
+        assertTrue(r.contains("leaky false") && r.contains("bad token ***"), r);
+        assertFalse(r.contains("tok-5f3a9c2e71"), r);
+        assertTrue(events.stream().noneMatch(e -> e.toString().contains("tok-5f3a9c2e71")), "the token is never logged");
+    }
+
     @Test
     void aDeniedCallNeverReachesTheServer() throws Exception {
         needPython();
