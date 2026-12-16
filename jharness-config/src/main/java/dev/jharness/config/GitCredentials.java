@@ -54,7 +54,8 @@ public final class GitCredentials {
             if (!HOST.matcher(host).matches()) {
                 throw new IllegalArgumentException("\"" + parts[0] + "\" isn't a host name; " + EXPECTED);
             }
-            String owner = parts.length > 1 ? name(parts[1], "owner") : null;
+            // Spec 173: a Bitbucket Data Center personal project, ~USER, is an owner; '~' only leads one.
+            String owner = parts.length > 1 ? parts[1].startsWith("~") ? "~" + name(parts[1].substring(1), "owner") : name(parts[1], "owner") : null;
             String repo = parts.length > 2 ? name(parts[2], "repository") : null;
             if (repo != null && repo.toLowerCase(Locale.ROOT).endsWith(".git")) {
                 throw new IllegalArgumentException("leave out .git at the end; " + EXPECTED);

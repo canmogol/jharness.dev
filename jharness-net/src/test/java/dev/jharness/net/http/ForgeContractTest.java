@@ -24,6 +24,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
 import dev.jharness.events.Json;
+import dev.jharness.net.forge.BitbucketCloudForge;
+import dev.jharness.net.forge.BitbucketDataCenterForge;
+import dev.jharness.net.forge.Forge;
+import dev.jharness.net.forge.ForgeClient;
+import dev.jharness.net.forge.ForgeRepo;
+import dev.jharness.net.forge.Proposal;
 import dev.jharness.testing.Contracts;
 import dev.jharness.testing.JsonSchema;
 
@@ -31,7 +37,8 @@ import dev.jharness.testing.JsonSchema;
  * Spec 168: each forge's calls against its contract in {@code contracts/forges/FORGE/contract.json}: the request the
  * adapter sends fits the operation's request schema and headers, it reads each of the docs' answers as the fixture says,
  * and the fake the other tests use ({@link #fakeAnswer}) answers only in shapes the contract allows. A new forge adds its
- * folder and an entry in {@link #RUNNERS}; a folder without a runner fails.
+ * folder and an entry in {@link #RUNNERS}; a folder without a runner fails. Spec 173: Bitbucket Cloud and Data Center,
+ * whose fakes are checked by {@code dev.jharness.net.forge.ForgeContracts}; an operation's {@code params} fill its path.
  */
 class ForgeContractTest {
 
@@ -46,9 +53,22 @@ class ForgeContractTest {
     static final GitHubPulls.Request PR = new GitHubPulls.Request("octocat", "Hello-World", "Amazing new feature",
             "Please pull these awesome changes in!", "master", "new-topic", false);
 
+    /** Spec 173: the pull request the Bitbucket runners open, from new-topic into main. */
+    static final Proposal OPEN = new Proposal("Amazing new feature", "Please pull these awesome changes in!", "main", "new-topic", false);
+
     /** forge/operation → how to run it. */
     static final Map<String, Runner> RUNNERS = Map.of(
-            "github/pulls.create", base -> new GitHubPulls(HttpClients::create, base).create(PR, "tok-123", Duration.ofSeconds(10)));
+            "github/pulls.create", base -> new GitHubPulls(HttpClients::create, base).create(PR, "tok-123", Duration.ofSeconds(10)),
+            "bitbucket/pullrequests.create", base -> open(base, BitbucketCloudForge.INSTANCE,
+                    new ForgeRepo("bitbucket.org", List.of("octo-workspace", "hello-world"))),
+            "bitbucket-datacenter/pull-requests.create", base -> open(base, BitbucketDataCenterForge.INSTANCE,
+                    new ForgeRepo("bitbucket.example.com", List.of("PRJ", "my-repo"))));
+
+    /** Spec 173: opens {@link #OPEN} with an adapter whose API base is routed to {@code base}, so the path sent is the contract's. */
+    static ObjectNode open(URI base, Forge f, ForgeRepo repo) {
+        return new ForgeClient(HttpClients::create, api -> base).open(f, repo, OPEN, "tok-123", "the token in BB_TOKEN (git.credentials key \""
+                + repo.host() + "\")", Duration.ofSeconds(10));
+    }
 
     private HttpServer server;
     private final List<Sent> sent = new CopyOnWriteArrayList<>();
@@ -105,7 +125,8 @@ class ForgeContractTest {
     void everyForgeOperationHasARunner() throws IOException {
         List<String> ops = new java.util.ArrayList<>();
         eachOperation(e -> ops.add(e.getKey()));
-        assertTrue(ops.contains("github/pulls.create"), ops.toString());
+        assertTrue(ops.containsAll(List.of("github/pulls.create", "bitbucket/pullrequests.create", "bitbucket-datacenter/pull-requests.create")),
+                ops.toString());
         assertEquals(new java.util.TreeSet<>(RUNNERS.keySet()), new java.util.TreeSet<>(ops), "contracts/forges operations and RUNNERS");
     }
 
@@ -122,8 +143,10 @@ class ForgeContractTest {
             assertEquals(1, sent.size(), e.getKey());
             Sent s = sent.getFirst();
             assertEquals(op.get("method").asText(), s.method(), e.getKey());
-            String path = op.get("path").asText().replace("{owner}", PR.owner()).replace("{repo}", PR.repo());
-            assertEquals(path, s.path(), e.getKey());
+            String[] path = {op.get("path").asText()};
+            op.path("params").properties().forEach(p -> path[0] = path[0].replace("{" + p.getKey() + "}", p.getValue().asText()));
+            assertFalse(path[0].contains("{"), e.getKey() + ": a path parameter without a value in params");
+            assertEquals(path[0], s.path(), e.getKey());
             op.path("headers").path("equal").properties().forEach(h -> assertEquals(h.getValue().asText(),
                     String.valueOf(s.headers().get(h.getKey())).replaceAll(";.*", ""), e.getKey() + " header " + h.getKey()));
             assertEquals("Bearer tok-123", s.headers().get(op.path("headers").path("bearer").asText()), e.getKey());

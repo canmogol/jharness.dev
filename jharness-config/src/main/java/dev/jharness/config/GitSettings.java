@@ -10,13 +10,17 @@ import com.fasterxml.jackson.databind.JsonNode;
  * The {@code git} section (spec 017, D-055): {@code credentials} maps a key to the name of a secret (D-042) whose token git
  * sends for that key only. Spec 134 (D-169): a key is {@code HOST}, {@code HOST/OWNER} or {@code HOST/OWNER/REPO}, kept in
  * its canonical form (host and owner in lower case). Spec 172 (D-208): {@code hosts} names a self-hosted git host's kind,
- * such as {@code "git.acme.corp": "gitlab"}, so pull requests can be opened there. Only the user's settings may set either.
+ * such as {@code "git.acme.corp": "gitlab"}, so pull requests can be opened there (spec 173: Bitbucket Data Center too). Only the user's settings may set either.
  */
 public record GitSettings(Map<String, String> credentials, Map<String, String> hosts) {
 
     private static final Pattern SECRET = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
-    /** Spec 172: the kinds a {@code git.hosts} entry may name; each has a pull request adapter. */
-    public static final java.util.List<String> KINDS = java.util.List.of("github", "gitlab", "gitea", "forgejo");
+    /**
+     * Spec 172: the kinds a {@code git.hosts} entry may name; each has a pull request adapter. Spec 173: {@code bitbucket}
+     * (Cloud, bitbucket.org only) and {@code bitbucket-datacenter}.
+     */
+    public static final java.util.List<String> KINDS = java.util.List.of("github", "gitlab", "gitea", "forgejo", "bitbucket",
+            "bitbucket-datacenter");
 
     public GitSettings {
         credentials = Map.copyOf(credentials);

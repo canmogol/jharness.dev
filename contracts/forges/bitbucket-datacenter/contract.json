@@ -1,0 +1,118 @@
+{
+  "$comment": "Spec 173: the Bitbucket Data Center REST call JHarness makes (BitbucketDataCenterForge). Written from Atlassian's OpenAPI description of the Data Center REST API (https://dac-static.atlassian.com/server/bitbucket/10.0.swagger.v3.json, info.version 10.0, read 2026-12-16; the 9.6 one is the same for this call) and the REST reference's examples (7.21). Paths are under the API base, https://HOST/rest/api/latest. pull-requests-create-201.json is the 7.21 reference's example answer with two changes: its placeholder links.self href (http://link/to/pullrequest) is an https URL on an example host, and draft (in RestPullRequest since 8.18) is added.",
+  "contract": {
+    "forge": "bitbucket-datacenter",
+    "api": "https://HOST/rest/api/latest",
+    "checked": "2026-12-16",
+    "sources": [
+      "https://dac-static.atlassian.com/server/bitbucket/10.0.swagger.v3.json (paths./api/latest/projects/{projectKey}/repos/{repositorySlug}/pull-requests.post, components.schemas.RestPullRequest, RestErrorMessage)",
+      "https://docs.atlassian.com/bitbucket-server/rest/7.21.0/bitbucket-rest.html (example request and answers of the same call)",
+      "https://confluence.atlassian.com/bitbucketserver/http-access-tokens-939515499.html (Bearer for HTTP access tokens; Repository write for pull requests)",
+      "https://confluence.atlassian.com/bitbucketserver/bitbucket-data-center-8-18-release-notes-1333992708.html (draft pull requests)"
+    ]
+  },
+  "operations": {
+    "pull-requests.create": {
+      "method": "POST",
+      "path": "/projects/{projectKey}/repos/{repositorySlug}/pull-requests",
+      "params": {"projectKey": "PRJ", "repositorySlug": "my-repo"},
+      "headers": {
+        "equal": {"accept": "application/json", "content-type": "application/json"},
+        "bearer": "authorization"
+      },
+      "request": "/definitions/pullRequestCreate",
+      "responses": {
+        "201": "/definitions/pullRequest",
+        "400": "/definitions/errors",
+        "401": "/definitions/errors",
+        "404": "/definitions/errors",
+        "409": "/definitions/errors"
+      },
+      "fixtures": [
+        {"status": 201, "file": "pull-requests-create-201.json", "source": "the reference's example answer (see $comment)",
+          "expect": {"number": 101, "url": "https://bitbucket.example.com/projects/PRJ/repos/my-repo/pull-requests/101", "draft": false}},
+        {"status": 409, "source": "the reference's errors example with the exception name of a pull request that is already open; the message is not from the docs",
+          "body": {"errors": [{"context": null, "message": "Only one pull request may be open for a given source and target branch",
+            "exceptionName": "com.atlassian.bitbucket.pull.DuplicatePullRequestException"}]},
+          "expect": "a pull request from new-topic to main is already open"},
+        {"status": 401, "source": "the reference's 401 example",
+          "body": {"errors": [{"context": null, "message": "A detailed error message.", "exceptionName": null}]},
+          "expect": "it needs Repository write permission"},
+        {"status": 404, "source": "the reference's 404 example",
+          "body": {"errors": [{"context": null, "message": "A detailed error message.", "exceptionName": null}]},
+          "expect": "no repository PRJ/my-repo the token can see"}
+      ]
+    }
+  },
+  "definitions": {
+    "pullRequestCreate": {
+      "$comment": "RestPullRequest as the reference's example request sends it: a title, refs by full name with their repository's slug and project key, and the optional fields JHarness may send.",
+      "type": "object",
+      "required": ["title", "fromRef", "toRef"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "description": {"type": "string"},
+        "fromRef": {"$ref": "#/definitions/refCreate"},
+        "toRef": {"$ref": "#/definitions/refCreate"},
+        "draft": {"type": "boolean"},
+        "state": {"enum": ["OPEN"]},
+        "open": {"type": "boolean"},
+        "closed": {"type": "boolean"},
+        "locked": {"type": "boolean"},
+        "reviewers": {"type": "array"}
+      }
+    },
+    "refCreate": {
+      "type": "object",
+      "required": ["id", "repository"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^refs/heads/."},
+        "repository": {
+          "type": "object",
+          "required": ["slug", "project"],
+          "properties": {
+            "slug": {"type": "string", "minLength": 1},
+            "project": {"type": "object", "required": ["key"], "properties": {"key": {"type": "string", "minLength": 1}}}
+          }
+        }
+      }
+    },
+    "pullRequest": {
+      "$comment": "components.schemas.RestPullRequest: the fields JHarness or a reader relies on, typed. The OpenAPI description types links as an object without properties; the reference's examples give links.self as a list of hrefs.",
+      "type": "object",
+      "required": ["id", "version", "title", "state", "open", "closed", "fromRef", "toRef", "links"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 1},
+        "version": {"type": "integer"},
+        "title": {"type": "string"},
+        "state": {"enum": ["DECLINED", "MERGED", "OPEN"]},
+        "open": {"type": "boolean"},
+        "closed": {"type": "boolean"},
+        "draft": {"type": "boolean"},
+        "fromRef": {"$ref": "#/definitions/ref"},
+        "toRef": {"$ref": "#/definitions/ref"},
+        "links": {
+          "type": "object",
+          "required": ["self"],
+          "properties": {
+            "self": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["href"], "properties": {"href": {"type": "string", "pattern": "^https://"}}}}
+          }
+        }
+      }
+    },
+    "ref": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "displayId": {"type": "string"}, "latestCommit": {"type": "string"}}},
+    "errors": {
+      "$comment": "The error answer: {errors: [RestErrorMessage]}.",
+      "type": "object",
+      "required": ["errors"],
+      "properties": {
+        "errors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "object", "properties": {"context": {"type": ["string", "null"]}, "message": {"type": "string"}, "exceptionName": {"type": ["string", "null"]}}}
+        }
+      }
+    }
+  }
+}
