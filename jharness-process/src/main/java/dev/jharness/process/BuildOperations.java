@@ -485,7 +485,7 @@ public final class BuildOperations {
 
     public ProcessResult run(String tool, ObjectNode req) {
         Prepared r = prepare(tool, req);
-        String held = hold(null, "a running " + tool + " child", r.grants().writable());
+        String held = hold(null, "a running " + tool + " child", r.grants().writable(), tool, r.def());
         try {
             // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
             // don't retry that themselves, so the whole approved run is repeated.
@@ -498,7 +498,7 @@ public final class BuildOperations {
     }
 
     private record Prepared(Executable exe, List<String> argv, Map<String, String> env, ChildSandbox.Grants grants, ChildSandbox.ProxyRoute route,
-            Path dir) {}
+            Path dir, ToolDefinition def) {}
 
     private Prepared prepare(String tool, ObjectNode req) {
         check(tool, req);
@@ -522,8 +522,20 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        return new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)).withConfined(confined(d, argv, fromModel, settings)), route,
-                dir);
+        Prepared out = new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)).withConfined(confined(d, argv, fromModel, settings)),
+                route, dir, d);
+        Runnable hook = afterPrepare;
+        if (hook != null) {
+            hook.run();
+        }
+        return out;
+    }
+
+    /** Tests only: runs after a run is prepared and before its folders are held. */
+    private volatile Runnable afterPrepare;
+
+    void afterPrepare(Runnable r) {
+        this.afterPrepare = r;
     }
 
     /**
@@ -566,7 +578,18 @@ public final class BuildOperations {
     private final Map<String, Hold> holds = new java.util.LinkedHashMap<>();
     private long nextHold = 1;
 
-    private synchronized String hold(String key, String who, List<Path> writable) {
+    /**
+     * Review P2 of PR #308: holds the folders only while {@code def} is still the tool's definition, under the lock
+     * {@link #useTools} swaps them in; a run prepared from definitions a reload has since replaced is refused, so a
+     * reload's re-check after the swap counts every run that goes ahead.
+     */
+    private synchronized String hold(String key, String who, List<Path> writable, String tool, ToolDefinition def) {
+        if (def != null) {
+            ToolDefinition now = tools.get(tool);
+            if (now != def && (now == null || !java.util.Objects.equals(now.hash(), def.hash()) || !now.writable().equals(def.writable()))) {
+                throw new OperationException("tool " + tool + " changed while this run was being set up (its file was reloaded); run it again");
+            }
+        }
         String k = key != null ? key : "run-" + nextHold++;
         holds.put(k, new Hold(who, List.copyOf(writable), () -> true));
         return k;
@@ -628,7 +651,7 @@ public final class BuildOperations {
         Started[] self = new Started[1];
         String who = "the background process " + id + " (" + tool + ")";
         // Review N2 of PR #308: held before the child starts, so a reload never misses one already running.
-        hold(id, who, grants.writable());
+        hold(id, who, grants.writable(), tool, r.def());
         ProcessRunner.Background b;
         try {
             b = runner.startBackground(id, r.exe(), r.argv(), r.dir(), r.env(), grants, keepChars, x -> {

@@ -1788,6 +1788,26 @@ public final class Session implements AutoCloseable {
         return ToolDefinitions.serverWrites(settings.mcp(), settings.languageServers());
     }
 
+    /**
+     * Review P2 of PR #308: puts {@code next} in use, then checks it again against the children running now; a child
+     * started between the first check and the swap holds its folders by then, and one started after it runs the new
+     * definitions (BuildOperations refuses a run prepared from replaced ones).
+     */
+    private void useCheckedTools(ToolDefinitions next, List<ExtensionChange> done) {
+        buildOps.useTools(next);
+        tools = next;
+        ToolDefinitions again = next.recheck(home, workspace.root(), reloadWrites());
+        if (again != next) {
+            again.errors().forEach((n, e) -> {
+                if (!e.equals(next.errors().get(n))) {
+                    done.add(new ExtensionChange("tools", n, "", "broken", e));
+                }
+            });
+            buildOps.useTools(again);
+            tools = again;
+        }
+    }
+
     /** The servers' writable folders and, Review L2 of PR #308, those of the background processes still running. */
     private List<ToolDefinitions.Writes> reloadWrites() {
         List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
@@ -1931,8 +1951,7 @@ public final class Session implements AutoCloseable {
                             done.add(new ExtensionChange("tools", n, "", "broken", e));
                         }
                     });
-                    buildOps.useTools(checked);
-                    tools = checked;
+                    useCheckedTools(checked, done);
                     prompt = true;
                 }
                 List<dev.jharness.config.McpSettings.Server> started = new java.util.ArrayList<>();
@@ -1954,8 +1973,7 @@ public final class Session implements AutoCloseable {
         ToolReload t = toolChanges();
         done.addAll(t.changes());
         if (t.next() != null && !t.changes().isEmpty()) {
-            buildOps.useTools(t.next());
-            tools = t.next();
+            useCheckedTools(t.next(), done);
             prompt = true;
         }
         InstructionReload ir = instructionChanges(readInstructions());

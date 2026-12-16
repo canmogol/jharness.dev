@@ -263,6 +263,8 @@ public final class ToolDefinitions {
                 return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through a link that loops or can't be read, so where it"
                         + " leads can't be checked; name where it should lead";
             }
+            List<Path> via = new ArrayList<>();
+            place(entry.toAbsolutePath().normalize(), via);
             for (Writes w : writes) {
                 Path folder = w.folder().startsWith("~/") ? home.resolve(w.folder().substring(2)) : Path.of(w.folder());
                 List<Path> fs = forms(folder);
@@ -272,6 +274,13 @@ public final class ToolDefinitions {
                             + " may write: a link on its path loops or can't be read. Fix that link, or remove the entry";
                 }
                 for (Path f : fs) {
+                    // Review P1 of PR #308: a link the path passes through on its way, inside a writable folder, could be
+                    // swapped later, wherever it leads now.
+                    Path link = via.stream().filter(x -> x.startsWith(f)).findFirst().orElse(null);
+                    if (link != null) {
+                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through the link " + link + " in " + w.folder() + ", which "
+                                + w.who() + " may write; a process there could point it elsewhere while this tool reads it back. Name the file where it is";
+                    }
                     if (read.stream().anyMatch(x -> x.startsWith(f) || f.startsWith(x))) {
                         return "~/.jharness/tools/" + d.name() + ".json: reads " + r + (read.stream().anyMatch(x -> x.startsWith(f)) ? " lies in " : " holds ")
                                 + w.folder() + ", which " + w.who() + " may write; a process there could put a link in its place while this tool"
@@ -320,15 +329,18 @@ public final class ToolDefinitions {
         Path a = p.toAbsolutePath().normalize();
         // Reviews L1 and N1 of PR #308: a path is placed by following each link on it as the kernel would, dangling ones
         // included, so a writable folder (or a reads entry) that doesn't exist yet is compared by where it will be.
-        Path real = place(a);
+        Path real = place(a, new ArrayList<>());
         if (real == null) {
             return null;
         }
         return real.equals(a) ? List.of(a) : List.of(a, real);
     }
 
-    /** Where {@code a} leads, following every link on it even when its target doesn't exist; null on a loop or a read error. */
-    static Path place(Path a) {
+    /**
+     * Where {@code a} leads, following every link on it even when its target doesn't exist; null on a loop or a read error.
+     * Each link the walk passes through, by its real place, goes to {@code via}.
+     */
+    static Path place(Path a, List<Path> via) {
         java.util.Deque<Path> rest = new java.util.ArrayDeque<>();
         a.forEach(rest::addLast);
         Path root = a.getRoot();
@@ -351,6 +363,8 @@ public final class ToolDefinitions {
             if (++hops > 40) {
                 return null;
             }
+            Path parent = realName(cur);
+            via.add(parent == null ? next : parent.resolve(part));
             Path target;
             try {
                 target = Files.readSymbolicLink(next);
@@ -366,7 +380,11 @@ public final class ToolDefinitions {
                 cur = target.getRoot() == null ? root : target.getRoot();
             }
         }
-        // The part that exists, by its real name too (a case-insensitive disk spells it one way), then the rest.
+        return realName(cur);
+    }
+
+    /** {@code cur}'s existing part by its real name (a case-insensitive disk spells it one way), then the rest; null on error. */
+    private static Path realName(Path cur) {
         Path existing = cur;
         while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
             existing = existing.getParent();

@@ -376,6 +376,18 @@ class ToolDefinitionTest {
         assertNull(ToolDefinitions.forms(home.resolve("loop/x")));
         ToolDefinitions n1w = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server odd", "~/loop/w")));
         assertTrue(n1w.errors().getOrDefault("plain", "").contains("can't be checked against ~/loop/w"), n1w.errors().toString());
+        // Review P1 of PR #308: a path that passes through a link inside a writable folder on its way out is refused:
+        // ~/x -> ~/.cache/held/sub, held/sub -> ~/benign.
+        Files.createDirectories(home.resolve("benign"));
+        Files.writeString(home.resolve("benign/token"), "t");
+        Files.createDirectories(home.resolve(".cache/held"));
+        Files.createSymbolicLink(home.resolve(".cache/held/sub"), home.resolve("benign"));
+        Files.createSymbolicLink(home.resolve("x"), home.resolve(".cache/held/sub"));
+        put.accept("through", "\"reads\": [\"~/x/token\"],");
+        put.accept("benign", "\"reads\": [\"~/benign/token\"],");
+        ToolDefinitions p1 = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server held", "~/.cache/held")));
+        assertTrue(p1.errors().getOrDefault("through", "").contains("passes through the link"), p1.errors().toString());
+        assertFalse(p1.errors().containsKey("benign"), "named where it is, it reads back: " + p1.errors());
         // The workspace too, when it is in the home.
         Path ws = Files.createDirectories(home.resolve("src/app"));
         put.accept("project", "\"reads\": [\"~/src/app/.env.local\"],");

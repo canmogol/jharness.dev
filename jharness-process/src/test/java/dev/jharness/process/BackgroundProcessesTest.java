@@ -144,6 +144,41 @@ class BackgroundProcessesTest {
         }
     }
 
+    /**
+     * Review P2 of PR #308: a run prepared from a tool file that a reload replaces before the run holds its folders is
+     * refused, so the reload's re-check after the swap counts every run that goes ahead.
+     */
+    @Test
+    void aRunPreparedFromReplacedDefinitionsIsRefused() throws Exception {
+        Path sleep = Executables.resolve("sleep", tmp).map(Executable::path).orElse(null);
+        assumeTrue(sleep != null, "sleep is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home4"));
+        Files.createDirectories(home.resolve(".cache/held"));
+        String json = "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"], \"operations\": {\"run\": {\"args\": [\"0\"]}}}";
+        ToolDefinition old = ToolDefinition.parse("holder", json, Source.USER, "holder.json", "h1");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", old)),
+                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        try {
+            List<ToolDefinition> later = new ArrayList<>();
+            for (int i = 2; i < 6; i++) {
+                later.add(ToolDefinition.parse("holder", json, Source.USER, "holder.json", "h" + i));
+            }
+            var n = new java.util.concurrent.atomic.AtomicInteger();
+            o.afterPrepare(() -> o.useTools(ToolDefinitions.of(Map.of("holder", later.get(n.getAndIncrement())))));
+            OperationException e = assertThrows(OperationException.class, () -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            assertTrue(e.getMessage().contains("changed while this run was being set up"), e.getMessage());
+            OperationException b = assertThrows(OperationException.class,
+                    () -> o.startBackground("holder", Json.parseObject("{\"op\":\"run\"}"), "main", null));
+            assertTrue(b.getMessage().contains("changed while this run was being set up"), b.getMessage());
+            o.afterPrepare(null);
+            assertEquals(0, o.run("holder", Json.parseObject("{\"op\":\"run\"}")).exitCode(), "the new definitions run");
+            assertEquals(List.of(), o.runningWrites());
+        } finally {
+            o.close();
+        }
+    }
+
     /** Spec 150 AC-07: with folder, a foreground and a background run start in that folder, and process.started says so. */
     @Test
     void bothRunsStartInTheFolder() throws Exception {
