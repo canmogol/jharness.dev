@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import dev.jharness.config.GitCredentials;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
@@ -163,6 +164,33 @@ class GitBitbucketTest {
         assertEquals("bitbucket.acme.corp/~jane/notes", git(Map.of(), HOSTS).gitTarget("https://bitbucket.acme.corp/scm/~jane/notes.git").text());
         assertNull(git(Map.of("bitbucket.acme.corp/~bob", "tok-bob"), HOSTS).tokenFor("https://bitbucket.acme.corp/scm/~jane/notes.git"),
                 "another user's key never covers it");
+    }
+
+    /**
+     * Review R2: spec 134's rule holds on every adapter's host: a URL whose own path isn't plain names (a leading {@code //},
+     * a segment over 100 characters) matches host keys only; only Data Center's leading {@code ~USER} owner is read further.
+     */
+    @Test
+    void pathsThatArentPlainMatchHostKeysOnly() {
+        Forges all = Forges.of(Map.of("bitbucket.acme.corp", "bitbucket-datacenter", "ghe.acme.corp", "github", "code.acme.corp", "gitea"));
+        GitOperations g = git(Map.of(), all);
+        String longName = "a".repeat(101);
+        for (String url : List.of("https://github.com//acme/x.git", "https://ghe.acme.corp//acme/x.git", "https://code.acme.corp//acme/x.git",
+                "https://codeberg.org//acme/x.git", "https://gitlab.com//group/sub/proj.git", "https://bitbucket.org//acme/x.git",
+                "https://gitlab.com/group/" + longName, "https://gitlab.com/" + longName + "/p", "https://bitbucket.org/acme/" + longName,
+                "https://code.acme.corp/acme/" + longName, "https://bitbucket.acme.corp//scm/~jane/notes.git",
+                "https://bitbucket.acme.corp/scm/~jane/" + longName)) {
+            GitCredentials.Target t = g.gitTarget(url);
+            assertNull(t.owner(), url + " -> " + t.text());
+            assertEquals(GitCredentials.Target.of(java.net.URI.create(url)), t, url + ": as spec 134 reads it");
+        }
+        assertEquals("bitbucket.acme.corp/~jane/notes", g.gitTarget("https://bitbucket.acme.corp/scm/~jane/notes.git").text());
+        assertEquals("bitbucket.acme.corp/PLAT/api", g.gitTarget("https://bitbucket.acme.corp/scm/PLAT/api.git").text());
+        assertEquals("github.com/acme/x", g.gitTarget("https://github.com/acme/x.git").text());
+        GitOperations owner = git(Map.of("github.com/acme", "tok-acme", "gitlab.com/group", "tok-group"), all);
+        assertNull(owner.tokenFor("https://github.com//acme/x.git"), "an owner key never covers a // path");
+        assertNull(owner.tokenFor("https://gitlab.com//group/sub/proj.git"));
+        assertNull(owner.tokenFor("https://gitlab.com/group/" + longName));
     }
 
     /** AC-04: a push to a Bitbucket host that wants a token says what Bitbucket's token needs, not GitHub's. */

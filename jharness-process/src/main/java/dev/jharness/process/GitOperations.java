@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import dev.jharness.config.GitCredentials;
+import dev.jharness.net.forge.BitbucketDataCenterForge;
 import dev.jharness.net.forge.Forge;
 import dev.jharness.net.forge.ForgeRepo;
 import dev.jharness.net.forge.Forges;
@@ -1063,10 +1064,12 @@ public final class GitOperations {
      * for git as for its pull requests; anything the adapter doesn't take falls back to the URL's own path.
      */
     GitCredentials.Target gitTarget(String url) {
-        GitCredentials.Target t = GitCredentials.Target.of(uri(null, url));
+        URI u = uri(null, url);
+        GitCredentials.Target t = GitCredentials.Target.of(u);
         Forge f = forges.forHost(t.host());
-        // A path the URL's own rules don't read (Data Center's ~USER) is still the adapter's to read.
-        if (f != null) {
+        // Spec 134: a path that isn't plain names matches host keys only. The adapter reads only a plain one, and on
+        // Data Center one whose only other part is a leading ~USER owner (review R2).
+        if (f != null && (t.owner() != null || f == BitbucketDataCenterForge.INSTANCE && personalPlain(u))) {
             try {
                 return f.repository(GitRemote.parse(url)).target();
             } catch (IllegalArgumentException e) {
@@ -1074,6 +1077,16 @@ public final class GitOperations {
             }
         }
         return t;
+    }
+
+    /** Whether a Data Center URL reads as plain names once its {@code /scm/~USER} owner loses its {@code ~}. */
+    private static boolean personalPlain(URI u) {
+        String path = u.getRawPath();
+        if (path == null || !path.startsWith("/scm/~")) {
+            return false;
+        }
+        URI without = u.resolve("/scm/" + path.substring("/scm/~".length()));
+        return GitCredentials.Target.of(without).owner() != null;
     }
 
     static String basic(String token) {
