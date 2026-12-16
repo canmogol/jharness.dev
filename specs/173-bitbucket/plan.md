@@ -113,7 +113,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-16
 - [x] The changed modules' tests on macOS
 - [x] `scripts/api-reference.sh` (docs/api.md from api.d.ts)
 - [x] Mutation testing of `jharness-net` (with `-am`): 82 % (threshold 77 %)
-- [ ] CI green
+- [x] CI green
 
 No TUI change: no manual terminal check is needed.
 
