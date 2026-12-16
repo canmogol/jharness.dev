@@ -59,11 +59,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T036 Module tests on Linux and macOS, CI green
 
 ## Group 10 — Deep re-review at ec47eb94
-- [ ] T037 A1, A2: every open of a file or folder through a folder stream runs bounded on its own copy of the folder (`BoundedOpen`), so a late FIFO can't block it or the stream's close; the unused `openForReading(Path)` removed; `WorkspaceEditsTest#aFifoSwappedInRightBeforeTheOpenIsRefusedInTime`, `WorkspaceEditsTest#readsRacedWithAFifoNeverHang`, `PlainFilesTest#aFifoSwappedInRightBeforeAnOpenIsRefusedInTime` (AC-02)
-- [ ] T038 A3: the temporary file's mode is set again bounded; `PlainFilesTest#aTemporaryFileSwappedForAFifoBeforeItsModeIsSetIsRefusedInTime` (AC-02)
-- [ ] T039 A4: `/undo` restores a file with a second name under this name only and says so; each file not restored is named with its reason; the user guide's Undo section says how a file comes back; `CheckpointsTest#undoRestoresAFileWithASecondNameWithoutWritingTheOther` (AC-04)
-- [ ] T040 A5: `CheckpointsTest#undoOfACreatedFileSwappedForALinkLeavesTheTarget` asserts the link is left and named (AC-04)
-- [ ] T041 A6: a swap after the rename says whether the old text was put back; `PlainFilesTest#aSwapAfterTheRenameSaysWhetherTheOldTextWasPutBack` (AC-02)
+- [x] T037 A1, A2: every open of a file or folder through a folder stream runs bounded on its own copy of the folder (`BoundedOpen`), so a late FIFO can't block it or the stream's close; the unused `openForReading(Path)` removed; `WorkspaceEditsTest#aFifoSwappedInRightBeforeTheOpenIsRefusedInTime`, `WorkspaceEditsTest#readsRacedWithAFifoNeverHang`, `PlainFilesTest#aFifoSwappedInRightBeforeAnOpenIsRefusedInTime` (AC-02)
+- [x] T038 A3: the temporary file's mode is set again bounded; `PlainFilesTest#aTemporaryFileSwappedForAFifoBeforeItsModeIsSetIsRefusedInTime` (AC-02)
+- [x] T039 A4: `/undo` restores a file with a second name under this name only and says so; each file not restored is named with its reason; the user guide's Undo section says how a file comes back; `CheckpointsTest#undoRestoresAFileWithASecondNameWithoutWritingTheOther` (AC-04)
+- [x] T040 A5: `CheckpointsTest#undoOfACreatedFileSwappedForALinkLeavesTheTarget` asserts the link is left and named (AC-04)
+- [x] T041 A6: a swap after the rename says whether the old text was put back; `PlainFilesTest#aSwapAfterTheRenameSaysWhetherTheOldTextWasPutBack` (AC-02)
 - [ ] T042 Module tests on Linux and macOS, CI green
 
 ## Traceability
