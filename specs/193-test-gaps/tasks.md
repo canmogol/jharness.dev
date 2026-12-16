@@ -42,7 +42,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 8 — Follow-up review findings (each with a regression test first)
 - [x] T023 F1: everything an MCP server answers has its secrets replaced, in `McpClient` (AC-01)
-- [x] T024 F2: `branch` drops the repository's `branch.sort` (AC-02)
+- [x] T024 F2: `branch` lists through `for-each-ref` (no config sort or format; any git) and a detached HEAD from two typed queries, as `git branch --list` prints it (AC-02)
 - [x] T025 F3: the proxy refuses control characters and methods that are not tokens (AC-03)
 - [x] T026 F4: secrets under 4 characters aren't redacted and are named at start in `secrets.short` (AC-01)
 - [x] T027 Docs: D-225, the threat model (T-23, T-27, T-34, T-41) (AC-08)

@@ -266,8 +266,9 @@ public final class GitOperations {
                 }
                 rev(a, req, true);
             }
-            // Review F2: --no-sort drops the repository's branch.sort first; --sort alone adds to it (git 2.36 and later).
-            case "branch" -> a.addAll(List.of("branch", "--list", "--no-color", "--no-sort", "--sort=refname"));
+            // Review F2: for-each-ref reads no branch.sort or format from config, on any git; the format has no signature
+            // atom. A detached HEAD is a separate call (branchList).
+            case "branch" -> a.addAll(BRANCH_LIST);
             case "add" -> {
                 a.add("add");
                 paths(a, req, true);
@@ -1103,6 +1104,27 @@ public final class GitOperations {
         return args.stream().skip(1).filter(x -> !x.startsWith("-")).findFirst().orElse("origin");
     }
 
+    /** The local branches as {@code git branch --list} prints them, the current one marked, sorted by name. */
+    static final List<String> BRANCH_LIST = List.of("for-each-ref", "--format=%(if)%(HEAD)%(then)* %(else)  %(end)%(refname:lstrip=2)",
+            "--sort=refname", "refs/heads/");
+
+    /**
+     * Review F2: the branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
+     * (a signature check among them); a detached HEAD gets the line {@code git branch} gives it, from two typed queries.
+     */
+    private ProcessResult branchList(List<String> args, Duration t, Map<String, String> env) {
+        ProcessResult r = query(t, env, args.toArray(String[]::new));
+        if (r.exitCode() != 0 || query(t, env, "symbolic-ref", "-q", "HEAD").exitCode() != 1) {
+            return r;
+        }
+        ProcessResult h = query(t, env, "rev-parse", "--short", "HEAD");
+        String sha = h.full().strip();
+        if (h.exitCode() != 0 || !sha.matches("[0-9a-f]{4,64}")) {
+            return r;
+        }
+        return prefixed(r, "* (HEAD detached at " + sha + ")\n");
+    }
+
     public ProcessResult run(ObjectNode req) {
         if (op(req).equals("pr")) {
             throw new OperationException("git pr opens a pull request through GitHub, not git");
@@ -1118,6 +1140,9 @@ public final class GitOperations {
         Map<String, String> env = env();
         if (op(req).equals("restore") && !bool(req, "staged")) {
             refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
+        }
+        if (op(req).equals("branch")) {
+            return branchList(args, t, env);
         }
         if (op(req).equals("switch") && bool(req, "update")) {
             return switchUpdate(args.get(args.size() - 1), t, env);

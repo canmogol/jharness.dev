@@ -259,6 +259,38 @@ class GitHostileConfigTest {
         assertEquals(List.of(), ran(a));
     }
 
+    /**
+     * Review F2: the branch list reads the same as {@code git branch --list} in a plain clone, on a branch and with a
+     * detached HEAD; and with the hostile config and {@code branch.sort} by signature, neither of its calls runs anything.
+     */
+    @Test
+    void theBranchListReadsAsGitsOwnOnABranchAndDetachedAndRunsNothing() throws Exception {
+        signedCommitUpstream();
+        Path plain = hostileClone("plain");
+        git(plain, "branch", "signed", "origin/main");
+        assertEquals(out(plain, "branch", "--list", "--no-color"), ok(ops(plain), "{\"op\":\"branch\"}").full());
+        String sha = out(plain, "rev-parse", "HEAD~1").strip();
+        git(plain, "switch", "-q", "--detach", sha);
+        String detached = ok(ops(plain), "{\"op\":\"branch\"}").full();
+        assertEquals(out(plain, "branch", "--list", "--no-color"), detached);
+        assertTrue(detached.startsWith("* (HEAD detached at " + out(plain, "rev-parse", "--short", "HEAD").strip() + ")\n"), detached);
+
+        Path a = hostileClone("repo");
+        git(a, "branch", "signed", "origin/main");
+        for (String[] kv : localKeys(a)) {
+            git(a, "config", kv[0], kv[1]);
+        }
+        for (boolean detach : List.of(false, true)) {
+            if (detach) {
+                git(a, "switch", "-q", "--detach", out(a, "rev-parse", "HEAD~1").strip());
+            }
+            ProcessResult r = ok(ops(a), "{\"op\":\"branch\"}");
+            assertFalse(r.full().contains("cannot run") || r.full().contains("error"), r.full());
+            assertEquals(detach ? 3 : 2, r.full().lines().count(), r.full());
+        }
+        assertEquals(List.of(), ran(a));
+    }
+
     @Test
     void keysOnlyANetworkOperationRunsAreRefusedDirectlyAndThroughAnInclude() throws Exception {
         Path a = hostileClone("repo");
