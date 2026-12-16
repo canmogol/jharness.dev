@@ -34,6 +34,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T019 A4: `ESC-09` fails when the late socket wasn't bound, and binds it after the child signals (seen passing with a failed bind first) (AC-02)
 - [x] T020 A5: `processes.readable` refuses the home, above it and `~/.jharness` by any spelling; `~/.jharness` never bound; the Nix daemon's socket folder emptied; F-12 names the system folders (AC-04, AC-08)
 
+## Group 6 — Second deep review of PR #308 (at 0453da7f)
+- [x] T021 R1: a project's or the model's path under `/tmp` or a runtime folder gets no bind back (`ChildSandboxTest#aProjectsValuesGetNoBindBackUnderTmpOrARuntimeFolder`), seen failing first (AC-01, AC-02)
+- [x] T022 R2: a user tool whose `reads` entry lies in, or holds, a folder any child may write isn't loaded (`ToolDefinitionTest#aReadsEntryInAFolderAChildMayWriteIsRefused`), seen failing first; the workspace read-back race recorded as F-13 (AC-04, AC-08)
+- [x] T023 R3: `/tmp` and runtime-folder cases (T021), and the case where a child could swap a link onto a read-back path (T022) (AC-02, AC-04)
+- [x] T024 R4: the docs say naming the Nix daemon's folder keeps its socket covered (AC-08)
+
 ## Traceability
 
 | AC | Tasks |

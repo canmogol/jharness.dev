@@ -149,6 +149,22 @@ public final class ToolDefinitions {
      * @param useProject whether the project's tools count: trusted, and confirmed by the user (D-066)
      */
     public static ToolDefinitions load(Path home, Path workspace, boolean useProject) {
+        return load(home, workspace, useProject, List.of());
+    }
+
+    /**
+     * A folder a child may write: who gives it and where it is ({@code ~/…} or absolute).
+     *
+     * @param who as a message names it, such as {@code the MCP server files}
+     */
+    public record Writes(String who, String folder) {}
+
+    /**
+     * As above; {@code others} are the folders the session's MCP and language servers may write. Review R2 of PR #308: a
+     * user tool whose {@code reads} entry lies in, or holds, a folder any child may write is refused with an error, since a
+     * child there could replace a folder on the entry's path with a link between the check and bubblewrap's bind.
+     */
+    public static ToolDefinitions load(Path home, Path workspace, boolean useProject, List<Writes> others) {
         Map<String, ToolDefinition> tools = new TreeMap<>();
         Map<String, String> errors = new TreeMap<>();
         for (var e : read(userFolder(home), Source.USER, "~/.jharness/tools/").entrySet()) {
@@ -158,6 +174,21 @@ public final class ToolDefinitions {
                 }
             } else {
                 errors.put(e.getKey(), (String) e.getValue());
+            }
+        }
+        List<Writes> writes = new ArrayList<>(others);
+        writes.add(new Writes("the workspace", workspace.toString()));
+        writes.add(new Writes("the language servers' caches", "~/.cache/jharness/lsp"));
+        for (ToolDefinition d : tools.values()) {
+            for (String w : d.writable()) {
+                writes.add(new Writes("the tool " + d.name(), "~/" + w));
+            }
+        }
+        for (String n : List.copyOf(tools.keySet())) {
+            String conflict = readsConflict(tools.get(n), home, writes);
+            if (conflict != null) {
+                tools.remove(n);
+                errors.put(n, conflict);
             }
         }
         List<ProjectTool> project = new ArrayList<>();
@@ -180,6 +211,37 @@ public final class ToolDefinitions {
             }
         }
         return new ToolDefinitions(tools, errors, project);
+    }
+
+    /** Review R2 of PR #308: the error for the first {@code reads} entry of {@code d} in or around a folder in {@code writes}. */
+    static String readsConflict(ToolDefinition d, Path home, List<Writes> writes) {
+        for (String r : d.reads()) {
+            if (!r.startsWith("~/")) {
+                continue;
+            }
+            List<Path> read = forms(home.resolve(r.substring(2)));
+            for (Writes w : writes) {
+                Path folder = w.folder().startsWith("~/") ? home.resolve(w.folder().substring(2)) : Path.of(w.folder());
+                for (Path f : forms(folder)) {
+                    if (read.stream().anyMatch(x -> x.startsWith(f) || f.startsWith(x))) {
+                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r + (read.stream().anyMatch(x -> x.startsWith(f)) ? " lies in " : " holds ")
+                                + w.folder() + ", which " + w.who() + " may write; a process there could put a link in its place while this tool"
+                                + " reads it back. Remove the entry, or keep the file outside every writable folder";
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A path as written and, when it exists, where its links lead. */
+    private static List<Path> forms(Path p) {
+        Path a = p.toAbsolutePath().normalize();
+        try {
+            return List.of(a, a.toRealPath());
+        } catch (IOException e) {
+            return List.of(a);
+        }
     }
 
     /**

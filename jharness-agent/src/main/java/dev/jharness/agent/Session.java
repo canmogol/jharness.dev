@@ -67,6 +67,8 @@ public final class Session implements AutoCloseable {
     private HookRunner hooks;
     /** Spec 175: the MCP servers' settings as last started, and whether the project's tools may load. */
     private volatile dev.jharness.config.McpSettings mcpSettings = dev.jharness.config.McpSettings.defaults();
+    /** Review R2 of PR #308: the folders the session's MCP and language servers may write, which no tool reads back. */
+    private volatile List<ToolDefinitions.Writes> serverWrites = List.of();
     private boolean projectTools;
     /** Spec 175: why no plugin loads in this session, or null when they may. */
     private String pluginsOff;
@@ -274,7 +276,7 @@ public final class Session implements AutoCloseable {
         // replaces each unedited earlier shipped file with this version's.
         ToolDefinitions.Updates toolUpdates = ToolDefinitions.updates(home);
         ToolDefinitions.seed(home);
-        ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools());
+        ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools(), serverWrites(settings));
         var toolsEvent = Json.object();
         var names = toolsEvent.putArray("tools");
         tools.tools().values().forEach(d -> names.addObject().put("name", d.name()).put("source", d.source().wire()));
@@ -512,6 +514,7 @@ public final class Session implements AutoCloseable {
         s.startMode = mode.wire();
         subagents.useEngine(engine);
         s.mcpSettings = settings.mcp();
+        s.serverWrites = serverWrites(settings);
         s.childSecrets = loaded::apply;
         s.projectTools = access.trusted() && access.projectTools();
         s.pluginsOff = !access.plugins() ? "plugins are off for this session (--no-plugins, or a -p run)"
@@ -1780,6 +1783,20 @@ public final class Session implements AutoCloseable {
     /** The tool definitions read again, and how they differ; {@code next} is null when they must not be used. */
     private record ToolReload(ToolDefinitions next, List<ExtensionChange> changes) {}
 
+    /** Review R2 of PR #308: the folders the MCP and language servers in {@code settings} may write. */
+    static List<ToolDefinitions.Writes> serverWrites(dev.jharness.config.Settings settings) {
+        return serverWrites(settings.mcp(), settings.languageServers());
+    }
+
+    static List<ToolDefinitions.Writes> serverWrites(dev.jharness.config.McpSettings mcp, dev.jharness.config.LanguageServerSettings lsp) {
+        List<ToolDefinitions.Writes> out = new java.util.ArrayList<>();
+        mcp.servers().values().forEach(m -> m.writable().forEach(w -> out.add(new ToolDefinitions.Writes("the MCP server " + m.name(), w))));
+        if (lsp != null) {
+            lsp.servers().values().forEach(l -> l.writable().forEach(w -> out.add(new ToolDefinitions.Writes("the language server " + l.name(), w))));
+        }
+        return out;
+    }
+
     /**
      * The tool definitions as {@link ToolDefinitions#load} reads them now. The project's count only when they did at start,
      * and only while each is the one the user confirmed (D-066); a new or changed one keeps every tool as it is.
@@ -1794,7 +1811,7 @@ public final class Session implements AutoCloseable {
                 return new ToolReload(null, out);
             }
         }
-        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools);
+        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools, serverWrites);
         ToolDefinitions now = tools;
         for (var d : next.tools().values()) {
             var old = now.tools().get(d.name());
@@ -1913,6 +1930,9 @@ public final class Session implements AutoCloseable {
                 // Review R4 (spec 193): a new or changed server's short secrets are named as at start.
                 publishShortSecrets(bus, turns, tooShort(mcpSecretNames(started), childSecrets));
                 mcpSettings = next;
+                List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites(next, null));
+                serverWrites.stream().filter(x -> x.who().startsWith("the language server ")).forEach(w::add);
+                serverWrites = List.copyOf(w);
                 prompt = true;
             }
         } catch (ConfigException e) {

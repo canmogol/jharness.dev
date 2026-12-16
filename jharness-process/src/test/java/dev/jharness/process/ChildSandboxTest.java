@@ -937,6 +937,50 @@ class ChildSandboxTest {
     }
 
     /**
+     * Review R1 of PR #308: a path under /tmp or a runtime folder that a project's tool file or the model names gets no bind
+     * back into the run (a Kerberos ticket in /tmp, a registry login in /run/user/UID); one the user's own tool file names
+     * still does, as spec 101 binds what the host names there.
+     */
+    @Test
+    void aProjectsValuesGetNoBindBackUnderTmpOrARuntimeFolder() throws Exception {
+        ChildSandbox plain = sandbox();
+        assumeTrue(plain.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        int uid = (Integer) Files.getAttribute(Path.of("/proc/self"), "unix:uid");
+        Path runDir = Path.of(System.getenv().getOrDefault("XDG_RUNTIME_DIR", "/run/user/" + uid));
+        assumeTrue(Files.isDirectory(runDir) && Files.isWritable(runDir), "no runtime folder of this user");
+        Path inTmp = Files.writeString(Files.createTempFile(Path.of("/tmp"), "krb5cc_jh_test", ""), "SECRET-TMP\n");
+        Path inRun = Files.writeString(runDir.resolve("jh-test-" + System.nanoTime() + ".json"), "SECRET-RUN\n");
+        Path pub = Files.writeString(Files.createTempFile(Path.of("/tmp"), "jh-public", ""), "PUBLIC-TMP\n");
+        String field = "\"fields\": {\"at\": {\"type\": \"string\", \"pattern\": \"/.{1,200}\", \"args\": [\"{}\"], \"description\": \"x\"}}";
+        String def = "{\"description\": \"t\", \"executable\": \"cat\", \"proxy\": \"none\", \"operations\": {\"x\": {\"args\": [ARGS \"{at}\"]}}, " + field + "}";
+        record Case(String name, ToolDefinition.Source source, String args, String at, String seen) {}
+        List<Case> cases = List.of(new Case("project /tmp", ToolDefinition.Source.PROJECT, "\"" + inTmp + "\",", null, null),
+                new Case("project runtime", ToolDefinition.Source.PROJECT, "\"" + inRun + "\",", null, null),
+                new Case("model /tmp", ToolDefinition.Source.USER, "", inTmp.toString(), null),
+                new Case("model runtime", ToolDefinition.Source.USER, "", inRun.toString(), null),
+                new Case("the user's own /tmp path", ToolDefinition.Source.USER, "\"" + pub + "\",", null, "PUBLIC-TMP"));
+        EventBus bus = new EventBus("s-r1");
+        try (TestProxy net = new TestProxy(ws, bus, tmp, home)) {
+            ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+            for (Case c : cases) {
+                ToolDefinition d = ToolDefinition.parse("t", def.replace("ARGS", c.args()), c.source(), "t.json", "h");
+                BuildOperations ops = new BuildOperations(runner, new dev.jharness.security.Workspace(ws), dev.jharness.config.Timeouts.defaults(), true,
+                        ToolDefinitions.of(Map.of("t", d)), Map.of("t", new Executable("cat", Path.of("/usr/bin/cat"))), home, null, false);
+                String req = c.at() == null ? "{\"op\": \"x\"}" : "{\"op\": \"x\", \"at\": \"" + c.at() + "\"}";
+                String out = ops.run("t", dev.jharness.events.Json.parseObject(req)).output();
+                assertFalse(out.contains("SECRET"), c.name() + ": " + out);
+                if (c.seen() != null) {
+                    assertTrue(out.contains(c.seen()), c.name() + ": " + out);
+                }
+            }
+        } finally {
+            Files.deleteIfExists(inTmp);
+            Files.deleteIfExists(inRun);
+            Files.deleteIfExists(pub);
+        }
+    }
+
+    /**
      * Review A5 of PR #308: a system folder in the root that holds a daemon's socket folder, as /nix holds
      * /nix/var/nix/daemon-socket, gets that folder empty, unless the user's processes.readable names it.
      */

@@ -314,6 +314,41 @@ class ToolDefinitionTest {
         assertEquals(List.of("go"), ToolDefinitions.changed(ToolDefinitions.projectHashes(root), hashes));
     }
 
+    /**
+     * Review R2 of PR #308: bubblewrap follows links when it binds a read-back path, so a child that may write a folder on
+     * the path could put a link there between the check and the bind. A user tool whose {@code reads} entry lies in, or
+     * holds, a folder any tool, MCP or language server, or the workspace makes writable is refused with an error.
+     */
+    @Test
+    void aReadsEntryInAFolderAChildMayWriteIsRefused() throws Exception {
+        Path dir = Files.createDirectories(ToolDefinitions.userFolder(home));
+        String tool = "{\"executable\": \"mytool\", \"proxy\": \"none\", EXTRA \"operations\": {\"x\": {\"args\": [\"x\"]}}}";
+        java.util.function.BiConsumer<String, String> put = (n, extra) -> {
+            try {
+                Path f = dir.resolve(n + ".json");
+                Files.writeString(f, tool.replace("EXTRA", extra));
+                Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-------"));
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        put.accept("cache", "\"writable\": [\"~/.npm\"],");
+        put.accept("inside", "\"reads\": [\"~/.npm/etc/npmrc\"],");
+        put.accept("around", "\"reads\": [\"~/.npm-x\", \"~/\"],".replace(", \"~/\"", ""));
+        put.accept("holds", "\"reads\": [\"~/.config\"],");
+        put.accept("server", "\"reads\": [\"~/.config/gh/hosts.yml\"],");
+        put.accept("fine", "\"reads\": [\"~/.m2/settings.xml\"],");
+        ToolDefinitions t = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server files", "~/.config/gh")));
+        assertTrue(t.errors().get("inside").contains("lies in ~/.npm, which the tool cache may write"), t.errors().toString());
+        assertTrue(t.errors().get("holds").contains("holds ~/.config/gh, which the MCP server files may write"), t.errors().toString());
+        assertTrue(t.errors().get("server").contains("lies in ~/.config/gh"), t.errors().toString());
+        assertTrue(t.tools().containsKey("fine") && t.tools().containsKey("around") && t.tools().containsKey("cache"), t.tools().keySet().toString());
+        // The workspace too, when it is in the home.
+        Path ws = Files.createDirectories(home.resolve("src/app"));
+        put.accept("project", "\"reads\": [\"~/src/app/.env.local\"],");
+        assertTrue(ToolDefinitions.load(home, ws, false).errors().get("project").contains("the workspace may write"), "workspace");
+    }
+
     @Test
     void filesOthersCanWriteAreRefused() throws Exception {
         ToolDefinitions.seed(home);

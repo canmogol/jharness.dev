@@ -640,7 +640,7 @@ public final class ChildSandbox {
                 // Spec 197: the child's root, from what this run starts (the bridge included), its environment and grants.
                 boolean bridged = real.network() || real.serves() != 0;
                 RootAllowlist root = allowlist(policy, given, bridged ? List.of(bridge, argv) : List.of(argv), env, sockets.folders());
-                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnder(argv, sockets.folders()), hide, sockets, root));
+                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnder(argv, sockets.folders(), real.confined().args()), hide, sockets, root));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
@@ -1196,12 +1196,21 @@ public final class ChildSandbox {
      * names there is bound back read-only. A socket named there is not: binding one back would make it connectable.
      */
     static List<Path> namedUnder(List<String> argv, List<Path> emptied) {
+        return namedUnder(argv, emptied, List.of());
+    }
+
+    /**
+     * As above, but never for the entries in {@code confined} (review R1 of PR #308): a value a project's tool file or the
+     * model chose gets no bind back, so it can't bring {@code /tmp/krb5cc_UID} or a file in {@code /run/user/UID} into a run
+     * of project code. Only what the host or the user named is bound back.
+     */
+    static List<Path> namedUnder(List<String> argv, List<Path> emptied, List<String> confined) {
         List<Path> roots = new ArrayList<>(List.of(TMP));
         roots.addAll(emptied);
         java.util.TreeSet<Path> out = new java.util.TreeSet<>();
         for (int i = 0; i < argv.size(); i++) {
             String a = argv.get(i);
-            if (!a.startsWith("/")) {
+            if (!a.startsWith("/") || confined.contains(a)) {
                 continue;
             }
             Path p;
