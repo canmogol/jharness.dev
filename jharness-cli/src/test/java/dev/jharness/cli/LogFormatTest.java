@@ -34,6 +34,17 @@ class LogFormatTest {
         assertFalse(bad.contains("sub-1\u001b[31m"), "the agent is escaped: " + bad);
     }
 
+    /** Spec 186 (review R3 of PR #303): a refusal summary's hosts show in jharness log and /agents NAME. */
+    @Test
+    void aRefusalSummaryShowsItsHosts() {
+        var e = Json.object().put("ts", "2026-12-01T16:55:49Z").put("agent", "main").put("turn", 1).put("type", "network.refused")
+                .put("status", 407).put("reason", "80 more in a minute weren't logged one by one: the request came without proxy credentials")
+                .put("suppressed", 80);
+        e.putArray("hosts").add("x20.test:443").add("x21.test:443");
+        String l = new LogFormat(ZoneOffset.UTC, false).line(e);
+        assertTrue(l.contains("hosts=[\"x20.test:443\",\"x21.test:443\"]"), l);
+    }
+
     /** Spec 073: which events count as failures. */
     @Test
     void failures() {

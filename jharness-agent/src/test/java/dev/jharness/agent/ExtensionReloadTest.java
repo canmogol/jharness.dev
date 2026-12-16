@@ -158,6 +158,24 @@ class ExtensionReloadTest {
         assertEquals(1, of(events, "mcp.connected").size());
     }
 
+    /** Review R4 (spec 193): a server a reload starts names its secret too short to redact, as start-up does. */
+    @Test
+    void aReloadedServersShortSecretIsNamed() throws Exception {
+        Path f = Files.createDirectories(home().resolve(".jharness")).resolve("secrets");
+        Files.writeString(f, "DOCS_PIN_193=12\n");
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        List<JsonNode> events = session(false, s -> {
+            Files.writeString(home().resolve(".jharness/settings.json"),
+                    "{\"mcp\": {\"servers\": {\"docs\": {\"url\": \"http://127.0.0.1:9/mcp\", \"tokenSecret\": \"DOCS_PIN_193\"}}}}");
+            s.reloadExtensions("terminal");
+            assertTrue(s.awaitReload(Duration.ofSeconds(90)));
+        });
+        List<JsonNode> warned = of(events, "secrets.short");
+        assertEquals(1, warned.size(), events.toString());
+        assertEquals("[\"DOCS_PIN_193\"]", warned.getFirst().get("names").toString());
+        assertFalse(warned.getFirst().get("names").toString().contains("12"), "named, not shown");
+    }
+
     @Test
     void instructionFilesAreReadAgainAfterTheTurnEnds() throws Exception {
         List<JsonNode> events = session(true, s -> {

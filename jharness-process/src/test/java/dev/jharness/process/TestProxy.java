@@ -37,6 +37,11 @@ final class TestProxy implements AutoCloseable {
     private ServerSocket tlsStub;
 
     TestProxy(Path workspace, EventBus bus, Path tmp) throws Exception {
+        this(workspace, bus, tmp, Path.of(System.getProperty("user.home")));
+    }
+
+    /** As above, with the sandbox hiding the credential files of {@code home} (spec 186). */
+    TestProxy(Path workspace, EventBus bus, Path tmp, Path home) throws Exception {
         stub = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         Thread.ofVirtual().start(() -> serve(stub));
         allow.add(RulesFile.rule(Rule.Action.ALLOW, "127.0.0.1:" + stub.getLocalPort(), "test"));
@@ -45,7 +50,7 @@ final class TestProxy implements AutoCloseable {
         // Unix socket paths are short (104 bytes on macOS); @TempDir paths can be long.
         sessionDir = Files.createTempDirectory("jh-net-");
         Path sock = sessionDir.resolve("proxy.sock");
-        ChildSandbox base = TestSandboxes.in(workspace);
+        ChildSandbox base = TestSandboxes.in(workspace, home);
         if (base.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP && base.available()) {
             proxy.serveUnix(sock);
         }

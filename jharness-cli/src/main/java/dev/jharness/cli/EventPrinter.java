@@ -7,6 +7,33 @@ import dev.jharness.events.EventLevel;
 /** Part of {@link Tui} (spec 105). */
 final class EventPrinter {
 
+    /** Spec 186: the name of each agent's running foreground process, for its completed line. */
+    private final java.util.Map<String, String> started = new java.util.HashMap<>();
+
+    /**
+     * Spec 186: a foreground run's name for its line: the program, and for git its command after the {@code -c} settings
+     * JHarness adds ({@code git status}, {@code git config}).
+     */
+    static String processName(String executable, com.fasterxml.jackson.databind.JsonNode args) {
+        String exe = executable.substring(Math.max(executable.lastIndexOf('/'), executable.lastIndexOf('\\')) + 1);
+        if (!exe.equals("git")) {
+            return executable;
+        }
+        for (int i = 0; i < args.size(); i++) {
+            String a = args.get(i).asText();
+            if (a.equals("-c") || a.equals("-C")) {
+                i++;
+            } else if (!a.startsWith("-")) {
+                return "git " + a;
+            }
+        }
+        return executable;
+    }
+
+    /** Spec 186: the error text of a step that was stopped (Esc), the engine's and the isolate's. */
+    static final java.util.Set<String> STOPPED_WORDS = java.util.Set.of("Context execution was cancelled.", "interrupted");
+
+
     private final Tui tui;
 
     EventPrinter(Tui tui) {
@@ -19,6 +46,12 @@ final class EventPrinter {
             a.forEach(x -> l.add(x.asText()));
         }
         return l;
+    }
+
+    /** Spec 193 (review R3): the {@code secrets.short} line, names only. */
+    static String shortSecrets(com.fasterxml.jackson.databind.JsonNode body) {
+        return "secrets too short to hide in output (under " + body.path("minLength").asInt() + " characters): "
+                + String.join(", ", texts(body.path("names"))) + "; use longer ones";
     }
 
     /** Spec 123 (release test F-10): {@code 1 line}, {@code 2 lines}. */
@@ -120,6 +153,10 @@ final class EventPrinter {
         boolean flushed = tagged ? tui.followAll.flush(e.agent()) : tui.flushPending();
         if (tagged && e.type().equals("model.completed")) {
             tui.followAll.replyEnded(e.agent());
+        }
+        if (e.type().equals("process.started") && !e.body().path("background").asBoolean(false)) {
+            // Spec 186: what the run's completed line names, as its own event doesn't say ("git status", "git config").
+            started.put(e.agent(), processName(e.body().path("executable").asText(), e.body().path("args")));
         }
         // Spec 176 (D-212): the host's level decides; the terminal doesn't classify events.
         if (!shown(tui.events, e)) {
@@ -243,7 +280,9 @@ final class EventPrinter {
                 String text = "▸ " + who + "step " + e.body().get("step").asInt() + ": " + status + limit;
                 tui.raw.println(status.equals("ok") ? tui.styler.step(text) : tui.styler.error(text));
                 // Spec 113: at none the step and its code don't show, so neither does its error; the agent reads it.
-                if (e.body().has("error")) {
+                // Spec 186 (release test round 3 F-05): a step Esc stopped says so in the turn's notice, so the engine's own
+                // words for the cancel ("Context execution was cancelled.") don't show; the session log keeps them.
+                if (e.body().has("error") && !(status.equals("cancelled") && STOPPED_WORDS.contains(e.body().get("error").asText()))) {
                     int line = e.body().path("line").asInt(0);
                     // Spec 123 (F-07): wrapped at word boundaries for the window.
                     tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("  " + (line > 0 ? "line " + line + ": " : "") + e.body().get("error").asText()))));
@@ -283,9 +322,16 @@ final class EventPrinter {
                     // Spec 176: details. A foreground run; its step shows what it returned.
                     // Exit 1 with no output is an answer (nothing found: git's config queries, rg), not a failure (spec 126).
                     int code = e.body().path("exitCode").asInt();
-                    boolean ok = !e.body().path("timedOut").asBoolean(false) && (code == 0 || code == 1 && e.body().path("output").asText("").isBlank());
-                    String text = "▸ " + who + e.body().path("executable").asText() + " exited " + e.body().path("exitCode").asInt() + " in "
-                            + e.body().path("durationMs").asLong() + " ms" + (e.body().path("timedOut").asBoolean(false) ? " (timed out)" : "");
+                    boolean timedOut = e.body().path("timedOut").asBoolean(false);
+                    boolean answer = !timedOut && code == 1 && e.body().path("output").asText("").isBlank();
+                    boolean ok = !timedOut && code == 0 || answer;
+                    String name = started.getOrDefault(e.agent(), e.body().path("executable").asText());
+                    started.remove(e.agent());
+                    long ms = e.body().path("durationMs").asLong();
+                    // Spec 186 (release test round 3 F-07): exit 1 with no output is a query's "none" (git's config check
+                    // before each git call, rg), so it reads as an answer, not as a failed command.
+                    String text = answer ? "▸ " + who + name + ": nothing found in " + ms + " ms"
+                            : "▸ " + who + name + " exited " + code + " in " + ms + " ms" + (timedOut ? " (timed out)" : "");
                     tui.raw.println(ok ? tui.styler.dim(TerminalSafe.escape(text)) : tui.styler.error(TerminalSafe.escape(text)));
                 } else {
                     String id = e.body().path("process").asText();
@@ -371,6 +417,8 @@ final class EventPrinter {
                 e.body().get("skipped").forEach(k -> tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ not attached: @" + k.get("mention").asText()
                         + ": " + k.get("reason").asText()))));
             }
+            // Spec 193 (review R3): secrets too short to hide in output, by name only.
+            case "secrets.short" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + shortSecrets(e.body())))));
             // Spec 163: a full disk or a failed write, where --resume and the session log would otherwise fail unseen.
             case "session.log_notice" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + e.body().path("notice").asText()))));
             case "session.state_failed" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ cannot save the session for --resume: "

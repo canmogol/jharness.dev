@@ -103,6 +103,77 @@ class McpSessionTest {
         assertTrue(events.stream().noneMatch(e -> e.toString().contains("abcdef")), "the secret is never logged");
     }
 
+    /**
+     * Review R4 (spec 193): a stdio server that prints its token on stderr and exits. Its start error quotes that stderr, in
+     * {@code mcp.connected} and in what {@code api.mcp} lists for the model; the token shows in neither.
+     */
+    @Test
+    void aTokenAFailedServerPrintsIsRedactedFromItsError() throws Exception {
+        needPython();
+        Path home = Files.createDirectories(tmp.resolve("home/.jharness"));
+        Path secrets = Files.writeString(home.resolve("secrets"), "JH_TEST_FAKE_TOKEN=tok-5f3a9c2e71\n");
+        Files.setPosixFilePermissions(secrets, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        String settings = "{\"mcp\": {\"servers\": {\"leaky\": {\"command\": \"python3\", \"args\": [\"-I\", \"-c\", "
+                + "\"import os, sys; sys.stderr.write('my token is ' + os.environ['FAKE_TOKEN'] + ' ok'); sys.exit(3)\"], "
+                + "\"secretEnv\": {\"FAKE_TOKEN\": \"JH_TEST_FAKE_TOKEN\"}}}}}";
+        List<JsonNode> events = session(settings, Prompter.Answer.ONCE,
+                js("JSON.parse(api.mcp({list: true})).map(s => s.server + ' ' + s.available + ' ' + s.error).join('\\n')"), "done");
+        assumeTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean()), "needs the OS sandbox");
+        String r = resultOf(1);
+        assertTrue(r.contains("leaky false") && r.contains("my token is *** ok"), r);
+        assertFalse(r.contains("tok-5f3a9c2e71"), r);
+        assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("mcp.connected") && e.path("error").asText().contains("my token is ***")),
+                events.toString());
+        assertTrue(events.stream().noneMatch(e -> e.toString().contains("tok-5f3a9c2e71")), "the token is never logged");
+    }
+
+    /**
+     * Review F1 (spec 193): a stdio server that answers initialize on stdout with an error holding its token. The error
+     * reaches {@code mcp.connected}, the session log and what {@code api.mcp} lists, none of them with the token.
+     */
+    @Test
+    void aTokenInAServersErrorAnswerIsRedacted() throws Exception {
+        needPython();
+        Path home = Files.createDirectories(tmp.resolve("home/.jharness"));
+        Path secrets = Files.writeString(home.resolve("secrets"), "JH_TEST_FAKE_TOKEN=tok-5f3a9c2e71\n");
+        Files.setPosixFilePermissions(secrets, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        String py = "import os, sys, json\\nm = json.loads(sys.stdin.readline())\\n"
+                + "sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'error': {'code': -32000, 'message': 'bad token ' + "
+                + "os.environ['FAKE_TOKEN']}}) + chr(10))\\nsys.stdout.flush()\\nsys.stdin.read()";
+        String settings = "{\"mcp\": {\"servers\": {\"leaky\": {\"command\": \"python3\", \"args\": [\"-I\", \"-c\", \"" + py + "\"], "
+                + "\"secretEnv\": {\"FAKE_TOKEN\": \"JH_TEST_FAKE_TOKEN\"}}}}}";
+        List<JsonNode> events = session(settings, Prompter.Answer.ONCE,
+                js("JSON.parse(api.mcp({list: true})).map(s => s.server + ' ' + s.available + ' ' + s.error).join('\\n')"), "done");
+        assumeTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean()), "needs the OS sandbox");
+        String r = resultOf(1);
+        assertTrue(r.contains("leaky false") && r.contains("bad token ***"), r);
+        assertFalse(r.contains("tok-5f3a9c2e71"), r);
+        assertTrue(events.stream().noneMatch(e -> e.toString().contains("tok-5f3a9c2e71")), "the token is never logged");
+    }
+
+    /**
+     * Review R1 (fifth round): a stdio server gets the session's proxy password in HTTP_PROXY; when it sends that back,
+     * the password is replaced like its own secrets.
+     */
+    @Test
+    void theProxyPasswordAServerEchoesIsRedacted() throws Exception {
+        needPython();
+        String py = "import os, sys, json\\nm = json.loads(sys.stdin.readline())\\n"
+                + "sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'error': {'code': -32000, 'message': 'via ' + "
+                + "os.environ['HTTP_PROXY']}}) + chr(10))\\nsys.stdout.flush()\\nsys.stdin.read()";
+        String settings = "{\"mcp\": {\"servers\": {\"echo\": {\"command\": \"python3\", \"args\": [\"-I\", \"-c\", \"" + py + "\"]}}}}";
+        List<JsonNode> events = session(settings, Prompter.Answer.ONCE,
+                js("JSON.parse(api.mcp({list: true})).map(s => s.server + ' ' + s.available + ' ' + s.error).join('\\n')"), "done");
+        assumeTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean()), "needs the OS sandbox");
+        String r = resultOf(1);
+        assertTrue(r.contains("echo false ") && r.contains(": via http://"), r);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("via http://[^:]*:([^@]*)@127\\.0\\.0\\.1:").matcher(r);
+        assertTrue(m.find(), r);
+        assertEquals("***", m.group(1), "the proxy password is replaced: " + r);
+        assertTrue(events.stream().noneMatch(e -> e.toString().matches("(?s).*via http://[^:\"]*:(?!\\*\\*\\*@)[^@\"]+@127.*")),
+                "no event holds it");
+    }
+
     @Test
     void aDeniedCallNeverReachesTheServer() throws Exception {
         needPython();

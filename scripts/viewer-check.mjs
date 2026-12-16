@@ -14,6 +14,7 @@
 //   - the reply rendered as Markdown: <strong>, <pre>, <li>, <table>, and <a> with an https href;
 //   - the step's routine lines (spec 126) are hidden until Events is "details" (spec 176), which the browser remembers;
 //   - the menu's edge (spec 130) resizes it by mouse and keyboard, within its limits, remembered, reset by a double-click;
+//   - the token leaves the address bar after load, and a reload reopens the page with it through the token-less page (spec 186);
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
 // Spec 131: it then runs a live session in tmux (its own server) whose main agent starts a subagent that finishes and a
 // background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
@@ -57,6 +58,10 @@
 // View's Events select has none, steps, details and all; at each one the lines shown are exactly those whose host-stamped
 // level it includes (an event line per event only at all); the choice is remembered after a reload; the Agent select is
 // main, all. The agents check also wants the Agent select to be main, sub-1, sub-2, all, as /follow's Tab offers.
+// Spec 196 (target): a live session whose main agent starts the custom agent adversarial-reviewer as sub-1 and a default
+// subagent as sub-2: on the control link the message box's To select and the View's Agent select both name them
+// "adversarial-reviewer (sub-1)" and "sub-2", the options' values stay main, sub-1 and sub-2, and the placeholder names
+// the picked one, "Message adversarial-reviewer (sub-1) (⌘+Enter sends)", or "the main agent"; screenshots of the box.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -87,6 +92,14 @@ const REPLY = [
   "See [the docs](https://example.com/docs).",
 ].join("\n");
 const STEP = "```js\napi.readFile(\"note.txt\");\napi.git({op: \"status\"});\n\"read\"\n```";
+// Spec 196: the main agent starts the custom agent adversarial-reviewer as sub-1, then a default subagent as sub-2.
+const TARGET_AGENT = "adversarial-reviewer";
+const TARGET_REPLIES = [
+  "```js\napi.spawnAgent({agent: " + JSON.stringify(TARGET_AGENT) + ", task: 'Review note.txt'});\napi.spawnAgent({task: 'Read note.txt'});\n'started'\n```",
+  "Reviewed it.",
+  "Read it.",
+  "Started them.",
+];
 // Spec 131: the main agent starts sub-1 (which replies at once) and sub-2 (in the background, which waits on a question).
 const AGENT_TASK = "Read note.txt and every file next to it, list what each one says, then compare them with the README and say "
   + "which notes are out of date, which are missing, and what you would change first, with file paths.";
@@ -147,6 +160,25 @@ function parseArgs(argv) {
   if (!a.browsers.length || bad.length) usage("browsers are chromium, firefox, webkit and safari");
   if (!(a.timeout > 0)) usage("--timeout must be a positive number");
   return a;
+}
+
+// Spec 186 (D-222): a reload asks for the address without its token, which the viewer refuses (403) with the page that
+// reopens it from the tab's storage. That refusal and the console line browsers log for it are expected.
+function isReopen(r) {
+  const u = new URL(r.url());
+  return r.status() === 403 && u.pathname === "/" && !u.searchParams.has("t");
+}
+
+function consoleError(m) {
+  if (m.type() !== "error") return false;
+  const at = (m.location() || {}).url || "";
+  try {
+    const u = new URL(at);
+    if (/\b403\b/.test(m.text()) && u.pathname === "/" && !u.searchParams.has("t")) return false;
+  } catch {
+    // No address: a real error.
+  }
+  return true;
 }
 
 // Playwright from this folder's node_modules or the global ones (npm install -g playwright).
@@ -289,7 +321,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("requestfailed", r => {
@@ -297,14 +329,24 @@ async function withPlaywright(pw, name, url, shot, timeout) {
       if (!r.url().includes("/events?")) fails.push("request failed: " + r.url().replace(/t=[^&]+/, "t=…") + " " + (r.failure() || {}).errorText);
     });
     const loaded = new Set();
+    let reopened = 0;
+    // Spec 186 (review R1): every navigation with the token is a visit with it in the browser's history; only the first.
+    let tokenVisits = 0;
+    page.on("framenavigated", f => {
+      if (f === page.mainFrame() && new URL(f.url()).searchParams.has("t")) tokenVisits++;
+    });
     page.on("response", r => {
       const u = new URL(r.url());
-      if (r.status() >= 400) fails.push(r.status() + " for " + u.pathname);
+      // Spec 186: a reload of the page, whose address no longer has the token, gets the 403 page that reopens it.
+      if (isReopen(r)) reopened++;
+      else if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + u.pathname);
       else loaded.add(u.pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    // Spec 186 (D-222): the token leaves the address bar once the page loaded.
+    if (new URL(page.url()).searchParams.has("t")) fails.push("the token is still in the address bar: " + page.url().replace(/t=[^&]+/, "t=…"));
     await page.waitForTimeout(1500); // late requests, such as a favicon
     for (const f of ["/app.css", "/app.js", "/markdown.js", "/highlight.js"]) {
       if (!loaded.has(f)) fails.push(f + " not loaded");
@@ -328,6 +370,11 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const resize = await dragMenu(page);
     await page.reload();
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    // Spec 186: the reload went through the page that reopens with the tab's token, and the token left the address again.
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+    if (reopened !== 1) fails.push("the reload didn't go through the reopening page once (" + reopened + ")");
+    if (new URL(page.url()).searchParams.has("t")) fails.push("after the reload the token is in the address bar again");
+    if (tokenVisits !== 1) fails.push("the token was in " + tokenVisits + " visits' addresses, want only the link opened");
     const kept = await page.evaluate(() => [document.getElementById("events").value === "details",
       [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length]);
     if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
@@ -392,10 +439,10 @@ async function checkEvents(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
     await openSection(page, "pView");
     let f = await page.evaluate(levelFacts);
@@ -504,7 +551,7 @@ async function checkTodos(pw, name, url, out, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
@@ -600,7 +647,7 @@ async function checkText(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
@@ -714,10 +761,10 @@ async function checkSettings(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     const facts = () => page.evaluate(settingsFacts);
     // The menu keeps its working controls; the panel's settings aren't in it.
@@ -913,12 +960,12 @@ async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
     // WebKit logs the style that Playwright's element screenshots add as a CSP error; those, while shooting, are left out.
     let shooting = false;
     page.on("console", m => {
-      if (m.type() === "error" && !(shooting && /Content Security Policy/.test(m.text()))) fails.push("console error: " + m.text());
+      if (consoleError(m) && !(shooting && /Content Security Policy/.test(m.text()))) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => document.querySelector("#plugins button.reload"), null, { timeout: timeout * 1000 });
     } catch (e) {
@@ -981,11 +1028,11 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
         null, { timeout: timeout * 1000 });
@@ -1146,11 +1193,11 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.click("#pAgents > summary");
     await page.waitForFunction(() => document.querySelectorAll("#agents .agent-card").length === 2, null, { timeout: timeout * 1000 });
     await page.waitForTimeout(300);
@@ -1239,6 +1286,57 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   }
 }
 
+// Spec 196: the message box's To select and placeholder name a custom agent as the Agent select does; values stay names.
+async function checkTarget(pw, name, url, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    const choices = sel => page.evaluate(s => [...document.querySelectorAll(s + " option")].map(o => o.textContent + "=" + o.value).join(","), sel);
+    const label = TARGET_AGENT + " (sub-1)";
+    try {
+      await page.waitForFunction(() => document.querySelectorAll("#to option").length === 3, null, { timeout: timeout * 1000 });
+    } catch {
+      fails.push("the To select never had three choices: " + await choices("#to"));
+    }
+    const to = await choices("#to");
+    if (to !== "main=main," + label + "=sub-1,sub-2=sub-2") fails.push("the To select offers " + to + ", want main, " + label + ", sub-2");
+    if (await page.evaluate(() => document.getElementById("toLabel").classList.contains("hidden"))) fails.push("the To select is hidden");
+    await openSection(page, "pView");
+    const agent = await choices("#agent");
+    if (agent !== "main=main," + label + "=sub-1,sub-2=sub-2,all=") fails.push("the Agent select offers " + agent + ", want main, " + label + ", sub-2, all");
+    const hint = () => page.evaluate(() => document.getElementById("message").placeholder);
+    const keys = "(?:⌘|Ctrl)\\+Enter";
+    const shots = [];
+    for (const [value, want] of [["sub-1", "Message " + label.replace(/[()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
+      ["sub-2", "Message sub-2 \\(" + keys + " sends\\)"], ["main", "Message the main agent \\(" + keys + " sends\\)"]]) {
+      await page.selectOption("#to", value);
+      const h = await hint();
+      if (!new RegExp("^" + want + "$").test(h)) fails.push("with " + value + " the placeholder says " + JSON.stringify(h));
+      if (await page.evaluate(() => document.getElementById("to").value) !== value) fails.push("the To select's value isn't " + value);
+    }
+    await page.selectOption("#to", "sub-1");
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp) fails.push("CSP violation: " + v);
+    const judged = [...fails];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "target-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#control").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await pickSetting(page, "#theme", "");
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 174: runs in the page: each todo list's agent, title and state, and its icon buttons' names and looks.
 function todoPanelFacts() {
   return {
@@ -1303,7 +1401,7 @@ async function checkTodoPanel(page, name, timeout) {
   await page.selectOption("#agent", "");
   await titles("main · 1/2|sub-2 · no todo items");
   await page.reload();
-  await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+  await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
   await titles("main · 1/2|sub-2 · no todo items");
   f = await facts();
   if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:false,sub-2:true") fails.push("after a reload: " + JSON.stringify(f.lists));
@@ -1410,11 +1508,11 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       const page = await ctx.newPage();
       await page.setViewportSize(size);
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     // The control link in a wide window with the menu beside it; the watch link in a narrow one with the menu over it.
@@ -1645,14 +1743,14 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
     if (name === "chromium") await context.grantPermissions(["microphone"]).catch(() => {});
     const page = await context.newPage();
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("response", r => {
       // A refused dictation request says why in the strip; only the page's own files count here.
-      if (r.status() >= 400 && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
+      if (r.status() >= 400 && !isReopen(r) && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     const name0 = await page.evaluate(() => document.getElementById("micBtn").ariaLabel || "");
     if (!/^Dictate \(.+\)$/.test(name0)) fails.push("the microphone button's name is " + JSON.stringify(name0));
 
@@ -1802,11 +1900,11 @@ async function checkMenu(pw, name, urls, out, timeout) {
     const open = async url => {
       const page = await ctx.newPage();
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     const page = await open(urls.control);
@@ -1843,7 +1941,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     await page.waitForTimeout(100);
     if ((await facts()).open.join() !== "view,session") fails.push("closing Agents left " + (await facts()).open.join(","));
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     f = await facts();
     if (f.open.join() !== "view,session") fails.push("after a reload open: " + f.open.join(","));
     // Everything open, at Largest, in a 390 px window with the menu over the page: nothing overflows.
@@ -1866,7 +1964,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     closedOnly(f, "after Reset to defaults");
     if (f.stored !== null) fails.push("Reset to defaults left jharness.sections " + f.stored);
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     closedOnly(await facts(), "after Reset and a reload");
     // The watch link: only View, closed; no working or idle.
     const watch = await open(urls.watch);
@@ -2160,6 +2258,39 @@ async function main() {
           const ok = r.fails.length === 0;
           failed = failed || !ok;
           console.log("agents " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
+    // Spec 196: the message box's To select and placeholder, on a live session with a custom agent's subagent.
+    if (cardBrowsers.length && want("target")) {
+      const live = startLive(args.bin, tmp, args.timeout, "target", TARGET_REPLIES.map(reply => ({ reply })), "go", "Started them.", {
+        setup(home) {
+          const dir = path.join(home, ".jharness", "agents", TARGET_AGENT);
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, "agent.json"), JSON.stringify({ description: "reviews changes" }));
+        },
+      });
+      try {
+        let url = null;
+        try {
+          url = (await live.urls).control;
+        } catch (e) {
+          console.log("target fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of url ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkTarget(pw, name, url, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("target " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
             + (ok ? "" : "\n  " + r.fails.join("\n  ")));
         }
       } finally {

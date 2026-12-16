@@ -64,7 +64,8 @@ class TuiEventLevelsTest {
             tui.run(session);
         }
         String sc = screen();
-        assertTrue(sc.contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
+        // Spec 186: command output wraps at words, so a long log path starts a line of its own.
+        assertTrue(sc.replaceAll("\\s+", " ").contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
         assertTrue(sc.contains("Events: details (steps, and each api call, permission decision and process)"), sc);
         assertTrue(sc.contains("Usage: /events [none|steps|details|all]"), sc);
         assertTrue(sc.contains("Events: all (every event)"), sc);

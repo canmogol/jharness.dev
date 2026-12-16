@@ -269,6 +269,9 @@ globalThis.navigator = { platform: "Linux x86_64", userAgent: "test", mediaDevic
 globalThis.localStorage = {
   getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k),
 };
+// Spec 186: the page's address, already without its token (app.js only moves a token it finds there).
+globalThis.location = { href: "http://127.0.0.1:1/", pathname: "/", search: "", hash: "" };
+globalThis.history = { state: null, replaceState() {} };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 globalThis.getComputedStyle = () => new TestStyle();
 globalThis.addEventListener = () => {};

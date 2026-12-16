@@ -52,6 +52,15 @@ public final class GitOperations {
             "-c", "commit.gpgSign=false",
             "-c", "tag.gpgSign=false",
             "-c", "log.showSignature=false",
+            // Spec 193: a fast-forward merge (pull, switch with update) that verifies signatures runs gpg.program; so would
+            // a signed push that the server asks for.
+            "-c", "merge.verifySignatures=false",
+            "-c", "push.gpgSign=false",
+            // Review R1, R2: a repository can still ask for a signature check (branch.<name>.mergeOptions, a format with
+            // %G, branch.sort=signature); an empty program name makes git run nothing for it.
+            "-c", "gpg.program=",
+            "-c", "gpg.ssh.program=",
+            "-c", "gpg.x509.program=",
             "-c", "submodule.recurse=false",
             "-c", "gc.auto=0",
             "-c", "maintenance.auto=false",
@@ -103,9 +112,14 @@ public final class GitOperations {
             "-c", "http.followRedirects=false",
             "-c", "http.cookieFile=");
 
-    /** Repository config keys that make git run a program, ask for secrets or change transports (AC-04). */
-    static final String RISKY_KEYS = "^(filter|credential|protocol)\\.|^core\\.(askpass|sshcommand)$|^http\\..*cookiefile$"
-            + "|^remote\\..*\\.(uploadpack|receivepack)$";
+    /**
+     * Repository config keys that make git run a program, ask for secrets or change transports (AC-04). Spec 193: fetch
+     * negotiation runs {@code core.alternateRefsCommand} for each alternate object store, which the repository can list
+     * itself; {@code core.gitProxy} and a remote's {@code vcs} helper start programs too. Keys from an included file show
+     * with the scope of the file that includes it, so {@code --show-scope} finds them as well.
+     */
+    static final String RISKY_KEYS = "^(filter|credential|protocol)\\.|^core\\.(askpass|sshcommand|alternaterefscommand|gitproxy)$"
+            + "|^http\\..*cookiefile$|^remote\\..*\\.(uploadpack|receivepack|vcs)$";
 
     private static final String REMOTE = "[A-Za-z0-9][A-Za-z0-9._-]{0,99}";
     /** Branch or tag names for fetch, pull and push: no refspecs, no '+', no ':'. */
@@ -240,20 +254,21 @@ public final class GitOperations {
                     throw new OperationException("git log max must be 1 to 1000");
                 }
                 a.addAll(List.of("log", "--no-color", "--no-ext-diff", "--no-textconv", "-n", Integer.toString(max)));
-                if (bool(req, "oneline")) {
-                    a.add("--oneline");
-                }
+                // Review R2: a built-in format, so the repository's format.pretty can't ask for signatures.
+                a.addAll(bool(req, "oneline") ? List.of("--format=oneline", "--abbrev-commit") : List.of("--format=medium"));
                 rev(a, req, false);
                 paths(a, req, false);
             }
             case "show" -> {
-                a.addAll(List.of("show", "--no-color", "--no-ext-diff", "--no-textconv"));
+                a.addAll(List.of("show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=medium"));
                 if (bool(req, "stat")) {
                     a.add("--stat");
                 }
                 rev(a, req, true);
             }
-            case "branch" -> a.addAll(List.of("branch", "--list", "--no-color"));
+            // Review F2: for-each-ref reads no branch.sort or format from config, on any git; the format has no signature
+            // atom. A detached HEAD is a separate call (branchList).
+            case "branch" -> a.addAll(BRANCH_LIST);
             case "add" -> {
                 a.add("add");
                 paths(a, req, true);
@@ -286,7 +301,7 @@ public final class GitOperations {
                 ref(a, req);
             }
             case "pull" -> {
-                a.addAll(List.of("pull", "--ff-only", "--no-rebase", "--no-recurse-submodules", "--no-edit", remote(req)));
+                a.addAll(List.of("pull", "--ff-only", "--no-verify-signatures", "--no-rebase", "--no-recurse-submodules", "--no-edit", remote(req)));
                 ref(a, req);
             }
             case "push" -> {
@@ -628,7 +643,7 @@ public final class GitOperations {
         String moved = "Fast-forwarded " + branch + " from " + ff.from().substring(0, 12) + " to " + ff.to().substring(0, 12) + " ("
                 + ff.counted() + ", " + ff.upstreamName() + ").\n";
         if (current) {
-            ProcessResult m = runLocal(List.of("merge", "--ff-only", "--no-edit", ff.to()), t, env);
+            ProcessResult m = runLocal(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", ff.to()), t, env);
             return m.exitCode() == 0 ? prefixed(m, moved) : m;
         }
         ProcessResult u = query(t, env, "update-ref", "-m", "jharness: switch --update to " + ff.upstreamName(), local, ff.to(), ff.from());
@@ -691,7 +706,7 @@ public final class GitOperations {
         refuseConfigChange("FETCH_HEAD", "pulling from " + remote(req), "pull", t, env);
         List<String> argv = new ArrayList<>(HARDENING);
         argv.addAll(filterOverrides(repoFilters(runner.run(git, FILTER_QUERY, workspace.root(), t, env, LOCAL))));
-        argv.addAll(List.of("merge", "--ff-only", "--no-edit", "FETCH_HEAD"));
+        argv.addAll(List.of("merge", "--ff-only", "--no-verify-signatures", "--no-edit", "FETCH_HEAD"));
         return runner.run(git, argv, workspace.root(), t, env, LOCAL);
     }
 
@@ -1089,6 +1104,32 @@ public final class GitOperations {
         return args.stream().skip(1).filter(x -> !x.startsWith("-")).findFirst().orElse("origin");
     }
 
+    /**
+     * The local branches by name, one a line: {@code * } before the current one, {@code + } before one checked out in
+     * another worktree, two spaces before the rest, as {@code git branch --list} marks them.
+     */
+    static final List<String> BRANCH_LIST = List.of("for-each-ref",
+            "--format=%(if)%(HEAD)%(then)* %(else)%(if)%(worktreepath)%(then)+ %(else)  %(end)%(end)%(refname:lstrip=2)",
+            "--sort=refname", "refs/heads/");
+
+    /**
+     * Review F2: the branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
+     * (a signature check among them). A detached HEAD gets a first line {@code * (HEAD detached at <short sha>)} from two
+     * typed queries; git itself may name a ref there ("detached at/from <name>", "(no branch, rebasing X)").
+     */
+    private ProcessResult branchList(List<String> args, Duration t, Map<String, String> env) {
+        ProcessResult r = query(t, env, args.toArray(String[]::new));
+        if (r.exitCode() != 0 || query(t, env, "symbolic-ref", "-q", "HEAD").exitCode() != 1) {
+            return r;
+        }
+        ProcessResult h = query(t, env, "rev-parse", "--short", "HEAD");
+        String sha = h.full().strip();
+        if (h.exitCode() != 0 || !sha.matches("[0-9a-f]{4,64}")) {
+            return r;
+        }
+        return prefixed(r, "* (HEAD detached at " + sha + ")\n");
+    }
+
     public ProcessResult run(ObjectNode req) {
         if (op(req).equals("pr")) {
             throw new OperationException("git pr opens a pull request through GitHub, not git");
@@ -1104,6 +1145,9 @@ public final class GitOperations {
         Map<String, String> env = env();
         if (op(req).equals("restore") && !bool(req, "staged")) {
             refuseConfigRestore(args.subList(args.indexOf("--") + 1, args.size()), t, env);
+        }
+        if (op(req).equals("branch")) {
+            return branchList(args, t, env);
         }
         if (op(req).equals("switch") && bool(req, "update")) {
             return switchUpdate(args.get(args.size() - 1), t, env);

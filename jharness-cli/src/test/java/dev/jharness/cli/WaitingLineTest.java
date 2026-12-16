@@ -133,6 +133,19 @@ class WaitingLineTest {
         assertTrue(on("loop.result"));
     }
 
+    /** Spec 186 (release test round 3 F-05): an unreachable server, as the tester saw it at 100 and 80 columns. */
+    @Test
+    void anUnreachableServerKeepsItsAddressAndTheHint() {
+        on("model.request");
+        ObjectNode retry = Json.object().put("profile", "local").put("server", "127.0.0.1:9").put("reason", "unreachable: Connection refused")
+                .put("attempt", 4).put("attempts", 5).put("waitMs", 1000);
+        line.onEvent(event("main", "model.retry", retry));
+        assertEquals("⠋ local at 127.0.0.1:9 (connection refused) · retry 4 of 5 in 1s · Esc stops · /model switches", line.render("local", 0, true, 100));
+        assertEquals("⠋ local at 127.0.0.1:9 (connection refused) · retry 4 of 5 in 1s · Esc stops", line.render("local", 0, true, 80));
+        assertEquals("⠋ local at 127.0.0.1:9 can't be reached; is the server running? (connection refused) · retry 4 of 5 in 1s · Esc stops"
+                + " · /model switches", line.render("local", 0, true, 140));
+    }
+
     /** Spec 171 (D-207): one line in place for the retries: the cause, a countdown, the keys; narrower, shorter forms. */
     @Test
     void aRetryIsOneLineInPlace() {
@@ -145,7 +158,11 @@ class WaitingLineTest {
         now += 1500;
         assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 3s · Esc stops",
                 line.render("opus", 0, true, 110), "it counts down; narrower, without the /model hint");
-        assertEquals("⠋ qwen3.5-9b-mlx (HTTP 502) · retry 3/5 in 3s · Esc stops", line.render("opus", 0, true, 80));
+        // Spec 186 (release test round 3 F-05): the server, "3 of 5" and the hint stay while they fit.
+        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 (HTTP 502) · retry 3 of 5 in 3s · Esc stops · /model switches",
+                line.render("opus", 0, true, 100));
+        assertEquals("⠋ qwen3.5-9b-mlx at localhost:1234 (HTTP 502) · retry 3 of 5 in 3s · Esc stops", line.render("opus", 0, true, 80));
+        assertEquals("⠋ qwen3.5-9b-mlx (HTTP 502) · retry 3 of 5 in 3s · Esc stops", line.render("opus", 0, true, 65));
         String narrow = line.render("opus", 0, true, 50);
         assertEquals(49, narrow.length(), narrow);
         assertTrue(narrow.endsWith("…"), narrow);

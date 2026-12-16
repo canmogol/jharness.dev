@@ -23,6 +23,7 @@ Both take a native binary and write what they saw under `target/`.
 | Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with Events at steps; Events at details (spec 176) doesn't show them all, or a reload forgets it (Playwright browsers only) |
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
+| Token (spec 186) | `t=` still in the address bar once the page is live; the reload not going through the token-less page (one 403 for `/` without `t`, then the page again with its token from the tab), not reaching "live", or leaving `t=` in the address bar (Playwright browsers only) |
 
 Then (spec 176) it opens a copy of the first session's log with every `level` taken out, as a log from before levels, with its own `jharness view`:
 
@@ -62,6 +63,12 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 | Agent cards (spec 131) | Not two cards; the waiting `sub-2` not first; a pill without its icon (`? waiting`, `✓ done`) or both pills one color; a second row other than `replay · 0 steps · 0s` on the finished card (a replayed reply without code is no step; spec 140: the replay session's model id first), or a model tooltip other than `model: replay`; no `started on replay:` lines in the log (spec 140); the long task not clamped to two lines with **more**, or **more** not showing it whole; no reply preview (`Found three notes in note.txt`) on the finished card or a current step on it; no `Asks: write c.txt …` on the waiting card; buttons other than Show and Stop (waiting) or Show and Close (finished); spec 148: Close not marking the finished card `closed` with only Show left (a later browser finds it closed already); the waiting card's clock not moving; a console error or CSP violation (Playwright browsers only) |
 | Todos panel (spec 174) | Lists other than `main · no todo items` (open) and `sub-2 · no todo items` (closed); two items added to main with the **Add the item** button not giving `main · 0/2`; **Mark item 1 done** not giving `1/2`; icon buttons other than Remove item 1, Mark item 2 done, Remove item 2, a title unlike the name, a button not 1.4–2.2 times the text's height, or Remove in the same color as Mark; closing main and opening sub-2 not stored as `-todo:main` and `todo:sub-2`, or lost after a reload; the Agent filter on `sub-2` showing more than its list, or `all` not showing both; Remove item 2 and 1 not giving `main · no todo items` (after the screenshots `todo-panel-BROWSER-THEME-OS.png` in Dracula and Solarized Light) |
 | Main filter (spec 141) | With the agent filter on `main`: no `[sub-1] started: …` line with `(Agent: sub-1 shows its steps)`, no `[sub-2] is waiting for you: …` line, or any other subagent line (its reply, steps, end); with `sub-1`, fewer than two of its lines |
+
+Then (spec 196, `target`) it starts a live session whose main agent starts the custom agent `adversarial-reviewer` (from the home's `.jharness/agents/`) as `sub-1` and a default subagent as `sub-2`, and checks the control link's message box:
+
+| Check | Fails on |
+| --- | --- |
+| Message target (spec 196) | The To select hidden or not `main`, `adversarial-reviewer (sub-1)`, `sub-2` with the values `main`, `sub-1`, `sub-2`; the View's Agent select not naming them the same, with `all` last; with each picked, a placeholder other than `Message adversarial-reviewer (sub-1) (⌘+Enter sends)`, `Message sub-2 (…)` or `Message the main agent (…)` (Ctrl+Enter off a Mac); a console error or CSP violation. It saves the box in Dracula and Solarized Light (`target-BROWSER-THEME-OS.png`) (Playwright browsers only) |
 
 Then (spec 128) it starts a live session with the example plugin (`examples/.jharness/plugins/changes`), whose agent changes `a.txt` in `auto` mode, and checks the control link's plugins pane:
 
@@ -112,7 +119,7 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, plugins-empty, follow, dictation, events)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, target, plugins, plugins-empty, follow, dictation, events)
 ```
 
 ### Dictation with a real microphone (spec 145)

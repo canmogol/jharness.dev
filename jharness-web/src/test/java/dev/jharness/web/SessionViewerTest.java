@@ -65,6 +65,69 @@ class SessionViewerTest {
         assertEquals(405, post.statusCode(), "read-only");
     }
 
+    /** Spec 186: the native binary carries only listed resources, so a page file left off the list is a 404 there. */
+    @Test
+    void everyPageFileIsInTheNativeResourceList() throws Exception {
+        String list;
+        try (InputStream in = SessionViewer.class.getResourceAsStream(
+                "/META-INF/native-image/dev.jharness/jharness-web/reachability-metadata.json")) {
+            assertNotNull(in);
+            list = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        List<String> files = new ArrayList<>();
+        SessionViewer.FILES.values().forEach(f -> files.add(f[0]));
+        files.add("reopen.html");
+        for (String f : files) {
+            assertNotNull(SessionViewer.class.getResource(f), f);
+            assertTrue(list.contains("\"dev/jharness/web/" + f + "\""), f + " is missing from the native resource list");
+        }
+    }
+
+    /**
+     * Spec 186 (review R1): a reload reopens the page without putting the token back in the address, since every address a
+     * tab visits stays in the browser's history: reopen.js fetches the page and shows it in place, and navigates nowhere.
+     */
+    @Test
+    void theReopeningScriptNavigatesNowhere() throws Exception {
+        String js;
+        try (InputStream in = SessionViewer.class.getResourceAsStream("reopen.js")) {
+            js = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String code = js.replaceAll("(?m)//.*$", "");
+        for (String nav : List.of("location.replace", "location.assign", "location.href", "location.search", "location =", "pushState",
+                "replaceState", "window.open")) {
+            assertFalse(code.contains(nav), "reopen.js navigates: " + nav);
+        }
+        assertTrue(code.contains("fetch(location.pathname + \"?t=\""), code);
+        assertTrue(code.contains("document.write(html)"), code);
+    }
+
+    /**
+     * Spec 186 (D-222): an address without a token, as after a reload of a page that dropped it from the address bar,
+     * gets a 403 page that reopens with the token the tab kept. That page and its script hold no token; a wrong token
+     * still gets the plain refusal, and every other file still needs the token.
+     */
+    @Test
+    void anAddressWithoutTheTokenGetsThePageThatReopens() throws Exception {
+        viewer = SessionViewer.start(new EventFeed(), 0);
+        String t = viewer.token();
+        var reopen = get("/");
+        assertEquals(403, reopen.statusCode());
+        assertTrue(reopen.headers().firstValue("Content-Type").orElse("").startsWith("text/html"), reopen.headers().toString());
+        assertTrue(reopen.body().contains("<script src=\"reopen.js\"></script>"), reopen.body());
+        assertEquals(SessionViewer.CSP, reopen.headers().firstValue("Content-Security-Policy").orElse(""), "no inline script runs");
+        var js = get("/reopen.js");
+        assertEquals(200, js.statusCode());
+        assertTrue(js.body().contains("sessionStorage.getItem(key)") && js.body().contains("document.write(html)"), js.body());
+        assertFalse(reopen.body().contains(t) || js.body().contains(t), "no token in either");
+        assertEquals("403 missing or wrong token", get("/?t=" + t.substring(1) + "x").body(), "a wrong token: the plain refusal");
+        assertEquals(403, get("/app.js").statusCode());
+        assertEquals(403, get("/events").statusCode());
+
+        String app = new String(SessionViewer.class.getResourceAsStream("app.js").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(app.contains("history.replaceState(") && app.contains("sessionStorage.setItem(\"jharness.t:\""), "the page drops the token and keeps it");
+    }
+
     /**
      * Spec 161 (threat model T-51): the policy runs only the page's own files, never inline or evaluated code or another
      * site's, and no page may frame the viewer; refusals carry the same headers.

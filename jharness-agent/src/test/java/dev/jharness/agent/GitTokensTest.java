@@ -54,6 +54,28 @@ class GitTokensTest {
         }
     }
 
+    /**
+     * Review F4 (spec 193): a secret too short to redact (it would garble every match in output) is named once at start,
+     * in {@code secrets.short}, never with its value.
+     */
+    @Test
+    void aSecretTooShortToRedactIsNamedOnceAtStart() throws Exception {
+        Path home = home("ACME_OTHER_TOKEN_134=tok-acme-other-secret\nGH_TOKEN_134=q7Z\n");
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Path log;
+        try (Session s = Session.open(home, ws, Settings.parse(SETTINGS, "t"), Session.Access.prompter(op -> Prompter.Answer.ONCE),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of("done"), bus, turns))) {
+            s.loop().turn("go", d -> {});
+            log = s.logPath();
+        }
+        List<JsonNode> events = SessionLog.read(log);
+        List<JsonNode> warned = events.stream().filter(e -> e.get("type").asText().equals("secrets.short")).toList();
+        assertEquals(1, warned.size(), events.toString());
+        assertEquals("[\"GH_TOKEN_134\"]", warned.getFirst().get("names").toString());
+        assertEquals(4, warned.getFirst().get("minLength").asInt());
+        assertTrue(events.stream().noneMatch(e -> e.toString().contains("q7Z")), "the value is never logged");
+    }
+
     /** AC-06: a mapped secret that isn't set stops start-up, saying where it goes. */
     @Test
     void anUnsetSecretStopsStartUpAndSaysWhereItGoes() throws Exception {

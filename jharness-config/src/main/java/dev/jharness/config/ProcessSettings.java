@@ -14,24 +14,14 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param max how many may run at once in a session (at most {@link #MAX_RUNNING})
  * @param outputChars the characters of each one's output kept, the latest (at most {@link #MAX_OUTPUT_CHARS})
  * @param readable spec 197 (D-227): folders and files every process may read on Linux besides the system's and its
- *     toolchain's, as written: {@code ~/PATH} or an absolute path (at most {@link #MAX_READABLE}); user settings only
+ *     toolchain's, as written: {@code ~/PATH} or an absolute path (at most {@link #MAX_READABLE}); user settings only. The
+ *     hidden credential paths stay hidden inside them
  */
 public record ProcessSettings(int max, int outputChars, List<String> readable) {
 
     public static final int MAX_RUNNING = 16;
     public static final int MAX_OUTPUT_CHARS = 2_000_000;
     public static final int MAX_READABLE = 64;
-
-    /**
-     * What every process is kept from under the home, relative to it (D-048, D-213), and so what a {@code readable} entry may
-     * not name: JHarness's own folder and the credential files and folders of other tools. {@code ChildSandbox.HOME_HIDDEN}.
-     */
-    public static final List<String> HOME_HIDDEN = List.of(".jharness", ".ssh", ".aws", ".gnupg", ".config/gcloud", ".netrc",
-            ".git-credentials", ".config/gh", ".config/hub", ".config/glab-cli", ".docker/config.json", ".kube/config", ".npmrc",
-            ".yarnrc.yml", ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".cargo/credentials",
-            ".cargo/credentials.toml", ".pypirc", ".gem/credentials", ".terraform.d/credentials.tfrc.json", ".azure", ".config/op",
-            ".vault-token", ".pgpass", ".my.cnf", ".s3cfg", ".boto", ".oci", ".composer/auth.json", ".config/composer/auth.json",
-            ".huggingface/token", ".cache/huggingface/token");
 
     public ProcessSettings {
         readable = List.copyOf(readable);
@@ -74,7 +64,10 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
         return new ProcessSettings(max, chars, readable);
     }
 
-    /** Spec 197: a list of {@code ~/PATH} or absolute paths, never {@code /}, the home, {@code ~/.jharness} or a hidden path. */
+    /**
+     * Spec 197: a list of {@code ~/PATH} or absolute paths, never {@code /}, the home or {@code ~/.jharness}. The hidden
+     * credential paths stay hidden inside a folder named here, as the sandbox hides them after binding it.
+     */
     static List<String> readable(String where, JsonNode v) throws ConfigException {
         if (!v.isArray() || v.size() > MAX_READABLE) {
             throw new ConfigException(where + " must be a list of at most " + MAX_READABLE + " folders, such as [\"~/.sdkman\", \"/data/sdk\"]");
@@ -96,13 +89,8 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
             if (clean.isEmpty()) {
                 throw new ConfigException(where + ": " + s + (home ? " is the whole home" : " is the whole computer") + "; name the folders tools need");
             }
-            if (home) {
-                for (String h : HOME_HIDDEN) {
-                    if (clean.equals(h) || clean.startsWith(h + "/")) {
-                        throw new ConfigException(where + ": " + s + " is hidden from every process (keys, tokens, JHarness's own files); a tool"
-                                + " that needs a hidden file reads it with \"reads\" in its own tool file");
-                    }
-                }
+            if (home && (clean.equals(".jharness") || clean.startsWith(".jharness/"))) {
+                throw new ConfigException(where + ": " + s + " holds JHarness's own settings and secrets; no process reads it");
             }
             out.add(home ? "~/" + clean : "/" + clean);
         }

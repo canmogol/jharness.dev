@@ -53,7 +53,7 @@ Not bound, with what that costs:
 | IV No shell | No process change: the same argv through `ProcessRunner`; bubblewrap's arguments only | Yes |
 | V Proxy | No network change; the proxy socket stays the one way out | Yes |
 | VI Strings | No boundary change | Yes |
-| VII Safe by default | Fewer host folders by default; `processes.readable` and `reads` add read-only folders only from the user's own settings and tool files, never `~/.jharness` or a hidden path, and can't give back a socket cover | Yes |
+| VII Safe by default | Fewer host folders by default; `processes.readable` and `reads` add read-only folders only from the user's own settings and tool files, never `~/.jharness`; hidden paths stay hidden inside them, and they can't give back a socket cover | Yes |
 | VIII Events | New `process.unlisted` for a failed run that named an unlisted folder; `process.started` unchanged | Yes |
 | IX Native first | Plain JDK file APIs | Yes |
 | X Tested | The gap tests fail hard; each new rule has a test that failed first; `ESC-09` in both suites | Yes |

@@ -26,9 +26,9 @@ class ProcessSettingsTest {
     }
 
     @Test
-    void readableRefusesTheWholeHomeTheRootAndHiddenPaths() throws Exception {
-        for (String bad : List.of("\"~\"", "\"~/\"", "\"/\"", "\"relative/x\"", "\"~/.jharness\"", "\"~/.jharness/secrets\"", "\"~/.ssh\"",
-                "\"~/.ssh/id_ed25519\"", "\"~/.m2/settings.xml\"", "\"~/.config/gh\"", "\"/data/../etc\"", "\"~/./x\"", "1", "null")) {
+    void readableRefusesTheWholeHomeTheRootAndJHarnesssOwnFolder() throws Exception {
+        for (String bad : List.of("\"~\"", "\"~/\"", "\"/\"", "\"relative/x\"", "\"~/.jharness\"", "\"~/.jharness/secrets\"",
+                "\"/data/../etc\"", "\"~/./x\"", "1", "null")) {
             ConfigException e = assertThrows(ConfigException.class, () -> Settings.parse("{\"processes\": {\"readable\": [" + bad + "]}}", "t"), bad);
             assertTrue(e.getMessage().contains("processes.readable"), e.getMessage());
         }
@@ -39,7 +39,7 @@ class ProcessSettingsTest {
         }
         assertThrows(ConfigException.class, () -> Settings.parse("{\"processes\": {\"readable\": [" + many + "]}}", "t"));
         assertTrue(Settings.parse("{\"processes\": {\"readable\": [\"~/.m2/repository\", \"~/.config\"]}}", "t").processes().readable()
-                .contains("~/.config"), "a folder above a hidden one: the hidden one stays hidden inside it");
+                .contains("~/.config"), "a folder above a hidden one: the sandbox hides that one inside it");
     }
 
     @Test
