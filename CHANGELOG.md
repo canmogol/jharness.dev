@@ -1,6 +1,263 @@
 # Changelog
 
-<!-- last-commit: 516312afa7e847ea35bfecfb61b81b0d5fa6f684 -->
+<!-- last-commit: 76deb570e9b4032e3d3397888f1de344a610b62b -->
+
+## 2026-12-16 · 198 Ten more themes
+
+- Ten more built-in themes for the terminal and the browser view: six dark (SynthWave '84, Vue Theme High Contrast, Slack Theme Dark Mode, Solarized Dark, Best Themes Darcula Darker, Poimandres) and four light (PowerShell ISE, GitHub Light, Gruvbox Material Light, Firefox Light).
+- Each theme sets every role and comes from the theme's own MIT-licensed JSON, with a credit. FlatUI is left out because its license (CC BY-NC-SA 4.0) doesn't fit.
+
+## 2026-12-16 · 186 Fixes from release test round 3
+
+- Maven works again on Linux for users with a `~/.m2/settings.xml`: it gets the session's settings file as its user settings, and a hidden file now reads as empty instead of refusing every read (which also stopped Yarn on a hidden `~/.yarnrc.yml`).
+- The browser view drops its token from the address bar after it loads.
+- The proxy's summary of refused requests without proxy credentials names the likely cause. The low findings F-02 to F-07 are fixed, and an architecture test keeps the isolate classes free of process, network and MCP code.
+- Decision: release test round 3 fixes (D-222, Q233).
+
+## 2026-12-16 · 196 One name for a subagent in the message box
+
+- The browser view's message box shows a custom agent as `adversarial-reviewer (sub-1)` in its To select and its placeholder, as the View's Agent select already did. Sending is unchanged.
+
+## 2026-12-16 · 193 Test gaps from an outside analysis
+
+- Process output is redacted as it arrives, before any cut, so a secret across the 1 MiB cut no longer leaves a piece in a result or in `process.completed`. A live process's stderr is redacted too.
+- A fast-forward merge (`pull`, `switch` with `update`) no longer runs the repository's `gpg.program`, and fetch no longer runs `core.alternateRefsCommand`.
+- The egress proxy sets the `Host` header itself and refuses duplicate, signed or negative `Content-Length`s.
+- Decision: test gaps from an outside analysis (D-225, Q236).
+
+## 2026-12-16 · 194 Children can't reach services outside the sandbox
+
+- On Linux a sandboxed child no longer reaches Unix sockets bound outside the sandbox, such as the session bus, the system bus and container engines. On macOS it may look up only the Mach services the shipped tools need.
+- A tool that needs a blocked service fails with a hint naming what is blocked.
+- Decision: children can't reach services outside the sandbox (D-226, Q237).
+
+## 2026-12-16 · 187 Fewer requests to Maven Central from CI
+
+- CI keys its Maven cache on the artifact pins, uses fixed plugin versions (a lint check keeps them fixed) and turns off the prefix-list download, so runs stop failing on HTTP 429 from Maven Central.
+- CI reads Google's copy of Maven Central first, with Central as the fallback. Every artifact stays pinned by SHA-256.
+- Decision: fewer requests to Maven Central from CI (D-223, Q234).
+
+## 2026-12-15 · 184 Keychain block on macOS
+
+- A sandboxed child on macOS (a trusted project's build, an MCP server) can no longer read keychain items or `~/Library/Keychains`.
+- A tool that kept its token in the keychain gets a hint, and the user guide names the other ways to pass it.
+- Decision: keychain block (D-220, Q231).
+
+## 2026-12-15 · 185 npm through the proxy on Ubuntu
+
+- npm 9 from Ubuntu's packages no longer fails with `407 Proxy Authentication Required`: on Linux the sandbox's bridge adds the run's own `Proxy-Authorization` to a request that comes without it.
+- The proxy logs every request it refuses or fails as a `network.*` event.
+- Decision: proxy credentials for tools that don't send them (D-221, Q232).
+
+## 2026-12-15 · 170 Differential tests
+
+- The same recorded sessions run through the JVM build and the native binary in every PR's native job, and nightly through the Linux and macOS binaries, with their normalised event streams compared. A native-only gap fails the build.
+- A golden test reads session logs written by earlier releases through today's `jharness log`, so a reader change can't make an old log unreadable.
+- Decision: differential tests (D-206, Q217).
+
+## 2026-12-15 · 169 Load tests
+
+- A nightly native load test on Linux and macOS runs the most background subagents, huge process output, a 10 MB file, a multi-megabyte reply, eight browsers watching and an MCP server with hundreds of tools. It checks latency, memory, threads, file descriptors and how fast a typed key shows.
+- It found eight bugs; each is fixed with a test first.
+- Decision: load tests (D-205, Q216).
+
+## 2026-12-15 · 179 Hardening follow-ups
+
+- Hooks, commands, plugins, tool definitions and the status line script get the same owner check as agents, skills and functions: owned by the user or root and not writable by others, with one wording. Group-writable files stay allowed.
+- `rg` no longer walks the workspace for deny-listed files, as git doesn't.
+- The browser's plugins pane shows **Reload plugins** even when no plugin is loaded.
+- Decision: hardening follow-ups (D-215, Q226).
+
+## 2026-12-15 · 178 Supply chain
+
+- `install.sh` checks the release's build attestation with `gh` and refuses a failing one; an option requires it.
+- Every Maven artifact is pinned by SHA-256 and checked on every build, with a script to refresh the pins and a CI job that names a missing or changed one. CI also builds the jars twice from the same commit and compares them byte for byte.
+- Decision: supply chain (D-214, Q225).
+
+## 2026-12-15 · 168 Contract tests
+
+- Each protocol JHarness speaks is written down as data under `contracts/`, taken from the provider's public docs: Anthropic Messages, OpenAI-compatible chat completions, MCP 2025-06-18, the event stream and the GitHub pulls API. JHarness's code and every test fake are checked against them.
+- The contracts found two real mismatches in JHarness, now fixed, and drift in most fakes.
+- Decision: contract tests (D-204, Q215).
+
+## 2026-12-15 · 164 Checks after edits
+
+- A `checks` setting runs tool calls by itself: `afterEdit` after a step that changed matching files, and `beforeDone` when a turn would end, going on at most `maxContinues` (2) times. Their failing lines go back to the model.
+- A `postTool` hook may return `{message}`, which the model reads with the step's result. `/checks` shows the checks and their last results, and turns them off or on for the session.
+- Decision: the edit feedback loop (D-200, Q211).
+
+## 2026-12-14 · 176 One event level list
+
+- The terminal's `/events` and the browser view use one list, `none · steps · details · all`. The host stamps each event with its level, and both sides only compare it with the choice. The browser's two checkboxes become an **Events** select.
+- `/follow all` shows main and every subagent in one live stream with each subagent's lines tagged, and the prompt stays live. Esc goes back to the main view.
+- Decision: one event level list (D-212, Q223).
+
+## 2026-12-14 · 167 Hook from a rule
+
+- `/hook-from-rule [N|TEXT] [--project]` turns a rule from the instruction files into a hook. The model drafts the hook with calls it must block and allow, and the host tests them in the hook sandbox.
+- The file is saved only after the user says yes. A rule a program can't check gets a plain answer, and hooks stay start-only, so it says to restart.
+- Decision: hook from a rule (D-203, Q214).
+
+## 2026-12-14 · 160 SpotBugs triage
+
+- SpotBugs with FindSecBugs now gates every pull request. Of its 366 findings, 25 are fixed and 341 sit in a filter where each entry names the class, members and pattern with its reason.
+- Triage fixed two backtracking regular expressions on untrusted input (a project's requirements file and the model's reply) and a line-splitting gap that let pip read an option line the check never saw.
+- Decision: SpotBugs as a gate (D-196, Q207).
+
+## 2026-12-14 · 166 Language-server diagnostics
+
+- After a step that changed files, their errors and warnings from a language server are appended to the step's result. Shipped entries cover Java, TypeScript, Go and Python and apply when their program is on `PATH`; the user's `languageServers` setting adds or replaces them.
+- A server starts on the first edit of a file it checks, in a trusted project, in the OS sandbox without network and within limits. `/lsp` shows the servers and turns them off or on.
+- Decision: language servers as a process kind (D-202, Q213).
+
+## 2026-12-14 · 172 More git hosts for pull requests
+
+- `api.git({op: "pr"})` also opens pull requests on GitHub Enterprise Server, GitLab (merge requests, `Draft:` titles) and Gitea or Forgejo, one adapter per product. The remote's host picks the adapter; a self-hosted host is named in `git.hosts`.
+- The call and its result stay the same. Tokens still come from `git.credentials` and go only to that host's API through the egress proxy.
+- Decision: more git hosts (D-208, Q219).
+
+## 2026-12-14 · 158 Performance benchmarks in CI
+
+- Every native job measures start-up to first output, isolate creation, the first isolate run and a replayed turn's time and peak RSS, and shows medians in the job summary.
+- A run fails only on a clear slowdown against the target's checked-in baseline, or at the hard limits (start-up under 2 s, isolate creation under 300 ms). A documented command takes a run's numbers as the new baseline.
+- Decision: performance benchmarks in CI (D-194, Q205).
+
+## 2026-12-14 · 165 Instruction files in subfolders
+
+- When an agent first reads, writes, lists or runs a tool in a subfolder, JHarness reads that folder's instruction files and each parent's, once per agent. They arrive as a labelled message with that step's result, so the prompt cache is kept.
+- A dim step line and an `instructions.loaded` event say so, and `/context` lists them. `"folderInstructions": false` turns it off.
+- Decision: instruction files in subfolders (D-201, Q212).
+
+## 2026-12-14 · 159 Soak test
+
+- `scripts/soak.py` drives one native TUI session with recorded replies for hundreds of turns over JS, files, `rg`, git, the proxy, subagents and MCP. It fails on sustained growth in memory, file descriptors, threads, child processes or temporary files, or on anything left at exit.
+- It runs nightly on Linux and macOS for 5 minutes, and longer by hand.
+- Decision: a nightly soak test (D-195, Q206).
+
+## 2026-12-14 · 175 Reloading extensions
+
+- `/plugins reload` starts new plugins, restarts changed ones and stops removed ones, under the same trust rules as the start. `/extensions reload` does the same for MCP servers, tool definitions, instruction files and the status line script.
+- Every "not loaded" message says why (added after start, broken, untrusted, plugins off) and what loads it. `/c-` commands pick up changes by themselves.
+- Decision: extensions changed while running (D-211, Q222).
+
+## 2026-12-14 · 174 Collapsible browser menu
+
+- Every section of the browser view's menu (View and Session too) is a `▸ Title` that starts closed. Each section's open state, the plugins pane's too, is remembered per browser, and Settings' **Reset to defaults** closes them.
+- The session's working or idle moves to the header, the dictation key moves to the Settings panel, and the gear becomes a cog.
+- Decision: collapsible menu sections (D-210, Q221).
+
+## 2026-12-14 · 163 Chaos tests
+
+- Fault-injection tests make model servers, MCP servers, the proxy's upstreams, child processes, the disk and subagents fail at the socket, pipe, process and file. They check the documented retry, a clear message, no hang, a valid session log, a live prompt and nothing left running.
+- They found eleven bugs, each fixed with its failing test first. Closing a session now kills a child's whole process tree.
+- Decision: chaos tests (D-199, Q210).
+
+## 2026-12-14 · 177 Sandbox hardening
+
+- Sandboxed children can't read other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and more), nor workspace files on the deny list such as `.env`. Git is excepted.
+- A user's own tool definition can give one file back read-only, and a build that fails on a hidden file gets a hint.
+- User agents, skills and saved functions that others can write, or that another user owns, are refused.
+- Decision: sandbox hardening (D-213, Q224).
+
+## 2026-12-14 · 171 Model errors in plain words
+
+- A failing model names the profile and server (`qwen at localhost:1234`) and says what happened per cause, with the status in parentheses. Retries show as one line in the waiting line, updated in place.
+- `/model` during a turn and Esc read plainly too.
+- Decision: model failures in plain words (D-207, Q218).
+
+## 2026-12-13 · 161 Threat model
+
+- `docs/threat-model.md` lists assets, trust boundaries, six attackers and threats `T-NN`, each naming the tests that prove its mitigation, or marked as a gap with a follow-up.
+- A JVM test reads the file and fails when a named test no longer exists. The cheap gaps got tests.
+- Decision: a written threat model (D-197, Q208).
+
+## 2026-12-13 · 157 jqwik replaced
+
+- The 11 property tests are plain JUnit tests over a small seeded helper: edge cases first, then a fixed number of tries from a fixed seed printed on failure. jqwik is gone because it prints instructions to coding agents into test output.
+- Decision: replace jqwik (D-193, Q204).
+
+## 2026-12-13 · 154 Typing during questions
+
+- No key typed around a question is lost or reordered: the Esc watcher that `/answer`, `/switch`, `/follow` and a subagent's turn use now keeps every key but Esc. Keys typed after the answer also stay.
+- Keys typed ahead of a question never act on it.
+- Decision: typing during questions (D-190, Q201).
+
+## 2026-12-13 · 156 SonarQube Cloud dropped
+
+- SonarQube Cloud is gone from CI after its trial (the job, its settings and the plugin), and every CI check gates a merge.
+- Every GitHub Action is pinned to a full commit SHA, and a lint check keeps it so. Four small resource and correctness bugs it found are fixed.
+- Decision: drop SonarQube Cloud (D-192, Q203).
+
+## 2026-12-12 · 151 Plugin rows no longer blank
+
+- A TUI plugin row is no longer left blank under load: every draw of the status area goes through one class that tells JLine what is really on screen when the area grows or after a clear.
+- Decision: status area redraw (D-187, Q198).
+
+## 2026-12-12 · 153 Local reviewer timeouts
+
+- The local reviewer's input is sized for about 3 s per review on the machine it runs on, measured by two calibration reviews after each load, and cut to the start and end of the text.
+- The helper restarts when a review times out, so a timed-out request no longer slows the next ones. The project folder is out of the helper's sandbox.
+- A subagent's reviews keep the user's real request during auto turns, and `/reviewer` summarises timeouts correctly.
+- Decision: the local reviewer's input and timeouts (D-189, Q200).
+
+## 2026-12-12 · 152 Agent names in the terminal
+
+- A subagent that runs as a custom agent goes by its name, name first, in the prompt (`tester (sub-27)> `), the `/switch` line, the status line and its start and done lines. Others keep `sub-N`.
+- After `/switch` to a finished subagent, the terminal now shows its last reply instead of its status.
+- Decision: agent names in the terminal (D-188, Q199).
+
+## 2026-12-12 · 155 Green nightly
+
+- The nightly `native future defaults` job gets CI's host setup (a usable npm, Go), and its native builds and runs report each outcome in the summary instead of failing the job.
+- New tests cover the permission gate's newer code, so the mutation job passes again.
+- Decision: a green nightly (D-191, Q202).
+
+## 2026-12-12 · 150 Tools in a project's subfolder
+
+- A tool definition may declare `"folder": {"description": "..."}`. Every operation then takes `folder`, the workspace folder it runs in: `api.tool("go", {op: "vet", folder: "api"})`.
+- One session can build several apps in one project, such as a Go module in `api/` and a Node app in `web/`. Every shipped tool but gofmt declares it.
+- Decision: a folder for tools (D-185, Q196).
+
+## 2026-12-12 · 147 Live dictation in the terminal
+
+- The dictation key is the setting `ui.dictationKey`: a Ctrl+letter the terminal reliably sends and nothing else uses. Ctrl+G stays the default.
+- While the user speaks, rows under the dictation line show the text, final in the text color and the draft tail dimmed. On stop the whole text goes into the prompt at the cursor, and nothing is sent. Esc cancels.
+- Decision: terminal dictation key and live text (D-182, Q193).
+
+## 2026-12-12 · 149 Add and remove packages
+
+- npm, pnpm, Yarn, uv and Cargo get `add` and `remove` operations, so the agent changes dependencies with the tool, not by editing `package.json`, `pyproject.toml` or `Cargo.toml`.
+- Only a registry package can be named; no package's code runs. A start replaces each tool file the user never edited and names each edited one with the command that adds the new operations.
+- Decision: add and remove packages (D-184, Q195).
+
+## 2026-12-12 · 148 Closing idle subagents
+
+- `api.stopAgent` now also closes an idle subagent, and `api.agents()` says how long each has been idle. The prompt tells the model when reusing one pays.
+- The user closes idle subagents with `/close` in the terminal and a **Close** button on the browser's agent cards.
+- Decision: closing idle subagents (D-183, Q194).
+
+## 2026-12-12 · 145 Dictation in the browser view
+
+- The control link's message box gets a microphone button and a dictation key. The browser records and streams to the user's own JHarness, which transcribes with the same local whisper.cpp as the terminal.
+- While the user speaks, a strip above the box shows the text, final in the normal color and the draft tail dimmed. On stop the whole text goes into the box at the cursor, and nothing is sent. Esc cancels.
+- Decision: dictation in the browser view (D-180, Q191).
+
+## 2026-12-12 · 144 AGENTS.md
+
+- JHarness reads the repository's `AGENTS.md` by default, before its own `JHARNESS.md`, which stays last. The `instructions` setting lists the files, and each model profile may set its own list.
+- Switching to a profile with another list rebuilds the system prompt and says so in one line.
+- Decision: instruction files (D-179, Q190).
+
+## 2026-12-12 · 146 Settings panel in the browser view
+
+- Theme, Font, Size and Line spacing move to a **Settings** dialog opened from a gear in the header, with a reset for those preferences and one for the pane widths. The menu keeps the filters, session controls and panels.
+- Decision: a settings panel (D-181, Q192).
+
+## 2026-12-12 · 143 Reviewer timing and /reviewer
+
+- `review.verdict` and `review.failed` carry `durationMs`, `inputChars` and, when the request waited, `waitedMs`.
+- `/reviewer` shows the reviewer, its state and settings, and how this run's reviews went, with a plain hint when timeouts dominate. It reads the session log and sends nothing.
+- Decision: reviewer timing and `/reviewer` (D-178, Q189).
 
 ## 2026-12-12 · 142 Font, size and line spacing in the browser view
 

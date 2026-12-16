@@ -197,7 +197,7 @@ Shift+Enter works in terminals that report it (xterm's `modifyOtherKeys`, or CSI
 
 ### Themes
 
-Six themes besides the default, for the terminal UI and the browser view (spec 121, D-155):
+Sixteen themes besides the default, for the terminal UI and the browser view (specs 121 and 198, D-155):
 
 | Theme | Kind | From |
 | --- | --- | --- |
@@ -205,26 +205,48 @@ Six themes besides the default, for the terminal UI and the browser view (spec 1
 | `dracula` | dark | [Dracula](https://draculatheme.com/spec) |
 | `night-owl` | dark | [Night Owl](https://github.com/sdras/night-owl-vscode-theme) |
 | `catppuccin-mocha` | dark | [Catppuccin](https://github.com/catppuccin/palette) Mocha |
+| `synthwave-84` | dark | [SynthWave '84](https://github.com/robb0wen/synthwave-vscode) by Robb Owen |
+| `vue-high-contrast` | dark | [Vue Theme](https://github.com/mariorodeghiero/vue-theme-vscode) High Contrast by Mário Rodeghiero |
+| `slack-dark-mode` | dark | [Slack Theme](https://github.com/felipemendes/slack-theme) Dark Mode by Felipe Mendes |
+| `solarized-dark` | dark | [Solarized](https://ethanschoonover.com/solarized/) Dark, as in [Solarized Dark+](https://github.com/ryanolsonx/vscode-solarized-theme) by Ryan Olson |
+| `darcula-darker` | dark | Darcula Darker from Best Themes Redefined by Lakshit Somani (`lakshits11.best-themes-redefined` on the VS Code Marketplace), after JetBrains' Darcula |
+| `poimandres` | dark | [Poimandres](https://github.com/drcmda/poimandres-theme) by drcmda |
 | `catppuccin-latte` | light | [Catppuccin](https://github.com/catppuccin/palette) Latte |
 | `ayu-light` | light | [ayu](https://github.com/ayu-theme/ayu-colors) Light |
 | `solarized-light` | light | [Solarized](https://ethanschoonover.com/solarized/) Light |
+| `powershell-ise` | light | PowerShell ISE from Microsoft's [PowerShell extension for VS Code](https://github.com/PowerShell/vscode-powershell) |
+| `github-light` | light | GitHub Light from GitHub's VS Code theme, [github-vscode-theme](https://github.com/primer/github-vscode-theme) (by Primer, GitHub's design system) |
+| `gruvbox-material-light` | light | [Gruvbox Material](https://github.com/sainnhe/gruvbox-material-vscode) Light by sainnhe |
+| `firefox-light` | light | Firefox Light from [Firefox Theme](https://github.com/eronh/firefox-theme-vscode) by Heron |
+
+PowerShell ISE and GitHub Light are their makers' own VS Code themes. Slack Theme Dark Mode, Firefox Light and Darcula Darker are made by others and named after a product; they are not made by or affiliated with Slack, Mozilla or JetBrains.
 
 - **Choosing.** `/theme` lists the themes, yours too, with the current one marked; `/theme NAME` (Tab completes it) switches at once and saves `"ui": {"theme": "NAME"}` in `~/.jharness/settings.json`, which keeps the file's other keys and is written again with two-space indents. A project's trusted settings can set `ui.theme` too.
 - **The terminal.** A theme colors reply text, headings, code, step lines, the thin lines, diffs, errors, the status line, the waiting line and dictation's line. With `COLORTERM=truecolor` (or `24bit`) the colors are exact; otherwise each is the nearest of xterm's 256 colors. `NO_COLOR` and dumb terminals stay without color. A terminal program can't change its window's background, so pick a light theme for a light terminal background and a dark one for a dark background; the default theme suits either.
 - **Switching in the terminal.** JHarness never sets the terminal's background (D-155): the background is your terminal app's, so after `/theme` set its profile to match, light or dark. A switch colors what JHarness prints from then on; lines already on screen and in the scrollback keep the old colors, since a program can't recolor text it already printed. The browser view restyles the whole page at once.
 - **The browser view.** **Theme** in the page's **Settings** (the header's gear) starts at *terminal's*: the page follows `ui.theme` and `/theme`, on the watch link too. Another choice holds for that browser only. The default theme follows the system's light or dark setting. Code blocks are highlighted as in the terminal, in the theme's syntax colors; the default theme's are GitHub's light and dark syntax colors ([github-vscode-theme](https://github.com/primer/github-vscode-theme), MIT).
 - **Font, size and line spacing.** The browser view's **Settings** also has **Font** (System, Helvetica / Arial, Georgia, Verdana, Monospace), **Size** (Small to Largest) and **Line spacing** (Compact, Normal, Relaxed). Fonts are your system's; nothing is downloaded. Code stays monospace and follows the size and spacing. Each choice holds for that browser, on the watch and control links alike; the defaults are System, Medium and Normal.
-- **Syntax colors.** Each built-in theme's `keyword`, `string`, `number`, `comment` and `function` colors come from its published syntax colors, and each is at least 3:1 on the theme's background and code background; a test checks it. A few on the light themes are darkened just enough to reach 3:1, and the theme file names the original:
+- **Syntax colors.** Each built-in theme's `keyword`, `string`, `number`, `comment` and `function` colors come from its published syntax colors, and each is at least 3:1 on the theme's background and code background; a test checks it. A few are darkened (light themes) or lightened (dark themes) just enough to reach 3:1, and the theme file names the original:
 
   | Theme | keyword | string | number | comment | function |
   | --- | --- | --- | --- | --- | --- |
   | `dracula` | `#ff79c6` | `#f1fa8c` | `#ffb86c` | `#6272a4` | `#50fa7b` |
   | `night-owl` | `#c792ea` | `#ecc48d` | `#f78c6c` | `#637777` | `#82aaff` |
   | `catppuccin-mocha` | `#cba6f7` | `#a6e3a1` | `#fab387` | `#9399b2` | `#89b4fa` |
+  | `synthwave-84` | `#fede5d` | `#ff8b39` | `#f97e72` | `#848bbd` | `#36f9f6` |
+  | `vue-high-contrast` | `#ff0e56` | `#00b7ff` | `#ff5622` | `#9e9e9e` | `#09cbdd` |
+  | `slack-dark-mode` | `#569cd6` | `#ce9178` | `#b5cea8` | `#6a9955` | `#dcdcaa` |
+  | `solarized-dark` | `#859900` | `#2aa198` | `#2aa198` | `#6a7d83` (from `#586e75`) | `#268bd2` |
+  | `darcula-darker` | `#cc7832` | `#6a8759` | `#6897bb` | `#808080` | `#ffc66d` |
+  | `poimandres` | `#91b4d5` | `#5de4c7` | `#5de4c7` | `#767c9d` | `#add7ff` |
   | `catppuccin-latte` | `#8839ef` | `#3d9829` (from `#40a02b`) | `#e2590a` (from `#fe640b`) | `#7c7f93` | `#1e66f5` |
   | `ayu-light` | `#d06e2a` (from `#fa8532`) | `#6f9500` (from `#86b300`) | `#9e76c6` (from `#a37acc`) | `#87888a` (from `#adaeb1`) | `#b57e00` (from `#eba400`) |
   | `solarized-light` | `#7a8d00` (from `#859900`) | `#27948c` (from `#2aa198`) | `#d33682` | `#7b8787` (from `#93a1a1`) | `#268bd2` |
-- **Contrast.** Body text meets WCAG AA (4.5:1) on each theme's background; a test checks it. Solarized Light's text is its `base01`, since its usual `base00` is 4.1:1. Other colors (dim text, code, diffs) keep the theme's own values: on Ayu Light and Solarized Light some are near 2.5:1.
+  | `powershell-ise` | `#00008b` | `#8b0000` | `#800080` | `#006400` | `#0000ff` |
+  | `github-light` | `#d73a49` | `#032f62` | `#005cc5` | `#6a737d` | `#6f42c1` |
+  | `gruvbox-material-light` | `#c14a4a` | `#b47109` | `#945e80` | `#908172` (from `#928374`) | `#6c782e` |
+  | `firefox-light` | `#dd00a9` | `#003eaa` | `#003eaa` | `#909090` (from `#939393`) | `#058b00` |
+- **Contrast.** Body text meets WCAG AA (4.5:1) on each theme's background and on its card (the browser view's code blocks, message box and menu selects); a test checks both. Solarized Light's text is its `base01` darkened just enough to reach 4.5:1 on `base2` (`#576c73` from `#586e75`), since its usual `base00` is 4.1:1 on `base3`; Solarized Dark's `base0` is lightened the same way (`#8b9b9d` from `#839496`). Other colors (dim text, code, diffs) keep the theme's own values and are at least 2:1: on Ayu Light and Solarized Light some are near 2.5:1. Firefox Light's warning yellow (`#ffbf00`) is darkened to 2:1, and its diff green is the theme's `#1f971b`, as its own `#86de74` is under 2:1. Where a theme's file has no color for a role (a code background, say), another of its own colors stands in; the file's `source` says which.
 - **Your own themes.** Put `NAME.json` in `~/.jharness/themes/` (a project can't add themes). It names the theme, says `dark` or `light`, and gives colors as `#rrggbb` for any of the roles below; the others come from `base`, a built-in theme, or else from `dracula` (dark) or `catppuccin-latte` (light):
 
   ```json
@@ -267,7 +289,7 @@ Six themes besides the default, for the terminal UI and the browser view (spec 1
   The five syntax roles are optional. A theme with a `base` takes the base's syntax colors for those it leaves out. Without a `base`, each takes one of the theme's own roles, so code matches the rest of it: `keyword` the `step` color, `string` `added`, `number` `warning`, `comment` `dim` and `function` `heading`.
 
   The name is lower-case letters, digits and dashes and matches the file's name; a built-in theme's name can't be reused. Unknown keys and anything but `#rrggbb` are refused. `/theme` names each file it can't use and why, and a broken or missing theme at start falls back to the default with a notice; the session still starts. A theme whose text is under 4.5:1 on its background still loads, with a warning.
-- **Credits.** The built-in palettes are the themes' published colors, each under the MIT License: Dracula, Copyright (c) 2023 Dracula Theme; Night Owl, Copyright (c) 2018 Sarah Drasner; Catppuccin, Copyright (c) 2021 Catppuccin; ayu, Copyright (c) Konstantin Pschera; Solarized, Copyright (c) 2011 Ethan Schoonover; Solarized Light's syntax colors as in Visual Studio Code's theme, Copyright (c) Microsoft Corporation; the browser view's default syntax colors from GitHub's VS Code theme, Copyright (c) 2020 GitHub Inc. Each file in `jharness-config/src/main/resources/dev/jharness/config/themes/` names its source.
+- **Credits.** The built-in palettes are the themes' published colors, each under the MIT License: Dracula, Copyright (c) 2023 Dracula Theme; Night Owl, Copyright (c) 2018 Sarah Drasner; Catppuccin, Copyright (c) 2021 Catppuccin; ayu, Copyright (c) Konstantin Pschera; Solarized, Copyright (c) 2011 Ethan Schoonover; Solarized Light's syntax colors as in Visual Studio Code's theme, Copyright (c) Microsoft Corporation; the browser view's default syntax colors from GitHub's VS Code theme, Copyright (c) 2020 Primer. Added in spec 198, each from its VS Code theme's published JSON, each under the MIT License: SynthWave '84, Copyright (c) 2019 Robb Owen; Vue Theme, Copyright (c) 2018 Mário Antônio do Amaral Rodeghiero; Slack Theme, Copyright (c) 2017 Felipe Mendes; Solarized Dark+, Copyright (c) 2018 Ryan Olson; Best Themes Redefined, Copyright (c) 2024 Lakshit Somani; Poimandres, Copyright (c) 2023 drcmda; Microsoft's PowerShell extension's ISE theme, Copyright (c) Microsoft Corporation; GitHub's github-vscode-theme, Copyright (c) 2020 Primer; Gruvbox Material, Copyright (c) 2020 sainnhe; Firefox Theme, Copyright (c) 2018 Firefox Theme. Each file in `jharness-config/src/main/resources/dev/jharness/config/themes/` names its source. The copyright notices and the MIT License's text are in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), which the release archives carry too.
 
 ## Permissions and trust
 
@@ -535,7 +557,7 @@ allow localhost:8080
   | `github.com/acme/menu.stream` | That repository only |
 
   The host and owner ignore case; the repository doesn't. `.git` and a trailing `/` in the URL don't count. A URL with an encoded path (`%`) matches host keys only. A bad key stops start-up with a message.
-- **Where a token goes.** One token per git run, sent only to the remote's own URL, never to another repository, a redirect or a submodule. A pull request's token goes only to its host's API (`api.github.com` for github.com, the host itself for the others). Tokens show as `***` in output and logs. A remote URL with a user name or password in it is refused; map a key instead.
+- **Where a token goes.** One token per git run, sent only to the remote's own URL, never to another repository, a redirect or a submodule. A pull request's token goes only to its host's API (`api.github.com` for github.com, `api.bitbucket.org` for bitbucket.org, the host itself for the others). Tokens show as `***` in output and logs. A remote URL with a user name or password in it is refused; map a key instead.
 - **Token permissions.** A fine-grained GitHub token needs Contents: read and write for push (read for fetch, pull and clone of a private repository), and Pull requests: read and write for pull requests.
 - **When a token is missing.** A push or fetch the server refuses for want of a token returns a `hint` naming the exact key to add, and the terminal shows it. A refused token names its secret and key, never the token.
 - **Pull requests.** `api.git({op: "pr", title, body, base})` opens a pull request from the current branch (push it first), on the remote's host. Like every git op it returns `exitCode` (0) and `output` (`opened pull request #5: URL (HEAD → BASE)`), plus `number`, `url`, `repository`, `base`, `head` and `draft`; a refused pull request throws, naming the host's product and what to set up. In `ask` and `accept-edits` it asks every time unless you save a rule; `auto` opens it without asking, as it runs every git write, unless the local reviewer's rule check finds your request didn't ask for a pull request. Plan mode denies it, and offline mode refuses it.
@@ -549,12 +571,20 @@ allow localhost:8080
   | Self-managed GitLab | `"git.example.com": "gitlab"` | `https://HOST/api/v4` | The same | A `Draft:` title |
   | codeberg.org (Forgejo) | none | `https://codeberg.org/api/v1` | The write:repository scope | No |
   | Gitea, Forgejo | `"code.example.com": "gitea"` or `"forgejo"` | `https://HOST/api/v1` | The write:repository scope | No |
+  | bitbucket.org (Bitbucket Cloud) | none | `https://api.bitbucket.org/2.0` | An API token with write:pullrequest:bitbucket, or an access token with pullrequest:write | Yes |
+  | Bitbucket Data Center | `"bitbucket.example.com": "bitbucket-datacenter"` | `https://HOST/rest/api/latest` | An HTTP access token with Repository write | From 8.18 |
 
   1. Name a self-hosted host in your own `~/.jharness/settings.json`: `"git": {"hosts": {"git.example.com": "gitlab"}}`. Add the port if its web server isn't on 443 (`"git.example.com:8443"`). A project's settings can't name a host, trusted or not.
   2. Map its token in `git.credentials` as above (`"git.example.com": "GITLAB_TOKEN"`) and restart JHarness.
   3. Allow the API's host in the network rules if the proxy asks: `/network allow git.example.com`.
 - **Pull request remotes.** `https://HOST/OWNER/REPO`, `ssh://git@HOST[:PORT]/OWNER/REPO` and `git@HOST:OWNER/REPO` all work for `pr` (git itself still pushes over HTTPS only). GitLab takes subgroups, `GROUP/SUB/PROJECT`; their token is the `HOST/GROUP` or `HOST` key. An ssh remote's port is the ssh server's, so its API is on port 443.
-- **Drafts.** GitLab's create API has no draft field: `draft: true` adds `Draft: ` to the title unless it starts with `Draft:`, `[Draft]` or `(Draft)`. Gitea and Forgejo have no draft field either and treat a title starting with `WIP:` or `[WIP]` (the instance's `WORK_IN_PROGRESS_PREFIXES`) as work in progress, so `draft: true` is refused there with that advice.
+- **Bitbucket.** Cloud remotes are `https://bitbucket.org/WORKSPACE/REPO` or `git@bitbucket.org:WORKSPACE/REPO.git`; the token is the `bitbucket.org` key's (`bitbucket.org/WORKSPACE` or `bitbucket.org/WORKSPACE/REPO` work too), never `api.bitbucket.org`'s. Data Center remotes are `https://HOST/scm/PROJECT/REPO.git` or `ssh://git@HOST:7999/PROJECT/REPO.git`; their keys are `HOST/PROJECT/REPO`, `HOST/PROJECT` and `HOST`, without `scm`, for push and pull requests alike. A personal repository (`/scm/~jane/notes.git`) is `HOST/~jane/notes` or `HOST/~jane`.
+  1. Make the token. Cloud: an API token with scopes (write:pullrequest:bitbucket, and write:repository:bitbucket to push), or a repository, project or workspace access token with pullrequest:write and repository:write; app passwords are gone. Data Center: a personal, project or repository HTTP access token with Repository write.
+  2. Map it as above: `"git": {"credentials": {"bitbucket.org/acme": "BITBUCKET_TOKEN"}}`, and for Data Center name the host too: `"git": {"hosts": {"bitbucket.example.com": "bitbucket-datacenter"}}`. Restart JHarness.
+  3. Remove a user name from the remote if it has one (`git remote set-url origin https://bitbucket.org/acme/menu.git`): JHarness refuses remotes with one.
+
+  JHarness sends the token as a bearer token to the API (no account email needed). git gets it as Basic with the user `x-token-auth` on Cloud and as a bearer token on Data Center. A Data Center under a path (`https://HOST/bitbucket/scm/…`) isn't supported.
+- **Drafts.** GitLab's create API has no draft field: `draft: true` adds `Draft: ` to the title unless it starts with `Draft:`, `[Draft]` or `(Draft)`. Gitea and Forgejo have no draft field either and treat a title starting with `WIP:` or `[WIP]` (the instance's `WORK_IN_PROGRESS_PREFIXES`) as work in progress, so `draft: true` is refused there with that advice. Bitbucket sends `draft: true`; a Data Center before 8.18 that opens it ready for review anyway gets a result with `draft: false` and a line saying so.
 
 ## The web
 
@@ -717,8 +747,8 @@ jharness -p "/review src"                                      # slash commands 
 | An agent, skill, function, hook, command, plugin, tool or the status line script in `~/.jharness` doesn't load: "others can write it or its folder" | Another user could have changed it: `chmod o-w` the file and its folder. One that someone other than you or root owns is refused too (`… belongs to OWNER, not you`): `chown` it. Group write is fine |
 | `jharness tools` says `not found on PATH` | Install the tool; JHarness looks it up on `PATH` |
 | "Action reviewer: Laya is not downloaded" or "jharness-model-helper is not installed", and every change asks | Run `jharness models pull laya`, or reinstall JHarness so the helper sits next to `jharness`. Built from source: build `jharness-model-helper` too and copy it next to `jharness` (README) |
-| "the proxy refused api.github.com" on a pull request | The network rules don't allow `api.github.com`, or it was denied when asked: `/network allow api.github.com`, or answer "always". Another host's API the same way: `/network allow git.example.com` |
-| "pull requests need a https://github.com/OWNER/REPO remote, one on gitlab.com or codeberg.org, or one on a host the user names" | The remote is on a self-hosted host: name its kind in `git.hosts` in `~/.jharness/settings.json` ([git](#git)) and restart |
+| "the proxy refused api.github.com" on a pull request | The network rules don't allow `api.github.com`, or it was denied when asked: `/network allow api.github.com`, or answer "always". Another host's API the same way: `/network allow api.bitbucket.org`, `/network allow git.example.com` |
+| "pull requests need a https://github.com/OWNER/REPO remote, one on gitlab.com, codeberg.org or bitbucket.org, or one on a host the user names" | The remote is on a self-hosted host: name its kind in `git.hosts` in `~/.jharness/settings.json` ([git](#git)) and restart |
 | `jharness models pull` fails with HTTP 403 | The proxy refused a host: check that `~/.jharness/network.rules` allows `huggingface.co` and `*.hf.co`, with no `deny` line for them |
 | A project's tools, hooks or commands don't load | The project isn't trusted. The answer is in `~/.jharness/trusted.json`: remove the folder's entry and start `jharness` there to be asked again |
 | Shift+Enter sends the message | Map it to Alt+Enter (see [The terminal UI](#the-terminal-ui)) or use Ctrl-J |
@@ -770,7 +800,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `sandbox` | Limits for agent code per profile, `main`, `subagent` and `plugin`: `engine.MaxIsolateMemory`, `sandbox.MaxHeapMemory`, `sandbox.MaxCPUTime`, `sandbox.MaxASTDepth`, `sandbox.MaxOutputStreamSize`, `sandbox.MaxErrorStreamSize`, `wallClock`, `watchdog.engineCloseAfter`, `watchdog.failAfter`, `engine.MemoryProtection` | main 512MB, 256MB, 30s, 100, 256KB, 256KB, 15m, 10s, 30s, `off`; subagent memory 256MB and 128MB; plugin 128MB, 64MB, 2s, wall clock 60s. A limit can be changed, never removed |
 | `checks` | `afterEdit` and `beforeDone` (lists of tool calls, each `tool`, the request's fields, and optionally `label` and `paths`; at most 10 each), `subagents`, `maxContinues`, `outputChars` ([checks](#checks)). A project's only when trusted | none, none, false, 2 (0–5), 4,000 (500–30,000) |
 | `plugins` | `enabled`, `disabled` (names), `minInterval`, `apiCallsPerRun`, `apiCallsPerMinute`, `eventsPerMinute`, `failuresToDisable` ([plugins](extensions.md#plugins)). Your settings only | true, none, `500ms` (100ms–60s), 20 (0–100), 60 (0–600), 120 (0–600), 3 (1–10) |
-| `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. `hosts`: a self-hosted host (with a port if not 443) to `github`, `gitlab`, `gitea` or `forgejo`, for pull requests. Your settings only; read at start | none |
+| `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. `hosts`: a self-hosted host (with a port if not 443) to `github`, `gitlab`, `gitea`, `forgejo` or `bitbucket-datacenter`, for pull requests. Your settings only; read at start | none |
 | `offline` | true denies every connection no rule allows | false |
 | `languageServers` | Server name to `{command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, enabled, settle, wait, start, idle, memory, cpu, maxDiagnostics}` ([language servers](#language-servers)). A trusted project may set only `enabled` | `java`, `typescript`, `go`, `python` when on `PATH`; `500ms`, `5s`, `60s`, `15m`, `2GB`, `1h`, 20 |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |

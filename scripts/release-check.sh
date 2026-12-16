@@ -13,6 +13,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 dist="$work/dist"
 "$root/scripts/package.sh" "$bin" "$target" "$dist" $helper >/dev/null
+# Spec 198: the archive carries the license and the third-party notices (the themes' MIT notices).
+for f in LICENSE THIRD-PARTY-NOTICES.md README.md; do
+  tar -tzf "$dist/jharness-$target.tar.gz" | grep -qx "jharness-$target/$f" || { echo "release-check: the archive has no $f" >&2; exit 1; }
+done
 # The other targets' archives, so the formula has three checksums; only this target's is installed.
 for t in linux-amd64 linux-aarch64 macos-aarch64; do
   [ -f "$dist/jharness-$t.tar.gz" ] || cp "$dist/jharness-$target.tar.gz" "$dist/jharness-$t.tar.gz"

@@ -83,5 +83,7 @@ Pull requests (`api.git({op: "pr"})`) open on the remote's host:
 | GitHub Enterprise Server | `"git": {"hosts": {"ghe.example.com": "github"}}` | The same, on that server |
 | gitlab.com, self-managed GitLab | none for gitlab.com; `"gitlab"` for another host | The api scope and the Developer role |
 | Gitea, Forgejo (codeberg.org) | none for codeberg.org; `"gitea"` or `"forgejo"` for another host | The write:repository scope |
+| Bitbucket Cloud (bitbucket.org) | none | An API token with write:pullrequest:bitbucket (and write:repository:bitbucket to push), or an access token with pullrequest:write |
+| Bitbucket Data Center | `"bitbucket-datacenter"` for its host | An HTTP access token with Repository write |
 
-`git.hosts` lives only in `~/.jharness/settings.json`. The token for the remote's host goes only to that host's API. GitLab drafts get a `Draft:` title; Gitea and Forgejo have no drafts.
+`git.hosts` lives only in `~/.jharness/settings.json`. The token for the remote's host goes only to that host's API. GitLab drafts get a `Draft:` title; Gitea and Forgejo have no drafts; Bitbucket Data Center has them from 8.18.

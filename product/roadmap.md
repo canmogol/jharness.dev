@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ---
 
@@ -254,7 +254,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Ubuntu's own npm 9 downloads through the proxy: on Linux the sandbox's bridge adds a run's own credentials to a request that has none; every 407 and other proxy refusal is logged as `network.refused`, an unreachable allowed host as `network.failed` (D-221, spec 185)
 - [ ] Children can't reach services outside the sandbox: on Linux `/run` is empty and the sockets bound outside it when a child starts are covered (session and system buses, container engines, agents), on macOS only the Mach services the tools need (D-226, spec 194)
 - [x] On Linux a child's root is built from an allowlist instead of `/` read-only, so sockets bound outside the allowed folders are out of reach whenever and wherever they were bound; the listing-based covers stay for the folders inside; the F-09 to F-11 tests drop their known-gap skip and fail hard (D-226, D-227, Q238, spec 197)
-- [ ] Bitbucket Cloud and Data Center pull requests on the adapter interface: their URL forms (`/scm/`, SSH port 7999), Cloud API tokens and Data Center access tokens, drafts where the version has them; fake-server and contract tests (spec 173)
+- [x] Bitbucket Cloud and Data Center pull requests on the adapter interface: their URL forms (`/scm/`, SSH port 7999), Cloud API tokens and Data Center access tokens, drafts where the version has them; fake-server and contract tests (D-228, spec 173)
 - [ ] Syntax-tree edits through the language servers: `api.code` rename, organize imports and quick-fixes (spec 180)
 - [ ] Model-based tests of the turn, question, queue, Esc and subagent flow as seeded JUnit tests, and a TLA+ model of it checked by TLC in CI (spec 181)
 - [ ] An unused-code check, a formatter gate, and golden tests for the event stream and TUI frames (spec 182)
@@ -269,3 +269,4 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [ ] Colors in every slash command's output, from the theme's roles: `/help`, `/context` (a nearly full context in the warning color), `/model`, `/events`, `/diff` (as colored as diffs in a turn), `/todos`, `/mode`, `/thinking`, `/clear`, `/compact`, `/undo`, `/rewind`, `/stop` and `/close`; plain text with color off, a test per command (spec 195)
 - [x] Fewer requests to Maven Central from CI: the Maven cache keyed on the pins, one per OS and architecture saved by one job; no build reads Maven metadata (a guard fails the job); every plugin called with a fixed version, checked in lint; no prefix list download; Google's copy of Maven Central first in CI, Central as the fallback (D-223, spec 187)
 - [x] Browser view: the message box's To select and placeholder name a custom agent's subagent as the Agent select does, `adversarial-reviewer (sub-1)`; the terminal's `/switch` lines name it as its prompt does (spec 196)
+- [x] Ten more built-in themes: SynthWave '84, Vue Theme High Contrast, Slack Theme Dark Mode, Solarized Dark, Best Themes Darcula Darker, Poimandres; PowerShell ISE, GitHub Light, Gruvbox Material Light, Firefox Light, each MIT; FlatUI left out (CC BY-NC-SA 4.0) (D-155, spec 198)

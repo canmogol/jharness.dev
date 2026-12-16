@@ -1,0 +1,25 @@
+{
+  "name": "github-light",
+  "title": "GitHub Light",
+  "kind": "light",
+  "source": "GitHub Light from GitHub's VS Code theme, github.com/primer/github-vscode-theme (MIT); colors from themes/light.json, code its string color, warning its notificationsWarningIcon",
+  "colors": {
+    "background": "#ffffff",
+    "text": "#24292e",
+    "dim": "#6a737d",
+    "step": "#1b7c83",
+    "heading": "#005cc5",
+    "code": "#032f62",
+    "added": "#22863a",
+    "removed": "#b31d28",
+    "error": "#cb2431",
+    "warning": "#e36209",
+    "line": "#e1e4e8",
+    "card": "#f6f8fa",
+    "keyword": "#d73a49",
+    "string": "#032f62",
+    "number": "#005cc5",
+    "comment": "#6a737d",
+    "function": "#6f42c1"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "slack-dark-mode",
+  "title": "Slack Theme Dark Mode",
+  "kind": "dark",
+  "source": "Slack Theme by Felipe Mendes, github.com/felipemendes/slack-theme (MIT), not affiliated with Slack; colors from themes/dark-mode.json, removed and error its invalid color",
+  "colors": {
+    "background": "#222222",
+    "text": "#e6e6e6",
+    "dim": "#7a7a7a",
+    "step": "#1d978d",
+    "heading": "#569cd6",
+    "code": "#ce9178",
+    "added": "#b5cea8",
+    "removed": "#f44747",
+    "error": "#f44747",
+    "warning": "#ecb22e",
+    "line": "#404040",
+    "card": "#141414",
+    "keyword": "#569cd6",
+    "string": "#ce9178",
+    "number": "#b5cea8",
+    "comment": "#6a9955",
+    "function": "#dcdcaa"
+  }
+}

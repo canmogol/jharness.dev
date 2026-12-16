@@ -42,6 +42,8 @@
 // keeps the choice and a stored value that isn't an option gets the default; at the largest size nothing overflows a 390 px
 // window (the watch link with the menu open, and the plugins check's control link); screenshots at the smallest and largest
 // size in Dracula and Solarized Light.
+// Spec 198: every built-in theme in the Theme select paints the page in its file's background, text and keyword colors,
+// and its text is at least 4.5:1 on its card; screenshots of SynthWave '84, Poimandres, GitHub Light and Gruvbox Material Light.
 // Spec 146: theme, font, size and line spacing are in the Settings panel (the checks above open it from the gear to pick
 // them). On a view of its own of the first session: the menu keeps its working controls; the gear (named "Settings") opens
 // a modal dialog with focus on its first setting; Tab and Shift+Tab go round inside it; Esc, a backdrop click and Close
@@ -314,6 +316,54 @@ async function pickSetting(page, sel, value) {
   await page.click("#settingsClose");
 }
 
+// Spec 198: the theme files the picker's entries must match, and the four themes photographed.
+const THEME_DIR = path.join(ROOT, "jharness-config/src/main/resources/dev/jharness/config/themes");
+const THEME_SHOTS = ["synthwave-84", "poimandres", "github-light", "gruvbox-material-light"];
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return "rgb(" + (n >> 16) + ", " + ((n >> 8) & 255) + ", " + (n & 255) + ")";
+}
+
+async function everyTheme(page) {
+  const fails = [];
+  const options = await page.evaluate(() => [...document.querySelectorAll("#theme option")].map(o => o.value).filter(v => v && v !== "default"));
+  const files = fs.readdirSync(THEME_DIR).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5)).sort();
+  if ([...options].sort().join() !== files.join()) fails.push("the picker's themes " + options.join() + " aren't the theme files " + files.join());
+  for (const theme of options) {
+    const c = JSON.parse(fs.readFileSync(path.join(THEME_DIR, theme + ".json"), "utf8")).colors;
+    await pickSetting(page, "#theme", theme);
+    const f = await page.evaluate(() => [document.body.dataset.theme, getComputedStyle(document.body).backgroundColor,
+      getComputedStyle(document.body).color, getComputedStyle(document.querySelector("pre .tok-keyword")).color]);
+    const want = [theme, rgb(c.background), rgb(c.text), rgb(c.keyword)];
+    if (f.join() !== want.join()) fails.push("theme " + theme + " gave " + f.join(", ") + ", not " + want.join(", "));
+    // Review R4: the page shows text on the card (code blocks, the message box, the menu's selects): 4.5:1 there too.
+    const card = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--card").trim());
+    const ratio = contrast(c.text, card);
+    if (!(ratio >= 4.5)) fails.push("theme " + theme + ": text " + c.text + " on the card " + card + " is " + ratio.toFixed(2) + ":1, under 4.5:1");
+  }
+  return fails;
+}
+
+// WCAG 2's contrast ratio of two #rrggbb colors.
+function contrast(a, b) {
+  const lum = h => {
+    const v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+// Taken after the page is judged, as WebKit's screenshot style is refused by the CSP (see withPlaywright).
+async function themeShots(page, name, out) {
+  for (const theme of THEME_SHOTS) {
+    await pickSetting(page, "#theme", theme);
+    await page.screenshot({ path: path.join(out, "theme-" + name + "-" + theme + "-" + os.platform() + ".png"), caret: "initial" });
+  }
+  await pickSetting(page, "#theme", "");
+}
+
 async function withPlaywright(pw, name, url, shot, timeout) {
   const fails = [];
   const browser = await pw[name].launch();
@@ -359,6 +409,8 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     if (picked[0] !== "dracula" || picked[1] !== "rgb(40, 42, 54)" || picked[2] !== "rgb(255, 121, 198)") {
       fails.push("picking Dracula gave " + picked.join(", "));
     }
+    // Spec 198: every built-in theme in the picker paints the page in its file's colors; screenshots of two dark and two light.
+    fails.push(...await everyTheme(page));
     await pickSetting(page, "#theme", "");
     // Spec 126: "details" shows the routine lines at once, and the browser remembers it after a reload.
     await openSection(page, "pView");
@@ -384,6 +436,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     // as a console error; the page is judged before the screenshot.
     const judged = [...fails];
     await page.screenshot({ path: shot, fullPage: true, caret: "initial" });
+    await themeShots(page, name, path.dirname(shot));
     return { version: browser.version(), fails: judged };
   } finally {
     await browser.close();

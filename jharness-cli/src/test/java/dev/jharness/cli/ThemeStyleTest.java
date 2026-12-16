@@ -117,6 +117,54 @@ class ThemeStyleTest {
     }
 
     /**
+     * Spec 198 review R4: in the browser view text sits on the card too (code blocks, the message box, the menu's selects),
+     * so every rule's --fg is at least 4.5:1 on its --card, the default light and dark pair included.
+     */
+    @Test
+    void stylesheetTextOnTheCard() throws Exception {
+        String css = resource("/dev/jharness/web/app.css");
+        Matcher m = Pattern.compile("(:root|body\\[data-theme=\"[a-z0-9-]+\"\\]) \\{([^}]*)\\}").matcher(css);
+        int rules = 0;
+        while (m.find()) {
+            Matcher fg = Pattern.compile("--fg: #([0-9a-f]{6});").matcher(m.group(2));
+            Matcher card = Pattern.compile("--card: #([0-9a-f]{6});").matcher(m.group(2));
+            if (!fg.find() || !card.find()) {
+                continue;
+            }
+            rules++;
+            double c = Theme.contrast(Integer.parseInt(fg.group(1), 16), Integer.parseInt(card.group(1), 16));
+            assertTrue(c >= Theme.AA, m.group(1) + " text on card " + c);
+        }
+        assertEquals(UiSettings.THEMES.size() - 1 + 2, rules, "every theme's rule and the default pair");
+    }
+
+    /**
+     * Spec 198 AC-05, AC-06: every added theme has its stylesheet rule and a picker entry under its title, and the TUI paints
+     * with it: reply text and step lines in its colors, in 24-bit and in xterm's 256.
+     */
+    @Test
+    void addedThemesInBothViews() throws Exception {
+        String css = resource("/dev/jharness/web/app.css");
+        String html = resource("/dev/jharness/web/index.html");
+        for (String n : List.of("synthwave-84", "vue-high-contrast", "slack-dark-mode", "solarized-dark", "darcula-darker", "poimandres",
+                "powershell-ise", "github-light", "gruvbox-material-light", "firefox-light")) {
+            Theme t = Themes.builtIn().get(n);
+            assertTrue(css.contains("body[data-theme=\"" + n + "\"] { color-scheme: " + (t.dark() ? "dark" : "light") + "; --bg: "
+                    + Theme.hex(t.background()) + ";"), n);
+            assertTrue(html.contains("<option value=\"" + n + "\">" + t.title() + "</option>"), n + " " + t.title());
+            Styler s = new Styler(true, true);
+            s.theme(t);
+            int text = t.text();
+            assertEquals(ESC + "38;2;" + (text >> 16) + ";" + (text >> 8 & 0xff) + ";" + (text & 0xff) + "mplain" + ESC + "0m", s.line("plain"), n);
+            int step = t.color("step");
+            assertEquals(ESC + "38;2;" + (step >> 16) + ";" + (step >> 8 & 0xff) + ";" + (step & 0xff) + "m▸ x" + ESC + "0m", s.step("▸ x"), n);
+            Styler eightBit = new Styler(true, false);
+            eightBit.theme(t);
+            assertTrue(eightBit.step("x").startsWith(ESC + "38;5;"), n + " " + eightBit.step("x"));
+        }
+    }
+
+    /**
      * Spec 127 AC-05: the browser view's default light and dark pair has syntax colors at least 3:1 on its background and
      * code background too, and each token class takes its color from the theme's custom property.
      */

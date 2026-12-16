@@ -64,7 +64,31 @@ class ForgesTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Forges.of(Map.of("github.com", "gitlab")));
         assertTrue(e.getMessage().contains("github.com is github already"), e.getMessage());
         assertSame(GitHubForge.INSTANCE, Forges.of(Map.of("github.com", "github")).forHost("github.com"), "naming it as itself is fine");
-        assertThrows(IllegalArgumentException.class, () -> Forges.of(Map.of("x.test", "bitbucket")));
+        IllegalArgumentException bb = assertThrows(IllegalArgumentException.class, () -> Forges.of(Map.of("x.test", "bitbucket")));
+        assertTrue(bb.getMessage().contains("bitbucket.org only") && bb.getMessage().contains("bitbucket-datacenter"), bb.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Forges.of(Map.of("bitbucket.org", "bitbucket-datacenter")));
+        assertSame(BitbucketCloudForge.INSTANCE, Forges.of(Map.of("bitbucket.org", "bitbucket")).forHost("bitbucket.org"));
+    }
+
+    /** Spec 173, AC-01, AC-07: bitbucket.org is built in, in its three remote forms; its API is api.bitbucket.org, its key bitbucket.org's. */
+    @Test
+    void bitbucketCloud() {
+        for (String url : List.of("https://bitbucket.org/acme/menu.git", "https://bitbucket.org/acme/menu", "git@bitbucket.org:acme/menu.git",
+                "ssh://git@bitbucket.org/acme/menu.git")) {
+            Forges.Found f = find(Forges.builtIn(), url);
+            assertSame(BitbucketCloudForge.INSTANCE, f.forge(), url);
+            assertEquals(new ForgeRepo("bitbucket.org", List.of("acme", "menu")), f.repo(), url);
+            assertEquals(URI.create("https://api.bitbucket.org/2.0"), f.forge().api(f.repo()));
+            assertEquals(List.of("bitbucket.org/acme/menu", "bitbucket.org/acme", "bitbucket.org"), f.repo().target().keys(),
+                    "the git host's keys, never api.bitbucket.org's");
+        }
+        for (String bad : List.of("https://bitbucket.org/acme", "https://bitbucket.org/acme/menu/src", "git@bitbucket.org:acme/x~y.git")) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> find(Forges.builtIn(), bad), bad);
+            assertTrue(e.getMessage().contains("https://bitbucket.org/WORKSPACE/REPO"), e.getMessage());
+        }
+        assertNull(Forges.builtIn().forHost("api.bitbucket.org"), "the API host isn't a git host");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> find(Forges.builtIn(), "https://stash.acme.corp/scm/P/r.git"));
+        assertTrue(e.getMessage().contains("bitbucket.org") && e.getMessage().contains("Bitbucket Data Center is bitbucket-datacenter"), e.getMessage());
     }
 
     /** Every kind the settings accept has an adapter, and every adapter's kind is accepted. */

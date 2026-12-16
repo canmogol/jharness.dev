@@ -43,6 +43,6 @@ mvn -B -ntp -pl jharness-testkit,jharness-mcp,jharness-net -am test -Dtest='*Con
 | An MCP method or a new protocol version | Add the method's definitions to `contracts/mcp/contract.json`; for a version, vendor its schema next to the old one (the same subset: the definitions JHarness uses and what they refer to) and point `contract.schema` at it |
 | An event type or field | Register it in `EventTypes`, then add it to `contracts/events/events.schema.json` (one line per type); `EventContractTest` and `EventStreamContractTest` say what is missing |
 | A viewer change | Read only fields the schema lists for the type in its `case`; `EventStreamContractTest` names a read it doesn't define |
-| A forge (GitLab, Gitea) | Add `contracts/forges/<forge>/contract.json` with its `operations` (method, path, headers, request and response schemas, fixtures) and a runner in `ForgeContractTest.RUNNERS`; a folder without a runner fails |
+| A forge (GitLab, Gitea) | Add `contracts/forges/<forge>/contract.json` with its `operations` (method, path under the API base, `params` for the path, headers, request and response schemas, fixtures) and a runner in `ForgeContractTest.RUNNERS`; the adapter's fake-server tests check their answers with `ForgeContracts.answer` (as `bitbucket` and `bitbucket-datacenter` do); a folder without a runner fails |
 
 When the docs change, update the fixture and `contract.checked` in the same change, and say what moved in the PR.
