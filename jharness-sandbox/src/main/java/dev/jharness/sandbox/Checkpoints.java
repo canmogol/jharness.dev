@@ -47,6 +47,10 @@ public final class Checkpoints {
     public record Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable,
             List<String> gitOps, List<Integer> turns, List<String> notes) {
 
+        public Restore {
+            notes = List.copyOf(notes);
+        }
+
         public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
                 List<Integer> turns) {
             this(done, restored, conflicts, notRestorable, gitOps, turns, List.of());
