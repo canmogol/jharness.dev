@@ -13,6 +13,7 @@
     "pulls.create": {
       "method": "POST",
       "path": "/repos/{owner}/{repo}/pulls",
+      "params": {"owner": "octocat", "repo": "Hello-World"},
       "headers": {
         "equal": {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28", "content-type": "application/json"},
         "bearer": "authorization"

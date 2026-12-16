@@ -20,7 +20,10 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public interface Forge {
 
-    /** The kind as {@code git.hosts} names it: {@code github}, {@code gitlab}, {@code gitea}, {@code forgejo}. */
+    /**
+     * The kind as {@code git.hosts} names it: {@code github}, {@code gitlab}, {@code gitea}, {@code forgejo},
+     * {@code bitbucket} (Cloud) or {@code bitbucket-datacenter}.
+     */
     String kind();
 
     /** The product, for messages: {@code GitHub}, {@code GitLab}. */
@@ -77,6 +80,27 @@ public interface Forge {
 
     /** A refusal in words: the product's reason, with a hint for the usual cases. {@code source} names the token's key, never the token. */
     String refused(int status, JsonNode answer, String raw, ForgeRepo repo, Proposal p, String source);
+
+    /**
+     * Spec 173: what the result says when {@code draft: true} was asked and the answer says the pull request isn't one
+     * (a server too old for drafts can ignore the field).
+     */
+    default String draftDropped() {
+        return product() + " opened it ready for review, not as a draft";
+    }
+
+    /**
+     * Spec 173: the {@code Authorization} header value git sends with this host's token over https (spec 134 scopes it
+     * to the remote's URL). Most hosts take Basic with any user name; Bitbucket wants its own.
+     */
+    default String gitAuthorization(String token) {
+        return "Basic " + basic("x-access-token", token);
+    }
+
+    /** {@code user:token} in Base64, for a Basic header. */
+    static String basic(String user, String token) {
+        return java.util.Base64.getEncoder().encodeToString((user + ":" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
 
     /** A pull request that was opened. */
     record Opened(int number, String url, boolean draft) {}

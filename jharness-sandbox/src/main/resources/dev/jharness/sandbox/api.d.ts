@@ -145,9 +145,11 @@ type GitRequest = Timed & (
 
 /** @help Opens a pull request (a merge request on GitLab) from head (default: the current branch; push it first) into
  * base, on the remote's host: GitHub (github.com, or GitHub Enterprise Server), GitLab (gitlab.com or self-managed),
- * Gitea or Forgejo (codeberg.org). The remote may be https, ssh or user@host:path; a self-hosted host must be named by
+ * Gitea or Forgejo (codeberg.org), Bitbucket Cloud (bitbucket.org) or Bitbucket Data Center (https://HOST/scm/PROJECT/REPO.git,
+ * ssh://git@HOST:7999/PROJECT/REPO.git). The remote may be https, ssh or user@host:path; a self-hosted host must be named by
  * the user in git.hosts, and the user must have mapped a token for the host (HOST, HOST/OWNER or HOST/OWNER/REPO;
- * api.help("jharness") says how). draft: true is a GitLab "Draft:" title; Gitea and Forgejo refuse it. The result is
+ * api.help("jharness") says how). draft: true is a GitLab "Draft:" title; Gitea and Forgejo refuse it; Bitbucket Data
+ * Center before 8.18 opens a ready one (the result's draft is false). The result is
  * GitResultJson (exitCode 0, output "opened pull request #5: URL (HEAD → BASE)", "opened merge request !5: …" on
  * GitLab) plus {"number": number, "url": string, "repository": string, "base": string, "head": string,
  * "draft": boolean}. A pull request that wasn't opened throws, naming the host's product and what to set up;

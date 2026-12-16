@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ---
 
@@ -254,7 +254,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] Ubuntu's own npm 9 downloads through the proxy: on Linux the sandbox's bridge adds a run's own credentials to a request that has none; every 407 and other proxy refusal is logged as `network.refused`, an unreachable allowed host as `network.failed` (D-221, spec 185)
 - [ ] Children can't reach services outside the sandbox: on Linux `/run` is empty and the sockets bound outside it when a child starts are covered (session and system buses, container engines, agents), on macOS only the Mach services the tools need (D-226, spec 194)
 - [ ] On Linux a child's root is built from an allowlist instead of `/` read-only, so sockets bound outside the allowed folders are out of reach whenever and wherever they were bound; the listing-based covers stay for the folders inside; the F-09 to F-11 tests drop their known-gap skip and fail hard (D-226, Q238, spec 197)
-- [ ] Bitbucket Cloud and Data Center pull requests on the adapter interface: their URL forms (`/scm/`, SSH port 7999), Cloud API tokens and Data Center access tokens, drafts where the version has them; fake-server and contract tests (spec 173)
+- [x] Bitbucket Cloud and Data Center pull requests on the adapter interface: their URL forms (`/scm/`, SSH port 7999), Cloud API tokens and Data Center access tokens, drafts where the version has them; fake-server and contract tests (D-228, spec 173)
 - [ ] Syntax-tree edits through the language servers: `api.code` rename, organize imports and quick-fixes (spec 180)
 - [ ] Model-based tests of the turn, question, queue, Esc and subagent flow as seeded JUnit tests, and a TLA+ model of it checked by TLC in CI (spec 181)
 - [ ] An unused-code check, a formatter gate, and golden tests for the event stream and TUI frames (spec 182)

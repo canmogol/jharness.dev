@@ -776,7 +776,7 @@ public final class GitOperations {
     }
 
     private static final java.util.regex.Pattern UNMAPPED = java.util.regex.Pattern.compile(
-            "^opening a (pull request|merge request) on \\S+ needs a (\\S+) token, and none is mapped for (\\S+?)\\. ");
+            "^opening a (pull request|merge request) on \\S+ needs a ([A-Za-z][A-Za-z ]{0,40}?) token, and none is mapped for (\\S+?)\\. ");
 
     /** Spec 134: the target a GitHub pull request's "no token" message names ({@code github.com/OWNER/REPO}), or null for any other message. */
     public static String unmappedGithubTarget(String message) {
@@ -814,16 +814,20 @@ public final class GitOperations {
         GitCredentials.Target t;
         try {
             String url = op.equals("clone") ? cloneUrl(req).toString() : remoteUrl(remote(req), op.equals("push"), CallTimeout.of(req, timeout, max));
-            t = GitCredentials.Target.of(URI.create(url));
+            t = gitTarget(url);
         } catch (RuntimeException e) {
             return null;
         }
         String permissions = op.equals("push") ? "Contents: read and write" : "Contents: read";
+        // Spec 173: a host with another product's adapter says what that product's token needs.
+        Forge forge = forges.forHost(t.host());
+        String needs = forge == null || forge.kind().equals("github") ? null : forge.tokenNeeds();
         Map.Entry<GitCredentials.Key, String> chosen = GitCredentials.best(byKey, t);
         if (chosen == null) {
             String secret = suggestedSecret(t.host());
             return new CredentialHint(op, t.text(), null, null, false,
-                    setup("git " + op + " to " + t.text() + " needs a token", t, permissions + " (and Pull requests: read and write to open pull requests)"),
+                    needs == null ? setup("git " + op + " to " + t.text() + " needs a token", t, permissions + " (and Pull requests: read and write to open pull requests)")
+                            : setup("git " + op + " to " + t.text() + " needs a " + forge.product() + " token", t, needs, true),
                     "git " + op + " to " + t.text() + " needs a token: add \"git\": {\"credentials\": {\"" + t.keys().getFirst() + "\": \"" + secret
                             + "\"}} to ~/.jharness/settings.json, put " + secret + " in ~/.jharness/secrets (0600) or the environment, and restart JHarness");
         }
@@ -832,11 +836,12 @@ public final class GitOperations {
         String in = name == null ? "the secret" : name;
         return new CredentialHint(op, t.text(), key, name, true,
                 "git " + op + " to " + t.text() + " was refused with " + source(chosen.getKey()) + ": it may have expired or been revoked,"
-                        + " or not cover this repository. A fine-grained GitHub token needs " + permissions + " on the repository. The user (not the agent)"
+                        + " or not cover this repository. " + (needs == null ? "A fine-grained GitHub token needs " + permissions + " on the repository." : needs)
+                        + " The user (not the agent)"
                         + " puts a new token in " + in + " in ~/.jharness/secrets (mode 0600) or the environment, or maps a key for " + t.text()
                         + " in ~/.jharness/settings.json, then restarts JHarness, which reads settings and secrets only at start.",
                 "git " + op + " to " + t.text() + " was refused with the token in " + in + " (key \"" + key + "\"): check it hasn't expired and has "
-                        + permissions + "; after changing it, restart JHarness");
+                        + (needs == null ? permissions : forge.permissions()) + "; after changing it, restart JHarness");
     }
 
     /** The remote name, {@code origin} by default (AC-01). */
@@ -1038,7 +1043,9 @@ public final class GitOperations {
         // Spec 134: one token at most, the most specific key's for this URL, and git sends it only to this URL and below it.
         String token = tokenFor(url);
         if (token != null) {
-            c.add(Map.entry("http." + url + ".extraHeader", "Authorization: Basic " + basic(token)));
+            // Spec 173: the header the URL's git host takes (Basic x-access-token, Bitbucket Cloud's x-token-auth, Data Center's Bearer).
+            Forge f = forges.forHost(gitTarget(url).host());
+            c.add(Map.entry("http." + url + ".extraHeader", "Authorization: " + (f == null ? "Basic " + basic(token) : f.gitAuthorization(token))));
         }
         c.addAll(extraConfig);
         return c;
@@ -1046,8 +1053,26 @@ public final class GitOperations {
 
     /** Spec 134: the token of the most specific key that covers the URL, or null. */
     String tokenFor(String url) {
-        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, GitCredentials.Target.of(uri(null, url)));
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, gitTarget(url));
         return e == null ? null : e.getValue();
+    }
+
+    /**
+     * Spec 134: the {@code git.credentials} target of an https URL. Spec 173: on a host with an adapter, the repository that
+     * adapter finds in the URL, so Bitbucket Data Center's {@code https://HOST/scm/PROJECT/REPO.git} is {@code HOST/PROJECT/REPO}
+     * for git as for its pull requests; anything the adapter doesn't take falls back to the URL's own path.
+     */
+    GitCredentials.Target gitTarget(String url) {
+        GitCredentials.Target t = GitCredentials.Target.of(uri(null, url));
+        Forge f = forges.forHost(t.host());
+        if (f != null && t.owner() != null) {
+            try {
+                return f.repository(GitRemote.parse(url)).target();
+            } catch (IllegalArgumentException e) {
+                return t;
+            }
+        }
+        return t;
     }
 
     static String basic(String token) {
