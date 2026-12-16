@@ -14,6 +14,7 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -32,6 +33,7 @@ import dev.jharness.events.EventBus;
 import dev.jharness.events.Origin;
 import dev.jharness.security.Operation;
 import dev.jharness.security.Prompter;
+import dev.jharness.testing.Await;
 
 class EgressProxyTest {
 
@@ -98,29 +100,34 @@ class EgressProxyTest {
     final class Upstream implements AutoCloseable {
         final ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         final List<String> requests = new CopyOnWriteArrayList<>();
+        final List<String> heads = new CopyOnWriteArrayList<>();
         final CountDownLatch firstPartRead = new CountDownLatch(1);
 
         Upstream(String... parts) throws IOException {
             closing.add(this);
             Thread.ofVirtual().start(() -> {
                 try (Socket s = server.accept()) {
+                    // Review R3: the head as raw bytes, split only at CRLF, so a bare CR or LF the proxy let through shows.
                     InputStream in = s.getInputStream();
-                    BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.ISO_8859_1));
+                    java.io.ByteArrayOutputStream h = new java.io.ByteArrayOutputStream();
+                    int b;
+                    while (!h.toString(StandardCharsets.ISO_8859_1).endsWith("\r\n\r\n") && (b = in.read()) >= 0) {
+                        h.write(b);
+                    }
+                    String raw = h.toString(StandardCharsets.ISO_8859_1);
+                    heads.add(raw);
                     StringBuilder req = new StringBuilder();
-                    String line;
                     int length = 0;
-                    while ((line = r.readLine()) != null && !line.isEmpty()) {
+                    for (String line : raw.split("\r\n")) {
+                        if (line.isEmpty()) {
+                            continue;
+                        }
                         req.append(line).append('\n');
                         if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
                             length = Integer.parseInt(line.substring(15).strip());
                         }
                     }
-                    char[] body = new char[length];
-                    int got = 0;
-                    while (got < length) {
-                        got += r.read(body, got, length - got);
-                    }
-                    req.append('\n').append(body);
+                    req.append('\n').append(new String(in.readNBytes(length), StandardCharsets.ISO_8859_1));
                     requests.add(req.toString());
                     OutputStream out = s.getOutputStream();
                     for (int i = 0; i < parts.length; i++) {
@@ -143,6 +150,35 @@ class EgressProxyTest {
         @Override
         public void close() throws IOException {
             server.close();
+        }
+    }
+
+    /**
+     * Review R4 (fourth round): a header value's OWS is trimmed in one pass from each end; a long run of spaces inside
+     * the value is kept whole and costs no more than its length.
+     */
+    @Test
+    void owsIsTrimmedFromTheEndsOnlyInOnePass() {
+        String inner = " ".repeat(200_000);
+        String v = "\t \t" + "a" + inner + "\u0001" + inner + "b" + " \t ";
+        assertEquals("a" + inner + "\u0001" + inner + "b", EgressProxy.Head.trimOws(v));
+        assertEquals("x\u0001", EgressProxy.Head.trimOws(" x\u0001"), "a control character at the end stays");
+        assertEquals("", EgressProxy.Head.trimOws(" \t" + inner));
+        assertEquals("", EgressProxy.Head.trimOws(""));
+        assertEquals("a b", EgressProxy.Head.trimOws("a b"));
+    }
+
+    /**
+     * Review R2 (fifth round): a Content-Length is read without a regex, so a long run of spaces inside one costs no more
+     * than its length; it is 1 to 18 digits after the OWS at its ends, or refused (-1).
+     */
+    @Test
+    void aContentLengthIsReadInOnePass() {
+        assertEquals(-1, EgressProxy.contentLength("1" + " ".repeat(16_000) + "1"));
+        assertEquals(5, EgressProxy.contentLength(" \t5\t "));
+        assertEquals(123456789012345678L, EgressProxy.contentLength("123456789012345678"));
+        for (String bad : List.of("", " ", "+3", "-3", "0x3", "3,3", "3 3", "1234567890123456789", "\u0663", "3\u000b")) {
+            assertEquals(-1, EgressProxy.contentLength(bad), bad);
         }
     }
 
@@ -249,7 +285,11 @@ class EgressProxyTest {
                 "the request's URL is not valid",
                 "the request's URL has no host",
                 "a request body must have a Content-Length",
-                "the request's Content-Length is not a number",
+                "the request's Content-Length is not 1 to 18 digits",
+                "the request has more than one Content-Length",
+                "a line of the request head has a control character",
+                "the request's method is not a token",
+                "the request's version is not HTTP/1.0 or HTTP/1.1",
                 "the request body stalled or broke off",
                 "the request body ended before its Content-Length",
                 "a header line is folded onto the one before it",
@@ -642,5 +682,183 @@ class EgressProxyTest {
         assertNull(EgressProxy.HostPort.parse("example.com:0", -1));
         assertNull(EgressProxy.HostPort.parse(":443", -1));
         assertEquals("[::1]:80", EgressProxy.key("::1", 80));
+    }
+
+    /**
+     * Spec 193 (D-225): the upstream gets the checked target as Host, never the client's own Host, which could name another
+     * site on the same address (domain fronting on a shared host).
+     */
+    @Test
+    void plainHttpSendsTheCheckedHostNotTheClients() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("GET http://upstream.test:" + up.port() + "/x HTTP/1.1\r\nHost: evil.example\r\n" + auth()
+                + "host: second.example\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 200"), resp);
+        String req = up.requests.getFirst();
+        List<String> hosts = req.lines().filter(l -> l.toLowerCase(Locale.ROOT).startsWith("host:")).toList();
+        assertEquals(List.of("Host: upstream.test:" + up.port()), hosts, req);
+        assertFalse(up.heads.getFirst().replace("\r\n", "").matches("(?s).*[\r\n].*"), "no bare CR or LF: " + up.heads.getFirst());
+    }
+
+    @Test
+    void theHostHeaderNamesTheDefaultPortAndIpv6TargetsAsTheUrlDoes() {
+        assertEquals("upstream.test", EgressProxy.hostHeader(java.net.URI.create("http://upstream.test/a")));
+        assertEquals("upstream.test:8080", EgressProxy.hostHeader(java.net.URI.create("http://u:p@upstream.test:8080/a")));
+        assertEquals("[::1]:81", EgressProxy.hostHeader(java.net.URI.create("http://[::1]:81/")));
+    }
+
+    /**
+     * Spec 193 (D-225, RFC 9112 6.3): a Content-Length the proxy and the server could read differently is refused before any
+     * rule or connection: twice, signed, negative, empty, with other characters, or too long.
+     */
+    @Test
+    void ambiguousContentLengthsAreRefused() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        List<String> bad = List.of("Content-Length: 3\r\nContent-Length: 3\r\n", "Content-Length: 3\r\ncontent-length: 30\r\n",
+                "Content-Length: +3\r\n", "Content-Length: -3\r\n", "Content-Length: \r\n", "Content-Length: 3 3\r\n", "Content-Length: 0x3\r\n",
+                "Content-Length: 3,3\r\n", "Content-Length: 1234567890123456789\r\n");
+        for (String cl : bad) {
+            Socket c = client();
+            c.getOutputStream().write(("POST http://upstream.test:" + up.port() + "/ HTTP/1.1\r\n" + auth() + cl + "\r\nabc")
+                    .getBytes(StandardCharsets.US_ASCII));
+            c.shutdownOutput();
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), cl + ": " + resp);
+        }
+        assertEquals(List.of(), up.requests, "nothing reached the upstream");
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).toList();
+        assertEquals(bad.size(), refused.size(), types().toString());
+        assertTrue(refused.stream().allMatch(e -> e.body().path("reason").asText().contains("Content-Length")), refused.toString());
+        assertFalse(types().contains("network.allowed"), "refused before the rules: " + types());
+    }
+
+    /**
+     * Review R3 (RFC 9112 2.2, 2.3): a bare CR or LF inside the request line or a header line could smuggle a second Host or
+     * a Transfer-Encoding to a lenient upstream, and a version other than HTTP/1.0 or HTTP/1.1 is not one the proxy speaks.
+     * Each is refused with 400 and {@code network.refused}, and nothing reaches the upstream.
+     */
+    @Test
+    void bareLineBreaksAndOtherVersionsAreRefused() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        List<String[]> bad = List.of(new String[] {"HTTP/1.1", "X-A: a\nHost: other.vhost\r\n"},
+                new String[] {"HTTP/1.1", "X-A: a\nTransfer-Encoding: chunked\r\n"},
+                new String[] {"HTTP/1.1", "X-A: a\rHost: other.vhost\r\n"},
+                new String[] {"HTTP/1.1\nHost: other.vhost", ""},
+                new String[] {"HTTP/1.1\r", ""},
+                new String[] {"HTTP/2.0", ""}, new String[] {"HTTP/1.1x", ""}, new String[] {"http/1.1", ""}, new String[] {"HTTP/1", ""});
+        for (String[] v : bad) {
+            Socket c = client();
+            c.getOutputStream().write(("GET http://upstream.test:" + up.port() + "/x " + v[0] + "\r\n" + auth() + v[1] + "\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), v[0] + " / " + v[1] + ": " + resp);
+        }
+        assertEquals(List.of(), up.requests, "nothing reached the upstream");
+        List<Event> refused = events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).toList();
+        assertEquals(bad.size(), refused.size(), types().toString());
+        assertFalse(types().contains("network.allowed"), "refused before the rules: " + types());
+        for (Event e : refused) {
+            e.body().elements().forEachRemaining(v -> assertFalse(v.asText().matches("(?s).*[\r\n].*"), "a line break logged: " + e.body()));
+        }
+    }
+
+    /**
+     * Review F3 (RFC 9110 5.5, 9.1): NUL and the other control characters are refused in header values (a tab is allowed)
+     * and anywhere in the request line, and the method must be a token.
+     */
+    @Test
+    void controlCharactersAndMethodsThatAreNotTokensAreRefused() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        String url = "http://upstream.test:" + up.port() + "/x";
+        List<String> bad = List.of("GET " + url + " HTTP/1.1\r\nX-A: a\u0000b\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u0001b\r\n",
+                "GET " + url + " HTTP/1.1\r\nX-A: a\u000bb\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u007fb\r\n",
+                // Review R5 (third round): at a value's ends too, where only spaces and tabs are trimmed.
+                "GET " + url + " HTTP/1.1\r\nX-A: \u000ba\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u000c\r\n",
+                "GET " + url + " HTTP/1.1\r\nX-A: a\u001c\r\n", "GET " + url + " HTTP/1.1\r\nX-A: \u001fa\r\n",
+                "GET " + url + "\u0000y HTTP/1.1\r\n", "G@T " + url + " HTTP/1.1\r\n", "GE/T " + url + " HTTP/1.1\r\n",
+                "G\u00e9T " + url + " HTTP/1.1\r\n");
+        for (String head : bad) {
+            int sp = head.indexOf("\r\n");
+            Socket c = client();
+            c.getOutputStream().write((head.substring(0, sp + 2) + auth() + head.substring(sp + 2) + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            String resp = readAll(c.getInputStream());
+            assertTrue(resp.startsWith("HTTP/1.1 400"), head.replaceAll("\\p{Cntrl}", "?") + ": " + resp);
+        }
+        assertEquals(List.of(), up.requests, "nothing reached the upstream");
+        assertEquals(bad.size(), events.stream().filter(e -> e.type().equals("network.refused") && e.body().path("status").asInt() == 400).count(),
+                types().toString());
+        // A tab inside a value, and a byte of obs-text, are allowed.
+        Socket c = client();
+        c.getOutputStream().write(("GET " + url + " HTTP/1.1\r\n" + auth() + "X-A: a\tb\u00e9\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        String resp = readAll(c.getInputStream());
+        assertTrue(resp.startsWith("HTTP/1.1 200"), resp);
+        assertTrue(up.heads.getFirst().contains("\r\nX-A: a\tb\u00e9\r\n"), up.heads.getFirst());
+    }
+
+    @Test
+    void aPlainDigitContentLengthStillWorks() throws Exception {
+        Upstream up = new Upstream("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        start("allow upstream.test:" + up.port(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("POST http://upstream.test:" + up.port() + "/ HTTP/1.1\r\n" + auth() + "Content-Length:  003 \r\n\r\nabc")
+                .getBytes(StandardCharsets.US_ASCII));
+        assertTrue(readAll(c.getInputStream()).startsWith("HTTP/1.1 200"));
+        assertTrue(up.requests.getFirst().endsWith("\nabc"), up.requests.getFirst());
+    }
+
+    /**
+     * Spec 193: a request cut off by the proxy's own close is not the client's fault, so no {@code network.refused}. The body
+     * is held: the upstream has read the head and the first 3 of 10 bytes, so the proxy waits in the body when it closes,
+     * and the handler's refusal can only come after the close.
+     */
+    @Test
+    void aBodyCutOffByClosingTheProxyLogsNoRefusal() throws Exception {
+        ServerSocket upstream = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        closing.add(upstream);
+        CountDownLatch bodyStarted = new CountDownLatch(1);
+        Thread.ofVirtual().start(() -> {
+            try (Socket a = upstream.accept()) {
+                InputStream in = a.getInputStream();
+                StringBuilder got = new StringBuilder();
+                int b;
+                while ((b = in.read()) >= 0) {
+                    got.append((char) b);
+                    if (got.toString().endsWith("\r\n\r\nabc")) {
+                        bodyStarted.countDown();
+                    }
+                }
+            } catch (IOException e) {
+                // the proxy closed it
+            }
+        });
+        start("allow upstream.test:" + upstream.getLocalPort(), true, null);
+        Path sock = tmp.resolve("p.sock");
+        proxy.serveUnix(sock);
+        var ch = java.nio.channels.SocketChannel.open(java.net.UnixDomainSocketAddress.of(sock));
+        closing.add(ch);
+        ch.write(java.nio.ByteBuffer.wrap(("POST http://upstream.test:" + upstream.getLocalPort() + "/ HTTP/1.1\r\n" + auth()
+                + "Content-Length: 10\r\n\r\nabc").getBytes(StandardCharsets.US_ASCII)));
+        assertTrue(bodyStarted.await(10, TimeUnit.SECONDS), "the upstream got the head and the first bytes");
+        proxy.close();
+        Await.until("the connection ended", Duration.ofSeconds(10), () -> proxy.openConnections() == 0);
+        assertFalse(types().contains("network.refused"), types().toString());
+    }
+
+    /**
+     * Spec 193: the deterministic half of the test above. Which socket {@link EgressProxy#close} shuts first decides whether a
+     * handler sees its body end while the proxy is closing, so this calls the refusal path directly once the proxy is closed.
+     */
+    @Test
+    void aRefusalAfterCloseIsNotLogged() throws Exception {
+        start("", true, null);
+        proxy.close();
+        proxy.refusedEvent(null, 400, "the request body ended before its Content-Length", "POST http://upstream.test/");
+        assertFalse(types().contains("network.refused"), types().toString());
     }
 }

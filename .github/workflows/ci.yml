@@ -116,6 +116,10 @@ jobs:
       - name: Maven metadata guard check
         run: scripts/maven-metadata-guard-check.sh
 
+      # Spec 193, D-225: the sandbox-skip and coverage-floor gates' own cases.
+      - name: Test gates check
+        run: python3 -I scripts/test-gates-test.py
+
   # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
   # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
   # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);

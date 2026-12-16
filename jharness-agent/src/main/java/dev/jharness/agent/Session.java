@@ -59,6 +59,8 @@ public final class Session implements AutoCloseable {
     private EgressProxy proxy;
     private Path sessionDir;
     private volatile Secrets secrets;
+    /** The secrets the MCP servers were started with, which a reload starts new or changed servers with too (review R4). */
+    private volatile java.util.function.Function<String, String> childSecrets = n -> null;
     private String profile;
     private AgentDefinition agent;
     private volatile ToolDefinitions tools;
@@ -235,6 +237,8 @@ public final class Session implements AutoCloseable {
         GitHead.Head head = GitHead.read(ws.root());
         started.put("branch", head == null ? null : head.name()).put("detached", head != null && head.detached());
         bus.publish(turns.get(), "session.started", started);
+        // Review F4 (spec 193): a secret a child gets that is too short to redact from its output is named, never shown.
+        publishShortSecrets(bus, turns, shortSecrets(settings, loaded));
         // Spec 066: how much context the server loaded the model with, when the provider can ask.
         String contextNotice = provider.discoverContext();
         // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings (D-049).
@@ -506,6 +510,7 @@ public final class Session implements AutoCloseable {
         s.startMode = mode.wire();
         subagents.useEngine(engine);
         s.mcpSettings = settings.mcp();
+        s.childSecrets = loaded::apply;
         s.projectTools = access.trusted() && access.projectTools();
         s.pluginsOff = !access.plugins() ? "plugins are off for this session (--no-plugins, or a -p run)"
                 : !settings.plugins().enabled() ? "plugins are off in settings (\"plugins\": {\"enabled\": false})" : null;
@@ -579,6 +584,41 @@ public final class Session implements AutoCloseable {
                     + " is not set (set it in the environment or in ~/.jharness/secrets, or turn the reviewer off)");
         }
         return v.strip();
+    }
+
+    /** The names of the secrets children get (git tokens, MCP servers' secrets) whose values are too short to redact. */
+    static List<String> shortSecrets(Settings settings, Secrets secrets) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>(settings.git().credentials().values());
+        names.addAll(mcpSecretNames(settings.mcp().servers().values()));
+        return tooShort(names, secrets);
+    }
+
+    private static java.util.Set<String> mcpSecretNames(java.util.Collection<dev.jharness.config.McpSettings.Server> servers) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        for (dev.jharness.config.McpSettings.Server srv : servers) {
+            names.addAll(srv.secretEnv().values());
+            if (srv.tokenSecret() != null) {
+                names.add(srv.tokenSecret());
+            }
+        }
+        return names;
+    }
+
+    private static List<String> tooShort(java.util.Collection<String> names, java.util.function.Function<String, String> secrets) {
+        return names.stream().filter(n -> {
+            String v = secrets.apply(n);
+            return v != null && !v.isBlank() && v.strip().length() < dev.jharness.process.Redaction.MIN_SECRET;
+        }).toList();
+    }
+
+    /** Review F4, R4 (spec 193): {@code secrets.short}, by name only, when any. */
+    private static void publishShortSecrets(EventBus bus, TurnCounter turns, List<String> names) {
+        if (names.isEmpty()) {
+            return;
+        }
+        var w = Json.object().put("minLength", dev.jharness.process.Redaction.MIN_SECRET);
+        names.forEach(w.putArray("names")::add);
+        bus.publish(turns.get(), "secrets.short", w);
     }
 
     /** The tokens for {@code git.credentials} (spec 017, AC-06); a mapped secret that isn't set stops start-up. */
@@ -1860,10 +1900,16 @@ public final class Session implements AutoCloseable {
             var next = Settings.userMcp(home);
             var before = mcpSettings;
             if (!mcpChanges(next).isEmpty()) {
+                List<dev.jharness.config.McpSettings.Server> started = new java.util.ArrayList<>();
                 for (var e : mcp.reload(before, next).entrySet()) {
                     String[] r = e.getValue();
                     done.add(new ExtensionChange("mcp", e.getKey(), "", r[1] != null ? "broken" : r[0], r[1] == null ? "" : r[1]));
+                    if (!r[0].equals("removed") && next.servers().get(e.getKey()) != null) {
+                        started.add(next.servers().get(e.getKey()));
+                    }
                 }
+                // Review R4 (spec 193): a new or changed server's short secrets are named as at start.
+                publishShortSecrets(bus, turns, tooShort(mcpSecretNames(started), childSecrets));
                 mcpSettings = next;
                 prompt = true;
             }

@@ -356,7 +356,22 @@ public final class EgressProxy implements AutoCloseable {
                 refuse(out, null, 407, "Proxy Authentication Required", why, head.start(), "Proxy-Authenticate: Basic realm=\"jharness\"\r\n");
                 return;
             }
+            // Review R3 (RFC 9112 2.2): a bare CR or LF inside a line could carry a second Host or a Transfer-Encoding past
+            // these checks to an upstream that reads it as a line end; F3: so could NUL and the other controls.
+            if (controlCharacter(head)) {
+                refuse(out, caller, 400, "Bad Request", CONTROL_CHARACTER, head.start(), "");
+                return;
+            }
             String[] start = head.start().split(" ");
+            if (start.length == 3 && (start[0].isEmpty() || !start[0].chars().allMatch(Head::tokenChar))) {
+                // Review F3 (RFC 9110 9.1): a method is a token.
+                refuse(out, caller, 400, "Bad Request", METHOD_NOT_TOKEN, head.start(), "");
+                return;
+            }
+            if (start.length == 3 && !start[2].equals("HTTP/1.1") && !start[2].equals("HTTP/1.0")) {
+                refuse(out, caller, 400, "Bad Request", BAD_VERSION, head.start(), "");
+                return;
+            }
             if (start.length != 3) {
                 refuse(out, caller, 400, "Bad Request", BAD_REQUEST_LINE, head.start(), "");
                 return;
@@ -373,6 +388,22 @@ public final class EgressProxy implements AutoCloseable {
         } finally {
             live.remove(client);
         }
+    }
+
+    /**
+     * Review R3, F3 (RFC 9110 5.5): a control character (NUL, a bare CR or LF, DEL and the rest) anywhere in the request
+     * line or a header line; a tab is allowed inside a value. Names are checked as tokens when the head is read.
+     */
+    private static boolean controlCharacter(Head head) {
+        if (head.start().chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
+            return true;
+        }
+        for (String[] h : head.headers()) {
+            if ((h[0] + h[1]).chars().anyMatch(c -> (c < 0x20 && c != '\t') || c == 0x7f)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The caller the credentials name: {@code main} for the session's own, null for none or wrong ones. */
@@ -425,6 +456,14 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
+    /**
+     * Spec 193 (D-225): the Host a plain-http request is sent with: the checked URL's host and its port if the URL names
+     * one, without user info. The client's own Host lines are dropped.
+     */
+    static String hostHeader(URI u) {
+        return u.getPort() < 0 ? u.getHost() : u.getHost() + ":" + u.getPort();
+    }
+
     private void plain(Socket client, InputStream in, OutputStream out, Head head, String method, String target, String version,
             String caller) throws IOException {
         URI u;
@@ -443,11 +482,21 @@ public final class EgressProxy implements AutoCloseable {
             return;
         }
         long length = 0;
-        String cl = head.header("content-length");
-        if (cl != null) {
-            try {
-                length = Long.parseLong(cl.strip());
-            } catch (NumberFormatException e) {
+        // Spec 193 (D-225, RFC 9112 6.3): one Content-Length of 1 to 18 plain digits, or the proxy and the server could
+        // split the body differently; anything else is refused before any rule or connection.
+        List<String> lengths = new ArrayList<>();
+        for (String[] h : head.headers()) {
+            if (h[0].equalsIgnoreCase("content-length")) {
+                lengths.add(h[1]);
+            }
+        }
+        if (lengths.size() > 1) {
+            refuse(out, caller, 400, "Bad Request", TWO_LENGTHS, method + " " + target, "");
+            return;
+        }
+        if (lengths.size() == 1) {
+            length = contentLength(lengths.getFirst());
+            if (length < 0) {
                 refuse(out, caller, 400, "Bad Request", BAD_LENGTH, method + " " + target, "");
                 return;
             }
@@ -470,9 +519,11 @@ public final class EgressProxy implements AutoCloseable {
             up.connect(new InetSocketAddress(ip, port), CONNECT_TIMEOUT_MS);
             OutputStream uo = up.getOutputStream();
             StringBuilder req = new StringBuilder(method).append(' ').append(path).append(' ').append(version).append("\r\n");
+            // Spec 193 (D-225): the Host is the target the rules checked, never one the client sent.
+            req.append("Host: ").append(hostHeader(u)).append("\r\n");
             for (String[] h : head.headers()) {
                 String n = h[0].toLowerCase(Locale.ROOT);
-                if (n.startsWith("proxy-") || n.equals("connection") || n.equals("keep-alive")) {
+                if (n.startsWith("proxy-") || n.equals("connection") || n.equals("keep-alive") || n.equals("host")) {
                     continue;
                 }
                 req.append(h[0]).append(": ").append(h[1]).append("\r\n");
@@ -658,7 +709,11 @@ public final class EgressProxy implements AutoCloseable {
     static final String BAD_URL = "the request's URL is not valid";
     static final String NO_HOST = "the request's URL has no host";
     static final String NO_LENGTH = "a request body must have a Content-Length";
-    static final String BAD_LENGTH = "the request's Content-Length is not a number";
+    static final String BAD_LENGTH = "the request's Content-Length is not 1 to 18 digits";
+    static final String TWO_LENGTHS = "the request has more than one Content-Length";
+    static final String CONTROL_CHARACTER = "a line of the request head has a control character";
+    static final String METHOD_NOT_TOKEN = "the request's method is not a token";
+    static final String BAD_VERSION = "the request's version is not HTTP/1.0 or HTTP/1.1";
     static final String BODY_STALLED = "the request body stalled or broke off";
     static final String BODY_SHORT = "the request body ended before its Content-Length";
     static final String FOLDED_HEADER = "a header line is folded onto the one before it";
@@ -667,7 +722,7 @@ public final class EgressProxy implements AutoCloseable {
     static final String TWO_AUTHORIZATIONS = "the request has more than one Proxy-Authorization header";
     static final String OTHER_REFUSAL = "the request was refused";
     static final java.util.Set<String> REFUSAL_REASONS = java.util.Set.of(NO_CREDENTIALS, WRONG_CREDENTIALS, HEAD_TOO_LONG,
-            BAD_REQUEST_LINE, NOT_PROXIED, BAD_CONNECT_TARGET, BAD_URL, NO_HOST, NO_LENGTH, BAD_LENGTH, BODY_STALLED, BODY_SHORT,
+            BAD_REQUEST_LINE, NOT_PROXIED, BAD_CONNECT_TARGET, BAD_URL, NO_HOST, NO_LENGTH, BAD_LENGTH, TWO_LENGTHS, CONTROL_CHARACTER, METHOD_NOT_TOKEN, BAD_VERSION, BODY_STALLED, BODY_SHORT,
             FOLDED_HEADER, NO_HEADER_NAME, BAD_HEADER_NAME, TWO_AUTHORIZATIONS, OTHER_REFUSAL);
     /** Spec 186: a summary names at most this many of the hosts it left out, each cut to {@link #SUMMARY_HOST_LENGTH}. */
     static final int SUMMARY_HOSTS = 3;
@@ -765,7 +820,8 @@ public final class EgressProxy implements AutoCloseable {
         summaries.forEach(this::publishSuppressed);
     }
 
-    private void refusedEvent(String caller, int status, String given, String request) {
+    // package-private for EgressProxyTest (spec 193)
+    void refusedEvent(String caller, int status, String given, String request) {
         String reason = REFUSAL_REASONS.contains(given) ? given : OTHER_REFUSAL;
         if (closed || !admitRefusal(status, reason, request)) {
             // Spec 185: a connection the close itself broke off isn't refused or failed; anything else is still logged.
@@ -993,8 +1049,41 @@ public final class EgressProxy implements AutoCloseable {
         }
     }
 
+    /**
+     * Review R2 (fifth round): a Content-Length value's number, or -1 unless it is 1 to 18 ASCII digits once the OWS at its
+     * ends is off. One pass, no regex: the value is the peer's.
+     */
+    static long contentLength(String v) {
+        String cl = Head.trimOws(v);
+        if (cl.isEmpty() || cl.length() > 18) {
+            return -1;
+        }
+        for (int i = 0; i < cl.length(); i++) {
+            if (cl.charAt(i) < '0' || cl.charAt(i) > '9') {
+                return -1;
+            }
+        }
+        return Long.parseLong(cl);
+    }
+
     /** A request or response head: the start line and headers, at most {@link #MAX_HEAD} bytes. */
     record Head(String start, List<String[]> headers) {
+
+        /**
+         * Review R4 (fourth round): OWS (spaces and tabs only) off both ends, in one pass from each; a regex here backtracks
+         * over every long run of spaces inside a value.
+         */
+        static String trimOws(String v) {
+            int from = 0;
+            int to = v.length();
+            while (from < to && (v.charAt(from) == ' ' || v.charAt(from) == '\t')) {
+                from++;
+            }
+            while (to > from && (v.charAt(to - 1) == ' ' || v.charAt(to - 1) == '\t')) {
+                to--;
+            }
+            return v.substring(from, to);
+        }
 
         /** RFC 9110 5.6.2: the characters of a token, which a field name is. */
         static boolean tokenChar(int c) {
@@ -1056,7 +1145,9 @@ public final class EgressProxy implements AutoCloseable {
                     // Spec 185, RFC 9112 5.1: no whitespace between a field name and its colon.
                     throw new BadHead(BAD_HEADER_NAME);
                 }
-                headers.add(new String[] {name, lines[i].substring(c + 1).strip()});
+                // Review R5 (third round, RFC 9110 5.5): only OWS (spaces and tabs) is trimmed, so a control character at
+                // a value's end stays for the control check to refuse.
+                headers.add(new String[] {name, trimOws(lines[i].substring(c + 1))});
             }
             Head h = new Head(lines[0], headers);
             if (h.headers.stream().filter(x -> x[0].equalsIgnoreCase("proxy-authorization")).count() > 1) {

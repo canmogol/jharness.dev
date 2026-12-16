@@ -1,6 +1,7 @@
 package dev.jharness.process;
 
 import java.io.IOException;
+import java.net.BindException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -38,13 +39,42 @@ public final class PortForward implements AutoCloseable {
         return f;
     }
 
-    /** macOS: whether another program already listens on {@code port}; throws if so. */
+    /**
+     * macOS: whether another program already listens on {@code port}; throws if so. Spec 193: each address a local client
+     * reaches is tried on its own, since BSD lets a wildcard bind sit next to a program on {@code 127.0.0.1} or {@code ::1}.
+     * Only {@code 127.0.0.1} must be bindable; a computer without IPv6 skips the IPv6 addresses.
+     */
     public static void checkFree(int port) {
-        try (ServerSocket s = new ServerSocket(port)) {
-            s.setReuseAddress(true);
+        bindOnce(port, new byte[] {127, 0, 0, 1}, true);
+        bindOnce(port, new byte[] {0, 0, 0, 0}, true);
+        byte[] loop6 = new byte[16];
+        loop6[15] = 1;
+        bindOnce(port, loop6, false);
+        bindOnce(port, new byte[16], false);
+    }
+
+    private static void bindOnce(int port, byte[] address, boolean required) {
+        InetAddress a;
+        try {
+            a = InetAddress.getByAddress(address);
         } catch (IOException e) {
-            throw inUse(port, e);
+            throw new IllegalStateException(e);
         }
+        try {
+            new ServerSocket(port, 1, a).close(); // free on this address
+        } catch (BindException e) {
+            if (required || inUseMessage(e)) {
+                throw inUse(port, e);
+            }
+        } catch (IOException e) {
+            if (required) {
+                throw inUse(port, e);
+            }
+        }
+    }
+
+    private static boolean inUseMessage(BindException e) {
+        return e.getMessage() != null && e.getMessage().toLowerCase(java.util.Locale.ROOT).contains("in use");
     }
 
     private static OperationException inUse(int port, IOException e) {

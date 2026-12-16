@@ -48,6 +48,12 @@ final class EventPrinter {
         return l;
     }
 
+    /** Spec 193 (review R3): the {@code secrets.short} line, names only. */
+    static String shortSecrets(com.fasterxml.jackson.databind.JsonNode body) {
+        return "secrets too short to hide in output (under " + body.path("minLength").asInt() + " characters): "
+                + String.join(", ", texts(body.path("names"))) + "; use longer ones";
+    }
+
     /** Spec 123 (release test F-10): {@code 1 line}, {@code 2 lines}. */
     static String count(int n, String noun) {
         return n + " " + noun + (n == 1 ? "" : "s");
@@ -411,6 +417,8 @@ final class EventPrinter {
                 e.body().get("skipped").forEach(k -> tui.raw.println(tui.styler.error(TerminalSafe.escape("▸ not attached: @" + k.get("mention").asText()
                         + ": " + k.get("reason").asText()))));
             }
+            // Spec 193 (review R3): secrets too short to hide in output, by name only.
+            case "secrets.short" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + shortSecrets(e.body())))));
             // Spec 163: a full disk or a failed write, where --resume and the session log would otherwise fail unseen.
             case "session.log_notice" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + e.body().path("notice").asText()))));
             case "session.state_failed" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ cannot save the session for --resume: "

@@ -58,6 +58,13 @@ public final class McpServers implements AutoCloseable {
         this.origin = origin;
     }
 
+    /** Tests: servers already connected. */
+    static McpServers of(Map<String, Server> servers, EventBus bus, Supplier<Origin> origin) {
+        McpServers s = new McpServers(bus, origin);
+        s.servers = Map.copyOf(servers);
+        return s;
+    }
+
     /**
      * Connects to every configured server, in parallel.
      *
@@ -206,12 +213,16 @@ public final class McpServers implements AutoCloseable {
                 env.put("NO_PROXY", "localhost,127.0.0.1");
                 env.put("no_proxy", "localhost,127.0.0.1");
                 env.putAll(cfg.env());
+                // Review R1 (fifth round): the server holds the proxy password in its proxy variables, so whatever it
+                // answers has it replaced, like its own secrets.
+                List<String> hidden = new ArrayList<>(List.of(route.password()));
                 for (var e : cfg.secretEnv().entrySet()) {
                     String v = secrets.apply(e.getValue());
                     if (v == null || v.isBlank()) {
                         throw new IllegalStateException("secret " + e.getValue() + " for " + e.getKey() + " is not set (environment or ~/.jharness/secrets)");
                     }
                     env.put(e.getKey(), v.strip());
+                    hidden.add(v.strip());
                 }
                 List<Path> writable = new ArrayList<>();
                 for (String w : cfg.writable()) {
@@ -219,8 +230,8 @@ public final class McpServers implements AutoCloseable {
                     Files.createDirectories(p);
                     writable.add(p);
                 }
-                live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false));
-                client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name());
+                live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false), hidden);
+                client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name()).redacting(hidden);
             } else {
                 String token = null;
                 if (cfg.tokenSecret() != null) {
@@ -230,7 +241,7 @@ public final class McpServers implements AutoCloseable {
                     }
                     token = token.strip();
                 }
-                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token);
+                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token).redacting(token == null ? List.of() : List.of(token));
             }
         }
         return new Opened(client, live);

@@ -219,7 +219,7 @@ class GitNetworkTest {
         });
         assertEquals(List.of("push", "--no-verify", "--set-upstream", "origin", "feature/x"),
                 g.args(req("{\"op\":\"push\",\"ref\":\"feature/x\",\"setUpstream\":true}")));
-        assertEquals(List.of("pull", "--ff-only", "--no-rebase", "--no-recurse-submodules", "--no-edit", "origin"), g.args(req("{\"op\":\"pull\"}")));
+        assertEquals(List.of("pull", "--ff-only", "--no-verify-signatures", "--no-rebase", "--no-recurse-submodules", "--no-edit", "origin"), g.args(req("{\"op\":\"pull\"}")));
         assertEquals(List.of("clone", "--no-recurse-submodules", "--", "https://example.com/a/lib.git", "lib"),
                 g.args(req("{\"op\":\"clone\",\"url\":\"https://example.com/a/lib.git\"}")));
         assertEquals(Operation.Kind.GIT_READ, GitOperations.kind(req("{\"op\":\"fetch\"}")));

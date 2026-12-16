@@ -807,7 +807,7 @@
   </Match>
 
   <!-- UNENCRYPTED_SERVER_SOCKET (7): A server socket without TLS. -->
-  <!-- Bound to 127.0.0.1 or a Unix socket on this machine: the egress proxy (Article V), the sandbox's port forward and its bridge. TLS is end to end through the CONNECT tunnel. -->
+  <!-- Bound to 127.0.0.1 or a Unix socket on this machine: the egress proxy (Article V), the sandbox's port forward and its bridge. TLS is end to end through the CONNECT tunnel. PortForward.bindOnce only binds and closes, on each local address, to see whether a port is free. -->
   <Match>
     <Class name="dev.jharness.net.EgressProxy"/>
     <Method name="start"/>
@@ -816,7 +816,7 @@
   <Match>
     <Class name="dev.jharness.process.PortForward"/>
     <Or>
-      <Method name="checkFree"/>
+      <Method name="bindOnce"/>
       <Method name="open"/>
     </Or>
     <Bug pattern="UNENCRYPTED_SERVER_SOCKET"/>

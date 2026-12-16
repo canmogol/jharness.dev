@@ -46,7 +46,7 @@ public final class EventLevel {
             case "model.delta", "model.thinking_delta", "model.completed", "model.error", "model.retry", "turn.started", "question.waiting",
                     "permission.asked", "subagent.waiting", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
                     "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check",
-                    "context.compact_failed", "session.log_notice", "session.state_failed", "session.crashed", "result" -> "none";
+                    "context.compact_failed", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "result" -> "none";
             case "subagent.wait_ended" -> b.path("outcome").asText().equals("timeout") ? "none" : "all";
             case "question.wait_ended" -> b.path("outcome").asText().equals("stopped") ? "none" : "all";
             case "hook.ran" -> b.path("outcome").asText().equals("ok") ? "all" : "none";
