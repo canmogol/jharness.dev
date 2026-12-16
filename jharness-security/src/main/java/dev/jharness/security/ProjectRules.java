@@ -117,6 +117,16 @@ public final class ProjectRules {
     }
 
     public synchronized boolean allows(Operation op) {
+        if (op.kind() == Operation.Kind.WRITE && op.detail() != null && !op.detail().hasNonNull("path") && op.detail().path("paths").isArray()
+                && !op.detail().get("paths").isEmpty()) {
+            // Spec 180: an api.code edit of several files is allowed only when a saved rule allows writing each of them.
+            for (JsonNode p : op.detail().get("paths")) {
+                if (!p.isTextual() || !rules.contains(new Rule(Operation.Kind.WRITE, p.asText()))) {
+                    return false;
+                }
+            }
+            return true;
+        }
         if (moves(op)) {
             // Saved rules allow a move only when they allow writing both paths.
             return rules.contains(new Rule(Operation.Kind.WRITE, op.detail().get("path").asText()))

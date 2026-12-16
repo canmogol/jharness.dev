@@ -76,6 +76,20 @@ function jharnessLspLine(ev) {
     + (ev.late ? " (earlier edits)" : "") + " (" + ((Number(ev.waitedMs) || 0) / 1000).toFixed(1) + " s)";
 }
 
+// Spec 180: an api.code event's line, as the TUI writes it: "code rename (go): 2 files, 3 edits \u2014 rename foo to bar".
+function jharnessCodeLine(type, ev) {
+  const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
+  const server = String(ev.server || "");
+  if (type === "code.applied") {
+    return "code " + ev.op + " (" + server + "): " + n(Number(ev.files) || 0, "file") + ", " + n(Number(ev.edits) || 0, "edit") + " \u2014 " + ev.title;
+  }
+  if (type === "code.command") {
+    return "code command " + ev.command + " (" + server + "): " + (ev.outcome === "ok" ? "ok, " + n(Number(ev.applyEdits) || 0, "edit")
+      : "failed" + (ev.error ? ": " + ev.error : "")) + " (" + ((Number(ev.durationMs) || 0) / 1000).toFixed(1) + " s)";
+  }
+  return "code refused " + (server || "a server") + "'s " + (ev.via === "applyEdit" ? "applyEdit" : "edit") + ": " + ev.reason;
+}
+
 // Spec 131: the Agents panel's cards. How long an agent ran, or has run so far: "0s", "45s", "2m", "1h 5m".
 function jharnessElapsed(ms) {
   const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -1158,6 +1172,11 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "lsp.diagnostics":
         step(ev, jharnessLspLine(ev), ev.errors > 0 ? "bad" : "");
+        break;
+      case "code.applied":
+      case "code.command":
+      case "code.refused":
+        step(ev, jharnessCodeLine(ev.type, ev), ev.type === "code.refused" || ev.type === "code.command" && ev.outcome !== "ok" ? "bad" : "");
         break;
       case "lsp.started":
         step(ev, "lsp " + ev.server + " started (" + ev.command + ") in " + ((Number(ev.durationMs) || 0) / 1000).toFixed(1) + " s");

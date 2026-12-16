@@ -19,7 +19,7 @@ class ApiDocsTest {
 
     // Spec 122: ContextJson, DeleteFolderResultJson, ModelsJson, StatJson and MoveResultJson moved here to make room for skills.
     static final List<String> HELP_ONLY = List.of("ContextJson", "ReadBytesOptions", "ReadBytesRequest", "BytesJson", "DeleteFolderResultJson", "ProcessesJson",
-            "ProcessOutputJson", "PullRequest", "ToolsJson", "CustomAgentsJson", "AgentRequest", "AgentRef", "AgentResultJson", "ModelsJson", "McpResultJson",
+            "ProcessOutputJson", "PullRequest", "ToolsJson", "CustomAgentsJson", "AgentRequest", "AgentRef", "AgentResultJson", "ModelsJson", "McpResultJson", "CodeRequest", "CodeResultJson",
             "CommandsJson", "CommandRef", "CommandRequest", "CommandResultJson", "FunctionsJson", "FunctionRef", "StatJson", "MoveResultJson", "FunctionRequest",
             "FunctionResultJson", "SkillsJson", "SkillJson", "SkillRequest", "SkillResultJson", "AgentEvent");
 
@@ -39,7 +39,7 @@ class ApiDocsTest {
         }
         assertTrue(p.contains("interface SpawnRequest"), "the common types stay");
         assertTrue(p.length() < AgentIsolate.apiDeclaration().length() * 4 / 5, "at least a fifth shorter: " + p.length());
-        assertEquals(43, d.methods().size());
+        assertEquals(44, d.methods().size());
     }
 
     /** AC-02: a method comes with its doc, its signature and every type it uses, also the types those use. */

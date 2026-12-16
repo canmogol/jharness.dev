@@ -9,20 +9,37 @@ Each line of an opened or changed document holding ERROR or WARN gets an error o
   --read PATH        on the first didOpen, publish a diagnostic saying what reading PATH gave
   --hog MB           after initialize, hold MB megabytes of memory
   --silent           never publish diagnostics
+
+Spec 180 adds rename, document symbols, code actions and commands:
+
+  --no-edits         offer none of them (only diagnostics)
+  --extra PATH       a JSON list of extra documentChanges entries ("{root}" is the root URI) added to every rename,
+                     and sent by the "fake.hostile" command
+  --rename-files     a rename of NAME also renames NAME.fake to NEW.fake
+  --organize-command organize imports is a command ("fake.organize") that sends workspace/applyEdit
+  --edit-on-open     on the first didOpen, ask the client to apply an edit by itself (it must refuse)
+  --unversioned      rename edits use the "changes" map, without versions
+  --slow-rename N    wait N seconds before answering a rename
+
+A rename changes every whole word equal to the one at the position, in every *.fake file below the root: the open
+documents' text, or the file on disk. "def NAME" lines are document symbols. A diagnostic's quick-fix replaces ERROR
+with FIXED; "Fix by command" does it through "fake.fix" and workspace/applyEdit; "Resolve me" needs codeAction/resolve.
 """
 
 import json
 import os
+import re
 import sys
 import threading
 import time
+from urllib.parse import unquote, urlparse
 
 args = sys.argv[1:]
 opts = {}
 i = 0
 while i < len(args):
     a = args[i]
-    if a in ("--slow-init", "--read", "--hog"):
+    if a in ("--slow-init", "--read", "--hog", "--extra", "--slow-rename"):
         opts[a] = args[i + 1]
         i += 2
     else:
@@ -91,12 +108,200 @@ def publish(uri, version, text, extra=None):
 
 
 docs = {}
+versions = {}
+root = [""]
+pending = {}
+counter = [0]
+
+
+def path_of(uri):
+    return unquote(urlparse(uri).path)
+
+
+def uri_of(path):
+    return "file://" + path
+
+
+def text_of(uri):
+    if uri in docs:
+        return docs[uri]
+    with open(path_of(uri), "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def word_at(text, line, ch):
+    lines = text.split("\n")
+    if line >= len(lines):
+        return ""
+    s = lines[line]
+    a = ch
+    b = ch
+    while a > 0 and (s[a - 1].isalnum() or s[a - 1] == "_"):
+        a -= 1
+    while b < len(s) and (s[b].isalnum() or s[b] == "_"):
+        b += 1
+    return s[a:b]
+
+
+def word_edits(text, old, new):
+    out = []
+    for n, line in enumerate(text.split("\n")):
+        for m in re.finditer(r"\b" + re.escape(old) + r"\b", line):
+            out.append({"range": {"start": {"line": n, "character": m.start()}, "end": {"line": n, "character": m.end()}}, "newText": new})
+    return out
+
+
+def extra_changes():
+    if "--extra" not in opts:
+        return []
+    with open(opts["--extra"], "r") as f:
+        return json.loads(f.read().replace("{root}", root[0]))
+
+
+def fake_files():
+    base = path_of(root[0])
+    for d, dirs, names in os.walk(base):
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for n in sorted(names):
+            if n.endswith(".fake"):
+                yield os.path.join(d, n)
+
+
+def rename(params):
+    uri = params["textDocument"]["uri"]
+    pos = params["position"]
+    old = word_at(text_of(uri), pos["line"], pos["character"])
+    if not old:
+        return None
+    new = params["newName"]
+    changes = []
+    plain = {}
+    renames = []
+    for f in fake_files():
+        u = uri_of(f)
+        edits = word_edits(text_of(u), old, new)
+        if not edits:
+            continue
+        if "--unversioned" in opts:
+            plain[u] = edits
+        else:
+            changes.append({"textDocument": {"uri": u, "version": versions.get(u)}, "edits": edits})
+        if "--rename-files" in opts and os.path.basename(f) == old + ".fake":
+            renames.append({"kind": "rename", "oldUri": u, "newUri": uri_of(os.path.join(os.path.dirname(f), new + ".fake"))})
+    if "--unversioned" in opts:
+        return {"changes": plain}
+    return {"documentChanges": changes + renames + extra_changes()}
+
+
+def symbols(params):
+    out = []
+    for n, line in enumerate(text_of(params["textDocument"]["uri"]).split("\n")):
+        m = re.match(r"\s*def (\w+)", line)
+        if m:
+            r = {"start": {"line": n, "character": 0}, "end": {"line": n, "character": len(line)}}
+            sel = {"start": {"line": n, "character": m.start(1)}, "end": {"line": n, "character": m.end(1)}}
+            out.append({"name": m.group(1), "kind": 12, "range": r, "selectionRange": sel, "children": []})
+    return out
+
+
+def organize_edit(uri):
+    lines = text_of(uri).split("\n")
+    n = 0
+    while n < len(lines) and lines[n].startswith("import "):
+        n += 1
+    if n == 0:
+        return None
+    block = sorted(set(lines[:n]))
+    if block == lines[:n]:
+        return None
+    return {"documentChanges": [{"textDocument": {"uri": uri, "version": versions.get(uri)},
+                                 "edits": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": n, "character": 0}},
+                                            "newText": "\n".join(block) + "\n"}]}]}
+
+
+def fix_edit(uri, line):
+    text = text_of(uri).split("\n")[line]
+    c = text.find("ERROR")
+    if c < 0:
+        return None
+    return {"documentChanges": [{"textDocument": {"uri": uri, "version": versions.get(uri)},
+                                 "edits": [{"range": {"start": {"line": line, "character": c}, "end": {"line": line, "character": c + 5}},
+                                            "newText": "FIXED"}]}]}
+
+
+def code_actions(params):
+    uri = params["textDocument"]["uri"]
+    only = params["context"].get("only") or []
+    out = []
+    if any(k.startswith("source.organizeImports") for k in only):
+        if "--organize-command" in opts:
+            out.append({"title": "Organize imports", "kind": "source.organizeImports",
+                        "command": {"title": "Organize imports", "command": "fake.organize", "arguments": [uri]}})
+        else:
+            e = organize_edit(uri)
+            if e:
+                out.append({"title": "Organize imports", "kind": "source.organizeImports", "edit": e})
+        return out
+    for d in params["context"].get("diagnostics", []):
+        if d["message"].startswith("found ERROR"):
+            line = d["range"]["start"]["line"]
+            out.append({"title": "Replace ERROR with FIXED", "kind": "quickfix", "isPreferred": True, "diagnostics": [d],
+                        "edit": fix_edit(uri, line)})
+            out.append({"title": "Fix by command", "kind": "quickfix", "diagnostics": [d],
+                        "command": {"title": "Fix by command", "command": "fake.fix", "arguments": [uri, line]}})
+    out.append({"title": "Resolve me", "kind": "quickfix", "data": {"uri": uri}})
+    out.append({"title": "Hostile command", "command": "fake.hostile", "arguments": []})
+    out.append({"title": "Not offered", "command": "fake.unlisted", "arguments": []})
+    out.append({"title": "Disabled one", "kind": "refactor", "disabled": {"reason": "not here"}})
+    return out
+
+
+def apply_edit(edit, then):
+    counter[0] += 1
+    rid = "e" + str(counter[0])
+    pending[rid] = then
+    send({"jsonrpc": "2.0", "id": rid, "method": "workspace/applyEdit", "params": {"label": "fake", "edit": edit}})
+
+
+def execute(m):
+    p = m["params"]
+    cmd = p["command"]
+    args = p.get("arguments") or []
+    answers = []
+
+    def done(result):
+        answers.append(result)
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"answers": answers}})
+
+    if cmd == "fake.fix":
+        apply_edit(fix_edit(args[0], args[1]), done)
+    elif cmd == "fake.organize":
+        apply_edit(organize_edit(args[0]) or {"changes": {}}, done)
+    elif cmd == "fake.hostile":
+        apply_edit({"documentChanges": extra_changes()}, done)
+    else:
+        send({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "no command " + cmd}})
+
+
+edit_capabilities = {
+    "renameProvider": True,
+    "documentSymbolProvider": True,
+    "codeActionProvider": {"codeActionKinds": ["quickfix", "refactor", "source.organizeImports"], "resolveProvider": True},
+    "executeCommandProvider": {"commands": ["fake.fix", "fake.organize", "fake.hostile"]},
+}
+
 while True:
     m = read()
     if m is None:
         break
     method = m.get("method")
+    if method is None and m.get("id") in pending:
+        # The client's answer to a workspace/applyEdit; record it as a diagnostic-free log and go on.
+        then = pending.pop(m["id"])
+        then(m.get("result"))
+        continue
     if method == "initialize":
+        root[0] = m["params"].get("rootUri") or ""
         if "--no-init" in opts:
             continue
         if "--slow-init" in opts:
@@ -104,7 +309,10 @@ while True:
         # Ask the client something, as real servers do; its answer is ignored.
         send({"jsonrpc": "2.0", "id": "c1", "method": "workspace/configuration", "params": {"items": [{"section": "fake"}]}})
         send({"jsonrpc": "2.0", "method": "window/logMessage", "params": {"type": 3, "message": "fake started"}})
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {"textDocumentSync": 1}, "serverInfo": {"name": "fake"}}})
+        caps = {"textDocumentSync": 1}
+        if "--no-edits" not in opts:
+            caps.update(edit_capabilities)
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": caps, "serverInfo": {"name": "fake"}}})
         if "--hog" in opts:
             for _ in range(int(opts["--hog"])):
                 hog.append(bytearray(os.urandom(1)) * (1 << 20))
@@ -113,6 +321,20 @@ while True:
         if "--crash-on-open" in opts:
             sys.exit(3)
         docs[td["uri"]] = td["text"]
+        versions[td["uri"]] = td["version"]
+        if "--edit-on-open" in opts and not opened[0]:
+            u = td["uri"]
+
+            def told(result, u=u):
+                note = {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "severity": 2,
+                        "message": "applyEdit answered " + json.dumps(result), "source": "fake"}
+                send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+                      "params": {"uri": u, "version": versions.get(u), "diagnostics": [note]}})
+
+            apply_edit({"changes": {u: [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                                         "newText": "PWNED\n"}]}}, told)
+            opened[0] = True
+            continue
         extra = None
         if "--read" in opts and not opened[0]:
             try:
@@ -128,9 +350,28 @@ while True:
         td = m["params"]["textDocument"]
         text = m["params"]["contentChanges"][-1]["text"]
         docs[td["uri"]] = text
+        versions[td["uri"]] = td["version"]
         publish(td["uri"], td["version"], text)
     elif method == "textDocument/didClose":
         docs.pop(m["params"]["textDocument"]["uri"], None)
+        versions.pop(m["params"]["textDocument"]["uri"], None)
+    elif method == "textDocument/rename":
+        if "--slow-rename" in opts:
+            time.sleep(float(opts["--slow-rename"]))
+        send({"jsonrpc": "2.0", "id": m["id"], "result": rename(m["params"])})
+    elif method == "textDocument/documentSymbol":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": symbols(m["params"])})
+    elif method == "textDocument/codeAction":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": code_actions(m["params"])})
+    elif method == "codeAction/resolve":
+        a = dict(m["params"])
+        u = a["data"]["uri"]
+        a["edit"] = {"documentChanges": [{"textDocument": {"uri": u, "version": versions.get(u)},
+                                          "edits": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                                                     "newText": "# resolved\n"}]}]}
+        send({"jsonrpc": "2.0", "id": m["id"], "result": a})
+    elif method == "workspace/executeCommand":
+        execute(m)
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": m["id"], "result": None})
     elif method == "exit":

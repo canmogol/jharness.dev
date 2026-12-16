@@ -134,6 +134,10 @@ public final class EventTypes {
         HOST.put("lsp.stopped", List.of("server", "root", "reason", "message", "restarting", "disabled", "durationMs"));
         HOST.put("lsp.diagnostics", List.of("server", "root", "step", "files", "errors", "warnings", "shown", "waitedMs", "outcome"));
         HOST.put("lsp.toggled", List.of("on", "by"));
+        // Spec 180: api.code's edits through the language servers, edits refused, and server commands.
+        HOST.put("code.applied", List.of("op", "server", "title", "files", "edits"));
+        HOST.put("code.refused", List.of("op", "server", "via", "reason"));
+        HOST.put("code.command", List.of("server", "command", "title", "applyEdits", "outcome", "durationMs"));
         HOST.put("tools.loaded", List.of("tools", "projectTools"));
         HOST.put("tools.project_ignored", List.of("tools", "reason"));
         HOST.put("turn.started", List.of("prompt"));

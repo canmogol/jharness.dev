@@ -23,7 +23,8 @@ import dev.jharness.process.ProcessRunner;
 
 /**
  * Spec 166: the shipped entries against the real servers, each skipped when its program isn't on {@code PATH}: a file with
- * a type error gets an error back, in the OS sandbox without network.
+ * a type error gets an error back, in the OS sandbox without network. Spec 180: a rename across two files comes back as a plan
+ * the host applies.
  */
 class RealServersTest {
 
@@ -79,6 +80,57 @@ class RealServersTest {
             bus.publish(main, "file.changed", Json.object().put("path", files.getFirst()[0]).put("diff", ""));
             String out = l.afterStep(main, 1, () -> false);
             assertTrue(out.contains("- " + name + " (" + s.command() + "): ") && out.contains(": error: "), out);
+        }
+    }
+
+    /** Spec 180, AC-01: the real server renames a function in the file that declares it and in the one that imports it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"python", "typescript"})
+    void aRenameReachesEveryFile(String name) throws Exception {
+        LanguageServerSettings.Server s = Settings.defaults().languageServers().servers().get(name);
+        Path ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        assumeTrue(Executables.resolve(s.command(), ws).isPresent(), s.command() + " is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        EventBus bus = new EventBus("test");
+        Origin main = new Origin("main", 1);
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, Files.createDirectories(tmp.resolve("ctmp")), home));
+        assumeTrue(sandbox.available(), "needs the OS sandbox");
+        boolean py = name.equals("python");
+        String ext = py ? ".py" : ".ts";
+        Path a = ws.resolve("a" + ext);
+        Path b = ws.resolve("b" + ext);
+        Files.writeString(ws.resolve(py ? "pyproject.toml" : "tsconfig.json"), py ? "[project]\nname = \"a\"\n" : "{\"compilerOptions\": {\"strict\": true}}\n");
+        Files.writeString(a, py ? "def total(x: int) -> int:\n    return x\n" : "export function total(x: number): number {\n  return x;\n}\n");
+        Files.writeString(b, py ? "from a import total\n\nprint(total(1))\n" : "import { total } from \"./a\";\n\nconsole.log(total(1));\n");
+        if (!py) {
+            Path tsc = Executables.resolve("tsc", ws).map(e -> e.path()).orElse(null);
+            assumeTrue(tsc != null, "typescript (tsc) is not on PATH");
+            Path from = tsc.getParent().getParent().toRealPath();
+            Path to = ws.resolve("node_modules/typescript");
+            Files.createDirectories(to.getParent());
+            try (var walk = Files.walk(from)) {
+                for (Path p : walk.toList()) {
+                    Files.copy(p, to.resolve(from.relativize(p).toString()));
+                }
+            }
+        }
+        ProcessRunner runner = new ProcessRunner(bus, () -> main, 4000, sandbox);
+        LanguageServerSettings settings = Settings.parse("{\"languageServers\": {\"" + name + "\": {\"wait\": \"60s\", \"start\": \"2m\", \"request\": \"2m\"}}}",
+                "test").languageServers();
+        try (LanguageServers l = new LanguageServers(settings, runner, ws, home, true, bus, () -> main)) {
+            // The server learns of b by opening it, as after an edit: some servers find references only in files they have.
+            l.beginStep("main");
+            bus.publish(main, "file.changed", Json.object().put("path", "b" + ext).put("diff", ""));
+            l.afterStep(main, 1, () -> false);
+            CodeEdits.Edit e = l.code().rename(a, null, null, "total", "sum");
+            assertEquals("rename total to sum", e.title());
+            List<String> paths = e.plan().changes().stream().map(c -> ws.relativize(c.path()).toString()).sorted().toList();
+            assertEquals(List.of("a" + ext, "b" + ext), paths, e.plan().toString());
+            for (WorkspaceEdits.FileChange c : e.plan().changes()) {
+                assertFalse(c.after().contains("total"), c.after());
+                assertTrue(c.after().contains("sum"), c.after());
+            }
+            assertTrue(Files.readString(b).contains("total"), "planning writes nothing");
         }
     }
 }

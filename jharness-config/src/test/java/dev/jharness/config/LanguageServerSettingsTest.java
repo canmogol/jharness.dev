@@ -70,6 +70,41 @@ class LanguageServerSettingsTest {
         assertEquals("error", rust.env().get("RA_LOG"));
     }
 
+    /** Spec 180 (AC-07): the limits of api.code's edits and requests, their defaults and their ranges. */
+    @Test
+    void editLimitsHaveDefaultsAndRanges() throws Exception {
+        for (LanguageServerSettings.Server s : Settings.defaults().languageServers().servers().values()) {
+            assertEquals(LanguageServerSettings.Edits.DEFAULTS, s.edits(), s.name());
+        }
+        assertEquals(new LanguageServerSettings.Edits(50, 4L << 20, Duration.ofSeconds(30)), LanguageServerSettings.Edits.DEFAULTS);
+        LanguageServerSettings.Server go = parse("{\"go\": {\"editFiles\": 5, \"editBytes\": \"64KB\", \"request\": \"2m\"}}").servers().get("go");
+        assertEquals(new LanguageServerSettings.Edits(5, 64L << 10, Duration.ofMinutes(2)), go.edits());
+        String[][] bad = {
+            {"{\"go\": {\"editFiles\": 0}}", "from 1 to 1000"},
+            {"{\"go\": {\"editFiles\": 1001}}", "from 1 to 1000"},
+            {"{\"go\": {\"editBytes\": \"1KB\"}}", "from 64KB to 64MB"},
+            {"{\"go\": {\"editBytes\": \"1GB\"}}", "from 64KB to 64MB"},
+            {"{\"go\": {\"editBytes\": 100}}", "from 64KB to 64MB"},
+            {"{\"go\": {\"request\": \"100ms\"}}", "from 1s to 10m"},
+            {"{\"go\": {\"request\": \"1h\"}}", "from 1s to 10m"},
+        };
+        for (String[] b : bad) {
+            ConfigException e = assertThrows(ConfigException.class, () -> parse(b[0]), b[0]);
+            assertTrue(e.getMessage().contains(b[1]), b[0] + " -> " + e.getMessage());
+        }
+    }
+
+    /** Spec 180 (AC-07): a trusted project can't widen api.code's limits. */
+    @Test
+    void aProjectCantSetEditLimits() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("h2/.jharness")).getParent();
+        Path ws = Files.createDirectories(tmp.resolve("w2/.jharness")).getParent();
+        Files.writeString(Settings.projectFile(ws), "{\"languageServers\": {\"go\": {\"editFiles\": 1000, \"editBytes\": \"64MB\", \"request\": \"10m\"}}}");
+        Settings.Layered t = Settings.layered(home, ws, true, null);
+        assertEquals(LanguageServerSettings.Edits.DEFAULTS, t.settings().languageServers().servers().get("go").edits());
+        assertEquals(List.of("languageServers.go.editFiles", "languageServers.go.editBytes", "languageServers.go.request"), t.ignored());
+    }
+
     @Test
     void badEntriesAreRefused() {
         String[][] bad = {

@@ -374,8 +374,12 @@ public final class Session implements AutoCloseable {
         dev.jharness.mcp.McpServers mcp = dev.jharness.mcp.McpServers.start(settings.mcp(), runner, ws.root(), home, loaded::apply, bus, turns);
         ApiServices base = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, null, null, null, mcp);
         HookRunner hooks = HookRunner.load(home, ws.root(), access.trusted(), settings, bus, turns, base);
+        // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
+        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
+                access.trusted(), bus, turns);
+        // Spec 180 (D-229): and api.code edits through them, for the main agent and its subagents.
         ApiServices services = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, subagents,
-                hooks.any() ? hooks : null, plans, mcp);
+                hooks.any() ? hooks : null, plans, mcp, lsp.code());
         AgentIsolate isolate = new IsolateManager(settings.sandbox(), bus, turns).create("main", "main");
         // Spec 079: the saved functions, in every block of every agent as fn.
         FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted());
@@ -420,9 +424,6 @@ public final class Session implements AutoCloseable {
         // Spec 164: checks after edits and before done; an untrusted project's never reach these settings (D-043).
         Checks checks = settings.checks().any() ? new Checks(settings.checks(), bus, turns) : null;
         loop.useChecks(checks);
-        // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
-        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
-                access.trusted(), bus, turns);
         loop.useStepFeedback(new AgentLoop.StepFeedback() {
             @Override
             public void beginStep(String agent) {

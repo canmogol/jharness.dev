@@ -53,7 +53,7 @@ final class LspServer {
     }
 
     /** What the server last published for a file. */
-    record Published(List<Diagnostic> diagnostics, long atNanos, Integer version) {}
+    record Published(List<Diagnostic> diagnostics, long atNanos, Integer version, JsonNode raw) {}
 
     /** What the manager hears back. */
     interface Events {
@@ -65,12 +65,28 @@ final class LspServer {
          * @param reason {@code crashed}, {@code limit} (killed over a limit) or {@code start_failed}
          */
         void ended(LspServer s, String why, String reason);
+
+        /** Spec 180: the server asked to apply an edit outside a command the host runs, and was told no. */
+        default void applyEditRefused(LspServer s, String why) {}
     }
 
     private static final class Doc {
         int version;
         long syncedNanos;
+        /** Spec 180: the text the server has, as the host last sent it. */
+        String text;
     }
+
+    /** Spec 180: a {@code workspace/applyEdit} the server sent while a command runs, waiting for its answer. */
+    record EditRequest(LspConnection conn, JsonNode id, JsonNode params) {}
+
+    /** The most {@code workspace/applyEdit} requests one command may send (D-229). */
+    static final int MAX_APPLY_EDITS = 10;
+
+    /** Spec 180: while not null, a command the host sent runs and its {@code applyEdit}s go here. */
+    private java.util.concurrent.BlockingQueue<EditRequest> window;
+    /** The server's {@code capabilities} from {@code initialize}. */
+    private JsonNode capabilities = Json.object();
 
     /** Why it was killed on purpose (a limit), for the message its end gives. */
     private volatile String killedFor;
@@ -141,6 +157,11 @@ final class LspServer {
             public void closed(String why) {
                 ended(why);
             }
+
+            @Override
+            public void applyEdit(LspConnection conn, JsonNode id, JsonNode params) {
+                editRequested(conn, id, params);
+            }
         }, folders);
         synchronized (this) {
             live = process;
@@ -163,12 +184,32 @@ final class LspServer {
         text.putObject("publishDiagnostics").put("relatedInformation", false).put("versionSupport", true);
         ObjectNode ws = caps.putObject("workspace");
         ws.put("configuration", true).put("workspaceFolders", true);
+        // Spec 180 (D-229): edits come back for the host to apply; only file creates and renames, and an edit fails whole.
+        ws.put("applyEdit", true);
+        ObjectNode we = ws.putObject("workspaceEdit");
+        we.put("documentChanges", true).put("failureHandling", "abort").put("normalizesLineEndings", false);
+        we.putArray("resourceOperations").add("create").add("rename");
+        ws.putObject("executeCommand").put("dynamicRegistration", false);
+        text.putObject("rename").put("dynamicRegistration", false).put("prepareSupport", false);
+        ObjectNode ca = text.putObject("codeAction");
+        ca.put("dynamicRegistration", false).put("isPreferredSupport", true).put("dataSupport", true);
+        ArrayNode kinds = ca.putObject("codeActionLiteralSupport").putObject("codeActionKind").putArray("valueSet");
+        for (String k : List.of("", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source",
+                "source.organizeImports", "source.fixAll")) {
+            kinds.add(k);
+        }
+        ca.putObject("resolveSupport").putArray("properties").add("edit");
+        text.putObject("documentSymbol").put("dynamicRegistration", false).put("hierarchicalDocumentSymbolSupport", true);
+        caps.putObject("general").putArray("positionEncodings").add("utf-16");
         caps.putObject("window").put("workDoneProgress", false);
         if (config.initializationOptions() != null) {
             p.set("initializationOptions", config.initializationOptions().deepCopy());
         }
         try {
-            c.request("initialize", p, config.start());
+            JsonNode init = c.request("initialize", p, config.start());
+            synchronized (this) {
+                capabilities = init.path("capabilities").isObject() ? init.get("capabilities") : Json.object();
+            }
             c.notify("initialized", Json.object());
         } catch (LspConnection.LspException e) {
             if (!stopping) {
@@ -242,12 +283,14 @@ final class LspServer {
                 d = new Doc();
                 d.version = 1;
                 d.syncedNanos = System.nanoTime();
+                d.text = text;
                 docs.put(f, d);
                 method = "textDocument/didOpen";
                 params.set("textDocument", id.deepCopy().put("languageId", languageId(f)).put("version", d.version).put("text", text));
             } else {
                 d.version++;
                 d.syncedNanos = System.nanoTime();
+                d.text = text;
                 method = "textDocument/didChange";
                 params.set("textDocument", id.deepCopy().put("version", d.version));
                 params.putArray("contentChanges").addObject().put("text", text);
@@ -257,6 +300,166 @@ final class LspServer {
         if (text != null) {
             c.notify("textDocument/didSave", Json.object().set("textDocument", id));
         }
+    }
+
+    // --- Spec 180: requests for api.code ---------------------------------------------------------
+
+    /** The server's {@code capabilities} from {@code initialize}; empty before it is ready. */
+    synchronized JsonNode capabilities() {
+        return capabilities;
+    }
+
+    /** Waits until the server is ready, stops, or the deadline passes; true when it is ready. */
+    synchronized boolean awaitReady(long deadlineNanos) {
+        while (state == State.STARTING) {
+            long ms = (deadlineNanos - System.nanoTime()) / 1_000_000;
+            if (ms <= 0) {
+                return false;
+            }
+            try {
+                wait(Math.min(ms, 50));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return state == State.READY;
+    }
+
+    /** The version and text the server has of a file, or null when it doesn't have it open. */
+    record Sent(int version, String text) {}
+
+    synchronized Sent sent(Path f) {
+        Doc d = docs.get(f);
+        return d == null ? null : new Sent(d.version, d.text);
+    }
+
+    /**
+     * Sends the file's text on disk if the server has another or none, so a request about it sees what the agent sees.
+     * Returns what the server then has; null when the file can't be opened (too large, unreadable, gone).
+     */
+    Sent ensureSynced(Path f) throws LspConnection.LspException {
+        lastUsedNanos = System.nanoTime();
+        String text = Files.isRegularFile(f) ? read(f) : null;
+        LspConnection c;
+        synchronized (this) {
+            c = conn;
+            Doc d = docs.get(f);
+            if (text == null) {
+                return null;
+            }
+            if (d != null && text.equals(d.text)) {
+                return new Sent(d.version, d.text);
+            }
+        }
+        if (c == null) {
+            throw new LspConnection.LspException("the server isn't running");
+        }
+        syncOne(c, f);
+        return sent(f);
+    }
+
+    /** One request to the ready server. */
+    JsonNode request(String method, JsonNode params, Duration timeout) throws LspConnection.LspException {
+        lastUsedNanos = System.nanoTime();
+        LspConnection c;
+        synchronized (this) {
+            c = state == State.READY ? conn : null;
+        }
+        if (c == null) {
+            throw new LspConnection.LspException("the server isn't running");
+        }
+        return c.request(method, params, timeout);
+    }
+
+    /** What a command's run gave. */
+    record CommandRun(JsonNode result, int applyEdits) {}
+
+    /**
+     * Runs {@code workspace/executeCommand} and, while it runs, hands each {@code workspace/applyEdit} the server sends to
+     * {@code onEdit} on this thread, answering the server with what it returns; at most {@link #MAX_APPLY_EDITS}, later
+     * ones refused. Edits after the command answered are refused as outside a command.
+     */
+    CommandRun runCommand(JsonNode command, Duration timeout, java.util.function.Function<JsonNode, JsonNode> onEdit)
+            throws LspConnection.LspException {
+        lastUsedNanos = System.nanoTime();
+        LspConnection c;
+        java.util.concurrent.BlockingQueue<EditRequest> q = new java.util.concurrent.LinkedBlockingQueue<>();
+        synchronized (this) {
+            c = state == State.READY ? conn : null;
+            if (c == null) {
+                throw new LspConnection.LspException("the server isn't running");
+            }
+            if (window != null) {
+                throw new LspConnection.LspException("another command of this server is running");
+            }
+            window = q;
+        }
+        int edits = 0;
+        try {
+            ObjectNode params = Json.object().put("command", command.path("command").asText());
+            if (command.has("arguments")) {
+                params.set("arguments", command.get("arguments"));
+            }
+            LspConnection.Pending p = c.requestAsync("workspace/executeCommand", params);
+            long deadline = System.nanoTime() + timeout.toNanos();
+            while (true) {
+                // Read before polling: an edit the server sent before its answer is already queued when the answer is done.
+                boolean answered = p.answer().isDone();
+                EditRequest r;
+                try {
+                    r = answered ? q.poll() : q.poll(20, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new LspConnection.LspException("interrupted");
+                }
+                if (r != null) {
+                    edits++;
+                    JsonNode answer;
+                    if (edits > MAX_APPLY_EDITS) {
+                        answer = LspConnection.refusedEdit("a command may send at most " + MAX_APPLY_EDITS + " edits");
+                    } else {
+                        try {
+                            answer = onEdit.apply(r.params());
+                        } catch (RuntimeException e) {
+                            answer = LspConnection.refusedEdit(String.valueOf(e.getMessage()));
+                        }
+                    }
+                    r.conn().reply(r.id(), answer);
+                    continue;
+                }
+                if (answered) {
+                    return new CommandRun(c.await(p, Duration.ofMillis(1)), Math.min(edits, MAX_APPLY_EDITS));
+                }
+                if (System.nanoTime() >= deadline) {
+                    throw new LspConnection.LspException("workspace/executeCommand took longer than " + Math.max(1, timeout.toSeconds()) + " s");
+                }
+            }
+        } finally {
+            List<EditRequest> late = new ArrayList<>();
+            synchronized (this) {
+                window = null;
+            }
+            q.drainTo(late);
+            for (EditRequest r : late) {
+                r.conn().reply(r.id(), LspConnection.refusedEdit("the command it came with had ended"));
+            }
+        }
+    }
+
+    /** The reader thread got a {@code workspace/applyEdit}: queued for the running command, else refused at once. */
+    private void editRequested(LspConnection c, JsonNode id, JsonNode params) {
+        java.util.concurrent.BlockingQueue<EditRequest> q;
+        synchronized (this) {
+            q = window;
+        }
+        if (q != null) {
+            q.add(new EditRequest(c, id, params));
+            return;
+        }
+        String why = "JHarness applies a language server's edits only for api.code, and only while a command it ran is running";
+        c.reply(id, LspConnection.refusedEdit(why));
+        events.applyEditRefused(this, why);
     }
 
     /** The file's text: UTF-8, or Latin-1 when it isn't; null when it is too large or unreadable. */
@@ -334,7 +537,8 @@ final class LspServer {
         Integer version = params.path("version").isInt() ? params.get("version").asInt() : null;
         synchronized (this) {
             long now = System.nanoTime();
-            published.put(f, new Published(List.copyOf(list), now, version));
+            published.put(f, new Published(List.copyOf(list), now, version, params.path("diagnostics").isArray()
+                    ? params.get("diagnostics").deepCopy() : Json.array()));
             lastPublishNanos = now;
             notifyAll();
         }
@@ -389,6 +593,11 @@ final class LspServer {
             }
         }
         return out;
+    }
+
+    /** Spec 180: the file's last published diagnostics as the server sent them, if they are fresh; empty otherwise. */
+    synchronized JsonNode rawFor(Path f) {
+        return fresh(f) ? published.get(f).raw() : Json.array();
     }
 
     /** Other files' diagnostics published since {@code sinceNanos}, with an error or a warning. */

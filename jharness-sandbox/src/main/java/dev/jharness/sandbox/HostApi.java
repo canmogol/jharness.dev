@@ -208,7 +208,8 @@ public final class HostApi {
 
     private static String message(Exception e) {
         if (e instanceof Workspace.PathException || e instanceof OperationException || e instanceof EventException
-                || e instanceof IllegalArgumentException || e instanceof HttpException || e instanceof dev.jharness.mcp.McpClient.McpException) {
+                || e instanceof IllegalArgumentException || e instanceof HttpException || e instanceof dev.jharness.mcp.McpClient.McpException
+                || e instanceof dev.jharness.lsp.CodeEdits.Failed || e instanceof dev.jharness.lsp.WorkspaceEdits.Refused) {
             return e.getMessage();
         }
         if (e instanceof java.nio.file.NoSuchFileException n) {
@@ -1135,6 +1136,377 @@ public final class HostApi {
      * {@code api.mcp(request)} (spec 037, D-023, D-076): {@code {server, tool, input, timeoutMs}} calls a tool
      * after approval; {@code {list: true}} or {@code {server, list: true}} lists the tools without asking.
      */
+    // --- Spec 180 (D-229): api.code -------------------------------------------------------------
+
+    private static final java.util.Map<String, java.util.Set<String>> CODE_FIELDS = java.util.Map.of(
+            "rename", java.util.Set.of("op", "path", "line", "column", "symbol", "newName"),
+            "organizeImports", java.util.Set.of("op", "path"),
+            "actions", java.util.Set.of("op", "path", "line", "column", "endLine", "endColumn", "only"),
+            "apply", java.util.Set.of("op", "id"));
+
+    /** A file of a checked plan, with its workspace path as events and results name it. */
+    private record Checked(dev.jharness.lsp.WorkspaceEdits.FileChange change, String rel, String movedFrom) {}
+
+    /**
+     * {@code api.code(request)} (spec 180): rename, organize imports, list code actions and apply one, through the language
+     * servers of spec 166. The server's WorkspaceEdit is a plan; every path in it must be one {@code api.editFile} could
+     * write, then the whole edit is asked as one write and applied through checkpoints and {@code file.changed}, or not at
+     * all. An action's command is asked as a build, and each edit the server sends while it runs is checked and asked again.
+     */
+    @HostAccess.Export
+    public String code(String json) {
+        ObjectNode a;
+        String op;
+        try {
+            if (s.code() == null) {
+                throw new IllegalArgumentException("api.code isn't available here; the main agent and subagents have it");
+            }
+            a = args(json);
+            op = optText(a, "op");
+            if (op == null || !CODE_FIELDS.containsKey(op)) {
+                throw new IllegalArgumentException("api.code needs op: \"rename\", \"organizeImports\", \"actions\" or \"apply\"");
+            }
+            for (var it = a.fieldNames(); it.hasNext(); ) {
+                String f = it.next();
+                if (!CODE_FIELDS.get(op).contains(f)) {
+                    throw new IllegalArgumentException("api.code " + op + " does not take \"" + f + "\" (takes: "
+                            + String.join(", ", new java.util.TreeSet<>(CODE_FIELDS.get(op))) + ")");
+                }
+            }
+        } catch (RuntimeException e) {
+            return reject("code", e);
+        }
+        dev.jharness.lsp.CodeEdits.Edit edit;
+        try {
+            if (op.equals("actions")) {
+                FilePolicy.Target t = codeTarget(a, false);
+                int line = codeInt(a, "line", true);
+                Integer column = codeOptInt(a, "column");
+                Integer endLine = codeOptInt(a, "endLine");
+                Integer endColumn = codeOptInt(a, "endColumn");
+                String only = optText(a, "only");
+                return call("code", Operation.Kind.READ, "list code actions for " + t.display() + ":" + line, Json.object().put("path", t.display()),
+                        () -> Json.write(s.code().actions(t.path(), line, column, endLine, endColumn, only)));
+            }
+            switch (op) {
+                case "rename" -> {
+                    FilePolicy.Target t = codeTarget(a, true);
+                    String newName = optText(a, "newName");
+                    String symbol = optText(a, "symbol");
+                    Integer line = codeOptInt(a, "line");
+                    Integer column = codeOptInt(a, "column");
+                    if (symbol != null && (line != null || column != null)) {
+                        throw new IllegalArgumentException("rename takes symbol or line and column, not both");
+                    }
+                    edit = s.code().rename(t.path(), line, column, symbol, newName);
+                }
+                case "organizeImports" -> edit = s.code().organizeImports(codeTarget(a, true).path());
+                default -> {
+                    String id = optText(a, "id");
+                    if (id == null) {
+                        throw new IllegalArgumentException("apply needs the id of an action api.code({op: \"actions\", …}) listed");
+                    }
+                    edit = s.code().action(id);
+                }
+            }
+        } catch (dev.jharness.lsp.WorkspaceEdits.Refused r) {
+            codeRefused(op, r.server(), "edit", r.getMessage());
+            return reject("code", new IllegalArgumentException("refused the language server's edit: " + r.getMessage()));
+        } catch (dev.jharness.lsp.CodeEdits.Failed e) {
+            return reject("code", new IllegalArgumentException(e.getMessage()));
+        } catch (RuntimeException e) {
+            return reject("code", e);
+        }
+        return applyCode(edit);
+    }
+
+    /** The file a request names: one the agent could write (rename, organize imports) or read (actions), never in a mount. */
+    private FilePolicy.Target codeTarget(ObjectNode a, boolean write) {
+        String path = optText(a, "path");
+        if (path == null) {
+            throw new IllegalArgumentException("api.code needs a path");
+        }
+        FilePolicy.Target t = write ? s.files().write(path) : s.files().read(path);
+        if (t.mounted()) {
+            throw new IllegalArgumentException(path + " is in a mounted folder; language servers work on workspace files");
+        }
+        touch(t, false);
+        return t;
+    }
+
+    private static int codeInt(ObjectNode a, String f, boolean required) {
+        Integer v = codeOptInt(a, f);
+        if (v == null && required) {
+            throw new IllegalArgumentException("api.code needs " + f + " (from 1)");
+        }
+        return v == null ? 0 : v;
+    }
+
+    private static Integer codeOptInt(ObjectNode a, String f) {
+        JsonNode n = a.get(f);
+        if (n == null || n.isNull()) {
+            return null;
+        }
+        if (!n.canConvertToInt() || !n.isIntegralNumber() || n.asInt() < 1) {
+            throw new IllegalArgumentException("\"" + f + "\" must be a whole number from 1");
+        }
+        return n.asInt();
+    }
+
+    private void codeRefused(String op, String server, String via, String reason) {
+        s.bus().publish(s.origin().get(), "code.refused", Json.object().put("op", op).put("server", server == null ? "" : server).put("via", via)
+                .put("reason", reason));
+    }
+
+    /**
+     * Every file of a plan checked as {@code api.editFile} and {@code api.moveFile} check theirs: in the workspace, not
+     * through a link, not denied, not under {@code .jharness/}, not in a mount, small enough for {@code /undo}.
+     */
+    private List<Checked> checkPlan(dev.jharness.lsp.WorkspaceEdits.Plan plan) {
+        List<Checked> out = new java.util.ArrayList<>();
+        java.util.Map<Path, String> rels = new java.util.HashMap<>();
+        for (var c : plan.changes()) {
+            FilePolicy.Target t = c.after() == null ? s.files().delete(c.path().toString()) : s.files().write(c.path().toString());
+            if (t.mounted() || !t.path().equals(c.path())) {
+                throw new Workspace.PathException(c.path() + " goes through a link; api.code edits only plain workspace paths");
+            }
+            if (c.before() != null && c.before().getBytes(StandardCharsets.UTF_8).length > Checkpoints.MAX_BYTES) {
+                throw new IllegalArgumentException(t.display() + " is larger than " + Checkpoints.MAX_BYTES + " bytes, so that undo couldn't bring it back");
+            }
+            if (c.after() != null && c.after().getBytes(StandardCharsets.UTF_8).length > MAX_WRITE_BYTES) {
+                throw new IllegalArgumentException("the edit makes " + t.display() + " larger than " + MAX_WRITE_BYTES + " bytes");
+            }
+            rels.put(c.path(), t.display());
+        }
+        for (var c : plan.changes()) {
+            out.add(new Checked(c, rels.get(c.path()), c.movedFrom() == null ? null : rels.getOrDefault(c.movedFrom(), c.movedFrom().toString())));
+        }
+        return out;
+    }
+
+    /** Asks for and applies the edit's plan, then runs its command; one result for both. */
+    private String applyCode(dev.jharness.lsp.CodeEdits.Edit e) {
+        List<Checked> checked;
+        try {
+            checked = checkPlan(e.plan());
+        } catch (RuntimeException x) {
+            codeRefused(e.op(), e.server(), "edit", message(x));
+            return reject("code", new IllegalArgumentException("refused the language server's edit: " + message(x)));
+        }
+        ObjectNode result = Json.object().put("op", e.op()).put("server", e.server()).put("title", e.title());
+        if (checked.isEmpty() && e.commandName() == null) {
+            result.putArray("files");
+            result.put("edits", 0).put("message", "nothing to change");
+            return call("code", Operation.Kind.READ, e.title() + ": nothing to change", Json.object(), () -> Json.write(result));
+        }
+        if (!checked.isEmpty()) {
+            String r = call("code", Operation.Kind.WRITE, codeSummary(e, checked), codeDetail(checked), () -> {
+                writePlan(e, checked);
+                return Json.write(codeResult(result.deepCopy(), checked));
+            });
+            JsonNode v = Json.parse(r);
+            if (!v.has("value") || e.commandName() == null) {
+                return r;
+            }
+            result.setAll((ObjectNode) Json.parse(v.get("value").asText()));
+        } else {
+            result.putArray("files");
+            result.put("edits", 0);
+        }
+        String c = call("code", Operation.Kind.BUILD, "run " + e.server() + "'s command " + e.commandName() + " (" + e.commandTitle() + ")",
+                Json.object().put("op", "lsp " + e.server() + " " + e.commandName()).put("server", e.server()).put("command", e.commandName()), () -> {
+                    ObjectNode cmd = runCode(e);
+                    result.set("command", cmd);
+                    return Json.write(result);
+                });
+        JsonNode cv = Json.parse(c);
+        if (cv.has("error") && !checked.isEmpty()) {
+            return error(cv.get("error").asText() + " (the action's edit of " + checked.size() + " file" + (checked.size() == 1 ? "" : "s")
+                    + " was applied before; its command didn't run)");
+        }
+        return c;
+    }
+
+    /** Runs the edit's command; each edit the server sends meanwhile is planned, checked, asked and applied like any other. */
+    private ObjectNode runCode(dev.jharness.lsp.CodeEdits.Edit e) throws Exception {
+        long t0 = System.nanoTime();
+        int[] edits = {0};
+        ObjectNode ev = Json.object().put("server", e.server()).put("command", e.commandName()).put("title", e.commandTitle());
+        dev.jharness.lsp.CodeEdits.CommandResult r;
+        try {
+            r = s.code().runCommand(e, we -> serverEdit(e, we, edits));
+        } catch (dev.jharness.lsp.CodeEdits.Failed x) {
+            s.bus().publish(s.origin().get(), "code.command", ev.put("applyEdits", 0).put("outcome", "failed").put("error", x.getMessage())
+                    .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+            throw new IllegalArgumentException(x.getMessage());
+        }
+        s.bus().publish(s.origin().get(), "code.command", ev.put("applyEdits", r.applyEdits()).put("outcome", "ok")
+                .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
+        return Json.object().put("name", e.commandName()).put("title", e.commandTitle()).put("edits", edits[0]);
+    }
+
+    /** A {@code workspace/applyEdit} during a command: the same checks and a question of its own; the answer for the server. */
+    private JsonNode serverEdit(dev.jharness.lsp.CodeEdits.Edit e, JsonNode workspaceEdit, int[] applied) {
+        List<Checked> checked;
+        try {
+            checked = checkPlan(s.code().plan(e, workspaceEdit));
+        } catch (dev.jharness.lsp.WorkspaceEdits.Refused | RuntimeException x) {
+            String why = x instanceof RuntimeException re ? message(re) : x.getMessage();
+            codeRefused("applyEdit", e.server(), "applyEdit", why);
+            return Json.object().put("applied", false).put("failureReason", why);
+        }
+        if (checked.isEmpty()) {
+            return Json.object().put("applied", true);
+        }
+        String r = call("code", Operation.Kind.WRITE, "apply " + e.server() + "'s edit from its command " + e.commandName() + ": "
+                + filesShort(checked), codeDetail(checked), () -> {
+                    writePlan(e, checked);
+                    return "applied";
+                });
+        JsonNode v = Json.parse(r);
+        if (v.has("error")) {
+            return Json.object().put("applied", false).put("failureReason", v.get("error").asText());
+        }
+        applied[0]++;
+        return Json.object().put("applied", true);
+    }
+
+    private static String filesShort(List<Checked> checked) {
+        List<String> shown = checked.stream().filter(c -> c.change().after() != null).map(Checked::rel).toList();
+        int edits = checked.stream().mapToInt(c -> c.change().edits()).sum();
+        String names = String.join(", ", shown.stream().limit(3).toList()) + (shown.size() > 3 ? ", …" : "");
+        return shown.size() + (shown.size() == 1 ? " file" : " files") + ", " + edits + (edits == 1 ? " edit" : " edits") + " (" + names + ")";
+    }
+
+    private static String codeSummary(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) {
+        return e.title() + " by " + e.server() + ": " + filesShort(checked);
+    }
+
+    /** The question's detail: one file's {@code path} (saved rules and accept-edits as for editFile), else every path; the diff. */
+    private static ObjectNode codeDetail(List<Checked> checked) {
+        ObjectNode d = Json.object();
+        if (checked.size() == 1) {
+            d.put("path", checked.getFirst().rel());
+        } else {
+            var paths = d.putArray("paths");
+            checked.forEach(c -> paths.add(c.rel()));
+        }
+        StringBuilder diff = new StringBuilder();
+        for (Checked c : checked) {
+            if (c.change().after() == null) {
+                continue;
+            }
+            String before = c.change().before();
+            if (c.movedFrom() != null) {
+                diff.append("renamed ").append(c.movedFrom()).append(" to ").append(c.rel()).append('\n');
+                before = checked.stream().filter(o -> o.change().path().equals(c.change().movedFrom())).map(o -> o.change().before()).findFirst()
+                        .orElse(null);
+            }
+            diff.append(Diffs.unified(c.rel(), before, c.change().after()));
+        }
+        d.put("diff", diff.toString());
+        return d;
+    }
+
+    private static ObjectNode codeResult(ObjectNode result, List<Checked> checked) {
+        var files = result.putArray("files");
+        int edits = 0;
+        for (Checked c : checked) {
+            if (c.change().after() == null) {
+                continue;
+            }
+            ObjectNode f = files.addObject().put("path", c.rel()).put("edits", c.change().edits());
+            if (c.change().created()) {
+                f.put("created", true);
+            }
+            if (c.movedFrom() != null) {
+                f.put("movedFrom", c.movedFrom());
+            }
+            edits += c.change().edits();
+        }
+        result.put("edits", edits);
+        return result;
+    }
+
+    /**
+     * Writes a checked plan: each file must still be as planned, then each is written (or removed, for a rename's old name)
+     * through checkpoints; a failed write puts back the ones already written. Then {@code file.changed} for each, the
+     * server gets the new text, and {@code code.applied}.
+     */
+    private void writePlan(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) throws IOException {
+        for (Checked c : checked) {
+            String now;
+            try {
+                now = dev.jharness.lsp.WorkspaceEdits.read(c.change().path(), Long.MAX_VALUE);
+            } catch (dev.jharness.lsp.WorkspaceEdits.Refused r) {
+                now = "\0" + r.getMessage();
+            }
+            if (!java.util.Objects.equals(now, c.change().before())) {
+                String why = c.rel() + " changed while the edit waited; nothing was written; ask the server again";
+                codeRefused(e.op(), e.server(), "edit", why);
+                throw new IllegalArgumentException(why);
+            }
+        }
+        List<Checked> done = new java.util.ArrayList<>();
+        try {
+            for (Checked c : checked) {
+                Path p = c.change().path();
+                if (c.change().after() == null) {
+                    remove(p, c.rel());
+                } else {
+                    if (s.checkpoints() != null) {
+                        s.checkpoints().beforeChange(turn(), p, c.rel());
+                    }
+                    Files.createDirectories(p.getParent());
+                    Files.write(p, c.change().after().getBytes(StandardCharsets.UTF_8));
+                    if (s.checkpoints() != null) {
+                        s.checkpoints().afterChange(turn(), p);
+                    }
+                }
+                done.add(c);
+            }
+        } catch (IOException | RuntimeException x) {
+            for (Checked c : done.reversed()) {
+                try {
+                    if (c.change().before() == null) {
+                        Files.deleteIfExists(c.change().path());
+                    } else {
+                        Files.write(c.change().path(), c.change().before().getBytes(StandardCharsets.UTF_8));
+                    }
+                } catch (IOException ignored) {
+                    // Best effort: /undo has the checkpoint.
+                }
+            }
+            throw new IOException("couldn't write the edit (" + x.getMessage() + "); the files already written were put back", x);
+        }
+        for (Checked c : checked) {
+            if (c.change().after() != null) {
+                s.bus().publish(s.origin().get(), "file.changed", Json.object().put("path", c.rel())
+                        .put("diff", Diffs.unified(c.rel(), c.movedFrom() != null ? null : c.change().before(), c.change().after())));
+            }
+        }
+        for (Checked c : checked) {
+            if (c.change().after() == null) {
+                String to = checked.stream().filter(o -> c.change().path().equals(o.change().movedFrom())).map(Checked::rel).findFirst().orElse(null);
+                ObjectNode ev = Json.object().put("path", c.rel()).put("diff", "").put("deleted", true);
+                if (to != null) {
+                    ev.put("movedTo", to);
+                }
+                s.bus().publish(s.origin().get(), "file.changed", ev);
+            }
+        }
+        s.code().applied(e, new dev.jharness.lsp.WorkspaceEdits.Plan(checked.stream().map(Checked::change).toList(), 0));
+        ObjectNode ev = Json.object().put("op", e.op()).put("server", e.server()).put("title", e.title())
+                .put("files", (int) checked.stream().filter(c -> c.change().after() != null).count())
+                .put("edits", checked.stream().mapToInt(c -> c.change().edits()).sum());
+        var paths = ev.putArray("paths");
+        checked.stream().filter(c -> c.change().after() != null).limit(20).forEach(c -> paths.add(c.rel()));
+        if (e.commandName() != null) {
+            ev.put("command", e.commandName());
+        }
+        s.bus().publish(s.origin().get(), "code.applied", ev);
+    }
+
     @HostAccess.Export
     public String mcp(String json) {
         ObjectNode a;

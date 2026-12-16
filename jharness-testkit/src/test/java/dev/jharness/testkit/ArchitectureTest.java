@@ -189,8 +189,8 @@ class ArchitectureTest {
     /** Spec 186: the classes that build and run the isolate; their nested classes count too. */
     static final List<String> ISOLATE_CLASSES = List.of("dev.jharness.sandbox.IsolateManager", "dev.jharness.sandbox.AgentIsolate");
 
-    /** Spec 186: what the isolate classes never reference: processes, the network and MCP, as compiled class names. */
-    static final Pattern ISOLATE_FORBIDDEN = Pattern.compile("dev/jharness/(process|net|mcp)/");
+    /** Spec 186: what the isolate classes never reference: processes, the network, MCP and (spec 180) language servers, as compiled class names. */
+    static final Pattern ISOLATE_FORBIDDEN = Pattern.compile("dev/jharness/(process|net|mcp|lsp)/");
 
     /**
      * Spec 186 (constitution Articles II, III and V; review R4 of PR #303): the compiled isolate classes, nested ones too,

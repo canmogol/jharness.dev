@@ -60,6 +60,9 @@ public final class EventLevel {
             case "api.call", "permission.decided" -> "details";
             case "instructions.loaded" -> b.hasNonNull("folder") ? "steps" : "all";
             case "lsp.diagnostics", "lsp.started" -> "steps";
+            // Spec 180: an applied api.code edit is a step; a refused one needs the user to see it.
+            case "code.applied", "code.command" -> "steps";
+            case "code.refused" -> "none";
             case "hook.proposed", "hook.tested", "hook.saved", "hook.declined" -> "steps";
             // Spec 164: the checks' lines are steps; checks still failing when the turn ends need you.
             case "check.started", "check.finished", "checks.toggled" -> "steps";
