@@ -62,6 +62,13 @@ class ChildSandboxTest {
         return ChildSandbox.Policy.forSession(ws, childTmp, home);
     }
 
+    /** Spec 197: a sandbox whose children also read these folders, as {@code processes.readable} gives them. */
+    private ChildSandbox seeing(Path... readable) {
+        ChildSandbox s = ChildSandbox.detect(policy().withReadable(List.of(readable)));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        return s;
+    }
+
     private ChildSandbox sandbox() {
         ChildSandbox s = ChildSandbox.detect(policy());
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
@@ -304,18 +311,25 @@ class ChildSandboxTest {
     void bubblewrapArguments() {
         List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE);
         String s = String.join(" ", a);
-        assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --dev /dev --proc /proc"
-                + " --tmpfs /tmp --bind " + ws + " "), "a private /tmp before every bind (spec 101): " + s);
+        // Spec 197: an empty root with the allowlist bound in, never all of /.
+        assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind ") && s.contains(" --ro-bind /usr /usr "), s);
+        assertFalse(s.contains("--ro-bind / /"), s);
+        assertTrue(s.contains(" --ro-bind /sys /sys ") && s.contains(" --ro-bind /etc /etc "), s);
+        assertTrue(s.contains(" --dev /dev --proc /proc --tmpfs /tmp --bind " + ws + " "), "a private /tmp before every bind (spec 101): " + s);
         // Spec 194: the runtime folders are emptied right after /tmp, before the binds that may lie inside them.
         String run = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false,
                 new HostSockets(List.of(Path.of("/run")), List.of())));
         assertTrue(run.contains(" --tmpfs /tmp --tmpfs /run ") && run.indexOf("--tmpfs /run") < run.indexOf("--bind " + ws), run);
         assertTrue(s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " " + ws.resolve(".jharness")), s);
         assertTrue(s.contains("--bind " + childTmp + " " + childTmp), s);
-        assertTrue(s.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + s);
-        assertTrue(s.contains("--ro-bind /dev/null " + home.resolve(".netrc")), "hidden files become empty: " + s);
-        assertFalse(s.contains(home.resolve(".aws").toString()), "missing paths are skipped: " + s);
-        assertTrue(s.endsWith("--chdir " + ws), s);
+        assertFalse(s.contains(home.toString()), "spec 197: a home outside the root needs no hidden paths: " + s);
+        String h = String.join(" ", ChildSandbox.bubblewrapArgs(policy().withReadable(List.of(home)), ws, ChildSandbox.Grants.NONE, null,
+                List.of(), false, HostSockets.NONE));
+        assertTrue(h.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + h);
+        assertTrue(h.contains("--ro-bind /dev/null " + home.resolve(".netrc")), "hidden files become empty: " + h);
+        assertTrue(h.indexOf("--ro-bind " + home + " ") < h.indexOf("--tmpfs " + home.resolve(".ssh")), "after the allowlist: " + h);
+        assertFalse(h.contains(home.resolve(".aws").toString()), "missing paths are skipped: " + h);
+        assertTrue(s.endsWith("--remount-ro / --chdir " + ws), "the root read-only, last: " + s);
         assertTrue(a.contains("--unshare-all"), "includes the network namespace");
     }
 
@@ -410,9 +424,40 @@ class ChildSandboxTest {
         assertTrue(Files.exists(childTmp.resolve("in-tmp.txt")));
     }
 
+    /**
+     * Spec 197 AC-01 (D-227): a bubblewrap child's root holds only the allowlist. A host folder outside it isn't there, the
+     * root can't be written, and bash, Python, git and the JDK still run.
+     */
+    @Test
+    void aChildsRootHoldsOnlyTheAllowlist() throws Exception {
+        ChildSandbox s = sandbox();
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        Files.writeString(outside.resolve("unlisted.txt"), "UNLISTED\n");
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        ProcessResult r = new ProcessRunner(new EventBus("s-root"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
+                "cat " + outside.resolve("unlisted.txt") + " 2>/dev/null || echo outside-unseen",
+                "[ -e " + base + " ] || echo base-unseen",
+                "[ -e /var/lib ] || echo var-lib-unseen",
+                "[ -e /srv ] || echo srv-unseen",
+                "[ -e /root ] || echo root-home-unseen",
+                "touch /planted 2>/dev/null || echo root-read-only",
+                "/usr/bin/python3 -I -c 'print(\"python-\" + \"ok\")'",
+                "git --version >/dev/null && echo git-ok",
+                "\"$JAVA_HOME/bin/java\" -version 2>&1 | grep -q version && echo java-ok")),
+                List.of(), ws, Duration.ofSeconds(30), Map.of("JAVA_HOME", System.getProperty("java.home")));
+        String o = r.output();
+        for (String want : List.of("outside-unseen", "base-unseen", "var-lib-unseen", "srv-unseen", "root-home-unseen", "root-read-only",
+                "python-ok", "git-ok", "java-ok")) {
+            assertTrue(o.contains(want), want + " in: " + o + " (" + java + ")");
+        }
+        assertFalse(o.contains("UNLISTED"), o);
+    }
+
     @Test
     void credentialFoldersAreHidden() throws Exception {
-        ChildSandbox s = sandbox();
+        // Spec 197: the home and the outside folder are on the allowlist here, as processes.readable puts them, so a read
+        // there works and the hidden folders inside them are what keeps the keys out.
+        ChildSandbox s = seeing(home, outside);
         Files.writeString(outside.resolve("readable.txt"), "PUBLIC\n");
         ProcessResult r = run(s, String.join("\n",
                 "cat " + home.resolve(".ssh/id_ed25519") + " 2>/dev/null || echo ssh-hidden",
@@ -444,7 +489,8 @@ class ChildSandboxTest {
     @Test
     void everyCredentialFileOnTheListIsHidden() throws Exception {
         plantCredentials();
-        ChildSandbox s = sandbox();
+        // Spec 197: with the home on the allowlist, as processes.readable puts it; the hidden paths stay hidden inside it.
+        ChildSandbox s = seeing(home);
         StringBuilder b = new StringBuilder();
         for (String c : MORE_CREDENTIALS) {
             b.append("cat ").append(home.resolve(c)).append(" 2>/dev/null\n");
@@ -637,6 +683,42 @@ class ChildSandboxTest {
         new ProcessRunner(bus, () -> Origin.main(1), 30_000, s).run(script("true"), List.of(), ws, Duration.ofSeconds(10), Map.of());
         assertEquals(s.mechanism().wire(), events.getFirst().body().get("sandbox").asText());
         assertFalse(events.getFirst().body().has("userTemp"), "named only when granted");
+    }
+
+    /**
+     * Spec 197 AC-06: a failed run whose output names a host folder its root doesn't hold logs process.unlisted with it, and
+     * its result names it for the build hint; folders it does see, hidden paths and missing ones aren't named.
+     */
+    @Test
+    void aFailedRunNamesTheFoldersItsRootLacks() throws Exception {
+        ChildSandbox s = sandbox();
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        Path sdk = Files.createDirectories(outside.resolve("sdk/lib"));
+        Files.writeString(sdk.resolve("core.jar"), "x");
+        EventBus bus = new EventBus("s-unlisted");
+        List<dev.jharness.events.Event> events = new java.util.ArrayList<>();
+        bus.subscribe(events::add);
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, s);
+        ProcessResult r = runner.run(script(String.join("\n",
+                "cat " + sdk.resolve("core.jar"),
+                "cat " + home.resolve(".ssh/id_ed25519") + " /usr/share/nothing-" + System.nanoTime(),
+                "echo /usr/bin/true " + ws.resolve("x") + " " + childTmp,
+                "exit 3")), List.of(), ws, Duration.ofSeconds(20), Map.of());
+        assertEquals(3, r.exitCode(), r.output());
+        assertEquals(List.of(sdk.resolve("core.jar").toString()), r.unlisted(), r.output());
+        var ev = events.stream().filter(e -> e.type().equals("process.unlisted")).toList();
+        assertEquals(1, ev.size(), events.toString());
+        assertEquals(sdk.resolve("core.jar").toString(), ev.getFirst().body().get("paths").get(0).asText());
+        assertEquals("processes.readable", ev.getFirst().body().get("setting").asText());
+        String hint = BuildOperations.unlistedHint("maven", r);
+        assertTrue(hint.contains(sdk.resolve("core.jar").toString()) && hint.contains("\"processes\": {\"readable\""), hint);
+        // A run that succeeds, or one whose output names only what it sees, names nothing.
+        ProcessResult ok = runner.run(script("cat " + sdk.resolve("core.jar") + "; exit 0"), List.of(), ws, Duration.ofSeconds(20), Map.of());
+        assertEquals(List.of(), ok.unlisted());
+        ProcessResult seen = new ProcessRunner(bus, () -> Origin.main(1), 30_000, seeing(outside)).run(script("cat " + sdk.resolve("nope") + "; exit 1"),
+                List.of(), ws, Duration.ofSeconds(20), Map.of());
+        assertEquals(List.of(), seen.unlisted(), seen.output());
+        assertNull(BuildOperations.unlistedHint("maven", ok));
     }
 
     /** Spec 101 AC-02: a run with the user's temp folder says so in process.started. */

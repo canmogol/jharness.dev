@@ -242,7 +242,9 @@ public final class Session implements AutoCloseable {
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
         // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is (F-06).
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny()));
+        // Spec 197: on Linux a child's root holds the system's and its toolchain's folders, and these from the user's settings.
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny())
+                .withReadable(settings.processes().readablePaths(home)));
         if (sandbox.available()) {
             var cred = proxy.credentials();
             Path sock = netDir.toRealPath().resolve("proxy.sock");

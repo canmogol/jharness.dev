@@ -777,8 +777,29 @@ public final class BuildOperations {
         if (first == null) {
             first = writeHint(tool, r);
         }
-        String keychain = keychainHint(tool, r, m);
-        return first == null ? keychain : keychain == null ? first : first + " " + keychain;
+        List<String> parts = new ArrayList<>();
+        for (String h : new String[] {first, unlistedHint(tool, r), keychainHint(tool, r, m)}) {
+            if (h != null) {
+                parts.add(h);
+            }
+        }
+        return parts.isEmpty() ? null : String.join(" ", parts);
+    }
+
+    /**
+     * Spec 197 (D-227): a failed run whose output names paths its child's root on Linux didn't hold gets a hint naming them
+     * and the setting that adds them. Only the user adds that entry.
+     */
+    static String unlistedHint(String tool, ProcessResult r) {
+        if (r.exitCode() == 0 || r.unlisted().isEmpty()) {
+            return null;
+        }
+        String list = String.join(", ", r.unlisted());
+        String quoted = String.join(", ", r.unlisted().stream().map(x -> "\"" + x + "\"").toList());
+        return "If this failed because " + list + (r.unlisted().size() == 1 ? " isn't" : " aren't") + " there: on Linux the OS sandbox shows "
+                + tool + " only the system folders, its own toolchain's, the workspace and the folders the user's settings add, and no api call"
+                + " can change that. Tell the user: if " + tool + " needs " + (r.unlisted().size() == 1 ? "it" : "them") + ", they (not the agent)"
+                + " add \"processes\": {\"readable\": [" + quoted + "]} to ~/.jharness/settings.json, which every process then reads read-only.";
     }
 
     /**

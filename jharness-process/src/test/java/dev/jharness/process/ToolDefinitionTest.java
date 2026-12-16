@@ -178,8 +178,8 @@ class ToolDefinitionTest {
         assertTrue(error(base.replace("R", "[\".env\"]"), Source.PROJECT).contains("a project's tool can't set \"reads\""));
         assertTrue(error(base.replace("R", "[\"~/.jharness/secrets\"]")).contains("~/.jharness holds JHarness's own settings and secrets"));
         assertTrue(error(base.replace("R", "[\"~/.jharness\"]")).contains("no tool reads it"));
-        assertTrue(error(base.replace("R", "[\"~/.bashrc\"]")).contains("~/.bashrc isn't hidden from tools, so it needs no entry"));
-        assertTrue(error(base.replace("R", "[\"~/.config\"]")).contains("isn't hidden"), "only a hidden path or one inside it");
+        // Spec 197: any other home path too, which a Linux child's root doesn't hold unless the tool reads it.
+        assertEquals(List.of("~/.bashrc", "~/.config"), parse(base.replace("R", "[\"~/.bashrc\", \"~/.config\"]"), Source.USER).reads());
         for (String bad : List.of("\"/etc/passwd\"", "\"~/.ssh/../.bashrc\"", "\"../x.env\"", "\"~\"", "\"~/.m2//settings.xml\"", "\".git/config\"",
                 "\"~root/.npmrc\"", "1", "\"\"", "\"[a\"")) {
             assertThrows(DefinitionException.class, () -> parse(base.replace("R", "[" + bad + "]"), Source.USER), bad);

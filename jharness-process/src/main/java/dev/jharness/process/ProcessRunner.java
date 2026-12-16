@@ -133,21 +133,14 @@ public final class ProcessRunner {
         List<String> argv = new ArrayList<>(args.size() + 1);
         argv.add(exe.launchPath().toString());
         argv.addAll(args);
-        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants))
+        Map<String, String> childEnv = childEnv(env);
+        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants, childEnv))
                 .directory(cwd.toFile())
                 .redirectErrorStream(true)
                 .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
         Map<String, String> e = pb.environment();
         e.clear();
-        e.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
-        String home = System.getProperty("user.home");
-        if (home != null) {
-            e.put("HOME", home);
-        }
-        e.put("LANG", "C.UTF-8");
-        e.put("LC_ALL", "C.UTF-8");
-        e.putAll(env);
-        e.putAll(sandbox.env());
+        e.putAll(childEnv);
 
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
@@ -197,7 +190,45 @@ public final class ProcessRunner {
         var done = Json.object().put("executable", exe.name()).put("exitCode", code).put("durationMs", ms)
                 .put("timedOut", timedOut).put("output", r.full()).put("outputTruncated", r.fullTruncated());
         bus.publish(origin.get(), "process.completed", done);
+        if (code != 0 && !timedOut) {
+            r = r.withUnlisted(unlisted(exe, argv, cwd, grants, childEnv, r.full()));
+        }
         return r;
+    }
+
+    /** The clean environment every child starts with: a short {@code PATH}, the home, UTF-8, then the run's and the sandbox's. */
+    private Map<String, String> childEnv(Map<String, String> env) {
+        Map<String, String> e = new java.util.LinkedHashMap<>();
+        e.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+        String home = System.getProperty("user.home");
+        if (home != null) {
+            e.put("HOME", home);
+        }
+        e.put("LANG", "C.UTF-8");
+        e.put("LC_ALL", "C.UTF-8");
+        e.putAll(env);
+        e.putAll(sandbox.env());
+        return e;
+    }
+
+    /**
+     * Spec 197 (D-227): the paths a failed run's output names that its child's root doesn't hold, in a
+     * {@code process.unlisted} event so the user sees which folder to add to {@code processes.readable}.
+     */
+    private List<String> unlisted(Executable exe, List<String> argv, Path cwd, ChildSandbox.Grants grants, Map<String, String> env, String output) {
+        List<String> u;
+        try {
+            u = sandbox.unlisted(argv, cwd, grants, env, output);
+        } catch (RuntimeException ex) {
+            return List.of();
+        }
+        if (!u.isEmpty()) {
+            var ev = Json.object().put("executable", exe.name()).put("setting", "processes.readable");
+            var paths = ev.putArray("paths");
+            u.forEach(paths::add);
+            bus.publish(origin.get(), "process.unlisted", ev);
+        }
+        return u;
     }
 
     /**
@@ -212,6 +243,8 @@ public final class ProcessRunner {
         private final Thread errReader;
         private final boolean wrapped;
         private boolean closed;
+        /** Spec 197: names the folders a failed server's stderr points at outside its root ({@code process.unlisted}). */
+        private java.util.function.Consumer<String> unlisted = err -> { };
 
         Live(Process process, String name) {
             this(process, name, false);
@@ -292,8 +325,13 @@ public final class ProcessRunner {
                 }
                 closed = true;
             }
+            boolean ended = !process.isAlive();
             if (process.isAlive()) {
                 killTree(process, wrapped, ProcessRunner::nothing);
+            }
+            if (ended && process.exitValue() != 0) {
+                // It ended by itself, failing: an MCP or language server that couldn't start, perhaps for a folder its root lacks.
+                unlisted.accept(stderr());
             }
             bus.publish(origin.get(), "process.completed", Json.object().put("executable", name)
                     .put("exitCode", process.isAlive() ? -1 : process.exitValue()).put("durationMs", (System.nanoTime() - t0) / 1_000_000)
@@ -312,18 +350,11 @@ public final class ProcessRunner {
         List<String> argv = new ArrayList<>(args.size() + 1);
         argv.add(exe.launchPath().toString());
         argv.addAll(args);
-        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants)).directory(cwd.toFile());
+        Map<String, String> childEnv = childEnv(env);
+        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants, childEnv)).directory(cwd.toFile());
         Map<String, String> e = pb.environment();
         e.clear();
-        e.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
-        String home = System.getProperty("user.home");
-        if (home != null) {
-            e.put("HOME", home);
-        }
-        e.put("LANG", "C.UTF-8");
-        e.put("LC_ALL", "C.UTF-8");
-        e.putAll(env);
-        e.putAll(sandbox.env());
+        e.putAll(childEnv);
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback());
@@ -334,7 +365,11 @@ public final class ProcessRunner {
         args.forEach(argsJson::add);
         bus.publish(origin.get(), "process.started", started);
         try {
-            return new Live(pb.start(), exe.name(), wrapsInBubblewrap());
+            Live live = new Live(pb.start(), exe.name(), wrapsInBubblewrap());
+            live.unlisted = err -> {
+                var _ = unlisted(exe, argv, cwd, grants, childEnv, err);
+            };
+            return live;
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -526,9 +561,10 @@ public final class ProcessRunner {
         // Spec 093: a served port is checked, and on Linux listened on, before anything starts.
         Served served = serve(grants);
         ChildSandbox.Grants g = served == null ? grants : served.grants();
+        Map<String, String> childEnv = childEnv(env);
         ProcessBuilder pb;
         try {
-            pb = new ProcessBuilder(sandbox.wrap(argv, cwd, g))
+            pb = new ProcessBuilder(sandbox.wrap(argv, cwd, g, childEnv))
                     .directory(cwd.toFile())
                     .redirectErrorStream(true)
                     .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
@@ -540,15 +576,7 @@ public final class ProcessRunner {
         }
         Map<String, String> e = pb.environment();
         e.clear();
-        e.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
-        String home = System.getProperty("user.home");
-        if (home != null) {
-            e.put("HOME", home);
-        }
-        e.put("LANG", "C.UTF-8");
-        e.put("LC_ALL", "C.UTF-8");
-        e.putAll(env);
-        e.putAll(sandbox.env());
+        e.putAll(childEnv);
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback()).put("process", id).put("background", true);
