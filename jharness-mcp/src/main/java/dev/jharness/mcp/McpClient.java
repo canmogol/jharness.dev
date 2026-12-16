@@ -88,14 +88,10 @@ public final class McpClient implements AutoCloseable {
         params.putObject("clientInfo").put("name", "jharness").put("version", "0.1");
         JsonNode r = call("initialize", params, timeout);
         serverInfo = r;
-        try {
+        guarded(() -> {
             transport.notify(Json.object().put("jsonrpc", "2.0").put("method", "notifications/initialized"));
-        } catch (IOException e) {
-            throw new McpException("the server closed the connection: " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new McpException("interrupted");
-        }
+            return null;
+        });
         return r;
     }
 
@@ -135,11 +131,38 @@ public final class McpClient implements AutoCloseable {
      */
     private JsonNode call(String method, ObjectNode params, Duration timeout) throws McpException {
         List<String> hidden = secrets;
+        return guarded(() -> clean(callRaw(method, params, timeout), hidden));
+    }
+
+    /** One step that talks to the server; it may throw anything. */
+    private interface Step<T> {
+        T run() throws Exception;
+    }
+
+    /**
+     * Review R1, R2 (fourth round): every request and notification runs here, so no exception text leaves the client
+     * with a server's secret in it. The JDK's HTTP client quotes what the server sent (a Content-Length, a status line, a
+     * header name) in its own messages; each is redacted and rethrown as an McpException with no cause to carry the raw
+     * text.
+     */
+    private <T> T guarded(Step<T> step) throws McpException {
+        List<String> hidden = secrets;
         try {
-            return clean(callRaw(method, params, timeout), hidden);
+            return step.run();
         } catch (McpException e) {
             throw new McpException(Redaction.redact(e.getMessage(), hidden));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new McpException("interrupted");
+        } catch (IOException e) {
+            throw new McpException(Redaction.redact("the server closed the connection: " + text(e), hidden));
+        } catch (Exception e) {
+            throw new McpException(Redaction.redact("the server's answer couldn't be read: " + text(e), hidden));
         }
+    }
+
+    private static String text(Exception e) {
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }
 
     private static JsonNode clean(JsonNode n, List<String> hidden) {
@@ -150,10 +173,19 @@ public final class McpClient implements AutoCloseable {
             return TextNode.valueOf(Redaction.redact(n.asText(), hidden));
         }
         if (n.isNumber()) {
-            // Review R2 (third round): an all-digit secret sent back as a number becomes the redacted text.
+            // Review R2 (third round): an all-digit secret sent back as a number becomes the redacted text. Review R3
+            // (fourth round): a float or exponent renders as 7.3519024E7, so its plain digits are checked too.
             String t = n.asText();
             String r = Redaction.redact(t, hidden);
-            return r.equals(t) ? n : TextNode.valueOf(r);
+            if (!r.equals(t)) {
+                return TextNode.valueOf(r);
+            }
+            String plain = n.decimalValue().toPlainString();
+            String p = Redaction.redact(plain, hidden);
+            if (!p.equals(plain) || !Redaction.redact(plain.replace(".", ""), hidden).equals(plain.replace(".", ""))) {
+                return TextNode.valueOf(p.equals(plain) ? "***" : p);
+            }
+            return n;
         }
         if (n.isArray()) {
             ArrayNode a = Json.array();
@@ -195,7 +227,11 @@ public final class McpClient implements AutoCloseable {
 
     @Override
     public void close() {
-        transport.close();
+        try {
+            transport.close();
+        } catch (RuntimeException e) {
+            // Review R2 (fourth round): nothing to report on close, and its text could quote the server.
+        }
     }
 
     /** Spec 163: the server answered, but not with what MCP expects: an HTTP error, text that isn't JSON, a line too long. */

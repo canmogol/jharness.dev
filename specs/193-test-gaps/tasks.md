@@ -46,16 +46,21 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T025 F3: the proxy refuses control characters and methods that are not tokens (AC-03)
 - [x] T026 F4: secrets under 4 characters aren't redacted and are named at start in `secrets.short` (AC-01)
 - [x] T027 Docs: D-225, the threat model (T-23, T-27, T-34, T-41) (AC-08)
+- [x] T028 Fourth review R1, R2: every error leaving `McpClient` (the HTTP client's text about a bad `Content-Length`, status line or header name, on initialize, its notification and a call) is redacted and has no cause (AC-01)
+- [x] T029 Fourth review R3: a secret in a float or exponent is replaced (AC-01)
+- [x] T030 Fourth review R4: header values are trimmed of OWS in one pass (AC-03)
+- [x] T031 Fourth review R6: a call the JDK reports as broken still emits `mcp.called` with its error (AC-01)
+- [x] T032 Fourth review R5: D-225, Q236 and T-41 say what the MCP redaction covers (AC-08)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T002, T019, T023, T026 |
+| AC-01 | T001, T002, T019, T023, T026, T028, T029, T031 |
 | AC-02 | T006, T007, T017, T024 |
-| AC-03 | T003, T004, T018, T025 |
+| AC-03 | T003, T004, T018, T025, T030 |
 | AC-04 | T005 |
 | AC-05 | T008 |
 | AC-06 | T009, T021 |
 | AC-07 | T010, T011, T012, T013, T020 |
-| AC-08 | T014, T016, T022, T027 |
+| AC-08 | T014, T016, T022, T027, T032 |

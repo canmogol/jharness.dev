@@ -983,6 +983,22 @@ public final class EgressProxy implements AutoCloseable {
     /** A request or response head: the start line and headers, at most {@link #MAX_HEAD} bytes. */
     record Head(String start, List<String[]> headers) {
 
+        /**
+         * Review R4 (fourth round): OWS (spaces and tabs only) off both ends, in one pass from each; a regex here backtracks
+         * over every long run of spaces inside a value.
+         */
+        static String trimOws(String v) {
+            int from = 0;
+            int to = v.length();
+            while (from < to && (v.charAt(from) == ' ' || v.charAt(from) == '\t')) {
+                from++;
+            }
+            while (to > from && (v.charAt(to - 1) == ' ' || v.charAt(to - 1) == '\t')) {
+                to--;
+            }
+            return v.substring(from, to);
+        }
+
         /** RFC 9110 5.6.2: the characters of a token, which a field name is. */
         static boolean tokenChar(int c) {
             return c > 32 && c < 127 && "()<>@,;:\\\"/[]?={}".indexOf(c) < 0;
@@ -1045,7 +1061,7 @@ public final class EgressProxy implements AutoCloseable {
                 }
                 // Review R5 (third round, RFC 9110 5.5): only OWS (spaces and tabs) is trimmed, so a control character at
                 // a value's end stays for the control check to refuse.
-                headers.add(new String[] {name, lines[i].substring(c + 1).replaceAll("^[ \\t]+|[ \\t]+$", "")});
+                headers.add(new String[] {name, trimOws(lines[i].substring(c + 1))});
             }
             Head h = new Head(lines[0], headers);
             if (h.headers.stream().filter(x -> x[0].equalsIgnoreCase("proxy-authorization")).count() > 1) {
