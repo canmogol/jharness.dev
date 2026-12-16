@@ -1457,7 +1457,8 @@ public final class HostApi {
                     if (s.checkpoints() != null) {
                         s.checkpoints().beforeChange(turn(), p, c.rel());
                     }
-                    Files.createDirectories(p.getParent());
+                    // A planned path is inside the workspace and never its root, so it has a parent.
+                    Files.createDirectories(java.util.Objects.requireNonNull(p.getParent(), c.rel()));
                     Files.write(p, c.change().after().getBytes(StandardCharsets.UTF_8));
                     if (s.checkpoints() != null) {
                         s.checkpoints().afterChange(turn(), p);

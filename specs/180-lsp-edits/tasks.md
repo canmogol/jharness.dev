@@ -26,8 +26,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 D-229, Q240, roadmap (AC-09)
 
 ## Group 5 — Checks
-- [ ] T014 `mvn test` on the changed modules, `ArchitectureTest`, `ThreatModelTest`
-- [ ] T015 macOS: the lsp and sandbox tests, and `RealServersTest` rename with a real server installed (AC-09)
+- [x] T014 `mvn test` on the changed modules, `ArchitectureTest`, `ThreatModelTest`
+- [x] T015 macOS: the lsp and sandbox tests, and `RealServersTest` rename with a real server installed (AC-09)
 - [ ] T016 CI green
 
 ## Traceability

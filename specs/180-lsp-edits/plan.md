@@ -44,9 +44,9 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-16
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-config,jharness-lsp,jharness-security,jharness-sandbox,jharness-agent,jharness-cli -am test`
-- [ ] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=ArchitectureTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] The same lsp and sandbox tests on macOS arm64, and the real-server rename with a server installed there
+- [x] `mvn -B -ntp -pl jharness-config,jharness-lsp,jharness-security,jharness-sandbox,jharness-agent,jharness-cli -am test`
+- [x] `mvn -B -ntp -pl jharness-testkit -am test -Dtest=ArchitectureTest,ThreatModelTest -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] The same lsp and sandbox tests on macOS arm64, and the real-server rename with a server installed there
 - [ ] CI green
 
 ## Risks

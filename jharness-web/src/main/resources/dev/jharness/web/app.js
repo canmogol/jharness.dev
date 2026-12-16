@@ -1174,9 +1174,13 @@ function jharnessFollowing(following, y, lastY, gap) {
         step(ev, jharnessLspLine(ev), ev.errors > 0 ? "bad" : "");
         break;
       case "code.applied":
+        step(ev, jharnessCodeLine(ev.type, ev));
+        break;
       case "code.command":
+        step(ev, jharnessCodeLine(ev.type, ev), ev.outcome === "ok" ? "" : "bad");
+        break;
       case "code.refused":
-        step(ev, jharnessCodeLine(ev.type, ev), ev.type === "code.refused" || ev.type === "code.command" && ev.outcome !== "ok" ? "bad" : "");
+        step(ev, jharnessCodeLine(ev.type, ev), "bad");
         break;
       case "lsp.started":
         step(ev, "lsp " + ev.server + " started (" + ev.command + ") in " + ((Number(ev.durationMs) || 0) / 1000).toFixed(1) + " s");
