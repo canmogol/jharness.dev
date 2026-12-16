@@ -47,13 +47,21 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T031 B4: pip, Poetry, Bundler, Terraform, NuGet and Helm on the hidden list (AC-03)
 - [x] T032 D-222, the user guide, the threat model for B2 to B4; B1 recorded as closed by spec 194 (AC-13)
 
+## Group 6 — Third review of PR #303 (each test failed first)
+
+- [x] T033 C1: the macOS places of pip, Poetry, Helm, pnpm and glab; `ChildSandboxTest#everyCredentialFileOnTheListIsHidden` on Linux and macOS (AC-03)
+- [x] T034 C2: the tools' own variables for files already hidden; D-222, the guide and T-20 name exactly the variables read (AC-03, AC-13)
+- [x] T035 C3: a variable linking to a folder holding the workspace or the home hides nothing; `ChildSandboxTest#aVariableLinkingToTheWorkspacesParentHidesNothing` (AC-03)
+- [x] T036 C4: entries under `/dev`, `/proc`, `/sys` are skipped; `ChildSandboxTest#aVariableNamingDevFdOrAPipeLeavesTheSandboxWorking` (AC-03)
+- [x] T037 C5: a session's stand-in lives in `~/.jharness`; the fallback is never made again; `ChildSandboxTest#aSessionsStandInLivesInJharnessesOwnFolder` (AC-03)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T007, T019 |
 | AC-02 | T001, T007 |
-| AC-03 | T001, T002, T007, T024, T027, T029, T030, T031 |
+| AC-03 | T001, T002, T007, T024, T027, T029, T030, T031, T033, T034, T035, T036, T037 |
 | AC-04 | T003, T008 |
 | AC-05 | T004, T009 |
 | AC-06 | T006, T010 |
@@ -63,4 +71,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-10 | T014, T020, T023 |
 | AC-11 | T015, T026 |
 | AC-12 | T016, T025 |
-| AC-13 | T017, T018, T022, T028, T032 |
+| AC-13 | T017, T018, T022, T028, T032, T034 |
