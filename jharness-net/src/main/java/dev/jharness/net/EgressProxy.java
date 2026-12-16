@@ -1043,7 +1043,9 @@ public final class EgressProxy implements AutoCloseable {
                     // Spec 185, RFC 9112 5.1: no whitespace between a field name and its colon.
                     throw new BadHead("a header name has whitespace or a character a name can't have");
                 }
-                headers.add(new String[] {name, lines[i].substring(c + 1).strip()});
+                // Review R5 (third round, RFC 9110 5.5): only OWS (spaces and tabs) is trimmed, so a control character at
+                // a value's end stays for the control check to refuse.
+                headers.add(new String[] {name, lines[i].substring(c + 1).replaceAll("^[ \\t]+|[ \\t]+$", "")});
             }
             Head h = new Head(lines[0], headers);
             if (h.headers.stream().filter(x -> x[0].equalsIgnoreCase("proxy-authorization")).count() > 1) {
