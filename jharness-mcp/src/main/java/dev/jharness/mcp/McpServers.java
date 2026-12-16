@@ -213,7 +213,9 @@ public final class McpServers implements AutoCloseable {
                 env.put("NO_PROXY", "localhost,127.0.0.1");
                 env.put("no_proxy", "localhost,127.0.0.1");
                 env.putAll(cfg.env());
-                List<String> hidden = new ArrayList<>();
+                // Review R1 (fifth round): the server holds the proxy password in its proxy variables, so whatever it
+                // answers has it replaced, like its own secrets.
+                List<String> hidden = new ArrayList<>(List.of(route.password()));
                 for (var e : cfg.secretEnv().entrySet()) {
                     String v = secrets.apply(e.getValue());
                     if (v == null || v.isBlank()) {

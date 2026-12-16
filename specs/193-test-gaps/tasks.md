@@ -51,14 +51,17 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T030 Fourth review R4: header values are trimmed of OWS in one pass (AC-03)
 - [x] T031 Fourth review R6: a call the JDK reports as broken still emits `mcp.called` with its error (AC-01)
 - [x] T032 Fourth review R5: D-225, Q236 and T-41 say what the MCP redaction covers (AC-08)
+- [x] T033 Fifth review R1: a stdio MCP server's answers have the proxy password it is given replaced (AC-01)
+- [x] T034 Fifth review R2: the proxy reads a Content-Length without a regex (AC-03)
+- [x] T035 Fifth review R3: a number too large for a double doesn't fail a call with secrets set (AC-01)
 
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T002, T019, T023, T026, T028, T029, T031 |
+| AC-01 | T001, T002, T019, T023, T026, T028, T029, T031, T033, T035 |
 | AC-02 | T006, T007, T017, T024 |
-| AC-03 | T003, T004, T018, T025, T030 |
+| AC-03 | T003, T004, T018, T025, T030, T034 |
 | AC-04 | T005 |
 | AC-05 | T008 |
 | AC-06 | T009, T021 |

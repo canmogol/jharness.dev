@@ -180,6 +180,10 @@ public final class McpClient implements AutoCloseable {
             if (!r.equals(t)) {
                 return TextNode.valueOf(r);
             }
+            if (!n.isBigDecimal() && !Double.isFinite(n.doubleValue())) {
+                // Review R3 (fifth round): 1e400 reads as Infinity, which has no plain digits.
+                return n;
+            }
             String plain = n.decimalValue().toPlainString();
             String p = Redaction.redact(plain, hidden);
             if (!p.equals(plain) || !Redaction.redact(plain.replace(".", ""), hidden).equals(plain.replace(".", ""))) {

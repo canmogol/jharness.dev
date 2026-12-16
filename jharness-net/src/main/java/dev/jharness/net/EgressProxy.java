@@ -496,12 +496,11 @@ public final class EgressProxy implements AutoCloseable {
             return;
         }
         if (lengths.size() == 1) {
-            String cl = lengths.getFirst().replaceAll("^[ \\t]+|[ \\t]+$", "");
-            if (!cl.matches("[0-9]{1,18}")) {
+            length = contentLength(lengths.getFirst());
+            if (length < 0) {
                 refuse(out, caller, 400, "Bad Request", "the request's Content-Length is not 1 to 18 digits", method + " " + target, "");
                 return;
             }
-            length = Long.parseLong(cl);
         }
         String host = u.getHost().startsWith("[") ? u.getHost().substring(1, u.getHost().length() - 1) : u.getHost();
         int port = u.getPort() < 0 ? 80 : u.getPort();
@@ -978,6 +977,23 @@ public final class EgressProxy implements AutoCloseable {
         BadHead(String reason) {
             super(reason);
         }
+    }
+
+    /**
+     * Review R2 (fifth round): a Content-Length value's number, or -1 unless it is 1 to 18 ASCII digits once the OWS at its
+     * ends is off. One pass, no regex: the value is the peer's.
+     */
+    static long contentLength(String v) {
+        String cl = Head.trimOws(v);
+        if (cl.isEmpty() || cl.length() > 18) {
+            return -1;
+        }
+        for (int i = 0; i < cl.length(); i++) {
+            if (cl.charAt(i) < '0' || cl.charAt(i) > '9') {
+                return -1;
+            }
+        }
+        return Long.parseLong(cl);
     }
 
     /** A request or response head: the start line and headers, at most {@link #MAX_HEAD} bytes. */
