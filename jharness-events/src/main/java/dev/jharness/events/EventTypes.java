@@ -45,6 +45,8 @@ public final class EventTypes {
         HOST.put("process.completed", List.of("executable", "exitCode", "durationMs", "output"));
         HOST.put("process.refused", List.of("executable", "path", "reason"));
         HOST.put("process.retried", List.of("executable", "attempt", "attempts", "reason"));
+        // Spec 197: a failed run named paths its child's root (Linux) didn't hold.
+        HOST.put("process.unlisted", List.of("executable", "paths", "setting"));
         HOST.put("http.request", List.of("method", "url"));
         HOST.put("http.response", List.of("method", "url", "status", "durationMs"));
         HOST.put("sandbox.run_started", List.of("profile"));

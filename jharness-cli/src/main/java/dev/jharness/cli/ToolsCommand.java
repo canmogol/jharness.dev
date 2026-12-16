@@ -65,12 +65,13 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
             out.println("Wrote the shipped tools to " + TerminalSafe.escape(ToolDefinitions.userFolder(h).toString()) + ".");
         }
         boolean trusted = Files.isDirectory(ws) && TrustStore.load(h).trusted(ws).orElse(false);
+        List<ToolDefinitions.Writes> writes = serverWrites(h);
         switch (verb) {
             case "list" -> {
                 if (arg != null) {
                     return usage(err);
                 }
-                ToolDefinitions t = ToolDefinitions.load(h, ws, trusted);
+                ToolDefinitions t = ToolDefinitions.load(h, ws, trusted, writes);
                 if (t.tools().isEmpty() && t.errors().isEmpty()) {
                     out.println("No tools. Add NAME.json files to " + TerminalSafe.escape(ToolDefinitions.userFolder(h).toString())
                             + ", or run jharness tools reset to write the shipped ones.");
@@ -104,7 +105,7 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
                 if (arg == null) {
                     return usage(err);
                 }
-                ToolDefinitions t = ToolDefinitions.load(h, ws, trusted);
+                ToolDefinitions t = ToolDefinitions.load(h, ws, trusted, writes);
                 ToolDefinition d = t.get(arg);
                 if (d == null) {
                     if (ToolDefinitions.DEFAULTS.contains(arg)) {
@@ -130,7 +131,7 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
                 if (arg != null) {
                     return usage(err);
                 }
-                ToolDefinitions user = ToolDefinitions.load(h, ws, false);
+                ToolDefinitions user = ToolDefinitions.load(h, ws, false, writes);
                 int broken = user.errors().size();
                 user.errors().values().forEach(e -> out.println(TerminalSafe.escape(e)));
                 for (var p : ToolDefinitions.describeProject(h, ws)) {
@@ -186,5 +187,18 @@ final class ToolsCommand implements Callable<Integer>, HelpLayout.Actions {
     private static int usage(PrintStream err) {
         err.println("jharness tools: usage: jharness tools [list | show NAME | check | reset [NAME] | update [NAME]]");
         return 2;
+    }
+
+    /**
+     * Review S2 of PR #308: the folders the user's MCP and language servers may write, as the session counts them, so
+     * {@code check} refuses the same {@code reads} entries; none when the settings don't parse (the session wouldn't start).
+     */
+    static List<ToolDefinitions.Writes> serverWrites(Path home) {
+        try {
+            dev.jharness.config.Settings s = dev.jharness.config.Settings.load(home);
+            return ToolDefinitions.serverWrites(s.mcp(), s.languageServers());
+        } catch (dev.jharness.config.ConfigException e) {
+            return List.of();
+        }
     }
 }

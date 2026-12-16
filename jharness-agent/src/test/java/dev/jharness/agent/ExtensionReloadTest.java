@@ -133,6 +133,41 @@ class ExtensionReloadTest {
         assertFalse(reloaded.get("prompt").asBoolean());
     }
 
+    /**
+     * Review S3 and S5 of PR #308: a reload that adds an MCP server whose writable folder holds a user tool's {@code reads}
+     * entry drops that tool before the server starts, even while a project tool file waits for confirmation (so the tools
+     * aren't read again); the session's server writes follow the new settings.
+     */
+    @Test
+    void aReloadedServersWritableFolderDropsAToolThatReadsThere() throws Exception {
+        ws();
+        Files.createDirectories(home().resolve(".jharness/tools"));
+        Files.writeString(home().resolve(".jharness/tools/mine.json"),
+                "{\"executable\": \"mytool\", \"proxy\": \"none\", \"reads\": [\"~/.cache/docs/token\"], \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
+        Path log;
+        try (Session s = Session.open(home(), ws(), Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).trusted(true).projectTools(true),
+                (bus, tc) -> ReplayProvider.ofReplies(List.of("one"), bus, tc))) {
+            assertTrue(s.tools().tools().containsKey("mine"), "loaded at start: " + s.tools().errors());
+            Path d = Files.createDirectories(ws().resolve(".jharness/tools"));
+            Files.writeString(d.resolve("fmt.json"), "{\"executable\": \"gofmt\", \"proxy\": \"none\", \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
+            assertEquals(List.of("tools:fmt:unconfirmed"), what(s.extensionChanges("tools")));
+            Path settings = home().resolve(".jharness/settings.json");
+            Files.writeString(settings, "{\"mcp\": {\"servers\": {\"docs\": {\"command\": \"jharness-no-such-server\", \"writable\": [\"~/.cache/docs\"]}}}}");
+            Files.setPosixFilePermissions(settings, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            // The tool is loaded at start already, so the reload's own check is what drops it.
+            assertTrue(dev.jharness.process.ToolDefinitions.serverWrites(Settings.userMcp(home()), null).contains(new dev.jharness.process.ToolDefinitions.Writes("the MCP server docs", "~/.cache/docs")));
+            s.reloadExtensions("terminal");
+            assertTrue(s.awaitReload(Duration.ofSeconds(60)));
+            assertFalse(s.tools().tools().containsKey("mine"), "dropped");
+            log = s.logPath();
+        }
+        JsonNode reloaded = of(SessionLog.read(log), "extensions.reloaded").getFirst();
+        List<String> c = changes(reloaded);
+        assertTrue(c.contains("tools:mine:broken"), c.toString());
+        assertTrue(reloaded.toString().contains("which the MCP server docs may write"), reloaded.toString());
+        assertTrue(c.contains("tools:fmt:unconfirmed"), c.toString());
+    }
+
     @Test
     void mcpServersFromTheUserSettingsAreStartedAndStopped() throws Exception {
         List<JsonNode> events = session(false, s -> {

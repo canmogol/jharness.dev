@@ -155,17 +155,29 @@ public final class ChildSandbox {
      * @param state JHarness's own folder ({@code ~/.jharness}), hidden from every child and never writable to one, where
      *     the Linux stand-in for hidden files lives (spec 186, review C5 of PR #303); null for a policy that isn't a
      *     session's, whose stand-in is made once under the host's temp folder and never made again there
+     * @param readable folders and files every child may read besides the allowlist's own (spec 197, {@code processes.readable});
+     *     on Linux only, where a child's root holds nothing else ({@link RootAllowlist})
      */
-    public record Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny, Path state) {
+    public record Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny, Path state, List<Path> readable) {
 
         public Policy {
             hidden = List.copyOf(hidden);
             java.util.Objects.requireNonNull(deny, "deny");
+            readable = List.copyOf(readable);
+        }
+
+        public Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny, Path state) {
+            this(workspace, tmp, hidden, deny, state, List.of());
         }
 
         /** Not a session's: no state folder. */
         public Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny) {
             this(workspace, tmp, hidden, deny, null);
+        }
+
+        /** The same policy, with these folders readable too (spec 197). */
+        public Policy withReadable(List<Path> r) {
+            return new Policy(workspace, tmp, hidden, deny, state, r);
         }
 
         /** With the built-in deny list. */
@@ -200,9 +212,29 @@ public final class ChildSandbox {
     }
 
     /**
+     * Review A1 of PR #308 (D-227): the values of a run that a trusted project's tool file or the model chose, not the host or
+     * the user. They bring no folder into a Linux child's root ({@link RootAllowlist}); one inside the workspace, a grant or a
+     * folder already there is seen anyway.
+     *
+     * @param args argv entries, as passed
+     * @param env names of environment variables
+     */
+    public record Confined(List<String> args, List<String> env) {
+
+        public static final Confined NONE = new Confined(List.of(), List.of());
+
+        public Confined {
+            args = List.copyOf(args);
+            env = List.copyOf(env);
+        }
+    }
+
+    /**
      * Spec 177 (D-213): hidden paths one run may read anyway, read-only.
      *
-     * @param home hidden home paths, or paths inside hidden folders, from the user's own tool definition ({@code "reads"})
+     * @param home home paths from the user's own tool definition ({@code "reads"}): one that is a hidden path or lies inside
+     *     one, as written and through no link below the home, is read back ({@link #hidden}); every one is in a Linux
+     *     child's root (spec 197)
      * @param workspace deny globs of workspace files that stay readable, from the same place
      * @param deniedFiles every deny-listed workspace file stays readable: git alone, which runs no repository program
      *     (D-052) and would otherwise see tracked files as changed
@@ -282,9 +314,14 @@ public final class ChildSandbox {
      *     requests on stdin and needs only its weights, its kernel cache and its temp folder
      */
     public record Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
-            boolean userTemp, boolean noWorkspace, Reads reads) {
+            boolean userTemp, boolean noWorkspace, Reads reads, Confined confined) {
 
         public static final Grants NONE = new Grants(List.of(), false, false);
+
+        public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
+                boolean userTemp, boolean noWorkspace, Reads reads) {
+            this(writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, reads, Confined.NONE);
+        }
 
         public Grants(List<Path> writable, boolean network, boolean loopback, boolean semaphores, int serves, Path serveSocket,
                 boolean userTemp, boolean noWorkspace) {
@@ -311,6 +348,7 @@ public final class ChildSandbox {
         public Grants {
             writable = List.copyOf(writable);
             java.util.Objects.requireNonNull(reads, "reads");
+            java.util.Objects.requireNonNull(confined, "confined");
             if (loopback && !network) {
                 throw new IllegalArgumentException("loopback needs network");
             }
@@ -321,22 +359,27 @@ public final class ChildSandbox {
 
         /** The same grants, serving {@code port} through {@code socket}. */
         public Grants serving(int port, Path socket) {
-            return new Grants(writable, network, loopback, semaphores, port, socket, userTemp, noWorkspace, reads);
+            return new Grants(writable, network, loopback, semaphores, port, socket, userTemp, noWorkspace, reads, confined);
         }
 
         /** The same grants, without the workspace (spec 153). */
         public Grants withoutWorkspace() {
-            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, true, reads);
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, true, reads, confined);
         }
 
         /** The same grants, with the user's temp folder writable on macOS (spec 101, D-134). */
         public Grants withUserTemp() {
-            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, true, noWorkspace, reads);
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, true, noWorkspace, reads, confined);
         }
 
         /** The same grants, reading these hidden paths back (spec 177). */
         public Grants withReads(Reads r) {
-            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, r);
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, r, confined);
+        }
+
+        /** The same grants, with these values of the run confined (review A1 of PR #308). */
+        public Grants withConfined(Confined c) {
+            return new Grants(writable, network, loopback, semaphores, serves, serveSocket, userTemp, noWorkspace, reads, c);
         }
 
         public Grants(List<Path> writable, boolean network) {
@@ -491,7 +534,7 @@ public final class ChildSandbox {
     private static Policy real(Policy p) {
         try {
             return new Policy(p.workspace().toRealPath(), p.tmp().toRealPath(),
-                    p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(), p.deny(), p.state());
+                    p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(), p.deny(), p.state(), p.readable());
         } catch (IOException e) {
             throw new UncheckedIOException("sandbox folders must exist: " + e.getMessage(), e);
         }
@@ -560,6 +603,14 @@ public final class ChildSandbox {
     }
 
     List<String> wrap(List<String> argv, Path cwd, Grants g) {
+        return wrap(argv, cwd, g, Map.of());
+    }
+
+    /**
+     * {@link #wrap(List, Path, Grants)}, for a run with this environment: on Linux its {@code PATH} and the paths in it are
+     * part of the child's root (spec 197).
+     */
+    List<String> wrap(List<String> argv, Path cwd, Grants g, Map<String, String> env) {
         // The caller's route, taken once: the binds, the profile and the bridge all follow the caller on this thread, as
         // the run's environment and Maven settings do (security review of spec 128).
         ProxyRoute route = route();
@@ -567,7 +618,7 @@ public final class ChildSandbox {
             throw new OperationException("this run needs the network, but the session has no egress proxy");
         }
         Grants real = new Grants(g.writable().stream().map(ChildSandbox::realOrAbsolute).toList(), g.network(), g.loopback(), g.semaphores(),
-                g.serves(), g.serveSocket(), g.userTemp(), g.noWorkspace(), g.reads());
+                g.serves(), g.serveSocket(), g.userTemp(), g.noWorkspace(), g.reads(), g.confined());
         boolean hide = hidesWorkspace(policy, real, argv, cwd);
         List<String> out = new ArrayList<>();
         switch (mechanism) {
@@ -583,10 +634,13 @@ public final class ChildSandbox {
                     writeAuthFile(route);
                 }
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
-                        real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads());
+                        real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads(), real.confined());
                 // Spec 194: the host's sockets, read for each run, so a service started during the session is covered too.
                 HostSockets sockets = HostSockets.ofThisHost();
-                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnder(argv, sockets.folders()), hide, sockets));
+                // Spec 197: the child's root, from what this run starts (the bridge included), its environment and grants.
+                boolean bridged = real.network() || real.serves() != 0;
+                RootAllowlist root = allowlist(policy, given, bridged ? List.of(bridge, argv) : List.of(argv), env, sockets.folders());
+                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnder(argv, sockets.folders(), real.confined().args()), hide, sockets, root));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
@@ -605,6 +659,107 @@ public final class ChildSandbox {
         }
         out.addAll(argv);
         return out;
+    }
+
+    /**
+     * Spec 197 (D-227): the folders a bubblewrap child's root holds for this run: the system's, the toolchain's from its argv
+     * and environment, the home's defaults, {@code processes.readable} and the tool's own {@code reads} (one inside a hidden
+     * folder is hidden again with the folder and bound back after it, as before).
+     */
+    static RootAllowlist allowlist(Policy p, Grants g, List<List<String>> commands, Map<String, String> env, List<Path> runtime) {
+        List<Path> readable = new ArrayList<>(p.readable());
+        for (Path r : g.reads().home()) {
+            readable.add(r.toAbsolutePath().normalize());
+        }
+        return RootAllowlist.ofCommands(userHome(), p.tmp(), runtime, readable, commands, env, p.workspace(), g.confined());
+    }
+
+    /** The real user's home, which every child gets as {@code HOME} ({@link ProcessRunner}). */
+    static Path userHome() {
+        String h = System.getProperty("user.home");
+        return h == null || h.isBlank() ? null : Path.of(h).toAbsolutePath().normalize();
+    }
+
+    /**
+     * Review A5 of PR #308: daemons' socket folders inside the system folders a child's root holds, which the host's listing
+     * alone would cover: the Nix daemon's, through which a child could have builds run outside the sandbox.
+     */
+    static final List<Path> SOCKET_FOLDERS = List.of(Path.of("/nix/var/nix/daemon-socket"));
+
+    /**
+     * The {@code candidates} that are folders in {@code root}, which a child gets empty; not one the user's
+     * {@code processes.readable} names, or holds.
+     */
+    static List<Path> socketFolderCovers(RootAllowlist root, List<Path> readable, List<Path> candidates) {
+        List<Path> out = new ArrayList<>();
+        for (Path c : candidates) {
+            if (Files.isDirectory(c, java.nio.file.LinkOption.NOFOLLOW_LINKS) && root.shows(c) && !HostSockets.underAny(c, readable)) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    /** Spec 197: at most this many paths a failed run's output names are checked, and this many reported. */
+    static final int UNLISTED_SCANNED = 200;
+    static final int UNLISTED_SHOWN = 5;
+
+    private static final java.util.regex.Pattern ABSOLUTE = java.util.regex.Pattern.compile("(?<![\\w.~$-])(/[\\w.@+~-]++(?:/[\\w.@+~-]++)*+)");
+
+    /**
+     * Spec 197 (D-227): paths a failed run's output names that exist on this machine but outside everything its child's
+     * root holds, such as a toolchain's folder the allowlist didn't find. Empty on macOS, where Seatbelt reads everything
+     * outside the hidden paths. Hidden paths aren't named: their hint is spec 177's.
+     */
+    List<String> unlisted(List<String> argv, Path cwd, Grants g, Map<String, String> env, String output) {
+        if (mechanism != Mechanism.BUBBLEWRAP || output == null || output.isEmpty()) {
+            return List.of();
+        }
+        List<Path> runtime = HostSockets.runtimeFolders();
+        boolean bridged = g.network() || g.serves() != 0;
+        RootAllowlist root = allowlist(policy, g, bridged ? List.of(bridge, argv) : List.of(argv), env, runtime);
+        List<Path> seen = new ArrayList<>(List.of(policy.workspace(), policy.tmp(), realOrAbsolute(cwd)));
+        g.writable().forEach(w -> seen.add(realOrAbsolute(w)));
+        List<Path> own = new ArrayList<>(RootAllowlist.OWN);
+        own.add(HostSockets.RUN);
+        own.addAll(runtime);
+        // Review A3 of PR #308: never the home or a folder above it, nor JHarness's own folder: the setting refuses them.
+        List<Path> homes = new ArrayList<>();
+        for (Path h : java.util.Arrays.asList(policy.state() == null ? null : policy.state().getParent(), userHome())) {
+            if (h != null) {
+                homes.add(h.toAbsolutePath().normalize());
+                homes.add(realOrAbsolute(h));
+            }
+        }
+        List<Path> state = homes.stream().map(h -> h.resolve(".jharness")).toList();
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        var m = ABSOLUTE.matcher(output);
+        int scanned = 0;
+        while (m.find() && scanned++ < UNLISTED_SCANNED && out.size() < UNLISTED_SHOWN) {
+            String s = m.group(1);
+            while (s.length() > 1 && (s.endsWith(".") || s.endsWith("-"))) {
+                s = s.substring(0, s.length() - 1);
+            }
+            Path p;
+            try {
+                p = Path.of(s).normalize();
+            } catch (java.nio.file.InvalidPathException e) {
+                continue;
+            }
+            if (p.getNameCount() == 0 || HostSockets.underAny(p, own) || HostSockets.underAny(p, policy.hidden())
+                    || !Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            Path r = realOrAbsolute(p);
+            Path pp = p;
+            if (root.shows(r) || root.shows(p) || HostSockets.underAny(r, seen) || HostSockets.underAny(r, policy.hidden())
+                    || HostSockets.underAny(r, own) || HostSockets.underAny(p, state) || HostSockets.underAny(r, state)
+                    || homes.stream().anyMatch(h -> h.startsWith(pp) || h.startsWith(r))) {
+                continue;
+            }
+            out.add(p.toString());
+        }
+        return List.copyOf(out);
     }
 
     /** Spec 185: the caller's credentials for the bridge, owner-only, written whole (D-221). */
@@ -629,8 +784,12 @@ public final class ChildSandbox {
     record Hidden(List<Path> paths, List<Path> back, List<Path> readOnly) {}
 
     static Hidden hidden(Policy p, Grants g, boolean hideWorkspace) {
+        // Review A2 of PR #308: an entry un-hides only as written, through no link below the home; a link a build planted
+        // (~/.npm/extra -> ~/.ssh) would otherwise choose what it un-hides. Other entries only add to a Linux child's root.
+        Path home = p.state() != null ? p.state().getParent() : userHome();
+        List<Path> unhiding = g.reads().home().stream().filter(r -> home != null && linkFreeBelow(r, home)).toList();
         List<Path> reads = new ArrayList<>();
-        for (Path r : g.reads().home()) {
+        for (Path r : unhiding) {
             reads.add(r.toAbsolutePath().normalize());
             reads.add(realOrAbsolute(r));
         }
@@ -641,7 +800,7 @@ public final class ChildSandbox {
             }
         }
         List<Path> back = new ArrayList<>();
-        for (Path r : g.reads().home()) {
+        for (Path r : unhiding) {
             Path real = realOrAbsolute(r);
             if (paths.stream().anyMatch(h -> real.startsWith(h) && !real.equals(h)) && !back.contains(real)) {
                 back.add(real);
@@ -652,6 +811,23 @@ public final class ChildSandbox {
             paths.addAll(deniedInWorkspace(p, g.reads().workspace(), readOnly));
         }
         return new Hidden(List.copyOf(paths), List.copyOf(back), List.copyOf(readOnly));
+    }
+
+    /** Whether {@code r} lies below {@code home}, as written, with no link from there down to it, itself included. */
+    static boolean linkFreeBelow(Path r, Path home) {
+        Path rn = r.toAbsolutePath().normalize();
+        Path hn = home.toAbsolutePath().normalize();
+        if (!rn.startsWith(hn) || rn.equals(hn)) {
+            return false;
+        }
+        Path cur = hn;
+        for (Path part : hn.relativize(rn)) {
+            cur = cur.resolve(part);
+            if (Files.isSymbolicLink(cur)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -678,7 +854,7 @@ public final class ChildSandbox {
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
                     if (denied(dir)) {
-                        add(dir, isKept(dir) ? kept : out);
+                        add(dir);
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;
@@ -687,7 +863,7 @@ public final class ChildSandbox {
                 @Override
                 public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes attrs) {
                     if (!".git".equals(String.valueOf(f.getFileName())) && denied(f)) {
-                        add(f, isKept(f) ? kept : out);
+                        add(f);
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
@@ -705,13 +881,16 @@ public final class ChildSandbox {
                     return readable.denied(ws.relativize(x).toString().replace('\\', '/'));
                 }
 
-                private void add(Path x, List<Path> to) {
+                private void add(Path x) {
                     // A link is hidden where it leads, as the child would open it; one that leads nowhere has nothing to hide.
                     Path real = realOrAbsolute(x);
                     if (!Files.exists(real) || !real.equals(x) && real.startsWith(TMP) && !real.startsWith(ws) && !real.startsWith(p.tmp())) {
                         return;
                     }
-                    to.add(real);
+                    // Review S1 of PR #308: only a file the workspace really holds, through no link below it, is read back; a
+                    // link (committed or made by a build) stays hidden where it leads, so its target never gets a bind.
+                    boolean back = isKept(x) && real.equals(x) && linkFreeBelow(x, ws);
+                    (back ? kept : out).add(real);
                     if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
                         throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES + " files on the deny list (files.deny and the"
                                 + " built-in globs such as *.pem); the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or"
@@ -1020,12 +1199,21 @@ public final class ChildSandbox {
      * names there is bound back read-only. A socket named there is not: binding one back would make it connectable.
      */
     static List<Path> namedUnder(List<String> argv, List<Path> emptied) {
+        return namedUnder(argv, emptied, List.of());
+    }
+
+    /**
+     * As above, but never for the entries in {@code confined} (review R1 of PR #308): a value a project's tool file or the
+     * model chose gets no bind back, so it can't bring {@code /tmp/krb5cc_UID} or a file in {@code /run/user/UID} into a run
+     * of project code. Only what the host or the user named is bound back.
+     */
+    static List<Path> namedUnder(List<String> argv, List<Path> emptied, List<String> confined) {
         List<Path> roots = new ArrayList<>(List.of(TMP));
         roots.addAll(emptied);
         java.util.TreeSet<Path> out = new java.util.TreeSet<>();
         for (int i = 0; i < argv.size(); i++) {
             String a = argv.get(i);
-            if (!a.startsWith("/")) {
+            if (!a.startsWith("/") || confined.contains(a)) {
                 continue;
             }
             Path p;
@@ -1109,15 +1297,25 @@ public final class ChildSandbox {
 
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace,
             HostSockets sockets) {
+        return bubblewrapArgs(p, cwd, g, route, named, hideWorkspace, sockets, allowlist(p, g, List.of(), Map.of(), sockets.folders()));
+    }
+
+    static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace,
+            HostSockets sockets, RootAllowlist root) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
         // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and no
         // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
-        List<String> a = new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all",
-                "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"));
+        // Spec 197, D-227: bubblewrap's own empty root, holding only the allowlist, in place of a read-only view of /.
+        List<String> a = new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all"));
+        a.addAll(root.args(userHome()));
+        a.addAll(List.of("--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"));
         // Spec 194, D-226: the folders where services keep their sockets are empty too (a read-only bind doesn't stop a
         // connect), with the few things builds read there put back; before the binds below, which may lie inside them.
         a.addAll(sockets.emptyFolders());
+        for (Path c : socketFolderCovers(root, p.readable(), SOCKET_FOLDERS)) {
+            a.addAll(List.of("--tmpfs", c.toString()));
+        }
         for (Path n : named) {
             // Before the workspace's bind, so a path inside the workspace leaves it writable.
             a.addAll(List.of("--ro-bind", n.toString(), n.toString()));
@@ -1176,7 +1374,13 @@ public final class ChildSandbox {
                 a.addAll(List.of("--tmpfs", standIn.toString()));
             }
         }
+        List<Path> inRoot = new ArrayList<>(root.folders());
+        inRoot.addAll(boundBack(p, g, route, named, hideWorkspace, sockets, hidden));
         for (Path h : hidden.paths()) {
+            // Spec 197: a hidden path the root doesn't hold, nor anything inside it, is out of sight already.
+            if (!HostSockets.underAny(h, inRoot) && inRoot.stream().noneMatch(b -> b.startsWith(h))) {
+                continue;
+            }
             if (underReplaced(h) || underReplaced(realOrAbsolute(h))) {
                 // Spec 186 (review C4 of PR #303): bubblewrap's own /dev, /proc and /sys have no such path to bind over,
                 // and the child doesn't see the host's there anyway.
@@ -1202,11 +1406,13 @@ public final class ChildSandbox {
         }
         // Spec 194, D-226: every socket bound outside the sandbox that this child would still see, the workspace included,
         // becomes /dev/null; only the session's proxy socket stays connectable. Last, so no bind above puts one back.
+        // Spec 197: only those in a folder the root holds; one outside it isn't there at all.
         for (Path c : sockets.covered(emptied(p, sockets, hidden, hideWorkspace), boundBack(p, g, route, named, hideWorkspace, sockets, hidden),
-                route == null ? List.of() : List.of(route.socket()))) {
+                route == null ? List.of() : List.of(route.socket()), root.folders())) {
             a.addAll(List.of("--ro-bind", "/dev/null", c.toString()));
         }
-        a.addAll(List.of("--chdir", cwd.toString()));
+        // Spec 197: the root itself read-only, last, once every folder above has its place in it.
+        a.addAll(List.of("--remount-ro", "/", "--chdir", cwd.toString()));
         return a;
     }
 }
