@@ -177,6 +177,79 @@ class McpClientTest {
         server.join(2000);
     }
 
+    /**
+     * Review R1 (third round): an HTTP answer that isn't JSON is quoted in the error, cut short; the secret is replaced
+     * before the cut, so no prefix of it shows, as plain JSON or as an event stream.
+     */
+    @Test
+    void aNonJsonAnswerIsQuotedWithNoPartOfTheSecret() throws Exception {
+        String secret = "tok-5f3a9c2e71abcdef";
+        for (String type : List.of("text/html", "text/event-stream")) {
+            HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            http.createContext("/mcp", x -> {
+                x.getRequestBody().readAllBytes();
+                String text = "<html>" + "x".repeat(50) + " token " + secret + " rejected";
+                byte[] body = (type.equals("text/event-stream") ? "data: " + text + "\n\n" : text).getBytes(StandardCharsets.UTF_8);
+                x.getResponseHeaders().add("Content-Type", type);
+                x.sendResponseHeaders(200, body.length);
+                x.getResponseBody().write(body);
+                x.close();
+            });
+            http.start();
+            try {
+                McpClient c = McpClient.http(HttpClients.create(), URI.create("http://127.0.0.1:" + http.getAddress().getPort() + "/mcp"), secret)
+                        .redacting(List.of(secret));
+                String m = assertThrows(McpClient.McpException.class, () -> c.initialize(T)).getMessage();
+                assertTrue(m.contains("not JSON"), m);
+                for (int i = 0; i + 6 <= secret.length(); i++) {
+                    assertFalse(m.contains(secret.substring(i, i + 6)), type + ": " + m);
+                }
+                assertTrue(m.contains("token ***"), type + ": " + m);
+            } finally {
+                http.stop(0);
+            }
+        }
+    }
+
+    /** Review R2 (third round): an all-digit secret sent back as a JSON number is replaced too. */
+    @Test
+    void aSecretSentAsANumberIsReplaced() throws Exception {
+        String secret = "73519024";
+        PipedOutputStream toClient = new PipedOutputStream();
+        PipedInputStream clientIn = new PipedInputStream(toClient, 1 << 16);
+        PipedInputStream serverIn = new PipedInputStream(1 << 16);
+        PipedOutputStream clientOut = new PipedOutputStream(serverIn);
+        Thread server = Thread.ofPlatform().daemon().start(() -> {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    JsonNode m = Json.parse(line);
+                    if (!m.has("id")) {
+                        continue;
+                    }
+                    ObjectNode a = Json.object().put("jsonrpc", "2.0");
+                    a.set("id", m.get("id"));
+                    ObjectNode res = a.putObject("result");
+                    res.put("pin", Long.parseLong(secret)).put("other", 42).put("ok", true);
+                    res.putArray("list").add(Long.parseLong("1" + secret));
+                    w.write((Json.write(a) + "\n").getBytes(StandardCharsets.UTF_8));
+                    w.flush();
+                }
+            } catch (IOException e) {
+                // closed
+            }
+        });
+        McpClient c = McpClient.stdio(clientIn, clientOut, "digits").redacting(List.of(secret));
+        JsonNode r = c.callTool("t", null, T);
+        assertFalse(Json.write(r).contains(secret), Json.write(r));
+        assertEquals("***", r.get("pin").asText());
+        assertEquals("1***", r.get("list").get(0).asText());
+        assertEquals(42, r.get("other").asInt(), "a number with no secret stays a number");
+        assertTrue(r.get("other").isNumber() && r.get("ok").isBoolean());
+        c.close();
+        server.join(2000);
+    }
+
     @Test
     void streamableHttpWithJsonAndEventStreamAnswers() throws Exception {
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
