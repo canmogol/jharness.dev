@@ -106,9 +106,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-16
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-config,jharness-net,jharness-process,jharness-sandbox,jharness-agent,jharness-testkit -am test` on Linux
-- [ ] The changed modules' tests on macOS
-- [ ] `scripts/api-reference.sh` (docs/api.md from api.d.ts)
+- [x] `mvn -B -ntp -pl jharness-config,jharness-net,jharness-process,jharness-sandbox,jharness-agent,jharness-testkit -am test` on Linux
+- [x] The changed modules' tests on macOS
+- [x] `scripts/api-reference.sh` (docs/api.md from api.d.ts)
 - [ ] CI green
 
 No TUI change: no manual terminal check is needed.

@@ -19,7 +19,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Docs and checks
 - [x] T008 User guide, README, `guide.md`, `api.d.ts` and `docs/api.md`, contract-tests and threat model docs, D-228, Q239, roadmap (AC-09)
-- [ ] T009 `mvn test` on the changed modules on Linux and macOS
+- [x] T009 `mvn test` on the changed modules on Linux and macOS
 - [ ] T010 CI green
 
 ## Traceability
