@@ -77,7 +77,7 @@ class HostApiCodeTest {
                 + "], \"files\": [\"*.fake\"], \"settle\": \"200ms\", \"wait\": \"10s\"" + entry + "}}}", "test").languageServers();
         assumeTrue(fx.runner.sandbox().available(), "needs the OS sandbox");
         lsp = new LanguageServers(s, fx.runner, root, Files.createDirectories(tmp.resolve("home")), true, fx.bus, () -> Origin.main(1));
-        checkpoints = new Checkpoints(tmp.resolve("home/checkpoints/s-test"), fx.bus, () -> Origin.main(1));
+        checkpoints = new Checkpoints(tmp.resolve("home/checkpoints/s-test"), fx.ws.root(), fx.bus, () -> Origin.main(1));
         PermissionGate gate = new PermissionGate() {
             @Override
             public Decision decide(Operation op) {

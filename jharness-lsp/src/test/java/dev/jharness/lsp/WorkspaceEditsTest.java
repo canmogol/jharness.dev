@@ -215,7 +215,7 @@ class WorkspaceEditsTest {
     void aFifoIsRefusedWithoutBlockingAndReadOnlyFilesAreRead() throws Exception {
         Path fifo = ws.resolve("pipe.txt");
         assertEquals(0, new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor());
-        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.read(fifo, 1 << 20)));
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.read(ws, fifo, 1 << 20)));
         // As if it was swapped in after that check: the open itself gives up after OPEN_WAIT instead of blocking.
         assertTimeoutPreemptively(WorkspaceEdits.OPEN_WAIT.plusSeconds(10),
                 () -> assertTrue(assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.openForReading(fifo).close()).getMessage()
@@ -223,6 +223,21 @@ class WorkspaceEditsTest {
         Path ro = ws.resolve("ro.txt");
         Files.writeString(ro, "x\n");
         assertTrue(ro.toFile().setWritable(false));
-        assertEquals("x\n", WorkspaceEdits.read(ro, 1 << 20));
+        assertEquals("x\n", WorkspaceEdits.read(ws, ro, 1 << 20));
+    }
+
+    /** Spec 180 re-review S1: a folder on the way swapped for a link is refused, never read through. */
+    @Test
+    void aFolderSwappedForALinkIsNotReadThrough() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve("secret.txt"), "outside\n");
+        Files.createDirectories(ws.resolve("sub"));
+        Files.writeString(ws.resolve("sub/secret.txt"), "inside\n");
+        assertEquals("inside\n", WorkspaceEdits.read(ws, ws.resolve("sub/secret.txt"), 1 << 20));
+        Files.delete(ws.resolve("sub/secret.txt"));
+        Files.delete(ws.resolve("sub"));
+        Files.createSymbolicLink(ws.resolve("sub"), outside);
+        assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.read(ws, ws.resolve("sub/secret.txt"), 1 << 20));
+        assertNull(WorkspaceEdits.read(ws, ws.resolve("none/x.txt"), 1 << 20));
     }
 }

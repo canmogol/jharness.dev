@@ -361,7 +361,7 @@ public final class Session implements AutoCloseable {
             }
         }
         PlanState plans = new PlanState(bus, engine, access.prompter(), agent != null && agent.mode() != null);
-        Checkpoints checkpoints = new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), bus, turns);
+        Checkpoints checkpoints = new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), ws.root(), bus, turns);
         // Spec 057: other sessions' saved files for /undo go after files.checkpointDays.
         int keepDays = settings.files().checkpointDays();
         Checkpoints.Pruned pruned = Checkpoints.prune(home, ws.root(), bus.session(), keepDays, java.time.Instant.now());

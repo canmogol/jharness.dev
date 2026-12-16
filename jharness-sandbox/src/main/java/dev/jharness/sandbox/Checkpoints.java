@@ -56,7 +56,7 @@ public final class Checkpoints {
             }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
             if (!notRestorable.isEmpty()) {
-                sb.append(" Not restorable (over 10 MB): ").append(String.join(", ", notRestorable)).append('.');
+                sb.append(" Not restorable (over 10 MB, or no longer a plain file): ").append(String.join(", ", notRestorable)).append('.');
             }
             if (!gitOps.isEmpty()) {
                 sb.append(" Git state was not undone (the undone turns ran git ").append(String.join(", ", gitOps)).append(").");
@@ -66,6 +66,8 @@ public final class Checkpoints {
     }
 
     private final Path root;
+    /** The workspace the files are in: every read and write of them goes through {@link PlainFiles} from here (S1). */
+    private final Path workspace;
     private final EventBus bus;
     private final Supplier<Origin> origin;
     /** turn -> path -> entry, in the order files were first changed. */
@@ -73,8 +75,9 @@ public final class Checkpoints {
     private final TreeMap<Integer, Set<String>> git = new TreeMap<>();
     private int blobs;
 
-    public Checkpoints(Path root, EventBus bus, Supplier<Origin> origin) {
+    public Checkpoints(Path root, Path workspace, EventBus bus, Supplier<Origin> origin) {
         this.root = root;
+        this.workspace = workspace;
         this.bus = bus;
         this.origin = origin;
     }
@@ -159,8 +162,17 @@ public final class Checkpoints {
         }
     }
 
-    private static String hashOf(Path p) throws IOException {
-        return Files.exists(p, LinkOption.NOFOLLOW_LINKS) ? sha(Files.readAllBytes(p)) : "absent";
+    /**
+     * The file's state for the undo conflict check: its hash, {@code absent}, or {@code not a plain file} for a link or
+     * anything else, read without following a link (re-review S1), so a link never matches a saved hash.
+     */
+    private String hashOf(Path p) throws IOException {
+        try {
+            byte[] b = PlainFiles.read(workspace, p);
+            return b == null ? "absent" : sha(b);
+        } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException e) {
+            return "not a plain file";
+        }
     }
 
     private Path privateDir(Path dir) throws IOException {
@@ -189,10 +201,15 @@ public final class Checkpoints {
                 if (Files.size(file) > MAX_BYTES) {
                     large = true;
                 } else {
+                    // Read without following a link (S1): a file swapped for one since the check is refused.
+                    byte[] saved = PlainFiles.read(workspace, file);
+                    if (saved == null) {
+                        throw new IOException(display + " is gone");
+                    }
                     Path dir = privateDir(root.resolve(Integer.toString(turn)).resolve("blobs"));
                     blob = Integer.toString(++blobs);
                     Path b = dir.resolve(blob);
-                    Files.write(b, Files.readAllBytes(file));
+                    Files.write(b, saved);
                     Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-------"));
                 }
             }
@@ -310,13 +327,23 @@ public final class Checkpoints {
             for (Entry e : first.values()) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
-                } else if (!e.existed()) {
-                    Files.deleteIfExists(e.path());
+                    continue;
+                }
+                // Re-review S1: written or removed only as a plain file, through folders opened without following a
+                // link; a link or anything else at the name (only possible when forced) is left and named.
+                try {
+                    boolean there = PlainFiles.exists(e.path());
+                    if (!e.existed()) {
+                        if (there) {
+                            PlainFiles.delete(workspace, e.path());
+                        }
+                    } else {
+                        byte[] blob = Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
+                        PlainFiles.write(workspace, e.path(), blob, !there);
+                    }
                     restored.add(e.display());
-                } else {
-                    Files.createDirectories(e.path().getParent());
-                    Files.write(e.path(), Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob())));
-                    restored.add(e.display());
+                } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
+                    skipped.add(e.display());
                 }
             }
             undone.forEach(t -> {
@@ -364,7 +391,14 @@ public final class Checkpoints {
                     sb.append(e.display()).append(": over 10 MB, no diff\n");
                     continue;
                 }
-                String after = Files.exists(e.path()) ? Files.readString(e.path(), StandardCharsets.UTF_8) : null;
+                String after;
+                try {
+                    byte[] now = PlainFiles.read(workspace, e.path());
+                    after = now == null ? null : new String(now, StandardCharsets.UTF_8);
+                } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
+                    sb.append(e.display()).append(": not a plain file any more, no diff\n");
+                    continue;
+                }
                 sb.append(Diffs.unified(e.display(), before, after));
             }
         } catch (IOException ex) {

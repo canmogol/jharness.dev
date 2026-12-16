@@ -391,7 +391,7 @@ public final class CodeEdits {
         }
         String now;
         try {
-            now = WorkspaceEdits.read(s.file(), s.config().edits().maxBytes());
+            now = WorkspaceEdits.read(workspace, s.file(), s.config().edits().maxBytes());
         } catch (WorkspaceEdits.Refused r) {
             throw new WorkspaceEdits.Refused(r.getMessage(), s.config().name());
         }

@@ -31,7 +31,7 @@ class CheckpointsTest {
         EventBus bus = new EventBus("s-cp");
         bus.subscribe(events::add);
         root = Checkpoints.rootFor(tmp.resolve("home"), ws, "s-cp");
-        cp = new Checkpoints(root, bus, () -> Origin.main(1));
+        cp = new Checkpoints(root, ws, bus, () -> Origin.main(1));
     }
 
     /** What HostApi does around a write. */
@@ -116,5 +116,39 @@ class CheckpointsTest {
         assertEquals("a.txt", Checkpoints.manifest(root, 1).get("files").get(0).get("path").asText());
         String d = cp.diff(1);
         assertTrue(d.contains("-two") && d.contains("+TWO") && d.contains("a/a.txt"), d);
+    }
+
+    /**
+     * Spec 180 re-review S1: a file the agent wrote, swapped for a link to an outside file with the same text, hashes as
+     * a link, not as the outside file; /undo sees a conflict, and even forced never writes through the link.
+     */
+    @Test
+    void aLinkInPlaceOfAWrittenFileIsAConflictAndUndoNeverWritesThroughIt() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside")).resolve("dotfile");
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        agentWrites(1, "a.txt", "v1");
+        Files.writeString(outside, "v1");
+        Files.delete(ws.resolve("a.txt"));
+        Files.createSymbolicLink(ws.resolve("a.txt"), outside);
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertFalse(r.done(), "the link is a change since the agent wrote: " + r.message());
+        assertEquals(List.of("a.txt"), r.conflicts());
+        r = cp.restore(0, true);
+        assertEquals("v1", Files.readString(outside), "never written through the link");
+        assertTrue(Files.isSymbolicLink(ws.resolve("a.txt")));
+        assertFalse(r.restored().contains("a.txt"), r.message());
+        assertTrue(r.notRestorable().contains("a.txt"), r.message());
+    }
+
+    /** S1: a created file swapped for a link: /undo removes the link itself, never the file it points at. */
+    @Test
+    void undoOfACreatedFileSwappedForALinkLeavesTheTarget() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside")).resolve("keep");
+        Files.writeString(outside, "keep");
+        agentWrites(1, "new.txt", "created");
+        Files.delete(ws.resolve("new.txt"));
+        Files.createSymbolicLink(ws.resolve("new.txt"), outside);
+        cp.restore(0, true);
+        assertEquals("keep", Files.readString(outside));
     }
 }

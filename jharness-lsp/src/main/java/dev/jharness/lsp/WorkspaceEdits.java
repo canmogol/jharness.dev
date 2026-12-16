@@ -114,7 +114,7 @@ public final class WorkspaceEdits {
             throw new Refused("the server's edit isn't a WorkspaceEdit");
         }
         Map<Path, Entry> files = new LinkedHashMap<>();
-        Loader load = new Loader(files, limits);
+        Loader load = new Loader(workspace, files, limits);
         Budget budget = new Budget(limits, deadlineNanos);
         if (edit.has("documentChanges") && !edit.get("documentChanges").isNull()) {
             JsonNode dc = edit.get("documentChanges");
@@ -212,7 +212,10 @@ public final class WorkspaceEdits {
         final Map<Path, Entry> files;
         final LanguageServerSettings.Edits limits;
 
-        Loader(Map<Path, Entry> files, LanguageServerSettings.Edits limits) {
+        private final Path workspace;
+
+        Loader(Path workspace, Map<Path, Entry> files, LanguageServerSettings.Edits limits) {
+            this.workspace = workspace;
             this.files = files;
             this.limits = limits;
         }
@@ -225,26 +228,22 @@ public final class WorkspaceEdits {
             if (files.size() >= limits.maxFiles() * 2 + 2) {
                 throw new Refused("the edit names more than " + limits.maxFiles() + " files (languageServers.NAME.editFiles)");
             }
-            e = new Entry(p, read(p, limits.maxBytes()));
+            e = new Entry(p, read(workspace, p, limits.maxBytes()));
             files.put(p, e);
             return e;
         }
     }
 
-    /** The file's UTF-8 text, or null when it doesn't exist; refused for a link, a folder, a large or non-UTF-8 file. */
-    public static String read(Path p, long maxBytes) throws Refused {
-        if (!Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
-            return null;
-        }
-        if (Files.isSymbolicLink(p)) {
-            throw new Refused(p + " is a link; api.code edits only plain files");
-        }
-        if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
-            throw new Refused(p + " is " + (Files.isDirectory(p) ? "a folder" : "not a plain file") + "; api.code edits only files");
-        }
-        // Re-review N3, R1: opened only for reading. A FIFO swapped in after the check above would block that open while it has
-        // no writer, so the open runs on its own thread, bounded; a FIFO or socket then fails the position query at once.
-        try (java.nio.channels.SeekableByteChannel ch = openForReading(p)) {
+    /**
+     * The file's UTF-8 text, or null when it doesn't exist; refused for a link, a folder, a large or non-UTF-8 file. It is
+     * opened only for reading, through folders opened one by one from {@code workspace} without following a link (spec 180
+     * re-review S1), so a folder swapped for a link at any moment is refused rather than read through.
+     */
+    public static String read(Path workspace, Path p, long maxBytes) throws Refused {
+        try (java.nio.channels.SeekableByteChannel ch = openPlain(workspace, p)) {
+            if (ch == null) {
+                return null;
+            }
             try {
                 ch.position();
             } catch (IOException e) {
@@ -278,17 +277,72 @@ public final class WorkspaceEdits {
             r -> Thread.ofPlatform().daemon().name("lsp-edit-open").unstarted(r));
 
     /**
-     * Opens {@code p} for reading without following a link, on a daemon thread, waiting at most {@link #OPEN_WAIT}. An open
+     * The plain file {@code p} opened for reading through folders opened from {@code workspace} without following a link;
+     * null when it or a folder on the way doesn't exist.
+     */
+    static java.nio.channels.SeekableByteChannel openPlain(Path workspace, Path p) throws IOException, Refused {
+        Path rel = workspace.relativize(p);
+        if (!p.startsWith(workspace) || p.equals(workspace) || !p.normalize().equals(p)) {
+            throw new Refused(p + " is outside the workspace");
+        }
+        List<java.nio.file.DirectoryStream<Path>> open = new ArrayList<>();
+        try (java.nio.file.DirectoryStream<Path> top = Files.newDirectoryStream(workspace)) {
+            if (!(top instanceof java.nio.file.SecureDirectoryStream<Path> dir)) {
+                throw new Refused("this system can't read a file without following links (no SecureDirectoryStream), so api.code doesn't edit here");
+            }
+            for (int i = 0; i < rel.getNameCount() - 1; i++) {
+                try {
+                    dir = dir.newDirectoryStream(rel.getName(i), LinkOption.NOFOLLOW_LINKS);
+                } catch (java.nio.file.NoSuchFileException e) {
+                    return null;
+                } catch (IOException e) {
+                    throw new Refused(workspace.resolve(rel.subpath(0, i + 1)) + " isn't a plain folder (a link?); api.code edits only plain files");
+                }
+                open.add(dir);
+            }
+            Path name = rel.getFileName();
+            java.nio.file.attribute.BasicFileAttributes a;
+            try {
+                a = dir.getFileAttributeView(name, java.nio.file.attribute.BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes();
+            } catch (java.nio.file.NoSuchFileException e) {
+                return null;
+            }
+            if (a.isSymbolicLink()) {
+                throw new Refused(p + " is a link; api.code edits only plain files");
+            }
+            if (!a.isRegularFile()) {
+                throw new Refused(p + " is " + (a.isDirectory() ? "a folder" : "not a plain file") + "; api.code edits only files");
+            }
+            java.nio.file.SecureDirectoryStream<Path> in = dir;
+            return openForReading(p, () -> in.newByteChannel(name, java.util.Set.of(java.nio.file.StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)));
+        } finally {
+            for (var d : open) {
+                d.close();
+            }
+        }
+    }
+
+    /** Opens a channel; may block on a FIFO. */
+    interface Opener {
+        java.nio.channels.SeekableByteChannel open() throws IOException;
+    }
+
+    static java.nio.channels.SeekableByteChannel openForReading(Path p) throws IOException, Refused {
+        return openForReading(p, () -> Files.newByteChannel(p, java.nio.file.StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
+    }
+
+    /**
+     * Runs {@code opener} for {@code p} on a daemon thread, waiting at most {@link #OPEN_WAIT}. An open
      * that is still blocked then (a FIFO without a writer) is refused; its thread stays parked until the FIFO gets a writer
      * or the process exits, and a channel it opens late is closed at once.
      */
-    static java.nio.channels.SeekableByteChannel openForReading(Path p) throws IOException, Refused {
+    static java.nio.channels.SeekableByteChannel openForReading(Path p, Opener opener) throws IOException, Refused {
         var open = new java.util.concurrent.CompletableFuture<java.nio.channels.SeekableByteChannel>();
         boolean[] abandoned = {false};
         OPENER.execute(() -> {
             java.nio.channels.SeekableByteChannel ch;
             try {
-                ch = Files.newByteChannel(p, java.nio.file.StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+                ch = opener.open();
             } catch (IOException | RuntimeException e) {
                 open.completeExceptionally(e);
                 return;

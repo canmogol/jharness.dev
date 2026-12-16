@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,7 +89,7 @@ class PlainFilesTest {
                 throw new java.io.UncheckedIOException(e);
             }
         };
-        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("a/b/c.txt"), b("x"), true, swap));
+        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("a/b/c.txt"), b("x"), true, stage -> { if (stage.equals("mkdir")) swap.run(); }));
         assertFalse(Files.exists(outside.resolve("b")), "no folder made through the link");
         assertFalse(Files.exists(root.resolve("a-moved/b")));
     }
@@ -146,5 +147,62 @@ class PlainFilesTest {
         try (var l = Files.list(root)) {
             assertTrue(l.noneMatch(x -> x.getFileName().toString().endsWith(".tmp")), "no temporary file left");
         }
+    }
+
+    /** Swaps this folder's temporary file for a link to {@code to}. */
+    private void tempToLink(Path to) {
+        try (var l = Files.list(root)) {
+            Path t = l.filter(x -> x.getFileName().toString().startsWith(".jh-")).findFirst().orElseThrow();
+            Files.delete(t);
+            Files.createSymbolicLink(t, to);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Re-review S1: the temporary file swapped for a link after it was written, before the check or right before the
+     * rename: the write is refused, the outside file untouched, the workspace file a plain file with its old text.
+     */
+    @Test
+    void aTemporaryFileSwappedForALinkIsRefusedAndTheFileKept() throws Exception {
+        Path target = outside.resolve("dotfile");
+        for (String stage : List.of("filled", "rename")) {
+            Files.writeString(target, "outside\n");
+            Path f = root.resolve("e.txt");
+            Files.deleteIfExists(f);
+            Files.writeString(f, "old\n");
+            assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("server text\n"), false, s -> {
+                if (s.equals(stage)) {
+                    tempToLink(target);
+                }
+            }), stage);
+            assertEquals("outside\n", Files.readString(target), stage);
+            assertFalse(Files.isSymbolicLink(f), stage);
+            assertEquals("old\n", Files.readString(f), stage);
+            try (var l = Files.list(root)) {
+                assertTrue(l.noneMatch(x -> x.getFileName().toString().startsWith(".jh-")), stage + ": no temporary file or link left");
+            }
+        }
+    }
+
+    /** S1: a created file swapped for a link right after it was written: refused, the link removed, the outside untouched. */
+    @Test
+    void aCreatedFileSwappedForALinkIsRefused() throws Exception {
+        Path target = outside.resolve("dotfile");
+        Files.writeString(target, "outside\n");
+        Path f = root.resolve("n.txt");
+        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("server text\n"), true, s -> {
+            if (s.equals("created")) {
+                try {
+                    Files.delete(f);
+                    Files.createSymbolicLink(f, target);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        }));
+        assertEquals("outside\n", Files.readString(target));
+        assertFalse(Files.exists(f, java.nio.file.LinkOption.NOFOLLOW_LINKS));
     }
 }

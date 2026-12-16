@@ -64,23 +64,31 @@ final class PlainFiles {
      * @param create the file must not exist yet; otherwise it must be a plain file with one name
      */
     static void write(Path root, Path file, byte[] data, boolean create) throws IOException {
-        write(root, file, data, create, () -> {});
+        write(root, file, data, create, PlainFiles::noHook);
     }
 
-    /** As {@link #write(Path, Path, byte[], boolean)}; {@code beforeMkdir} runs right before a missing folder is made (tests). */
+    private static void noHook(String stage) {
+        // No test hook.
+    }
+
+    /**
+     * As {@link #write(Path, Path, byte[], boolean)}; {@code at} runs at each stage, for tests: {@code mkdir} right before a
+     * missing folder is made, {@code created} after a new file is written, {@code filled} after a replacing file is
+     * written, {@code rename} right before it is renamed over the old one.
+     */
     // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
     @SuppressWarnings("ReferenceEquality")
-    static void write(Path root, Path file, byte[] data, boolean create, Runnable beforeMkdir) throws IOException {
+    static void write(Path root, Path file, byte[] data, boolean create, java.util.function.Consumer<String> at) throws IOException {
         List<Path> parts = parts(root, file);
         try (DirectoryStream<Path> top = Files.newDirectoryStream(root)) {
             if (top instanceof SecureDirectoryStream<Path> sds) {
-                SecureDirectoryStream<Path> dir = folder(sds, root, parts, true, beforeMkdir);
+                SecureDirectoryStream<Path> dir = folder(sds, root, parts, true, () -> at.accept("mkdir"));
                 try {
                     Path name = parts.getLast();
                     if (create) {
-                        create(dir, name, file, data);
+                        create(dir, name, file, data, at);
                     } else {
-                        replace(dir, name, file, data);
+                        replace(dir, name, file, data, at);
                     }
                 } finally {
                     if (dir != sds) {
@@ -95,22 +103,40 @@ final class PlainFiles {
 
     private static final Set<OpenOption> NEW_FILE = Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW, LinkOption.NOFOLLOW_LINKS);
 
-    /** A new file: refused, changing nothing, when anything has the name; removed again when it can't be filled. */
-    private static void create(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data) throws IOException {
+    /**
+     * A new file: refused, changing nothing, when anything has the name; removed again when it can't be filled. Once
+     * written, the name must still be the very file created (re-review S1); a link put there meanwhile is removed, never
+     * followed.
+     */
+    private static void create(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data, java.util.function.Consumer<String> at)
+            throws IOException {
         SeekableByteChannel ch;
         try {
             ch = dir.newByteChannel(name, NEW_FILE);
         } catch (FileAlreadyExistsException e) {
             throw new NotPlain(file + " appeared while the edit waited");
         }
+        Object key;
+        try {
+            key = attributes(dir, name).fileKey();
+        } catch (IOException | RuntimeException e) {
+            ch.close();
+            throw e;
+        }
         fill(dir, name, ch, data);
+        at.accept("created");
+        if (!ours(dir, name, key)) {
+            unlinkIfNotAFile(dir, name);
+            throw new NotPlain(file + " was swapped while the edit was written; nothing was written there");
+        }
     }
 
     /**
      * An existing plain file's text replaced by a new file renamed over it, in the same folder. The new file gets the old
      * one's permission bits from its creation; a file with setuid or setgid is refused, as the rename would drop them.
      */
-    private static void replace(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data) throws IOException {
+    private static void replace(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data, java.util.function.Consumer<String> at)
+            throws IOException {
         BasicFileAttributes before = plainFile(dir, name, file);
         if ((mode(file, before.fileKey()) & 06000) != 0) {
             throw new NotPlain(file + " has the setuid or setgid bit, which replacing it would drop");
@@ -120,6 +146,8 @@ final class PlainFiles {
         if (posix != null) {
             perms = posix.readAttributes().permissions();
         }
+        // The old text, read through the folder, to put back if the name is swapped while it is replaced.
+        byte[] old = readOpen(dir, name, file, before.fileKey());
         byte[] r = new byte[8];
         RANDOM.nextBytes(r);
         // Short and fixed in length, so a long file name can't make it too long for the system.
@@ -128,27 +156,207 @@ final class PlainFiles {
                 : dir.newByteChannel(tmp, NEW_FILE, PosixFilePermissions.asFileAttribute(perms));
         boolean moved = false;
         try {
+            Object key;
+            try {
+                key = attributes(dir, tmp).fileKey();
+            } catch (IOException | RuntimeException e) {
+                ch.close();
+                throw e;
+            }
             fill(dir, tmp, ch, data);
+            at.accept("filled");
+            // Re-review S1: the temporary name must still be the file written, and the target the file checked.
+            if (!ours(dir, tmp, key)) {
+                throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
+            }
             if (perms != null) {
                 // The umask may have narrowed them at creation (never widened).
                 dir.getFileAttributeView(tmp, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).setPermissions(perms);
             }
-            // The same plain file with one name as checked, right before it is replaced.
             BasicFileAttributes now = plainFile(dir, name, file);
             if (!Objects.equals(now.fileKey(), before.fileKey())) {
                 throw new NotPlain(file + " was replaced while the edit was written");
             }
+            at.accept("rename");
             dir.move(tmp, dir, name);
             moved = true;
+            // And after the rename, the name must be that file: anything else was swapped in, so it is taken back.
+            if (!ours(dir, name, key)) {
+                putOldBack(dir, name, old, perms);
+                throw new NotPlain(file + " was swapped while the edit was written; its old text was put back");
+            }
         } finally {
             if (!moved) {
                 try {
                     dir.deleteFile(tmp);
                 } catch (IOException ignored) {
-                    // Its own new file: already gone, or left only if the folder itself went away.
+                    // Its own new file (or what was swapped in for it, removed without being followed): already gone,
+                    // or left only if the folder itself went away.
                 }
             }
         }
+    }
+
+    /** The attributes of {@code name} in {@code dir}, not following a link. */
+    private static BasicFileAttributes attributes(SecureDirectoryStream<Path> dir, Path name) throws IOException {
+        return dir.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes();
+    }
+
+    /** Whether {@code name} is still the plain file with this key, not following a link. */
+    private static boolean ours(SecureDirectoryStream<Path> dir, Path name, Object key) {
+        try {
+            BasicFileAttributes a = attributes(dir, name);
+            return a.isRegularFile() && key != null && key.equals(a.fileKey());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Removes {@code name} from {@code dir} when it is a link or another non-file, never following it; leaves plain files. */
+    private static void unlinkIfNotAFile(SecureDirectoryStream<Path> dir, Path name) {
+        try {
+            BasicFileAttributes a = attributes(dir, name);
+            if (!a.isRegularFile() && !a.isDirectory()) {
+                dir.deleteFile(name);
+            }
+        } catch (IOException ignored) {
+            // Gone already, or not removable: nothing is written there either way.
+        }
+    }
+
+    /** After a swap at {@code name}: removes a link put there and writes the old text back as a new plain file. */
+    private static void putOldBack(SecureDirectoryStream<Path> dir, Path name, byte[] old, Set<PosixFilePermission> perms) {
+        unlinkIfNotAFile(dir, name);
+        try {
+            SeekableByteChannel ch = perms == null ? dir.newByteChannel(name, NEW_FILE)
+                    : dir.newByteChannel(name, NEW_FILE, PosixFilePermissions.asFileAttribute(perms));
+            fill(dir, name, ch, old);
+        } catch (IOException ignored) {
+            // Something else holds the name now; the error the caller throws says the edit was swapped.
+        }
+    }
+
+    /**
+     * Reads the plain file {@code name} through {@code dir} without following a link, refusing a FIFO or another
+     * non-file without blocking: the open is bounded on its own thread, and a channel that can't seek is refused.
+     */
+    private static byte[] readOpen(SecureDirectoryStream<Path> dir, Path name, Path file, Object key) throws IOException {
+        try (SeekableByteChannel ch = boundedOpen(() -> dir.newByteChannel(name, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)), file)) {
+            try {
+                ch.position();
+            } catch (IOException e) {
+                throw new NotPlain(file + " isn't a plain file any more");
+            }
+            if (!ours(dir, name, key)) {
+                throw new NotPlain(file + " changed while it was read");
+            }
+            long size = ch.size();
+            if (size > Integer.MAX_VALUE - 16) {
+                throw new NotPlain(file + " is too large");
+            }
+            ByteBuffer b = ByteBuffer.allocate((int) size);
+            while (b.hasRemaining() && ch.read(b) >= 0) {
+                // Until full, or the end if it shrank meanwhile.
+            }
+            return java.util.Arrays.copyOf(b.array(), b.position());
+        }
+    }
+
+    /** How long an open may take before it is refused (only a FIFO swapped in waits that long). */
+    static final java.time.Duration OPEN_WAIT = java.time.Duration.ofSeconds(5);
+
+    private static final java.util.concurrent.ExecutorService OPENER = java.util.concurrent.Executors.newCachedThreadPool(
+            r -> Thread.ofPlatform().daemon().name("plain-files-open").unstarted(r));
+
+    private interface Opener {
+        SeekableByteChannel open() throws IOException;
+    }
+
+    /** Runs {@code o} on a daemon thread, waiting at most {@link #OPEN_WAIT}; a channel that opens later is closed. */
+    private static SeekableByteChannel boundedOpen(Opener o, Path file) throws IOException {
+        var open = new java.util.concurrent.CompletableFuture<SeekableByteChannel>();
+        boolean[] abandoned = {false};
+        OPENER.execute(() -> {
+            SeekableByteChannel ch;
+            try {
+                ch = o.open();
+            } catch (IOException | RuntimeException e) {
+                open.completeExceptionally(e);
+                return;
+            }
+            synchronized (abandoned) {
+                if (!abandoned[0]) {
+                    open.complete(ch);
+                    return;
+                }
+            }
+            try {
+                ch.close();
+            } catch (IOException ignored) {
+                // A late channel nobody reads.
+            }
+        });
+        try {
+            return open.get(OPEN_WAIT.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            synchronized (abandoned) {
+                abandoned[0] = true;
+            }
+            SeekableByteChannel late = open.getNow(null);
+            if (late != null) {
+                late.close();
+            }
+            throw new NotPlain(file + " isn't a plain file (opening it didn't finish)");
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof NoSuchFileException gone) {
+                throw new NotPlain(file + " is gone: " + gone.getMessage());
+            }
+            if (e.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw new IOException(e.getCause());
+        }
+    }
+
+    /**
+     * Spec 180 re-review S1: the plain file's bytes, read through folders opened from the root without following a link;
+     * null when nothing has the name; refused ({@link NotPlain}) for a link, a FIFO or anything else.
+     */
+    // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
+    @SuppressWarnings("ReferenceEquality")
+    static byte[] read(Path root, Path file) throws IOException {
+        List<Path> parts = parts(root, file);
+        try (DirectoryStream<Path> top = Files.newDirectoryStream(root)) {
+            if (top instanceof SecureDirectoryStream<Path> sds) {
+                SecureDirectoryStream<Path> dir;
+                try {
+                    dir = folder(sds, root, parts, false, () -> {});
+                } catch (NoSuchFileException e) {
+                    return null;
+                }
+                try {
+                    Path name = parts.getLast();
+                    BasicFileAttributes a;
+                    try {
+                        a = attributes(dir, name);
+                    } catch (NoSuchFileException e) {
+                        return null;
+                    }
+                    if (!a.isRegularFile()) {
+                        throw new NotPlain(file + " isn't a plain file");
+                    }
+                    return readOpen(dir, name, file, a.fileKey());
+                } finally {
+                    if (dir != sds) {
+                        dir.close();
+                    }
+                }
+            }
+        }
+        throw new NotPlain(UNSUPPORTED);
     }
 
     /** The file's {@code unix:mode}, read by path and used only while that path is still the checked file; 0 where unknown. */

@@ -1457,7 +1457,7 @@ public final class HostApi {
         }
         String now;
         try {
-            now = dev.jharness.lsp.WorkspaceEdits.read(p, Long.MAX_VALUE);
+            now = dev.jharness.lsp.WorkspaceEdits.read(s.workspace().root(), p, Long.MAX_VALUE);
         } catch (dev.jharness.lsp.WorkspaceEdits.Refused r) {
             now = "\0" + r.getMessage();
         }

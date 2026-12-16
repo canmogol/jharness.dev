@@ -52,6 +52,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T031 R3: setuid or setgid files refused; what a replace keeps and loses in D-229 and the user guide
 - [x] T032 Module tests on Linux and macOS, CI green
 
+## Group 9 — Re-review at 9ff0b913
+- [x] T033 S1: the replacing file checked right before and after the rename, a new file after it is written; anything swapped in removed without being followed and the old text put back; `PlainFilesTest#aTemporaryFileSwappedForALinkIsRefusedAndTheFileKept`, `PlainFilesTest#aCreatedFileSwappedForALinkIsRefused` (AC-02)
+- [x] T034 S1: checkpoint saves, hashes, diffs and `/undo` restores through `PlainFiles`, never following a link; `CheckpointsTest#aLinkInPlaceOfAWrittenFileIsAConflictAndUndoNeverWritesThroughIt`, `CheckpointsTest#undoOfACreatedFileSwappedForALinkLeavesTheTarget` (AC-04)
+- [x] T035 S1 sweep: planning and re-check reads walk folders from the workspace without following a link; `WorkspaceEditsTest#aFolderSwappedForALinkIsNotReadThrough` (AC-02)
+- [x] T036 Module tests on Linux and macOS, CI green
+
 ## Traceability
 
 | AC | Tasks |
