@@ -79,8 +79,10 @@ def parse_list(text):
 def run_list(mvn, module, platform, offline):
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "list.txt")
-        cmd = [mvn, "-B", "-ntp", "-q", "-Dcheckstyle.skip", "org.apache.maven.plugins:maven-dependency-plugin:list",
-               "-pl", module, "-am",
+        # compile first, in the same run, so this project's modules resolve from the reactor (Maven 3.9 won't find
+        # them otherwise) and never from older snapshots in the local repository.
+        cmd = [mvn, "-B", "-ntp", "-q", "-Dcheckstyle.skip", "compile",
+               "org.apache.maven.plugins:maven-dependency-plugin:list", "-pl", module, "-am",
                "-DincludeScope=runtime", "-DoutputAbsoluteArtifactFilename=true", "-DappendOutput=true",
                f"-DoutputFile={out}"]
         if offline:

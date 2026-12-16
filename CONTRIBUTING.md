@@ -106,7 +106,7 @@ After a dependency or plugin change (a Dependabot pull request, a new dependency
 
 After a dependency change (a Dependabot pull request, a new dependency):
 
-1. Run `python3 -I scripts/third-party-notices.py update`; add `--offline` when `~/.m2` already has all three targets' artifacts.
+1. Run `python3 -I scripts/third-party-notices.py update` (it compiles the modules first; about a minute); add `--offline` when `~/.m2` already has all three targets' artifacts.
 2. Read `git diff THIRD-PARTY-NOTICES.md third-party-licenses/` and commit it with the pom change.
 3. If it says a license isn't mapped or allowed, don't add it to the allowlist yourself. Raise it in the pull request: a license joins the list only after it is checked as one an MIT project may ship in a free binary, with its text in `third-party-licenses/`.
 
