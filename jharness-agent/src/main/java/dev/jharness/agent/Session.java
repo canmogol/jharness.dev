@@ -67,6 +67,8 @@ public final class Session implements AutoCloseable {
     private HookRunner hooks;
     /** Spec 175: the MCP servers' settings as last started, and whether the project's tools may load. */
     private volatile dev.jharness.config.McpSettings mcpSettings = dev.jharness.config.McpSettings.defaults();
+    /** Review R2 of PR #308: the folders the session's MCP and language servers may write, which no tool reads back. */
+    private volatile List<ToolDefinitions.Writes> serverWrites = List.of();
     private boolean projectTools;
     /** Spec 175: why no plugin loads in this session, or null when they may. */
     private String pluginsOff;
@@ -246,7 +248,9 @@ public final class Session implements AutoCloseable {
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
         // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is (F-06).
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny()));
+        // Spec 197: on Linux a child's root holds the system's and its toolchain's folders, and these from the user's settings.
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny())
+                .withReadable(settings.processes().readablePaths(home)));
         if (sandbox.available()) {
             var cred = proxy.credentials();
             Path sock = netDir.toRealPath().resolve("proxy.sock");
@@ -272,7 +276,7 @@ public final class Session implements AutoCloseable {
         // replaces each unedited earlier shipped file with this version's.
         ToolDefinitions.Updates toolUpdates = ToolDefinitions.updates(home);
         ToolDefinitions.seed(home);
-        ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools());
+        ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools(), serverWrites(settings));
         var toolsEvent = Json.object();
         var names = toolsEvent.putArray("tools");
         tools.tools().values().forEach(d -> names.addObject().put("name", d.name()).put("source", d.source().wire()));
@@ -511,6 +515,7 @@ public final class Session implements AutoCloseable {
         s.startMode = mode.wire();
         subagents.useEngine(engine);
         s.mcpSettings = settings.mcp();
+        s.serverWrites = serverWrites(settings);
         s.childSecrets = loaded::apply;
         s.projectTools = access.trusted() && access.projectTools();
         s.pluginsOff = !access.plugins() ? "plugins are off for this session (--no-plugins, or a -p run)"
@@ -1779,6 +1784,42 @@ public final class Session implements AutoCloseable {
     /** The tool definitions read again, and how they differ; {@code next} is null when they must not be used. */
     private record ToolReload(ToolDefinitions next, List<ExtensionChange> changes) {}
 
+    /** Review R2 of PR #308: the folders the MCP and language servers in {@code settings} may write. */
+    static List<ToolDefinitions.Writes> serverWrites(dev.jharness.config.Settings settings) {
+        return ToolDefinitions.serverWrites(settings.mcp(), settings.languageServers());
+    }
+
+    /**
+     * Reviews P2 and Q1 of PR #308: puts {@code next} in use as checked against the children running at that moment, in
+     * one step; a child started before holds its folders by then, and one started after runs the checked definitions
+     * (BuildOperations refuses a run prepared from replaced ones).
+     */
+    private void useCheckedTools(ToolDefinitions next, List<ExtensionChange> done) {
+        // Review Q1 of PR #308: checked against the children running now and put in use as one step.
+        ToolDefinitions again = buildOps.useTools(next, held -> {
+            List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
+            w.addAll(held);
+            return next.recheck(home, workspace.root(), w);
+        });
+        tools = again;
+        if (again != next) {
+            again.errors().forEach((n, e) -> {
+                if (!e.equals(next.errors().get(n))) {
+                    done.add(new ExtensionChange("tools", n, "", "broken", e));
+                }
+            });
+        }
+    }
+
+    /** The servers' writable folders and, Review L2 of PR #308, those of the background processes still running. */
+    private List<ToolDefinitions.Writes> reloadWrites() {
+        List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
+        if (buildOps != null) {
+            w.addAll(buildOps.runningWrites());
+        }
+        return w;
+    }
+
     /**
      * The tool definitions as {@link ToolDefinitions#load} reads them now. The project's count only when they did at start,
      * and only while each is the one the user confirmed (D-066); a new or changed one keeps every tool as it is.
@@ -1793,7 +1834,7 @@ public final class Session implements AutoCloseable {
                 return new ToolReload(null, out);
             }
         }
-        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools);
+        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools, reloadWrites());
         ToolDefinitions now = tools;
         for (var d : next.tools().values()) {
             var old = now.tools().get(d.name());
@@ -1901,6 +1942,21 @@ public final class Session implements AutoCloseable {
             var next = Settings.userMcp(home);
             var before = mcpSettings;
             if (!mcpChanges(next).isEmpty()) {
+                // Review S3 of PR #308: before the new servers start, the loaded tools are checked against what they may
+                // write; one whose reads lies there is dropped, even when a project tool file waits for confirmation.
+                List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(ToolDefinitions.serverWrites(next, null));
+                serverWrites.stream().filter(x -> x.who().startsWith("the language server ")).forEach(w::add);
+                serverWrites = List.copyOf(w);
+                ToolDefinitions checked = tools.recheck(home, workspace.root(), reloadWrites());
+                if (checked != tools) {
+                    checked.errors().forEach((n, e) -> {
+                        if (!e.equals(tools.errors().get(n))) {
+                            done.add(new ExtensionChange("tools", n, "", "broken", e));
+                        }
+                    });
+                    useCheckedTools(checked, done);
+                    prompt = true;
+                }
                 List<dev.jharness.config.McpSettings.Server> started = new java.util.ArrayList<>();
                 for (var e : mcp.reload(before, next).entrySet()) {
                     String[] r = e.getValue();
@@ -1920,8 +1976,7 @@ public final class Session implements AutoCloseable {
         ToolReload t = toolChanges();
         done.addAll(t.changes());
         if (t.next() != null && !t.changes().isEmpty()) {
-            buildOps.useTools(t.next());
-            tools = t.next();
+            useCheckedTools(t.next(), done);
             prompt = true;
         }
         InstructionReload ir = instructionChanges(readInstructions());

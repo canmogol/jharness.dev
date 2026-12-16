@@ -753,11 +753,17 @@
     <Bug pattern="COMMAND_INJECTION"/>
   </Match>
 
-  <!-- REDOS (10): A regular expression that may backtrack. -->
+  <!-- REDOS (11): A regular expression that may backtrack. -->
   <!-- Measured linear (spec 160): no nested or adjacent quantifiers that overlap on the inputs it sees; 200,000-character hostile inputs take milliseconds. -->
   <!-- CODE_LINE was quadratic on a reply line of spaces; spec 160 made its blanks possessive (JsBlocksTest.unrunIsLinearOnLongLines). FindSecBugs still sees the groups. -->
   <Match>
     <Class name="dev.jharness.agent.JsBlocks"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="REDOS"/>
+  </Match>
+  <!-- Spec 197: ChildSandbox.ABSOLUTE finds paths in a failed run's output; each part is possessive and the parts are split by "/", which no part holds. -->
+  <Match>
+    <Class name="dev.jharness.process.ChildSandbox"/>
     <Method name="&lt;clinit&gt;"/>
     <Bug pattern="REDOS"/>
   </Match>
@@ -908,10 +914,16 @@
     <Bug pattern="PATH_TRAVERSAL_IN"/>
   </Match>
 
-  <!-- DMI_HARDCODED_ABSOLUTE_FILENAME (8): An absolute file name in code. -->
+  <!-- DMI_HARDCODED_ABSOLUTE_FILENAME (9): An absolute file name in code. -->
   <!-- System paths that are fixed by the platform (/usr/bin/bwrap, /proc, /tmp, /etc). -->
   <Match>
     <Class name="dev.jharness.process.ChildSandbox"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+  <!-- Spec 197: the system folders a child's root holds (/usr, /etc, /lib and the rest) and those it gets its own of (/dev, /proc, /sys, /tmp) are fixed by the platform. -->
+  <Match>
+    <Class name="dev.jharness.process.RootAllowlist"/>
     <Method name="&lt;clinit&gt;"/>
     <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
   </Match>

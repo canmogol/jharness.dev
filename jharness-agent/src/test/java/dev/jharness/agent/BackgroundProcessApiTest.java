@@ -254,4 +254,38 @@ class BackgroundProcessApiTest {
         assertFalse(p.process().alive(), "closing the session stops it");
         assertEquals("stopped", p.status());
     }
+
+    /**
+     * Review L2 of PR #308: a background process keeps the folder its tool file let it write after an {@code /extensions}
+     * reload removes that file, so a new tool whose {@code reads} lies there isn't loaded until the process ends.
+     */
+    @Test
+    void aRunningProcesssWritableFolderRefusesANewReadsEntryThere() throws Exception {
+        assumeTrue(Executables.resolve("sleep", tmp).isPresent(), "sleep is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path tools = Files.createDirectories(home.resolve(".jharness/tools"));
+        Files.createDirectories(home.resolve(".cache/held"));
+        Files.writeString(tools.resolve("holder.json"), """
+                {"description": "holds a folder", "executable": "sleep", "proxy": "none", "writable": ["~/.cache/held"],
+                 "operations": {"run": {"args": ["30"]}}}
+                """);
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()).trusted(true),
+                (bus, turns) -> replay = ReplayProvider.ofReplies(List.of(
+                        js("JSON.parse(api.tool('holder', {op: 'run', background: true})).status"), "done"), bus, turns))) {
+            assumeTrue(s.backgroundProcesses() != null);
+            s.loop().turn("go", d -> {});
+            assertTrue(resultOf(1).contains("running"), resultOf(1));
+            Files.delete(tools.resolve("holder.json"));
+            Files.writeString(tools.resolve("reader.json"), """
+                    {"description": "reads a token", "executable": "sleep", "proxy": "none", "reads": ["~/.cache/held/token"],
+                     "operations": {"x": {"args": ["1"]}}}
+                    """);
+            s.reloadExtensions("terminal");
+            assertTrue(s.awaitReload(Duration.ofSeconds(60)));
+            assertFalse(s.tools().tools().containsKey("reader"), "refused while p1 runs");
+            assertTrue(s.tools().errors().getOrDefault("reader", "").contains("which the background process p1 (holder) may write"),
+                    s.tools().errors().toString());
+        }
+    }
 }

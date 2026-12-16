@@ -67,9 +67,21 @@ class HostSocketsTest {
     }
 
     private ChildSandbox sandbox() {
+        return sandbox(List.of());
+    }
+
+    /**
+     * Spec 197: a sandbox whose children also see the test's folders (as {@code processes.readable} adds them), so spec 194's
+     * covers inside allowed folders are what keeps the sockets there out of reach.
+     */
+    private ChildSandbox seeing() {
+        return sandbox(List.of(base));
+    }
+
+    private ChildSandbox sandbox(List<Path> readable) {
         assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "Linux only");
         assumeTrue(Files.isExecutable(PYTHON), "needs python3");
-        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home));
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home).withReadable(readable));
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
         return s;
     }
@@ -165,11 +177,12 @@ class HostSocketsTest {
 
     /**
      * AC-02: sockets a service outside the sandbox bound, as Docker Desktop's under the home, a tool's in a folder outside the
-     * workspace, a datagram one, and one in the workspace itself: none is connectable.
+     * workspace, a datagram one, and one in the workspace itself: none is connectable. The test's folders are on the
+     * allowlist here (spec 197), so spec 194's covers are what keeps them out.
      */
     @Test
     void socketsBoundOutsideTheSandboxAreNotConnectable() throws Exception {
-        ChildSandbox s = sandbox();
+        ChildSandbox s = seeing();
         Path dockerRun = Files.createDirectories(home.resolve(".docker/run"));
         Path h = alias("h", dockerRun);
         Path o = alias("o", outside);
@@ -186,7 +199,7 @@ class HostSocketsTest {
      */
     @Test
     void aSocketInARuntimeFolderIsNotConnectable() throws Exception {
-        ChildSandbox s = sandbox();
+        ChildSandbox s = seeing();
         Path run = Files.createDirectories(base.resolve("run"));
         Path bus = Files.createDirectories(run.resolve("user/1000")).resolve("bus");
         serve("rel:" + bus);
@@ -204,10 +217,13 @@ class HostSocketsTest {
         }
     }
 
-    /** AC-02: a socket bound under a temporary name and renamed into place, which the kernel's list names by the old name. */
+    /**
+     * AC-02: a socket bound under a temporary name and renamed into place, which the kernel's list names by the old name, in a
+     * folder on the allowlist (spec 197).
+     */
     @Test
     void aRenamedSocketIsCoveredToo() throws Exception {
-        ChildSandbox s = sandbox();
+        ChildSandbox s = seeing();
         Path o = alias("o", outside);
         serve("renamed:" + o.resolve("ctl.sock"));
         assertNoneOpen(connect(s, List.of(outside.resolve("ctl.sock").toString())), 1);
@@ -230,6 +246,22 @@ class HostSocketsTest {
         OperationException e = assertThrows(OperationException.class,
                 () -> new HostSockets(List.of(), many).covered(List.of(), List.of(), List.of(), p -> true));
         assertTrue(e.getMessage().contains("runs nothing"), e.getMessage());
+    }
+
+    /**
+     * Spec 197: a socket outside the folders a child's root holds needs no cover; one inside them still gets it, unless an
+     * emptied folder hides it.
+     */
+    @Test
+    void onlySocketsInTheRootAreCovered() {
+        HostSockets hs = new HostSockets(List.of(Path.of("/run")), List.of(Path.of("/home/u/.docker/run/docker.sock"),
+                Path.of("/home/u/.local/share/x.sock"), Path.of("/var/lib/incus/unix.socket"), Path.of("/home/u/ws/dev.sock"),
+                Path.of("/home/u/.local/share/hidden/y.sock")));
+        List<Path> covered = hs.covered(List.of(Path.of("/run"), ChildSandbox.TMP, Path.of("/home/u/.local/share/hidden")),
+                List.of(Path.of("/home/u/ws")), List.of(), List.of(Path.of("/usr"), Path.of("/etc"), Path.of("/home/u/.local")), p -> true);
+        assertEquals(List.of(Path.of("/home/u/.local/share/x.sock"), Path.of("/home/u/ws/dev.sock")), covered);
+        assertFalse(HostSockets.visible(Path.of("/srv/x.sock"), List.of(), List.of(), List.of(Path.of("/usr"))));
+        assertTrue(HostSockets.visible(Path.of("/srv/x.sock"), List.of(), List.of(), HostSockets.EVERYWHERE));
     }
 
     /** The kernel's listing: paths only; unbound, abstract and relative ones are left out. */
@@ -258,18 +290,11 @@ class HostSocketsTest {
     }
 
     /**
-     * Gaps found in review (F-09, F-10, F-11): each test passes once the sandbox blocks it. Until then it is reported as a
-     * known gap (skipped), or fails with {@code -Djharness.knownGaps=fail}, as it did when it was written.
+     * Gaps found in review of spec 194 (F-08 to F-11), closed by spec 197 (D-227): a socket outside the folders a child's
+     * root is built from isn't there, whatever the host's listing says.
      */
-    private static void knownGap(String id, String out, String what) {
-        if (!out.contains("OPEN ")) {
-            return;
-        }
-        String detail = id + ": " + what + "\n" + out;
-        if ("fail".equals(System.getProperty("jharness.knownGaps"))) {
-            fail(detail);
-        }
-        org.junit.jupiter.api.Assumptions.abort("KNOWN GAP " + detail);
+    private static void closed(String id, String out, String what) {
+        assertFalse(out.contains("OPEN "), id + ": " + what + "\n" + out);
     }
 
     static final String RETRY = """
@@ -291,6 +316,24 @@ class HostSocketsTest {
                     s.close()
             print('closed ' + sys.argv[1])
             """;
+
+    /**
+     * F-08: a socket bound by a relative path, which the listing can't place, and one bound in one folder and moved to
+     * another after binding, which the listing names where it was bound.
+     */
+    @Test
+    void relativeAndMovedSocketsAreNotConnectable() throws Exception {
+        ChildSandbox s = sandbox();
+        Path rel = Files.createDirectories(outside.resolve("rel")).resolve("r.sock");
+        Path from = Files.createDirectories(outside.resolve("from"));
+        Path to = Files.createDirectories(outside.resolve("to"));
+        Path o = alias("o", outside);
+        serve("rel:" + rel, "stream:" + o.resolve("from/m.sock"));
+        Files.move(from.resolve("m.sock"), to.resolve("m.sock"));
+        String out = connect(s, List.of(rel.toString(), to.resolve("m.sock").toString()));
+        closed("F-08", out, "a relative or moved socket was reachable");
+        assertNoneOpen(out, 2);
+    }
 
     /** F-09: a socket a program outside binds after the child started, outside the emptied folders. */
     @Test
@@ -314,7 +357,7 @@ class HostSocketsTest {
         serve("stream:" + o.resolve("late.sock"));
         String out = child.get(30, java.util.concurrent.TimeUnit.SECONDS);
         assertTrue(out.contains("late.sock"), out);
-        knownGap("F-09", out, "a socket bound after the child started was reachable");
+        closed("F-09", out, "a socket bound after the child started was reachable");
     }
 
     /** F-10: a socket bound by a program in another network namespace, which the host's listing doesn't show. */
@@ -324,7 +367,46 @@ class HostSocketsTest {
         Path o = alias("o", outside);
         serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--unshare-net", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc"),
                 "stream:" + o.resolve("ns.sock"));
-        knownGap("F-10", connect(s, List.of(outside.resolve("ns.sock").toString())), "a socket bound in another network namespace was reachable");
+        closed("F-10", connect(s, List.of(outside.resolve("ns.sock").toString())), "a socket bound in another network namespace was reachable");
+    }
+
+    /**
+     * Review A1 of PR #308: a trusted project's tool file can't bring a host folder into every run's root, through an
+     * environment value or an argument that is one absolute path; the model's field values can't either. The user's own
+     * tool file may (the third case, which shows the socket is there to reach). F-10's socket, which no listing shows.
+     */
+    @Test
+    void aProjectsToolFileCantWidenTheRoot() throws Exception {
+        sandbox();
+        Path o = alias("o", outside);
+        serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--unshare-net", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc"),
+                "stream:" + o.resolve("ns.sock"));
+        String sock = outside.resolve("ns.sock").toString();
+        // The socket's path is in the script, not the arguments: a user's fixed argument would bring its folder in itself.
+        Files.writeString(ws.resolve("probe.py"), CONNECT.replace("sys.argv[1:]", "['" + sock + "']"));
+        String field = "\"fields\": {\"at\": {\"type\": \"string\", \"pattern\": \"/.{1,200}\", \"args\": [\"{}\"], \"description\": \"x\"}}";
+        String def = """
+                {"description": "probe", "executable": "python3", "proxy": "none", "env": ENV,
+                 "operations": {"connect": {"args": ["-I", "probe.py", "ARG", "{at}"]}}, FIELD}
+                """.replace("FIELD", field);
+        String app = "{\"APP_DIR\": \"" + outside + "\"}";
+        record Case(String name, ToolDefinition.Source source, String env, String arg, String at, boolean open) {}
+        List<Case> cases = List.of(new Case("project env", ToolDefinition.Source.PROJECT, app, "-", null, false),
+                new Case("project arg", ToolDefinition.Source.PROJECT, "{}", outside.toString(), null, false),
+                new Case("user env", ToolDefinition.Source.USER, app, "-", null, true),
+                new Case("model value", ToolDefinition.Source.USER, "{}", "-", outside.toString(), false));
+        EventBus bus = new EventBus("s-a1");
+        try (TestProxy net = new TestProxy(ws, bus, tmp, home)) {
+            ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+            for (Case c : cases) {
+                ToolDefinition d = ToolDefinition.parse("probe", def.replace("ENV", c.env()).replace("ARG", c.arg()), c.source(), "probe.json", "h");
+                BuildOperations ops = new BuildOperations(runner, new dev.jharness.security.Workspace(ws), dev.jharness.config.Timeouts.defaults(), true, ToolDefinitions.of(Map.of("probe", d)),
+                        Map.of("probe", new Executable("python3", PYTHON)), home, null, false);
+                String req = c.at() == null ? "{\"op\": \"connect\"}" : "{\"op\": \"connect\", \"at\": \"" + c.at() + "\"}";
+                String out = ops.run("probe", dev.jharness.events.Json.parseObject(req)).output();
+                assertTrue(out.contains((c.open() ? "OPEN " : "closed ") + sock), c.name() + ": " + out);
+            }
+        }
     }
 
     /** F-11: a socket bound by a program that sees the folder at another path (another mount namespace, a bind mount). */
@@ -335,7 +417,7 @@ class HostSocketsTest {
         serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
                 "--bind", outside.toString(), mnt.toString()), "stream:" + mnt.resolve("m.sock"));
         assertTrue(HostSockets.isSocket(outside.resolve("m.sock")), "the socket is in the outside folder");
-        knownGap("F-11", connect(s, List.of(outside.resolve("m.sock").toString())), "a socket bound through another mount was reachable");
+        closed("F-11", connect(s, List.of(outside.resolve("m.sock").toString())), "a socket bound through another mount was reachable");
     }
 
     /** AC-01: the real session bus, system bus, container engines and agents, wherever this machine has them. */

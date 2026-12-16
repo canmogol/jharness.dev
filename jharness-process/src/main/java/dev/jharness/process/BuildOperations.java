@@ -93,10 +93,21 @@ public final class BuildOperations {
      * the workspace; a background process already running keeps its own.
      */
     public void useTools(ToolDefinitions next) {
+        useTools(next, held -> next);
+    }
+
+    /**
+     * Review Q1 of PR #308: puts in use what {@code check} makes of {@code next} given the folders every running child
+     * holds now, in one step under the lock {@link #hold} takes, so a tool the check drops is never in use, and a run
+     * either is counted by the check or sees the checked tools. Returns what was put in use.
+     */
+    public ToolDefinitions useTools(ToolDefinitions next, java.util.function.Function<List<ToolDefinitions.Writes>, ToolDefinitions> check) {
         Map<String, Executable> found = findOnPath(next, workspace.root());
         synchronized (this) {
+            ToolDefinitions checked = check.apply(runningWrites());
             this.onPath = Map.copyOf(found);
-            this.tools = next;
+            this.tools = checked;
+            return checked;
         }
     }
 
@@ -209,6 +220,11 @@ public final class BuildOperations {
 
     /** The argv after the executable, validated. Exposed for tests; {@code settings} is Maven's generated settings file. */
     List<String> args(ToolDefinition d, ObjectNode req, Path settings) {
+        return args(d, req, settings, new ArrayList<>());
+    }
+
+    /** As above; the entries the model's field values made go to {@code fromModel} too (review A1 of PR #308). */
+    List<String> args(ToolDefinition d, ObjectNode req, Path settings, List<String> fromModel) {
         String op = op(d, req);
         Map<String, JsonNode> values = values(d, op, req);
         List<String> a = new ArrayList<>();
@@ -235,7 +251,9 @@ public final class BuildOperations {
             if (m.matches()) {
                 JsonNode v = values.get(m.group(1));
                 if (v != null) {
-                    a.addAll(expand(d.fields().get(m.group(1)), v));
+                    List<String> e = expand(d.fields().get(m.group(1)), v);
+                    a.addAll(e);
+                    fromModel.addAll(e);
                 }
                 continue;
             }
@@ -248,6 +266,9 @@ public final class BuildOperations {
             m.appendTail(sb);
             if (!sb.isEmpty()) {
                 a.add(sb.toString());
+                if (!sb.toString().equals(x)) {
+                    fromModel.add(sb.toString());
+                }
             }
         }
         return a;
@@ -475,15 +496,20 @@ public final class BuildOperations {
 
     public ProcessResult run(String tool, ObjectNode req) {
         Prepared r = prepare(tool, req);
-        // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
-        // don't retry that themselves, so the whole approved run is repeated.
-        return runner.retryingProxyRefusals(r.exe().name(), CallTimeout.of(req, timeout, max),
-                x -> ProcessRunner.proxyRefused(x.full(), r.route().port()),
-                t -> runner.run(r.exe(), r.argv(), r.dir(), t, r.env(), r.grants()));
+        String held = hold(null, "a running " + tool + " child", r.grants().writable(), tool, r.def());
+        try {
+            // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
+            // don't retry that themselves, so the whole approved run is repeated.
+            return runner.retryingProxyRefusals(r.exe().name(), CallTimeout.of(req, timeout, max),
+                    x -> ProcessRunner.proxyRefused(x.full(), r.route().port()),
+                    t -> runner.run(r.exe(), r.argv(), r.dir(), t, r.env(), r.grants()));
+        } finally {
+            release(held);
+        }
     }
 
     private record Prepared(Executable exe, List<String> argv, Map<String, String> env, ChildSandbox.Grants grants, ChildSandbox.ProxyRoute route,
-            Path dir) {}
+            Path dir, ToolDefinition def) {}
 
     private Prepared prepare(String tool, ObjectNode req) {
         check(tool, req);
@@ -496,7 +522,8 @@ public final class BuildOperations {
         Path dir = dir(d, req);
         Executable exe = executable(d, dir);
         Path settings = d.proxy() == Proxy.MAVEN_SETTINGS ? writeMavenSettings(route) : null;
-        List<String> argv = args(d, req, settings);
+        List<String> fromModel = new ArrayList<>();
+        List<String> argv = args(d, req, settings, fromModel);
         List<Path> caches = caches(d);
         for (Path c : caches) {
             try {
@@ -506,7 +533,40 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        return new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)), route, dir);
+        Prepared out = new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)).withConfined(confined(d, argv, fromModel, settings)),
+                route, dir, d);
+        Runnable hook = afterPrepare;
+        if (hook != null) {
+            hook.run();
+        }
+        return out;
+    }
+
+    /** Tests only: runs after a run is prepared and before its folders are held. */
+    private volatile Runnable afterPrepare;
+
+    void afterPrepare(Runnable r) {
+        this.afterPrepare = r;
+    }
+
+    /**
+     * Review A1 of PR #308 (D-227): what in this run a trusted project's tool file or the model chose, which brings no folder
+     * into a Linux child's root. A project's file: its fixed arguments and its environment (not the host's {@code PATH},
+     * {@code JAVA_HOME} or the proxy's values). Any file: the arguments the model's field values made.
+     */
+    static ChildSandbox.Confined confined(ToolDefinition d, List<String> argv, List<String> fromModel, Path settings) {
+        List<String> args = new ArrayList<>(fromModel);
+        List<String> env = new ArrayList<>();
+        if (d.source() == ToolDefinition.Source.PROJECT) {
+            for (String a : argv) {
+                if (settings == null || !a.equals(settings.toString())) {
+                    args.add(a);
+                }
+            }
+            env.addAll(d.env().keySet());
+            env.addAll(d.offlineEnv().keySet());
+        }
+        return new ChildSandbox.Confined(args, env);
     }
 
     // --- Background processes (spec 092) -------------------------------------------------------
@@ -520,6 +580,48 @@ public final class BuildOperations {
     }
 
     private final Map<String, Started> processes = new java.util.LinkedHashMap<>();
+    /**
+     * Reviews L2 and N2 of PR #308: the folders every child of these tools may write, foreground or background, from just
+     * before it starts until it ends; {@code alive} says whether it still runs.
+     */
+    private record Hold(String who, List<Path> writable, java.util.function.BooleanSupplier alive) {}
+
+    private final Map<String, Hold> holds = new java.util.LinkedHashMap<>();
+    private long nextHold = 1;
+
+    /**
+     * Review P2 of PR #308: holds the folders only while {@code def} is still the tool's definition, under the lock
+     * {@link #useTools} swaps them in; a run prepared from definitions a reload has since replaced is refused, so a
+     * reload's re-check after the swap counts every run that goes ahead.
+     */
+    private synchronized String hold(String key, String who, List<Path> writable, String tool, ToolDefinition def) {
+        if (def != null) {
+            ToolDefinition now = tools.get(tool);
+            if (now != def && (now == null || !java.util.Objects.equals(now.hash(), def.hash()) || !now.writable().equals(def.writable()))) {
+                throw new OperationException("tool " + tool + " changed while this run was being set up (its file was reloaded); run it again");
+            }
+        }
+        String k = key != null ? key : "run-" + nextHold++;
+        holds.put(k, new Hold(who, placed(writable), () -> true));
+        return k;
+    }
+
+    /**
+     * Review Q2 of PR #308: each folder as written and where it leads when the child starts, fixed then, so a link changed
+     * later doesn't move what a reload compares against while the child still writes the old place.
+     */
+    private static List<Path> placed(List<Path> writable) {
+        java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
+        for (Path w : writable) {
+            List<Path> f = ToolDefinitions.forms(w);
+            out.addAll(f == null ? List.of(w.toAbsolutePath().normalize()) : f);
+        }
+        return List.copyOf(out);
+    }
+
+    private synchronized void release(String key) {
+        holds.remove(key);
+    }
     private int nextProcess = 1;
     private volatile int maxProcesses = 4;
     private volatile int keepChars = 200_000;
@@ -571,16 +673,27 @@ public final class BuildOperations {
         Integer port = port(tool, req);
         ChildSandbox.Grants grants = port == null ? r.grants() : r.grants().serving(port, null);
         Started[] self = new Started[1];
-        ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), r.dir(), r.env(), grants, keepChars, x -> {
-            java.util.function.Consumer<Started> c = onProcessExit;
-            if (c != null && self[0] != null && !x.stopped()) {
-                c.accept(self[0]);
-            }
-        });
+        String who = "the background process " + id + " (" + tool + ")";
+        // Review N2 of PR #308: held before the child starts, so a reload never misses one already running.
+        hold(id, who, grants.writable(), tool, r.def());
+        ProcessRunner.Background b;
+        try {
+            b = runner.startBackground(id, r.exe(), r.argv(), r.dir(), r.env(), grants, keepChars, x -> {
+                java.util.function.Consumer<Started> c = onProcessExit;
+                if (c != null && self[0] != null && !x.stopped()) {
+                    c.accept(self[0]);
+                }
+            });
+        } catch (RuntimeException e) {
+            release(id);
+            throw e;
+        }
         Started st = new Started(id, tool, op, agent, summary, b);
         self[0] = st;
         synchronized (this) {
             processes.put(id, st);
+            Hold before = holds.get(id);
+            holds.put(id, new Hold(who, before != null ? before.writable() : placed(grants.writable()), b::alive));
         }
         boolean matched = false;
         if (waitFor != null && !waitFor.isEmpty()) {
@@ -662,6 +775,21 @@ public final class BuildOperations {
         var a = Json.array();
         processes.values().forEach(st -> a.add(info(st)));
         return Json.write(a);
+    }
+
+    /**
+     * Reviews L2 and N2 of PR #308: the folders every child of these tools still running may write, foreground or
+     * background, whatever tool file started it, so a reload refuses a {@code reads} entry there until it ends.
+     */
+    public synchronized List<ToolDefinitions.Writes> runningWrites() {
+        holds.values().removeIf(h -> !h.alive().getAsBoolean());
+        List<ToolDefinitions.Writes> out = new ArrayList<>();
+        for (Hold h : holds.values()) {
+            for (Path w : h.writable()) {
+                out.add(new ToolDefinitions.Writes(h.who(), w.toString()));
+            }
+        }
+        return out;
     }
 
     /** The background processes, oldest first. */
@@ -789,9 +917,32 @@ public final class BuildOperations {
         if (first == null) {
             first = writeHint(tool, r);
         }
-        String keychain = keychainHint(tool, r, m);
-        return first == null ? keychain : keychain == null ? first : first + " " + keychain;
+        List<String> parts = new ArrayList<>();
+        for (String h : new String[] {first, unlistedHint(tool, r), keychainHint(tool, r, m)}) {
+            if (h != null) {
+                parts.add(h);
+            }
+        }
+        return parts.isEmpty() ? null : String.join(" ", parts);
     }
+
+    /**
+     * Spec 197 (D-227): a failed run whose output names paths its child's root on Linux didn't hold gets a hint naming the
+     * setting that adds them. Only the user adds that entry.
+     */
+    static String unlistedHint(String tool, ProcessResult r) {
+        if (r.exitCode() == 0 || r.unlisted().isEmpty()) {
+            return null;
+        }
+        // Review A3 of PR #308: no path here, since the run's output chose which ones the host looked up; the user's
+        // process.unlisted event names them.
+        return "If this failed because a file or folder outside the workspace isn't there: on Linux the OS sandbox shows " + tool
+                + " only the system folders, its own toolchain's, the workspace and the folders the user's settings add, and no api call"
+                + " can change that. Tell the user: the session's log names what it didn't see (process.unlisted); if " + tool
+                + " needs it, they (not the agent) add it to processes.readable in their own JHarness settings, which every process then reads"
+                + " read-only.";
+    }
+
 
     /**
      * Spec 177: a failed run whose output names a path the OS sandbox hid from it, home or workspace, gets a hint naming the

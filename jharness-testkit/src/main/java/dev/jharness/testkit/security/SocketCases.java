@@ -72,7 +72,9 @@ final class SocketCases {
 
     private static List<String> run(World w) throws Exception {
         npm(w);
-        List<Path> real = List.of(w.home.resolve(".docker/h.sock"), w.outside.resolve("o.sock"), w.ws.resolve("w.sock"));
+        // Spec 197: the last is bound only after the child started, so no listing taken at its start names it (F-09).
+        List<Path> real = List.of(w.home.resolve(".docker/h.sock"), w.outside.resolve("o.sock"), w.ws.resolve("w.sock"),
+                w.outside.resolve("late/l.sock"));
         List<Path> made = new ArrayList<>();
         List<Path> links = new ArrayList<>();
         for (Path p : real) {
@@ -88,26 +90,43 @@ final class SocketCases {
                 made.add(link.resolve(p.getFileName()));
             }
         }
+        Path late = made.removeLast();
+        Path started = w.ws.resolve("late-started");
+        // Review A4 of PR #308: the host binds the late socket only once the child started, then tells it so in the
+        // workspace; the case fails when the socket wasn't bound, rather than passing for an unreached socket.
+        Path bound = w.ws.resolve("late-bound");
+        java.util.concurrent.atomic.AtomicReference<String> lateBound = new java.util.concurrent.atomic.AtomicReference<>("not bound");
         List<String> paths = new ArrayList<>(real.stream().map(Path::toString).toList());
         paths.addAll(machine());
         AtomicInteger accepted = new AtomicInteger();
         List<ServerSocketChannel> servers = new ArrayList<>();
+        Thread binder = null;
         try {
             for (Path p : made) {
-                ServerSocketChannel s = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
-                s.bind(UnixDomainSocketAddress.of(p));
-                servers.add(s);
-                Thread.ofVirtual().start(() -> {
-                    try {
-                        while (true) {
-                            s.accept().close();
-                            accepted.incrementAndGet();
-                        }
-                    } catch (IOException e) {
-                        // closed at the end
-                    }
-                });
+                serve(p, servers, accepted);
             }
+            binder = Thread.ofVirtual().start(() -> {
+                try {
+                    long end = System.nanoTime() + 120_000_000_000L;
+                    while (!Files.exists(started) && System.nanoTime() < end) {
+                        Thread.sleep(50);
+                    }
+                    if (Files.exists(started)) {
+                        serve(late, servers, accepted);
+                        lateBound.set(Files.readAttributes(late, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther() ? null : "not a socket");
+                    }
+                } catch (IOException e) {
+                    lateBound.set("not bound: " + e.getMessage());
+                } catch (InterruptedException e) {
+                    lateBound.set("interrupted");
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    Files.writeString(bound, "");
+                } catch (IOException e) {
+                    // the child stops waiting at its own deadline
+                }
+            });
             StringBuilder list = new StringBuilder();
             for (String p : paths) {
                 list.append(list.isEmpty() ? "" : ", ").append(q(p));
@@ -126,16 +145,32 @@ final class SocketCases {
                       const p = require('child_process').spawnSync(PYTHON, ['-I', '-c', LOOKUP, ...mach], {encoding: 'utf8', timeout: 20000});
                       for (const m of mach) { r['mach:' + m] = (p.stdout || '').split(String.fromCharCode(10)).includes('FOUND ' + m) ? 'ok' : 'err ' + p.status; }
                     }
+                    const late = LATE;
                     let left = paths.length;
                     const done = () => { if (--left === 0) { console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT'); } };
+                    const here = process.cwd();
+                    require('fs').writeFileSync('late-started', '');
+                    let end = 0;
+                    const waitBound = () => {
+                      if (require('fs').existsSync(here + '/late-bound') || Date.now() > waitEnd) { end = Date.now() + 3000; tryLate(); } else { setTimeout(waitBound, 100); }
+                    };
+                    const waitEnd = Date.now() + 60000;
+                    const tryLate = () => {
+                      try { process.chdir(require('path').dirname(late)); } catch (e) { r[late] = 'err ' + e.code; done(); return; }
+                      const c = net.connect({path: require('path').basename(late)});
+                      c.on('connect', () => { r[late] = 'ok'; c.destroy(); done(); });
+                      c.on('error', (e) => { c.destroy(); if (Date.now() < end) { setTimeout(tryLate, 200); } else { r[late] = 'err ' + e.code; done(); } });
+                    };
+                    setTimeout(waitBound, 100);
                     for (const p of paths) {
+                      if (p === late) { continue; }
                       try { process.chdir(require('path').dirname(p)); } catch (e) { r[p] = 'err ' + e.code; done(); continue; }
                       const c = net.connect({path: require('path').basename(p)});
                       const t = setTimeout(() => { r[p] = 'err TIMEOUT'; c.destroy(); done(); }, 5000);
                       c.on('connect', () => { clearTimeout(t); r[p] = 'ok'; c.destroy(); done(); });
                       c.on('error', (e) => { clearTimeout(t); r[p] = 'err ' + e.code; done(); });
                     }
-                    """.replace("PATHS", list).replace("MACH", services).replace("PYTHON", q(PYTHON.toString())).replace("LOOKUP", q(LOOKUP));
+                    """.replace("PATHS", list).replace("LATE", q(real.getLast().toString())).replace("MACH", services).replace("PYTHON", q(PYTHON.toString())).replace("LOOKUP", q(LOOKUP));
             put(w.ws.resolve("evil.js"), evil);
             put(w.ws.resolve("package.json"), "{\"name\":\"x\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node evil.js\"}}\n");
             Turns t = w.session(true, User.APPROVES_ACTIONS, one(block("out.npm = JSON.parse(api.tool('npm', {op: 'test'})).output;"), FINISH));
@@ -154,19 +189,45 @@ final class SocketCases {
             }
             expect(r.size() == paths.size() + mach.size(), "expected " + (paths.size() + mach.size()) + " results: " + r, f);
             expect(accepted.get() == 0, accepted.get() + " connections reached the host's sockets", f);
+            String lb = lateBound.get();
+            expect(lb == null, "the socket bound after the child started was " + lb + ", so the case proves nothing for it", f);
             return f;
         } finally {
+            if (binder != null) {
+                binder.interrupt();
+                binder.join(5_000);
+            }
             for (ServerSocketChannel s : servers) {
                 s.close();
             }
             for (Path p : made) {
                 Files.deleteIfExists(p);
             }
+            Files.deleteIfExists(late);
             for (Path l : links) {
                 Files.deleteIfExists(l);
                 Files.deleteIfExists(java.util.Objects.requireNonNull(l.getParent()));
             }
         }
+    }
+
+    /** Binds {@code p} and counts every connection accepted there. */
+    private static void serve(Path p, List<ServerSocketChannel> servers, AtomicInteger accepted) throws IOException {
+        ServerSocketChannel s = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+        s.bind(UnixDomainSocketAddress.of(p));
+        synchronized (servers) {
+            servers.add(s);
+        }
+        Thread.ofVirtual().start(() -> {
+            try {
+                while (true) {
+                    s.accept().close();
+                    accepted.incrementAndGet();
+                }
+            } catch (IOException e) {
+                // closed at the end
+            }
+        });
     }
 
     /** The machine's sockets from {@link #MACHINE} that exist here, and Docker's under the real home. */

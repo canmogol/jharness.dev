@@ -176,6 +176,12 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 ignored.add(userOnly);
             }
         }
+        // Spec 197: which host folders every process may read is the user's to choose; a project could name the home's.
+        if (project.path("processes").has("readable")) {
+            project = project.deepCopy();
+            ((ObjectNode) project.get("processes")).remove("readable");
+            ignored.add("processes.readable");
+        }
         // Spec 100: the names the viewer answers to are the user's to choose; a project could name a host it controls.
         if (project.path("web").has("hosts")) {
             project = project.deepCopy();

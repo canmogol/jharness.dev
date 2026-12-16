@@ -98,6 +98,7 @@ final class LogFormat {
             Map.entry("process.completed", List.of("process", "executable", "exitCode", "durationMs", "timedOut", "stopped")),
             Map.entry("process.refused", List.of("executable", "reason")),
             Map.entry("process.retried", List.of("executable", "attempt", "reason")),
+            Map.entry("process.unlisted", List.of("executable", "paths", "setting")),
             Map.entry("file.changed", List.of("path")),
             Map.entry("checkpoint.restored", List.of("files", "turns")),
             Map.entry("network.allowed", List.of("host", "port", "reason")),

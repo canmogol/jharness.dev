@@ -82,6 +82,24 @@ class ToolsFlowTest {
         return names;
     }
 
+    /**
+     * Review S2 of PR #308: {@code jharness tools check} refuses a tool whose {@code reads} lies in a folder the user's MCP
+     * or language server may write, as the session does.
+     */
+    @Test
+    void checkRefusesAReadsEntryInAServersWritableFolder() throws Exception {
+        assertEquals(0, run(null, "tools", "list", "--home", home.toString(), "--cwd", ws.toString()), "seeds the folder");
+        Path settings = home.resolve(".jharness/settings.json");
+        Files.writeString(settings, "{\"mcp\": {\"servers\": {\"docs\": {\"command\": \"npx\", \"writable\": [\"~/.cache/docs\"]}}}}");
+        Files.setPosixFilePermissions(settings, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        Path mine = home.resolve(".jharness/tools/mine.json");
+        Files.writeString(mine, "{\"executable\": \"mytool\", \"proxy\": \"none\", \"reads\": [\"~/.cache/docs/token\"], \"operations\": {\"x\": {\"args\": [\"x\"]}}}");
+        Files.setPosixFilePermissions(mine, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        assertEquals(1, run(null, "tools", "check", "--home", home.toString(), "--cwd", ws.toString()));
+        String o = out.toString(StandardCharsets.UTF_8);
+        assertTrue(o.contains("mine.json: reads ~/.cache/docs/token lies in ~/.cache/docs, which the MCP server docs may write"), o);
+    }
+
     @Test
     void theTrustQuestionListsTheProjectsToolsAndRecordsThem() throws Exception {
         assertEquals(0, run(terminal("y\n/exit\n"), "--home", home.toString(), "--cwd", ws.toString(), "--replay", replay().toString()));
