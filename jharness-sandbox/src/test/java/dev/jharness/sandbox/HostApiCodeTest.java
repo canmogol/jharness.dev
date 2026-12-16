@@ -45,6 +45,14 @@ class HostApiCodeTest {
     Path extra;
     final List<Operation> asked = new CopyOnWriteArrayList<>();
     volatile String deny = "";
+    /** Runs while a write question is open, as the server's own process or the user changing files meanwhile. */
+    volatile ThrowingRunnable onWrite;
+    /** More keys for the fake server's entry, such as {@code , "request": "1s"}. */
+    String entry = "";
+
+    interface ThrowingRunnable {
+        void run() throws Exception;
+    }
 
     @AfterEach
     void tearDown() {
@@ -66,7 +74,7 @@ class HostApiCodeTest {
             a.append(", \"").append(x).append('"');
         }
         LanguageServerSettings s = Settings.parse("{\"languageServers\": {\"fake\": {\"command\": \"python3\", \"args\": [" + a
-                + "], \"files\": [\"*.fake\"], \"settle\": \"200ms\", \"wait\": \"10s\"}}}", "test").languageServers();
+                + "], \"files\": [\"*.fake\"], \"settle\": \"200ms\", \"wait\": \"10s\"" + entry + "}}}", "test").languageServers();
         assumeTrue(fx.runner.sandbox().available(), "needs the OS sandbox");
         lsp = new LanguageServers(s, fx.runner, root, Files.createDirectories(tmp.resolve("home")), true, fx.bus, () -> Origin.main(1));
         checkpoints = new Checkpoints(tmp.resolve("home/checkpoints/s-test"), fx.bus, () -> Origin.main(1));
@@ -74,6 +82,14 @@ class HostApiCodeTest {
             @Override
             public Decision decide(Operation op) {
                 asked.add(op);
+                ThrowingRunnable r = onWrite;
+                if (r != null && op.kind() == Operation.Kind.WRITE) {
+                    try {
+                        r.run();
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
                 return !deny.isEmpty() && op.kind().wire().equals(deny) ? Decision.deny("test denies " + deny) : Decision.allow("test");
             }
 
@@ -278,6 +294,143 @@ class HostApiCodeTest {
         int before = of("code.command").size();
         assertTrue(error(api.code("{\"op\": \"apply\", \"id\": \"" + again + "\"}")).startsWith("permission denied: test denies build"));
         assertEquals(before, of("code.command").size(), "a denied command doesn't run");
+    }
+
+    /** An extra documentChanges entry creating {@code rel}, for the fake server's {@code --extra}. */
+    private void extraCreate(String rel) throws Exception {
+        Files.writeString(extra, "[{\"kind\": \"create\", \"uri\": \"{root}" + rel + "\"}]");
+    }
+
+    /** Swaps the workspace folder {@code rel} for a link to {@code to}, as a server's process could while the user decides. */
+    private void swapForLink(String rel, Path to) throws Exception {
+        Path d = fx.ws.root().resolve(rel);
+        if (Files.exists(d)) {
+            Files.move(d, fx.ws.root().resolve(rel + "-moved"));
+        }
+        Files.createSymbolicLink(d, to);
+    }
+
+    /**
+     * Review F1: a folder of a planned file that becomes a link while the question is open, existing or new, is refused
+     * whole when the edit is written: nothing lands outside the workspace and no file of the edit changes.
+     */
+    @Test
+    void aFolderSwappedForALinkWhileAskingWritesNothing() throws Exception {
+        HostApi api = api();
+        Path a = write("a.fake", "foo\n");
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        String rename = "{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}";
+        // The folder exists when the server answers.
+        write("sub/keep.txt", "k\n");
+        extraCreate("sub/x.fake");
+        onWrite = () -> swapForLink("sub", outside);
+        String err = error(api.code(rename));
+        assertTrue(err.contains("link") || err.contains("outside"), err);
+        assertFalse(Files.exists(outside.resolve("x.fake")), "nothing written through the link");
+        assertEquals("foo\n", Files.readString(a), "all or none");
+        // The folder doesn't exist yet when the server answers: its nearest existing folder is the root.
+        extraCreate("new/y.fake");
+        onWrite = () -> swapForLink("new", outside);
+        err = error(api.code(rename));
+        assertTrue(err.contains("link") || err.contains("outside"), err);
+        assertFalse(Files.exists(outside.resolve("y.fake")));
+        assertEquals("foo\n", Files.readString(a));
+        assertTrue(of("file.changed").isEmpty());
+        try (var l = Files.list(outside)) {
+            assertEquals(0, l.count());
+        }
+    }
+
+    /**
+     * Review F1 and F4: a folder swapped for a link after the checks, while the edit's files are being written, is refused
+     * by the write itself; the file already written is put back and its checkpoint records it, so /undo has no conflict.
+     */
+    @Test
+    void aFolderSwappedWhileWritingIsRefusedAndPutBack() throws Exception {
+        HostApi api = api();
+        Path a = write("a.fake", "foo\n");
+        write("sub/keep.txt", "k\n");
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        extraCreate("sub/x.fake");
+        // The plan writes a.fake first; once it is saved for undo, the folder of the next file becomes a link.
+        fx.bus.subscribe(ev -> {
+            if (ev.type().equals("checkpoint.saved") && ev.body().path("path").asText().equals("a.fake")) {
+                try {
+                    swapForLink("sub", outside);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        });
+        String err = error(api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
+        assertTrue(err.contains("couldn't write the edit") && err.contains("put back"), err);
+        assertFalse(Files.exists(outside.resolve("x.fake")), "nothing written through the link");
+        assertEquals("foo\n", Files.readString(a), "the file written first is back");
+        assertTrue(of("file.changed").isEmpty());
+        Checkpoints.Restore undo = checkpoints.restore(0, false);
+        assertTrue(undo.done() && undo.conflicts().isEmpty(), undo.message());
+    }
+
+    /** Review F1: a command's applyEdit gets the same check when it is written. */
+    @Test
+    void aCommandsEditThroughASwappedFolderIsRefused() throws Exception {
+        HostApi api = api();
+        write("q.fake", "fine\n");
+        write("sub/keep.txt", "k\n");
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        extraCreate("sub/y.fake");
+        String hostile = id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Hostile command");
+        onWrite = () -> swapForLink("sub", outside);
+        JsonNode r = value(api.code("{\"op\": \"apply\", \"id\": \"" + hostile + "\"}"));
+        assertEquals(0, r.get("command").get("edits").asInt(), r.toString());
+        assertFalse(Files.exists(outside.resolve("y.fake")));
+        assertTrue(asked.stream().anyMatch(o -> o.kind() == Operation.Kind.WRITE), "the edit was asked, then refused on writing");
+    }
+
+    /**
+     * Review F4: a write that fails after the file was written (its checkpoint record fails) puts that file back too, and
+     * every other file of the edit.
+     */
+    @Test
+    void aWriteThatFailsPartWayPutsEveryFileBack() throws Exception {
+        HostApi api = api();
+        Path a = write("src/a.fake", "def foo\nfoo()\n");
+        Path b = write("src/b.fake", "foo()\n");
+        fx.bus.subscribe(ev -> {
+            if (ev.type().equals("checkpoint.saved") && ev.body().path("path").asText().equals("src/b.fake")) {
+                // The record of what b.fake holds after its write can't be saved: its manifest is now a folder.
+                try (var w = Files.walk(tmp.resolve("home/checkpoints"))) {
+                    for (Path m : w.filter(x -> x.getFileName().toString().equals("manifest.json")).toList()) {
+                        Files.delete(m);
+                        Files.createDirectory(m);
+                    }
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        });
+        String err = error(api.code("{\"op\": \"rename\", \"path\": \"src/a.fake\", \"line\": 1, \"column\": 5, \"newName\": \"bar\"}"));
+        assertTrue(err.contains("couldn't write the edit"), err);
+        assertEquals("def foo\nfoo()\n", Files.readString(a));
+        assertEquals("foo()\n", Files.readString(b), "the file whose write failed part-way is back too");
+        assertTrue(of("file.changed").isEmpty());
+    }
+
+    /** Review F5: the user's time on a command's edit question doesn't count against the server's request limit. */
+    @Test
+    void aSlowAnswerToACommandsEditStillApplies() throws Exception {
+        entry = ", \"request\": \"1s\"";
+        HostApi api = api();
+        write("q.fake", "an ERROR here\n");
+        lsp.beginStep("main");
+        fx.bus.publish(Origin.main(1), "file.changed", Json.object().put("path", "q.fake").put("diff", ""));
+        lsp.afterStep(Origin.main(1), 1, () -> false);
+        String byCommand = id(value(api.code("{\"op\": \"actions\", \"path\": \"q.fake\", \"line\": 1}")), "Fix by command");
+        onWrite = () -> Thread.sleep(1500); // real time: the answer must take longer than the 1 s request limit
+        JsonNode c = value(api.code("{\"op\": \"apply\", \"id\": \"" + byCommand + "\"}"));
+        assertEquals(1, c.get("command").get("edits").asInt(), c.toString());
+        assertEquals("an FIXED here\n", Files.readString(fx.ws.root().resolve("q.fake")));
+        assertEquals("ok", of("code.command").getLast().body().get("outcome").asText());
     }
 
     /** AC-06: bad requests and a file no server checks fail before the gate, naming the cause. */

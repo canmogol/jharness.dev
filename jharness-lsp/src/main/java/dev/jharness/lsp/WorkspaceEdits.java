@@ -25,7 +25,8 @@ import dev.jharness.config.LanguageServerSettings;
  * touching a file. The host applies the plan; a server never writes through it. Refused whole, with a reason, when it
  * names a URI that isn't a file in the workspace, deletes a file, touches a folder, would overwrite a file, was made for
  * another version or text than the server has from the host, has ranges outside the text or overlapping, edits a file
- * that isn't UTF-8 text, or goes over the server's {@code editFiles} or {@code editBytes}.
+ * that isn't UTF-8 text, goes over the server's {@code editFiles}, {@code editCount} or {@code editBytes}, or takes longer
+ * than its deadline to plan.
  */
 public final class WorkspaceEdits {
 
@@ -93,11 +94,19 @@ public final class WorkspaceEdits {
     }
 
     /**
+     * How many times its {@code editBytes} an edit may make the host read and copy while it plans: every document change
+     * of a file rewrites the whole file, so many small changes of one large file would otherwise hold the agent up.
+     */
+    static final int SCAN_FACTOR = 8;
+
+    /**
      * @param edit the server's {@code WorkspaceEdit}; null or empty is no change
      * @param workspace the workspace's real path; every file must be inside it
      * @param sent what the server has of a file from the host ({@link LspServer#sent}), null when it isn't open there
+     * @param deadlineNanos when planning gives up ({@link System#nanoTime}); an interrupt stops it too
      */
-    static Plan plan(JsonNode edit, Path workspace, Function<Path, LspServer.Sent> sent, LanguageServerSettings.Edits limits) throws Refused {
+    static Plan plan(JsonNode edit, Path workspace, Function<Path, LspServer.Sent> sent, LanguageServerSettings.Edits limits, long deadlineNanos)
+            throws Refused {
         if (edit == null || edit.isNull() || edit.isMissingNode()) {
             return Plan.NONE;
         }
@@ -106,12 +115,16 @@ public final class WorkspaceEdits {
         }
         Map<Path, Entry> files = new LinkedHashMap<>();
         Loader load = new Loader(files, limits);
+        Budget budget = new Budget(limits, deadlineNanos);
         if (edit.has("documentChanges") && !edit.get("documentChanges").isNull()) {
             JsonNode dc = edit.get("documentChanges");
             if (!dc.isArray()) {
                 throw new Refused("the server's documentChanges isn't a list");
             }
+            // Counted before any work, so a long list is refused without reading a file for it.
+            budget.count(dc.size());
             for (JsonNode c : dc) {
+                budget.check();
                 if (c.has("kind")) {
                     resource(c, workspace, load);
                 } else {
@@ -119,7 +132,7 @@ public final class WorkspaceEdits {
                     Path p = path(td.path("uri"), workspace);
                     JsonNode v = td.get("version");
                     Integer version = v == null || v.isNull() ? null : v.isInt() ? v.asInt() : -1;
-                    text(load.get(p), c.path("edits"), version, sent.apply(p));
+                    text(load.get(p), c.path("edits"), version, sent.apply(p), budget);
                 }
             }
         } else if (edit.has("changes") && !edit.get("changes").isNull()) {
@@ -128,8 +141,9 @@ public final class WorkspaceEdits {
                 throw new Refused("the server's changes isn't a map of URI to edits");
             }
             for (var e : ch.properties()) {
+                budget.check();
                 Path p = path(new com.fasterxml.jackson.databind.node.TextNode(e.getKey()), workspace);
-                text(load.get(p), e.getValue(), null, sent.apply(p));
+                text(load.get(p), e.getValue(), null, sent.apply(p), budget);
             }
         }
         List<FileChange> out = new ArrayList<>();
@@ -152,6 +166,45 @@ public final class WorkspaceEdits {
             throw new Refused("the edit writes " + bytes + " bytes; at most " + limits.maxBytes() + " (languageServers.NAME.editBytes)");
         }
         return new Plan(out, edits);
+    }
+
+    /**
+     * What planning may still do (spec 180 review F2): document changes and text edits together at most {@code editCount};
+     * text read and copied at most {@link #SCAN_FACTOR} times {@code editBytes}; and only until the deadline or an interrupt.
+     */
+    private static final class Budget {
+        final LanguageServerSettings.Edits limits;
+        final long deadlineNanos;
+        long count;
+        long scanned;
+
+        Budget(LanguageServerSettings.Edits limits, long deadlineNanos) {
+            this.limits = limits;
+            this.deadlineNanos = deadlineNanos;
+        }
+
+        void count(int n) throws Refused {
+            count += n;
+            if (count > limits.maxEdits()) {
+                throw new Refused("the edit has more than " + limits.maxEdits() + " changes (languageServers.NAME.editCount)");
+            }
+        }
+
+        void scan(int chars) throws Refused {
+            scanned += chars;
+            if (scanned > SCAN_FACTOR * limits.maxBytes()) {
+                throw new Refused("the edit rewrites its files too often: over " + SCAN_FACTOR + " times languageServers.NAME.editBytes of text to go through");
+            }
+        }
+
+        void check() throws Refused {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new Refused("planning the edit was interrupted");
+            }
+            if (System.nanoTime() - deadlineNanos >= 0) {
+                throw new Refused("planning the edit took longer than languageServers.NAME.request");
+            }
+        }
     }
 
     /** Reads each file once, the first time the edit names it. */
@@ -284,7 +337,7 @@ public final class WorkspaceEdits {
     }
 
     /** One file's text edits, all against its text before them, as LSP says. */
-    private static void text(Entry e, JsonNode edits, Integer version, LspServer.Sent sent) throws Refused {
+    private static void text(Entry e, JsonNode edits, Integer version, LspServer.Sent sent, Budget budget) throws Refused {
         if (version != null && version < 0) {
             throw new Refused("the server's edit of " + e.path + " has a bad version");
         }
@@ -306,7 +359,10 @@ public final class WorkspaceEdits {
         if (!edits.isArray()) {
             throw new Refused("the server's edits of " + e.path + " aren't a list");
         }
+        budget.count(edits.size());
         String text = e.current;
+        // Every change of a file goes through and copies its whole text once, all of its edits in one pass.
+        budget.scan(text.length());
         int[] starts = lineStarts(text);
         record Span(int start, int end, String text, int order) {}
         List<Span> spans = new ArrayList<>();
@@ -321,6 +377,9 @@ public final class WorkspaceEdits {
                 throw new Refused("the server's edit of " + e.path + " has a range that ends before it starts");
             }
             spans.add(new Span(a, b, t.get("newText").asText(), order++));
+            if ((order & 1023) == 0) {
+                budget.check();
+            }
         }
         spans.sort(Comparator.comparingInt(Span::start).thenComparingInt(Span::order));
         for (int i = 1; i < spans.size(); i++) {

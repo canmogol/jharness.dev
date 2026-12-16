@@ -26,6 +26,7 @@ class WorkspaceEditsTest {
     Path ws;
     final Map<Path, LspServer.Sent> open = new HashMap<>();
     LanguageServerSettings.Edits limits = LanguageServerSettings.Edits.DEFAULTS;
+    long deadline = Long.MAX_VALUE;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -35,7 +36,8 @@ class WorkspaceEditsTest {
     }
 
     private WorkspaceEdits.Plan plan(String json) throws WorkspaceEdits.Refused {
-        return WorkspaceEdits.plan(Json.parse(json.replace("{ws}", ws.toUri().toString().replaceAll("/$", ""))), ws, open::get, limits);
+        return WorkspaceEdits.plan(Json.parse(json.replace("{ws}", ws.toUri().toString().replaceAll("/$", ""))), ws, open::get, limits,
+                deadline == Long.MAX_VALUE ? System.nanoTime() + Duration.ofMinutes(1).toNanos() : deadline);
     }
 
     private static String edit(int l1, int c1, int l2, int c2, String text) {
@@ -164,7 +166,7 @@ class WorkspaceEditsTest {
     /** AC-03: editFiles and editBytes cap an edit. */
     @Test
     void limitsCapAnEdit() throws Exception {
-        limits = new LanguageServerSettings.Edits(2, 64 << 10, Duration.ofSeconds(5));
+        limits = new LanguageServerSettings.Edits(2, 5000, 64 << 10, Duration.ofSeconds(5));
         StringBuilder many = new StringBuilder("{\"documentChanges\": [");
         for (int i = 0; i < 3; i++) {
             many.append(i == 0 ? "" : ", ").append("{\"kind\": \"create\", \"uri\": \"{ws}/n").append(i).append(".txt\"}");
@@ -174,5 +176,34 @@ class WorkspaceEditsTest {
         assertTrue(refused("{\"changes\": {\"{ws}/a.txt\": [" + edit(0, 0, 0, 0, big) + "]}}").contains("editBytes"));
         Files.writeString(ws.resolve("huge.txt"), "y".repeat(65 << 10));
         assertTrue(refused("{\"changes\": {\"{ws}/huge.txt\": [" + edit(0, 0, 0, 0, "x") + "]}}").contains("larger than"));
+    }
+
+    /**
+     * Review F2: the number of changes is capped, not only the files, so many changes of one file are refused before any
+     * work; many rewrites of a large file are refused by the text they would go through; and planning stops at its deadline.
+     */
+    @Test
+    void manyChangesOfOneFileAreCapped() throws Exception {
+        limits = new LanguageServerSettings.Edits(50, 100, 64 << 10, Duration.ofSeconds(5));
+        String one = "{\"textDocument\": {\"uri\": \"{ws}/a.txt\", \"version\": null}, \"edits\": [" + edit(0, 0, 0, 0, "x") + "]}";
+        assertTrue(refused("{\"documentChanges\": [" + String.join(", ", java.util.Collections.nCopies(101, one)) + "]}")
+                .contains("more than 100 changes (languageServers.NAME.editCount)"));
+        StringBuilder edits = new StringBuilder();
+        for (int i = 0; i < 101; i++) {
+            edits.append(i == 0 ? "" : ", ").append(edit(0, 0, 0, 0, "x"));
+        }
+        assertTrue(refused("{\"changes\": {\"{ws}/a.txt\": [" + edits + "]}}").contains("editCount"), "text edits count too");
+        assertEquals(50, plan("{\"documentChanges\": [" + String.join(", ", java.util.Collections.nCopies(50, one)) + "]}").edits());
+
+        // A 60 KB file changed 9 times goes through over 8 times editBytes (64 KB) of text.
+        limits = new LanguageServerSettings.Edits(50, 5000, 64 << 10, Duration.ofSeconds(5));
+        Files.writeString(ws.resolve("big.txt"), "z".repeat(60 << 10));
+        String big = "{\"textDocument\": {\"uri\": \"{ws}/big.txt\", \"version\": null}, \"edits\": [" + edit(0, 0, 0, 0, "x") + "]}";
+        assertTrue(refused("{\"documentChanges\": [" + String.join(", ", java.util.Collections.nCopies(9, big)) + "]}")
+                .contains("rewrites its files too often"));
+        assertEquals(8, plan("{\"documentChanges\": [" + String.join(", ", java.util.Collections.nCopies(8, big)) + "]}").edits());
+
+        deadline = System.nanoTime() - 1;
+        assertTrue(refused("{\"documentChanges\": [" + one + "]}").contains("took longer than languageServers.NAME.request"));
     }
 }

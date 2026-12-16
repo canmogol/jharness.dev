@@ -1322,7 +1322,7 @@ public final class HostApi {
         JsonNode cv = Json.parse(c);
         if (cv.has("error") && !checked.isEmpty()) {
             return error(cv.get("error").asText() + " (the action's edit of " + checked.size() + " file" + (checked.size() == 1 ? "" : "s")
-                    + " was applied before; its command didn't run)");
+                    + " was applied before its command)");
         }
         return c;
     }
@@ -1336,9 +1336,11 @@ public final class HostApi {
         try {
             r = s.code().runCommand(e, we -> serverEdit(e, we, edits));
         } catch (dev.jharness.lsp.CodeEdits.Failed x) {
-            s.bus().publish(s.origin().get(), "code.command", ev.put("applyEdits", 0).put("outcome", "failed").put("error", x.getMessage())
+            // Review F5: the edits it sent and the user allowed were written; say so, here and in the event.
+            s.bus().publish(s.origin().get(), "code.command", ev.put("applyEdits", edits[0]).put("outcome", "failed").put("error", x.getMessage())
                     .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
-            throw new IllegalArgumentException(x.getMessage());
+            throw new IllegalArgumentException(x.getMessage() + (edits[0] == 0 ? "; none of its edits were applied"
+                    : "; " + edits[0] + (edits[0] == 1 ? " edit" : " edits") + " it sent before were applied (/undo brings them back)"));
         }
         s.bus().publish(s.origin().get(), "code.command", ev.put("applyEdits", r.applyEdits()).put("outcome", "ok")
                 .put("durationMs", (System.nanoTime() - t0) / 1_000_000));
@@ -1382,7 +1384,11 @@ public final class HostApi {
         return e.title() + " by " + e.server() + ": " + filesShort(checked);
     }
 
-    /** The question's detail: one file's {@code path} (saved rules and accept-edits as for editFile), else every path; the diff. */
+    /**
+     * The question's detail: one file's {@code path} (saved rules and accept-edits as for editFile), else every path in
+     * {@code paths}; each rename in {@code moves} as {@code {from, to}} (the action reviewer's rule checks and hooks see a
+     * rename's old name as a delete, as for moveFile); the diff.
+     */
     private static ObjectNode codeDetail(List<Checked> checked) {
         ObjectNode d = Json.object();
         if (checked.size() == 1) {
@@ -1390,6 +1396,10 @@ public final class HostApi {
         } else {
             var paths = d.putArray("paths");
             checked.forEach(c -> paths.add(c.rel()));
+        }
+        if (checked.stream().anyMatch(c -> c.movedFrom() != null)) {
+            var moves = d.putArray("moves");
+            checked.stream().filter(c -> c.movedFrom() != null).forEach(c -> moves.addObject().put("from", c.movedFrom()).put("to", c.rel()));
         }
         StringBuilder diff = new StringBuilder();
         for (Checked c : checked) {
@@ -1429,56 +1439,131 @@ public final class HostApi {
     }
 
     /**
-     * Writes a checked plan: each file must still be as planned, then each is written (or removed, for a rename's old name)
-     * through checkpoints; a failed write puts back the ones already written. Then {@code file.changed} for each, the
-     * server gets the new text, and {@code code.applied}.
+     * Why a file of a checked plan may not be written now, or null: the checks of {@link #checkPlan} again, on the path as
+     * it is now, and its text must be what the plan was made from.
+     */
+    private String recheck(Checked c) {
+        Path p = c.change().path();
+        try {
+            FilePolicy.Target t = c.change().after() == null ? s.files().delete(p.toString()) : s.files().write(p.toString());
+            if (t.mounted() || !t.path().equals(p)) {
+                return c.rel() + " goes through a link now; nothing was written";
+            }
+            if (!plainPath(s.workspace().root(), p)) {
+                return c.rel() + " goes through a link now; nothing was written";
+            }
+        } catch (RuntimeException x) {
+            return c.rel() + " can't be written now (" + message(x) + "); nothing was written";
+        }
+        String now;
+        try {
+            now = dev.jharness.lsp.WorkspaceEdits.read(p, Long.MAX_VALUE);
+        } catch (dev.jharness.lsp.WorkspaceEdits.Refused r) {
+            now = "\0" + r.getMessage();
+        }
+        if (!java.util.Objects.equals(now, c.change().before())) {
+            return c.rel() + " changed while the edit waited; nothing was written; ask the server again";
+        }
+        return null;
+    }
+
+    /** Whether no folder between the root and the file is a link, and the nearest existing one is where the path says. */
+    private static boolean plainPath(Path root, Path file) {
+        Path parent = file.getParent();
+        if (parent == null || !parent.startsWith(root)) {
+            return false;
+        }
+        Path existing = root;
+        Path d = root;
+        for (Path part : root.relativize(parent)) {
+            d = d.resolve(part);
+            if (Files.isSymbolicLink(d)) {
+                return false;
+            }
+            if (!Files.exists(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                break;
+            }
+            existing = d;
+        }
+        try {
+            return existing.toRealPath().equals(existing);
+        } catch (IOException x) {
+            return false;
+        }
+    }
+
+    /** Puts every touched file back as it was before the plan, then records it in the checkpoint; returns those it couldn't. */
+    private List<String> putBack(Path root, List<Checked> touched) {
+        List<String> left = new java.util.ArrayList<>();
+        for (Checked c : touched.reversed()) {
+            Path p = c.change().path();
+            try {
+                String before = c.change().before();
+                if (before == null) {
+                    if (PlainFiles.exists(p)) {
+                        PlainFiles.delete(root, p);
+                    }
+                } else {
+                    PlainFiles.write(root, p, before.getBytes(StandardCharsets.UTF_8), !PlainFiles.exists(p));
+                }
+            } catch (IOException | RuntimeException x) {
+                left.add(c.rel());
+                continue;
+            }
+            try {
+                if (s.checkpoints() != null) {
+                    s.checkpoints().afterChange(turn(), p);
+                }
+            } catch (RuntimeException x) {
+                // The file is back; only the checkpoint's record of it is old, and /undo then asks before restoring it.
+            }
+        }
+        return left;
+    }
+
+    /**
+     * Writes a checked plan, all or none. Right before writing, every file is checked again as {@link #checkPlan} did
+     * (review F1: {@code FilePolicy}, a plain path through no link, the nearest existing folder where the path says) and
+     * must still hold the text the plan was made from. Each file is then written or removed through checkpoints by
+     * {@link PlainFiles}, which follows no link; a failure at any file, the one being written included, puts back every
+     * file the plan touched and records what is left, so {@code /undo} stays consistent (review F4). Then
+     * {@code file.changed} for each, the server gets the new text, and {@code code.applied}.
      */
     private void writePlan(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) throws IOException {
         for (Checked c : checked) {
-            String now;
-            try {
-                now = dev.jharness.lsp.WorkspaceEdits.read(c.change().path(), Long.MAX_VALUE);
-            } catch (dev.jharness.lsp.WorkspaceEdits.Refused r) {
-                now = "\0" + r.getMessage();
-            }
-            if (!java.util.Objects.equals(now, c.change().before())) {
-                String why = c.rel() + " changed while the edit waited; nothing was written; ask the server again";
+            String why = recheck(c);
+            if (why != null) {
                 codeRefused(e.op(), e.server(), "edit", why);
                 throw new IllegalArgumentException(why);
             }
         }
-        List<Checked> done = new java.util.ArrayList<>();
+        Path root = s.workspace().root();
+        List<Checked> touched = new java.util.ArrayList<>();
         try {
             for (Checked c : checked) {
                 Path p = c.change().path();
-                if (c.change().after() == null) {
-                    remove(p, c.rel());
-                } else {
-                    if (s.checkpoints() != null) {
-                        s.checkpoints().beforeChange(turn(), p, c.rel());
-                    }
-                    // A planned path is inside the workspace and never its root, so it has a parent.
-                    Files.createDirectories(java.util.Objects.requireNonNull(p.getParent(), c.rel()));
-                    Files.write(p, c.change().after().getBytes(StandardCharsets.UTF_8));
-                    if (s.checkpoints() != null) {
-                        s.checkpoints().afterChange(turn(), p);
-                    }
+                // Recorded before any change, so a write that fails part-way is put back too.
+                touched.add(c);
+                if (s.checkpoints() != null) {
+                    s.checkpoints().beforeChange(turn(), p, c.rel());
                 }
-                done.add(c);
+                if (c.change().after() == null) {
+                    PlainFiles.delete(root, p);
+                } else {
+                    PlainFiles.write(root, p, c.change().after().getBytes(StandardCharsets.UTF_8), c.change().before() == null);
+                }
+                if (s.checkpoints() != null) {
+                    s.checkpoints().afterChange(turn(), p);
+                }
             }
         } catch (IOException | RuntimeException x) {
-            for (Checked c : done.reversed()) {
-                try {
-                    if (c.change().before() == null) {
-                        Files.deleteIfExists(c.change().path());
-                    } else {
-                        Files.write(c.change().path(), c.change().before().getBytes(StandardCharsets.UTF_8));
-                    }
-                } catch (IOException ignored) {
-                    // Best effort: /undo has the checkpoint.
-                }
+            List<String> left = putBack(root, touched);
+            String why = x instanceof PlainFiles.NotPlain ? "refused: " + x.getMessage() : String.valueOf(x.getMessage());
+            if (x instanceof PlainFiles.NotPlain) {
+                codeRefused(e.op(), e.server(), "edit", x.getMessage());
             }
-            throw new IOException("couldn't write the edit (" + x.getMessage() + "); the files already written were put back", x);
+            throw new IOException("couldn't write the edit (" + why + "); " + (left.isEmpty() ? "the files it touched were put back"
+                    : "these couldn't be put back: " + String.join(", ", left) + "; /undo has their checkpoints"), x);
         }
         for (Checked c : checked) {
             if (c.change().after() != null) {

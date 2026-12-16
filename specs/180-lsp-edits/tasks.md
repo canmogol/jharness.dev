@@ -30,6 +30,15 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T015 macOS: the lsp and sandbox tests, and `RealServersTest` rename with a real server installed (AC-09)
 - [x] T016 CI green
 
+## Group 6 — Deep review at 252f8a22
+- [x] T017 F1: before each write, check the path again (`FilePolicy`, no link in any folder, nearest existing folder unchanged) and write through `PlainFiles`, which follows no link; the `applyEdit` path too; T-68; regression tests seen failing on 252f8a22 (AC-02, AC-04)
+- [x] T018 F2: `editCount` limit, a cap on text gone through while planning, the request deadline and interrupts in the loop; `WorkspaceEditsTest#manyChangesOfOneFileAreCapped` (AC-03, AC-07)
+- [x] T019 F3: D-110 rule checks for `code` writes (renames as moves); `detail.moves`; hook docs; `RuleChecksTest#codeEditsAreCheckedAsWritesAndMoves` (AC-04)
+- [x] T020 F4: record each file before writing it, put back every touched file on any failure and record it for `/undo`; `HostApiCodeTest#aWriteThatFailsPartWayPutsEveryFileBack` (AC-04)
+- [x] T021 F5: question time doesn't count against `request`; a failed command reports the edits it applied; `HostApiCodeTest#aSlowAnswerToACommandsEditStillApplies` (AC-05)
+- [x] T022 F6: drop a versioned publication for a closed file, reset on reopen; `LanguageServersTest#aLatePublicationForAClosedFileDoesntHideTheReopenedOnes`
+- [ ] T023 Module tests on Linux and macOS, SpotBugs, CI green after the fixes
+
 ## Traceability
 
 | AC | Tasks |

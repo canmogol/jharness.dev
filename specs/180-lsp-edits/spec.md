@@ -43,7 +43,7 @@ Spec 166 starts language servers for their diagnostics. The same servers can ren
 | Resource operations | `create` and `rename` of a file: allowed, checked as `writeFile` and `moveFile` (the target must not exist; `ignoreIfExists` skips; `overwrite` is refused). `delete`, folders and any other kind: the whole edit is refused |
 | Stale | A versioned edit must name the version the server has from the host, and the file on disk must still be the text the host sent; an unversioned edit of an open file needs that text too; an action id is refused once its file changed. A file the server doesn't have open is edited as it is on disk |
 | Well-formed | Ranges inside the text, not overlapping; UTF-8 text files only |
-| Limits | Per server in `languageServers`: `editFiles` (files one edit touches, 50, 1–1,000), `editBytes` (bytes it writes, `4MB`, `64KB`–`64MB`), `request` (each request, `30s`, `1s`–`10m`) |
+| Limits | Per server in `languageServers`: `editFiles` (files one edit touches, 50, 1–1,000), `editCount` (document changes and text edits in one edit, 5,000, 1–100,000), `editBytes` (bytes it writes, `4MB`, `64KB`–`64MB`), `request` (each request, `30s`, `1s`–`10m`) |
 | Atomic | All checks first, then the question, then the files are checked again and written; a failed write puts back the files already written |
 | Question | One `write` question for the whole edit, with its diff: a one-file edit takes saved rules and accept-edits like `editFile`; a multi-file edit is allowed by saved rules only when each path has one, and "always" saves none (as `moveFile`) |
 | After | `file.changed` for each file (`movedTo` on a renamed file's old path), a checkpoint for `/undo`; the host sends the new text to the server; the step's diagnostics and `afterEdit` checks follow |
@@ -67,11 +67,11 @@ Spec 166 starts language servers for their diagnostics. The same servers can ren
 | --- | --- |
 | AC-01 | `api.code` renames by position or symbol across files, organizes imports, lists actions with their diagnostics and applies one by id, against a fake server; strings and JSON only |
 | AC-02 | An edit naming a file outside the workspace, through a link, on the deny list, under `.jharness/`, a `delete`, a folder or an `overwrite` is refused whole, and no file changes |
-| AC-03 | A stale version, changed text, a stale action id, an overlapping or out-of-range edit, or an edit over `editFiles` or `editBytes` is refused whole; `request` times a server out |
+| AC-03 | A stale version, changed text, a stale action id, an overlapping or out-of-range edit, or an edit over `editFiles`, `editCount` or `editBytes` is refused whole; `request` times a server out |
 | AC-04 | An applied edit asks one `write` question with the diff, writes through checkpoints (`/undo` restores it) and `file.changed`, and the server gets the new text; a failed write puts back what was written |
 | AC-05 | A command is asked as `build`; each `workspace/applyEdit` it causes is checked and asked; one outside a command is answered `applied: false` and changes nothing |
 | AC-06 | No server, an untrusted project, `/lsp off`, or a missing capability fail with a message naming the cause |
-| AC-07 | `editFiles`, `editBytes` and `request` parse with their ranges; a project can't set them |
+| AC-07 | `editFiles`, `editCount`, `editBytes` and `request` parse with their ranges; a project can't set them |
 | AC-08 | `code.applied`, `code.refused` and `code.command` are host events with levels; the terminal and browser show their lines |
 | AC-09 | `api.d.ts`, `docs/api.md`, the user guide, the threat model, D-229, Q240 and the roadmap say so; a real server's rename passes where one is installed |
 

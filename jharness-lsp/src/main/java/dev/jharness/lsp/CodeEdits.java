@@ -512,7 +512,7 @@ public final class CodeEdits {
 
     private WorkspaceEdits.Plan plan(LspServer srv, LanguageServerSettings.Server config, JsonNode edit) throws WorkspaceEdits.Refused {
         try {
-            return WorkspaceEdits.plan(edit, workspace, srv::sent, config.edits());
+            return WorkspaceEdits.plan(edit, workspace, srv::sent, config.edits(), System.nanoTime() + config.edits().request().toNanos());
         } catch (WorkspaceEdits.Refused r) {
             throw new WorkspaceEdits.Refused(r.getMessage().replace("languageServers.NAME.", "languageServers." + config.name() + "."), config.name());
         }

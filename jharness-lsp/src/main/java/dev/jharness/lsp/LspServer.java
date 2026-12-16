@@ -285,6 +285,8 @@ final class LspServer {
                 d.syncedNanos = System.nanoTime();
                 d.text = text;
                 docs.put(f, d);
+                // A reopened file starts from version 1 again: what the server published before doesn't count.
+                published.remove(f);
                 method = "textDocument/didOpen";
                 params.set("textDocument", id.deepCopy().put("languageId", languageId(f)).put("version", d.version).put("text", text));
             } else {
@@ -419,10 +421,14 @@ final class LspServer {
                     if (edits > MAX_APPLY_EDITS) {
                         answer = LspConnection.refusedEdit("a command may send at most " + MAX_APPLY_EDITS + " edits");
                     } else {
+                        long asked = System.nanoTime();
                         try {
                             answer = onEdit.apply(r.params());
                         } catch (RuntimeException e) {
                             answer = LspConnection.refusedEdit(String.valueOf(e.getMessage()));
+                        } finally {
+                            // Review F5: the user's time on the edit's question isn't the server's.
+                            deadline += System.nanoTime() - asked;
                         }
                     }
                     r.conn().reply(r.id(), answer);
@@ -537,6 +543,11 @@ final class LspServer {
         Integer version = params.path("version").isInt() ? params.get("version").asInt() : null;
         synchronized (this) {
             Published kept = published.get(f);
+            if (version != null && !docs.containsKey(f)) {
+                // Review F6: a version names an open document's text; one for a file closed since is late, and kept it
+                // would make the guard below drop every publication of the reopened file until its version caught up.
+                return;
+            }
             if (version != null && kept != null && kept.version() != null && version < kept.version()) {
                 // Spec 180: a publication for an older version that arrives late (a server's threads can reorder them)
                 // never replaces a newer one, or the file would wait for fresh diagnostics until the deadline.

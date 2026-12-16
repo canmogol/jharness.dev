@@ -5,7 +5,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-16
 ## Approach
 
 - Read D-200, D-202, specs 164 and 166, `LspConnection`, `LspServer`, `LanguageServers`, `HostApi`'s write path (`writeFile`, `editFile`, `moveFile`), `FilePolicy`, `ProjectRules`, the `api` shim and `ApiDocs`.
-- Settings first: `editFiles`, `editBytes` and `request` join each `languageServers` entry (so a project still sets only `enabled`).
+- Settings first: `editFiles`, `editCount`, `editBytes` and `request` join each `languageServers` entry (so a project still sets only `enabled`).
 - In `jharness-lsp`: the client gains async requests, a reply for a server's request and an `applyEdit` hook; `LspServer` sends the edit capabilities, keeps each document's sent text and runs a command with an `applyEdit` window; `WorkspaceEdits` turns an edit into a plan (each file's text before and after) with the URI, resource-operation, staleness, range and limit checks; `CodeEdits` (one per session, from `LanguageServers.code()`) finds the server, asks it and keeps action ids.
 - In `jharness-sandbox` (now depending on `jharness-lsp`): `ApiServices.code`; `HostApi.code` checks every path through `FilePolicy`, asks the gate and applies the plan atomically through checkpoints and `file.changed`; a command is a `build` call whose `applyEdit`s are nested `write` calls.
 - Session and subagents wire it; events, levels, log format, terminal and browser lines; docs.
@@ -57,4 +57,4 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-16
 | A server's command writes files itself | It could since spec 166 (its sandbox can write the workspace); commands ask as `build`, and the threat model says so |
 | A server that never answers `executeCommand` | `request` times it out; later `applyEdit`s are refused |
 | Rename returns a file rename (jdtls renames `Foo.java`) | Allowed as a checked `rename` resource operation |
-| The approval question shows a long diff for a large rename | `editFiles` and `editBytes` cap it |
+| The approval question shows a long diff for a large rename | `editFiles`, `editCount` and `editBytes` cap it |

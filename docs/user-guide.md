@@ -505,7 +505,7 @@ Change a shipped server or add one in `~/.jharness/settings.json`; an entry for 
 | `settle`, `wait`, `start` | Quiet time before diagnostics count, longest wait in a step, longest wait for `initialize` | `500ms` (100ms–10s), `5s` (1s–1m), `60s` (5s–10m) |
 | `idle`, `memory`, `cpu` | Stop when unused this long; resident memory and CPU time limits | `15m` (1m–24h), `2GB` (64MB–32GB), `1h` (10s–24h) |
 | `maxDiagnostics` | Lines the model gets per server and step | 20 (1–200) |
-| `editFiles`, `editBytes`, `request` | Files one [`api.code`](#edits-through-the-language-servers) edit may touch; bytes it may write; the longest wait for one request, the server's start included | 50 (1–1,000), `4MB` (64KB–64MB), `30s` (1s–10m) |
+| `editFiles`, `editCount`, `editBytes`, `request` | Files one [`api.code`](#edits-through-the-language-servers) edit may touch; changes it may hold; bytes it may write; the longest wait for one request, the server's start included (not the time you take to answer) | 50 (1–1,000), 5,000 (1–100,000), `4MB` (64KB–64MB), `30s` (1s–10m) |
 
 ### Edits through the language servers
 
@@ -519,13 +519,13 @@ The same servers can change code from its syntax tree. The agent calls `api.code
 | `apply` | Applies one of those by id |
 
 - **The host applies the edit, never the server.** The server answers with the changes; JHarness checks every file they name and applies them all or none.
-- **The same rules as the agent's own edits.** Every file must be one `api.editFile` could write: in the workspace, not through a link, not on the deny list, not under `.jharness/`, not in a mount. A server may create and rename files (each checked as `writeFile` and `moveFile`, never over an existing file), but not delete them or touch folders. One bad path refuses the whole edit, and a red `▸ code refused …` line says why.
+- **The same rules as the agent's own edits.** Every file must be one `api.editFile` could write: in the workspace, not through a link, not on the deny list, not under `.jharness/`, not in a mount. They are checked again as the edit is written, after you answer, and the write follows no link; a file or folder that changed meanwhile refuses the whole edit. A server may create and rename files (each checked as `writeFile` and `moveFile`, never over an existing file), but not delete them or touch folders. One bad path refuses the whole edit, and a red `▸ code refused …` line says why.
 - **Not on old text.** The server gets the file's text before each request; an edit made for another version, or for text that changed since, is refused, as is an action id whose file changed after it was listed.
 - **One question.** An edit asks once, as a write, with the diff of every file. A one-file edit follows your saved rules and accept-edits mode like `editFile`; a multi-file edit is allowed by saved rules only when each of its files has one, and "always" saves none.
 - **After it.** Each file gets a checkpoint (`/undo` brings them back) and a `file.changed` event, so the step's diagnostics and your [checks](#checks) follow, as after any edit. The terminal shows `▸ code rename (go): 3 files, 7 edits — rename total to sum`.
 - **Commands.** Some fixes are a command the server runs, such as typescript-language-server's organize imports. A command asks like a tool (`lsp SERVER COMMAND`; "always" saves a rule for that one command). Only commands the server offered in `actions` run. While it runs, each edit it sends back (`workspace/applyEdit`) is checked as above and asked on its own; at most 10. An edit a server sends at any other time is refused.
 - **When it can't.** No server for the file, its program missing, an untrusted project, `/lsp off`, or a server without the operation: the call fails saying which, and the agent edits the text itself.
-- **Limits.** `editFiles`, `editBytes` and `request` in the server's entry. Events: `code.applied`, `code.command`, `code.refused`.
+- **Limits.** `editFiles`, `editCount`, `editBytes` and `request` in the server's entry. Events: `code.applied`, `code.command`, `code.refused`.
 
 ## The network
 
@@ -815,7 +815,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `plugins` | `enabled`, `disabled` (names), `minInterval`, `apiCallsPerRun`, `apiCallsPerMinute`, `eventsPerMinute`, `failuresToDisable` ([plugins](extensions.md#plugins)). Your settings only | true, none, `500ms` (100ms–60s), 20 (0–100), 60 (0–600), 120 (0–600), 3 (1–10) |
 | `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. `hosts`: a self-hosted host (with a port if not 443) to `github`, `gitlab`, `gitea`, `forgejo` or `bitbucket-datacenter`, for pull requests. Your settings only; read at start | none |
 | `offline` | true denies every connection no rule allows | false |
-| `languageServers` | Server name to `{command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, enabled, settle, wait, start, idle, memory, cpu, maxDiagnostics, editFiles, editBytes, request}` ([language servers](#language-servers)). A trusted project may set only `enabled` | `java`, `typescript`, `go`, `python` when on `PATH`; `500ms`, `5s`, `60s`, `15m`, `2GB`, `1h`, 20, 50, `4MB`, `30s` |
+| `languageServers` | Server name to `{command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, enabled, settle, wait, start, idle, memory, cpu, maxDiagnostics, editFiles, editCount, editBytes, request}` ([language servers](#language-servers)). A trusted project may set only `enabled` | `java`, `typescript`, `go`, `python` when on `PATH`; `500ms`, `5s`, `60s`, `15m`, `2GB`, `1h`, 20, 50, 5,000, `4MB`, `30s` |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
 | `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `askBelowByKind`, `denyBelow`, `timeoutMs` (500–60000), `onError` (`ask`, `deny`), `checks`. Your settings only | off; 0.90, none, 0.20, 3000 (0.60, 0.15 for `write` and `build`, 0.02, 10000 for `local`), `ask`, `true` |
 

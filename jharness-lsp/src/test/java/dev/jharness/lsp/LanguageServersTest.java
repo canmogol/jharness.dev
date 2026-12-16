@@ -134,6 +134,30 @@ class LanguageServersTest {
         assertTrue(String.join("\n", l.describe()).contains("fake (python3): running in ., 0 files open"), l.describe().toString());
     }
 
+    /**
+     * Review F6: a publication for a version of a file that was closed since arrives late; it is dropped, so the reopened
+     * file (from version 1 again) gets its diagnostics at once instead of waiting until the step's limit.
+     */
+    @Test
+    void aLatePublicationForAClosedFileDoesntHideTheReopenedOnes() throws Exception {
+        LanguageServers l = servers("", true, "--late-on-close");
+        for (int i = 1; i <= 3; i++) {
+            step(l, i, "a.fake", "fine " + i + "\n");
+        }
+        Files.delete(ws.resolve("a.fake"));
+        l.beginStep("main");
+        bus.publish(MAIN, "file.changed", Json.object().put("path", "a.fake").put("diff", "").put("deleted", true));
+        assertEquals("", l.afterStep(MAIN, 4, () -> false));
+        // The server's publication for the closed version 3 comes 0.3 s after the close.
+        Thread.sleep(800); // real time: the server sends it 0.3 s after the close, and nothing tells the host it came
+        long t0 = System.nanoTime();
+        String out = step(l, 5, "a.fake", "an ERROR again\n");
+        assertTrue(out.contains("a.fake:1:4: error: found ERROR"), out);
+        assertFalse(out.contains("late for a closed file"), out);
+        assertEquals("settled", of("lsp.diagnostics").getLast().body().get("outcome").asText());
+        assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(5).toNanos(), "no wait until the step's limit");
+    }
+
     /** AC-03: other files the edit broke come after the edited ones, the cap holds, and the root is the marker's folder. */
     @Test
     void otherFilesAndTheCap() throws Exception {

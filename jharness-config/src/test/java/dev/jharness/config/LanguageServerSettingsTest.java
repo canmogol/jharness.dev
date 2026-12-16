@@ -76,12 +76,14 @@ class LanguageServerSettingsTest {
         for (LanguageServerSettings.Server s : Settings.defaults().languageServers().servers().values()) {
             assertEquals(LanguageServerSettings.Edits.DEFAULTS, s.edits(), s.name());
         }
-        assertEquals(new LanguageServerSettings.Edits(50, 4L << 20, Duration.ofSeconds(30)), LanguageServerSettings.Edits.DEFAULTS);
-        LanguageServerSettings.Server go = parse("{\"go\": {\"editFiles\": 5, \"editBytes\": \"64KB\", \"request\": \"2m\"}}").servers().get("go");
-        assertEquals(new LanguageServerSettings.Edits(5, 64L << 10, Duration.ofMinutes(2)), go.edits());
+        assertEquals(new LanguageServerSettings.Edits(50, 5000, 4L << 20, Duration.ofSeconds(30)), LanguageServerSettings.Edits.DEFAULTS);
+        LanguageServerSettings.Server go = parse("{\"go\": {\"editFiles\": 5, \"editCount\": 20, \"editBytes\": \"64KB\", \"request\": \"2m\"}}").servers().get("go");
+        assertEquals(new LanguageServerSettings.Edits(5, 20, 64L << 10, Duration.ofMinutes(2)), go.edits());
         String[][] bad = {
             {"{\"go\": {\"editFiles\": 0}}", "from 1 to 1000"},
             {"{\"go\": {\"editFiles\": 1001}}", "from 1 to 1000"},
+            {"{\"go\": {\"editCount\": 0}}", "from 1 to 100000"},
+            {"{\"go\": {\"editCount\": 100001}}", "from 1 to 100000"},
             {"{\"go\": {\"editBytes\": \"1KB\"}}", "from 64KB to 64MB"},
             {"{\"go\": {\"editBytes\": \"1GB\"}}", "from 64KB to 64MB"},
             {"{\"go\": {\"editBytes\": 100}}", "from 64KB to 64MB"},
@@ -99,10 +101,11 @@ class LanguageServerSettingsTest {
     void aProjectCantSetEditLimits() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("h2/.jharness")).getParent();
         Path ws = Files.createDirectories(tmp.resolve("w2/.jharness")).getParent();
-        Files.writeString(Settings.projectFile(ws), "{\"languageServers\": {\"go\": {\"editFiles\": 1000, \"editBytes\": \"64MB\", \"request\": \"10m\"}}}");
+        Files.writeString(Settings.projectFile(ws), "{\"languageServers\": {\"go\": {\"editFiles\": 1000, \"editCount\": 100000, \"editBytes\": \"64MB\", \"request\": \"10m\"}}}");
         Settings.Layered t = Settings.layered(home, ws, true, null);
         assertEquals(LanguageServerSettings.Edits.DEFAULTS, t.settings().languageServers().servers().get("go").edits());
-        assertEquals(List.of("languageServers.go.editFiles", "languageServers.go.editBytes", "languageServers.go.request"), t.ignored());
+        assertEquals(List.of("languageServers.go.editFiles", "languageServers.go.editCount", "languageServers.go.editBytes",
+                "languageServers.go.request"), t.ignored());
     }
 
     @Test

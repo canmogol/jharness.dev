@@ -20,6 +20,7 @@ Spec 180 adds rename, document symbols, code actions and commands:
   --edit-on-open     on the first didOpen, ask the client to apply an edit by itself (it must refuse)
   --unversioned      rename edits use the "changes" map, without versions
   --slow-rename N    wait N seconds before answering a rename
+  --late-on-close    on didClose, publish an error for the closed version 0.3 seconds later, as a slow server does
 
 A rename changes every whole word equal to the one at the position, in every *.fake file below the root: the open
 documents' text, or the file on disk. "def NAME" lines are document symbols. A diagnostic's quick-fix replaces ERROR
@@ -353,8 +354,17 @@ while True:
         versions[td["uri"]] = td["version"]
         publish(td["uri"], td["version"], text)
     elif method == "textDocument/didClose":
-        docs.pop(m["params"]["textDocument"]["uri"], None)
-        versions.pop(m["params"]["textDocument"]["uri"], None)
+        closed_uri = m["params"]["textDocument"]["uri"]
+        docs.pop(closed_uri, None)
+        old_version = versions.pop(closed_uri, None)
+        if "--late-on-close" in opts and old_version is not None:
+            def late(uri=closed_uri, v=old_version):
+                time.sleep(0.3)
+                send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "version": v, "diagnostics": [
+                    {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "severity": 1,
+                     "message": "late for a closed file", "source": "fake"}]}})
+
+            threading.Thread(target=late, daemon=True).start()
     elif method == "textDocument/rename":
         if "--slow-rename" in opts:
             time.sleep(float(opts["--slow-rename"]))
