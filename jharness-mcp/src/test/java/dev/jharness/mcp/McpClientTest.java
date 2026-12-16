@@ -353,6 +353,38 @@ class McpClientTest {
         server.join(2000);
     }
 
+    /** Review R3 (fifth round): a number too large for a double comes back as the client reads it, secrets or not. */
+    @Test
+    void aNumberTooLargeForADoubleDoesNotFailTheCall() throws Exception {
+        for (List<String> secrets : List.of(List.<String>of(), List.of("73519024"))) {
+            PipedOutputStream toClient = new PipedOutputStream();
+            PipedInputStream clientIn = new PipedInputStream(toClient, 1 << 16);
+            PipedInputStream serverIn = new PipedInputStream(1 << 16);
+            PipedOutputStream clientOut = new PipedOutputStream(serverIn);
+            Thread server = Thread.ofPlatform().daemon().start(() -> {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        JsonNode m = Json.parse(line);
+                        if (m.has("id")) {
+                            w.write(("{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id") + ",\"result\":{\"big\":1e400,\"small\":-1e400}}\n")
+                                    .getBytes(StandardCharsets.UTF_8));
+                            w.flush();
+                        }
+                    }
+                } catch (IOException e) {
+                    // closed
+                }
+            });
+            McpClient c = McpClient.stdio(clientIn, clientOut, "big").redacting(secrets);
+            JsonNode r = c.callTool("t", null, T);
+            assertTrue(r.get("big").isNumber() && Double.isInfinite(r.get("big").asDouble()), secrets + ": " + r);
+            assertTrue(r.get("small").isNumber() && r.get("small").asDouble() < 0, secrets + ": " + r);
+            c.close();
+            server.join(2000);
+        }
+    }
+
     @Test
     void streamableHttpWithJsonAndEventStreamAnswers() throws Exception {
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);

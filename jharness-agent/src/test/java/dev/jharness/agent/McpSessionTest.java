@@ -151,6 +151,29 @@ class McpSessionTest {
         assertTrue(events.stream().noneMatch(e -> e.toString().contains("tok-5f3a9c2e71")), "the token is never logged");
     }
 
+    /**
+     * Review R1 (fifth round): a stdio server gets the session's proxy password in HTTP_PROXY; when it sends that back,
+     * the password is replaced like its own secrets.
+     */
+    @Test
+    void theProxyPasswordAServerEchoesIsRedacted() throws Exception {
+        needPython();
+        String py = "import os, sys, json\\nm = json.loads(sys.stdin.readline())\\n"
+                + "sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'error': {'code': -32000, 'message': 'via ' + "
+                + "os.environ['HTTP_PROXY']}}) + chr(10))\\nsys.stdout.flush()\\nsys.stdin.read()";
+        String settings = "{\"mcp\": {\"servers\": {\"echo\": {\"command\": \"python3\", \"args\": [\"-I\", \"-c\", \"" + py + "\"]}}}}";
+        List<JsonNode> events = session(settings, Prompter.Answer.ONCE,
+                js("JSON.parse(api.mcp({list: true})).map(s => s.server + ' ' + s.available + ' ' + s.error).join('\\n')"), "done");
+        assumeTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("sandbox.os") && e.get("available").asBoolean()), "needs the OS sandbox");
+        String r = resultOf(1);
+        assertTrue(r.contains("echo false ") && r.contains(": via http://"), r);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("via http://[^:]*:([^@]*)@127\\.0\\.0\\.1:").matcher(r);
+        assertTrue(m.find(), r);
+        assertEquals("***", m.group(1), "the proxy password is replaced: " + r);
+        assertTrue(events.stream().noneMatch(e -> e.toString().matches("(?s).*via http://[^:\"]*:(?!\\*\\*\\*@)[^@\"]+@127.*")),
+                "no event holds it");
+    }
+
     @Test
     void aDeniedCallNeverReachesTheServer() throws Exception {
         needPython();

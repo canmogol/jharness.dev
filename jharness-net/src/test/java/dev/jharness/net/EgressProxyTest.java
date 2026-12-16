@@ -168,6 +168,20 @@ class EgressProxyTest {
         assertEquals("a b", EgressProxy.Head.trimOws("a b"));
     }
 
+    /**
+     * Review R2 (fifth round): a Content-Length is read without a regex, so a long run of spaces inside one costs no more
+     * than its length; it is 1 to 18 digits after the OWS at its ends, or refused (-1).
+     */
+    @Test
+    void aContentLengthIsReadInOnePass() {
+        assertEquals(-1, EgressProxy.contentLength("1" + " ".repeat(16_000) + "1"));
+        assertEquals(5, EgressProxy.contentLength(" \t5\t "));
+        assertEquals(123456789012345678L, EgressProxy.contentLength("123456789012345678"));
+        for (String bad : List.of("", " ", "+3", "-3", "0x3", "3,3", "3 3", "1234567890123456789", "\u0663", "3\u000b")) {
+            assertEquals(-1, EgressProxy.contentLength(bad), bad);
+        }
+    }
+
     @Test
     void requiresTheSessionCredentials() throws Exception {
         start("", true, null);
