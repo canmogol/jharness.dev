@@ -108,15 +108,17 @@ class ChildSandboxTest {
                 "com.apple.securityd.aps", "com.apple.security.octagon", "com.apple.security.kcsharing", "com.apple.security.escrow-update",
                 "com.apple.security.KeychainStasher", "com.apple.security.cloudkeychainproxy3", "com.apple.keychainsharingmessagingd",
                 "com.apple.security.agent", "com.apple.security.agent.login", "com.apple.ctkd.token-client", "com.apple.ctkd.slot-client");
-        String mach = "(allow mach-lookup)\n(deny mach-lookup" + String.join("", services.stream().map(n -> " (global-name \"" + n + "\")").toList())
-                + ")\n";
+        // Spec 194: the deny follows the allowed list (MachServices), so it holds even if the list ever grows.
+        String denied = "(deny mach-lookup" + String.join("", services.stream().map(n -> " (global-name \"" + n + "\")").toList()) + ")\n";
+        String mach = MachServices.rule() + denied;
         String files = "(deny file-read* file-write* (subpath " + ChildSandbox.quote(keychains) + ")";
         for (String p : List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
             assertTrue(p.contains(mach), p);
             int deny = p.lastIndexOf(files);
             assertTrue(deny > 0, p);
             assertTrue(deny > p.lastIndexOf("(allow file-read*") && deny > p.lastIndexOf("(allow file-write*"), "the deny comes last: " + p);
-            assertFalse(p.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
+            assertFalse(denied.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
+            assertTrue(p.contains("(global-name \"com.apple.trustd\")"), "trustd is on the allowed list: " + p);
         }
     }
 
@@ -248,7 +250,8 @@ class ChildSandboxTest {
             assertEquals(List.of(tmp.toRealPath(), file.toRealPath()), ChildSandbox.namedUnderTmp(
                     List.of(prog.toString(), "-x", file.toString(), "/tmp", tmp.resolve("missing").toString(), "/usr/bin")));
         }
-        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub"))));
+        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub")), false,
+                HostSockets.NONE));
         assertTrue(b.contains("--tmpfs /tmp --ro-bind " + ws.resolve("sub") + " " + ws.resolve("sub") + " --bind " + ws + " " + ws), b);
     }
 
@@ -299,10 +302,14 @@ class ChildSandboxTest {
 
     @Test
     void bubblewrapArguments() {
-        List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws);
+        List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE);
         String s = String.join(" ", a);
         assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --dev /dev --proc /proc"
                 + " --tmpfs /tmp --bind " + ws + " "), "a private /tmp before every bind (spec 101): " + s);
+        // Spec 194: the runtime folders are emptied right after /tmp, before the binds that may lie inside them.
+        String run = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false,
+                new HostSockets(List.of(Path.of("/run")), List.of())));
+        assertTrue(run.contains(" --tmpfs /tmp --tmpfs /run ") && run.indexOf("--tmpfs /run") < run.indexOf("--bind " + ws), run);
         assertTrue(s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " " + ws.resolve(".jharness")), s);
         assertTrue(s.contains("--bind " + childTmp + " " + childTmp), s);
         assertTrue(s.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + s);
