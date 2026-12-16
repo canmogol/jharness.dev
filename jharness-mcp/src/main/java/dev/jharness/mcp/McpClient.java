@@ -20,8 +20,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 
 import dev.jharness.events.Json;
+import dev.jharness.process.Redaction;
 
 /**
  * A small MCP client (spec 037, D-023, D-076): JSON-RPC 2.0 over a stdio server's pipes or a streamable
@@ -54,6 +56,7 @@ public final class McpClient implements AutoCloseable {
     private final Transport transport;
     private final AtomicLong ids = new AtomicLong();
     private volatile JsonNode serverInfo;
+    private volatile List<String> secrets = List.of();
 
     private McpClient(Transport transport) {
         this.transport = transport;
@@ -69,6 +72,15 @@ public final class McpClient implements AutoCloseable {
         return new McpClient(new Http(client, url, token));
     }
 
+    /**
+     * Review F1 (spec 193): the secrets this server was given; no text it sends back (results, errors, tool lists) shows
+     * them.
+     */
+    public McpClient redacting(List<String> secrets) {
+        this.secrets = List.copyOf(secrets);
+        return this;
+    }
+
     /** {@code initialize} then {@code notifications/initialized}. */
     public JsonNode initialize(Duration timeout) throws McpException {
         ObjectNode params = Json.object().put("protocolVersion", PROTOCOL);
@@ -76,14 +88,10 @@ public final class McpClient implements AutoCloseable {
         params.putObject("clientInfo").put("name", "jharness").put("version", "0.1");
         JsonNode r = call("initialize", params, timeout);
         serverInfo = r;
-        try {
+        guarded(() -> {
             transport.notify(Json.object().put("jsonrpc", "2.0").put("method", "notifications/initialized"));
-        } catch (IOException e) {
-            throw new McpException("the server closed the connection: " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new McpException("interrupted");
-        }
+            return null;
+        });
         return r;
     }
 
@@ -117,7 +125,86 @@ public final class McpClient implements AutoCloseable {
         return call("tools/call", p, timeout);
     }
 
+    /**
+     * Review F1 (spec 193): every answer and every error passes here, so this is the one place a server's secrets are
+     * taken out of what it sends back, before any of it reaches events, the session log or the model.
+     */
     private JsonNode call(String method, ObjectNode params, Duration timeout) throws McpException {
+        List<String> hidden = secrets;
+        return guarded(() -> clean(callRaw(method, params, timeout), hidden));
+    }
+
+    /** One step that talks to the server; it may throw anything. */
+    private interface Step<T> {
+        T run() throws Exception;
+    }
+
+    /**
+     * Review R1, R2 (fourth round): every request and notification runs here, so no exception text leaves the client
+     * with a server's secret in it. The JDK's HTTP client quotes what the server sent (a Content-Length, a status line, a
+     * header name) in its own messages; each is redacted and rethrown as an McpException with no cause to carry the raw
+     * text.
+     */
+    private <T> T guarded(Step<T> step) throws McpException {
+        List<String> hidden = secrets;
+        try {
+            return step.run();
+        } catch (McpException e) {
+            throw new McpException(Redaction.redact(e.getMessage(), hidden));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new McpException("interrupted");
+        } catch (IOException e) {
+            throw new McpException(Redaction.redact("the server closed the connection: " + text(e), hidden));
+        } catch (Exception e) {
+            throw new McpException(Redaction.redact("the server's answer couldn't be read: " + text(e), hidden));
+        }
+    }
+
+    private static String text(Exception e) {
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+    }
+
+    private static JsonNode clean(JsonNode n, List<String> hidden) {
+        if (hidden.isEmpty()) {
+            return n;
+        }
+        if (n.isTextual()) {
+            return TextNode.valueOf(Redaction.redact(n.asText(), hidden));
+        }
+        if (n.isNumber()) {
+            // Review R2 (third round): an all-digit secret sent back as a number becomes the redacted text. Review R3
+            // (fourth round): a float or exponent renders as 7.3519024E7, so its plain digits are checked too.
+            String t = n.asText();
+            String r = Redaction.redact(t, hidden);
+            if (!r.equals(t)) {
+                return TextNode.valueOf(r);
+            }
+            if (!n.isBigDecimal() && !Double.isFinite(n.doubleValue())) {
+                // Review R3 (fifth round): 1e400 reads as Infinity, which has no plain digits.
+                return n;
+            }
+            String plain = n.decimalValue().toPlainString();
+            String p = Redaction.redact(plain, hidden);
+            if (!p.equals(plain) || !Redaction.redact(plain.replace(".", ""), hidden).equals(plain.replace(".", ""))) {
+                return TextNode.valueOf(p.equals(plain) ? "***" : p);
+            }
+            return n;
+        }
+        if (n.isArray()) {
+            ArrayNode a = Json.array();
+            n.forEach(x -> a.add(clean(x, hidden)));
+            return a;
+        }
+        if (n.isObject()) {
+            ObjectNode o = Json.object();
+            n.properties().forEach(e -> o.set(Redaction.redact(e.getKey(), hidden), clean(e.getValue(), hidden)));
+            return o;
+        }
+        return n;
+    }
+
+    private JsonNode callRaw(String method, ObjectNode params, Duration timeout) throws McpException {
         long id = ids.incrementAndGet();
         ObjectNode m = Json.object().put("jsonrpc", "2.0").put("id", id).put("method", method);
         m.set("params", params);
@@ -127,7 +214,7 @@ public final class McpClient implements AutoCloseable {
         } catch (TimeoutException e) {
             throw new McpException(method + " took longer than " + timeout.toSeconds() + " s");
         } catch (BadAnswer e) {
-            throw new McpException(e.getMessage());
+            throw new McpException(e.shown(secrets));
         } catch (IOException e) {
             throw new McpException("the server closed the connection: "
                     + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
@@ -144,13 +231,35 @@ public final class McpClient implements AutoCloseable {
 
     @Override
     public void close() {
-        transport.close();
+        try {
+            transport.close();
+        } catch (RuntimeException e) {
+            // Review R2 (fourth round): nothing to report on close, and its text could quote the server.
+        }
     }
 
     /** Spec 163: the server answered, but not with what MCP expects: an HTTP error, text that isn't JSON, a line too long. */
     static final class BadAnswer extends IOException {
+        /** Review R1 (third round): the server's own text this answer quotes, whole, so it is redacted before the cut. */
+        private final String quoted;
+
         BadAnswer(String message) {
+            this(message, null);
+        }
+
+        BadAnswer(String message, String quoted) {
             super(message);
+            this.quoted = quoted;
+        }
+
+        /** The message, with the quoted text's secrets replaced first and only then cut to 80 characters. */
+        String shown(List<String> secrets) {
+            if (quoted == null) {
+                return getMessage();
+            }
+            String q = Redaction.redact(quoted, secrets);
+            q = q.length() > 80 ? q.substring(0, 80) + "…" : q;
+            return getMessage() + q.replaceAll("\\p{Cntrl}", " ");
         }
     }
 
@@ -347,8 +456,8 @@ public final class McpClient implements AutoCloseable {
             try {
                 return Json.parse(text);
             } catch (IllegalArgumentException e) {
-                String shown = text.length() > 80 ? text.substring(0, 80) + "…" : text;
-                throw new BadAnswer("the server's answer is not JSON: " + shown.replaceAll("\\p{Cntrl}", " "));
+                // Review R1 (third round): quoted whole (up to 64 KiB); BadAnswer.shown replaces secrets, then cuts.
+                throw new BadAnswer("the server's answer is not JSON: ", text.length() > 65_536 ? text.substring(0, 65_536) : text);
             }
         }
 

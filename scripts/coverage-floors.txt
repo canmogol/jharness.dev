@@ -1,0 +1,8 @@
+# Spec 193 (D-225): line coverage floors for the security packages, with their subpackages, in the aggregate JaCoCo
+# report over every module's tests (jharness-testkit, -Pcoverage). Each is the level measured on 2026-12-15 minus 2
+# points, so a drop fails CI and noise doesn't. Raise one when coverage rises for good.
+# package               floor   measured
+dev.jharness.net        90.8  # 92.8
+dev.jharness.process    86.2  # 88.2
+dev.jharness.sandbox    85.3  # 87.3
+dev.jharness.security   89.0  # 91.0

@@ -401,7 +401,7 @@ class BuildOperationsTest {
 
     @Test
     void noProxyNoBuild() throws Exception {
-        assumeTrue(runner.sandbox().available());
+        assumeTrue(runner.sandbox().available(), "no OS sandbox here: " + runner.sandbox().reason());
         Files.writeString(root.resolve("package.json"), "{\"scripts\":{\"test\":\"node -e 1\"}}");
         var e = assertThrows(OperationException.class, () -> ops().run("npm", req("{\"op\":\"test\"}")));
         assertTrue(e.getMessage().contains("egress proxy"), e.getMessage());
