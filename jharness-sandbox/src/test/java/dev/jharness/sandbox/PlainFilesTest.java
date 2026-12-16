@@ -75,4 +75,58 @@ class PlainFilesTest {
         assertThrows(Workspace.PathException.class, () -> PlainFiles.delete(root, tmp.resolve("x.txt")));
         assertThrows(java.nio.file.NoSuchFileException.class, () -> PlainFiles.delete(root, root.resolve("none/x.txt")));
     }
+
+    /** Re-review N1: a parent swapped for a link right before its missing folder is made: refused, nothing made outside. */
+    @Test
+    void aParentSwappedBeforeAFolderIsMadeMakesNothingOutside() throws Exception {
+        Files.createDirectories(root.resolve("a"));
+        Runnable swap = () -> {
+            try {
+                Files.move(root.resolve("a"), root.resolve("a-moved"));
+                Files.createSymbolicLink(root.resolve("a"), outside);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("a/b/c.txt"), b("x"), true, swap));
+        assertFalse(Files.exists(outside.resolve("b")), "no folder made through the link");
+        assertFalse(Files.exists(root.resolve("a-moved/b")));
+    }
+
+    /**
+     * Re-review N3: a file with a second name (a hard link, which may be outside) is refused; a FIFO is refused at once
+     * instead of blocking; a replaced file keeps its mode, and no temporary file is left.
+     */
+    @Test
+    void hardLinksAndFifosAreRefusedAndAReplacedFileKeepsItsMode() throws Exception {
+        Files.writeString(outside.resolve("t.txt"), "keep\n");
+        Files.createLink(root.resolve("h.txt"), outside.resolve("t.txt"));
+        assertTrue(assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, root.resolve("h.txt"), b("x"), false))
+                .getMessage().contains("more than one name"));
+        assertEquals("keep\n", Files.readString(outside.resolve("t.txt")));
+
+        Path fifo = root.resolve("pipe.txt");
+        assertEquals(0, new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor());
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                () -> assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, fifo, b("x"), false)));
+
+        Path run = root.resolve("run.sh");
+        Files.writeString(run, "old\n");
+        Files.setPosixFilePermissions(run, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-x---"));
+        PlainFiles.write(root, run, b("new\n"), false);
+        assertEquals("new\n", Files.readString(run));
+        assertEquals("rwxr-x---", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(run)));
+        try (var l = Files.list(root)) {
+            assertTrue(l.noneMatch(x -> x.getFileName().toString().endsWith(".tmp")), "no temporary file left");
+        }
+    }
+
+    /** Re-review N2: a create that finds the name taken changes nothing, so the other file survives. */
+    @Test
+    void aCreateThatFindsTheNameTakenLeavesTheOtherFile() throws Exception {
+        Path f = root.resolve("x.txt");
+        Files.writeString(f, "theirs\n");
+        assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("mine\n"), true));
+        assertEquals("theirs\n", Files.readString(f));
+    }
 }

@@ -1525,8 +1525,9 @@ public final class HostApi {
      * Writes a checked plan, all or none. Right before writing, every file is checked again as {@link #checkPlan} did
      * (review F1: {@code FilePolicy}, a plain path through no link, the nearest existing folder where the path says) and
      * must still hold the text the plan was made from. Each file is then written or removed through checkpoints by
-     * {@link PlainFiles}, which follows no link; a failure at any file, the one being written included, puts back every
-     * file the plan touched and records what is left, so {@code /undo} stays consistent (review F4). Then
+     * {@link PlainFiles}, which follows no link and changes a file whole or not at all; a failure puts back every file the
+     * plan changed, a later failure (its checkpoint record) the file itself too, and records what is left, so
+     * {@code /undo} stays consistent (review F4). A file it didn't change is never touched again (re-review N2). Then
      * {@code file.changed} for each, the server gets the new text, and {@code code.applied}.
      */
     private void writePlan(dev.jharness.lsp.CodeEdits.Edit e, List<Checked> checked) throws IOException {
@@ -1542,16 +1543,22 @@ public final class HostApi {
         try {
             for (Checked c : checked) {
                 Path p = c.change().path();
-                // Recorded before any change, so a write that fails part-way is put back too.
+                boolean saved = s.checkpoints() != null && s.checkpoints().beforeChange(turn(), p, c.rel());
+                // A PlainFiles write or delete either happens whole or leaves the file as it was (also when someone
+                // else created it meanwhile), so only files it changed are put back: never one this edit didn't write.
+                try {
+                    if (c.change().after() == null) {
+                        PlainFiles.delete(root, p);
+                    } else {
+                        PlainFiles.write(root, p, c.change().after().getBytes(StandardCharsets.UTF_8), c.change().before() == null);
+                    }
+                } catch (IOException | RuntimeException x) {
+                    if (saved) {
+                        s.checkpoints().forget(turn(), p);
+                    }
+                    throw x;
+                }
                 touched.add(c);
-                if (s.checkpoints() != null) {
-                    s.checkpoints().beforeChange(turn(), p, c.rel());
-                }
-                if (c.change().after() == null) {
-                    PlainFiles.delete(root, p);
-                } else {
-                    PlainFiles.write(root, p, c.change().after().getBytes(StandardCharsets.UTF_8), c.change().before() == null);
-                }
                 if (s.checkpoints() != null) {
                     s.checkpoints().afterChange(turn(), p);
                 }

@@ -14,8 +14,13 @@ import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import dev.jharness.security.Workspace;
@@ -27,6 +32,15 @@ import dev.jharness.security.Workspace;
  * file or new. Where the platform has {@link SecureDirectoryStream}, each folder is opened relative to its parent, never
  * following a link, and the file is opened in the last one, so a folder swapped for a link at any moment is refused.
  * Linux and macOS have it; elsewhere the edit is refused rather than written by path.
+ *
+ * <p>Re-review N3: an existing file is never opened. Its new text goes to a new file in the same folder (created with
+ * {@code CREATE_NEW}, so it can't be a link, a FIFO or another name of a file elsewhere), which then replaces it by a
+ * rename inside the folder. A target with more than one name ({@code unix:nlink} above 1) is refused. Re-review N1: a
+ * missing folder is made by path, so its parent's identity is checked right before and after; in a race between them an
+ * empty folder may still be made where a swapped parent leads, but nothing is written there.
+ *
+ * <p>A write or delete either completes or leaves the target as it was (re-review N2): a file this call created and then
+ * failed to fill is removed again, through the folder it was created in.
  */
 final class PlainFiles {
 
@@ -46,27 +60,27 @@ final class PlainFiles {
     /**
      * Writes {@code data} to {@code file}, creating its missing folders.
      *
-     * @param create the file must not exist yet; otherwise it must be a plain file
+     * @param create the file must not exist yet; otherwise it must be a plain file with one name
      */
+    static void write(Path root, Path file, byte[] data, boolean create) throws IOException {
+        write(root, file, data, create, () -> {});
+    }
+
+    /** As {@link #write(Path, Path, byte[], boolean)}; {@code beforeMkdir} runs right before a missing folder is made (tests). */
     // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
     @SuppressWarnings("ReferenceEquality")
-    static void write(Path root, Path file, byte[] data, boolean create) throws IOException {
+    static void write(Path root, Path file, byte[] data, boolean create, Runnable beforeMkdir) throws IOException {
         List<Path> parts = parts(root, file);
-        Set<OpenOption> opts = create
-                ? Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW, LinkOption.NOFOLLOW_LINKS)
-                : Set.of(StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
         try (DirectoryStream<Path> top = Files.newDirectoryStream(root)) {
             if (top instanceof SecureDirectoryStream<Path> sds) {
-                SecureDirectoryStream<Path> dir = folder(sds, root, parts, true);
+                SecureDirectoryStream<Path> dir = folder(sds, root, parts, true, beforeMkdir);
                 try {
-                    if (!create) {
-                        plainFile(dir, parts.getLast(), file);
+                    Path name = parts.getLast();
+                    if (create) {
+                        create(dir, name, file, data);
+                    } else {
+                        replace(dir, name, file, data);
                     }
-                    try (SeekableByteChannel ch = dir.newByteChannel(parts.getLast(), opts)) {
-                        writeAll(ch, data);
-                    }
-                } catch (FileAlreadyExistsException e) {
-                    throw new NotPlain(file + " appeared while the edit waited");
                 } finally {
                     if (dir != sds) {
                         dir.close();
@@ -78,6 +92,70 @@ final class PlainFiles {
         throw new NotPlain(UNSUPPORTED);
     }
 
+    private static final Set<OpenOption> NEW_FILE = Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW, LinkOption.NOFOLLOW_LINKS);
+
+    /** A new file: refused, changing nothing, when anything has the name; removed again when it can't be filled. */
+    private static void create(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data) throws IOException {
+        SeekableByteChannel ch;
+        try {
+            ch = dir.newByteChannel(name, NEW_FILE);
+        } catch (FileAlreadyExistsException e) {
+            throw new NotPlain(file + " appeared while the edit waited");
+        }
+        fill(dir, name, ch, data);
+    }
+
+    /** An existing plain file's text replaced by a new file renamed over it, in the same folder. */
+    private static void replace(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data) throws IOException {
+        BasicFileAttributes before = plainFile(dir, name, file);
+        Set<PosixFilePermission> mode = null;
+        PosixFileAttributeView posix = dir.getFileAttributeView(name, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (posix != null) {
+            mode = posix.readAttributes().permissions();
+        }
+        byte[] r = new byte[6];
+        RANDOM.nextBytes(r);
+        Path tmp = Path.of("." + name + ".jharness-" + HexFormat.of().formatHex(r) + ".tmp");
+        fill(dir, tmp, dir.newByteChannel(tmp, NEW_FILE), data);
+        try {
+            if (mode != null) {
+                dir.getFileAttributeView(tmp, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).setPermissions(mode);
+            }
+            // The same plain file with one name as checked, right before it is replaced.
+            BasicFileAttributes now = plainFile(dir, name, file);
+            if (!Objects.equals(now.fileKey(), before.fileKey())) {
+                throw new NotPlain(file + " was replaced while the edit was written");
+            }
+            dir.move(tmp, dir, name);
+        } catch (IOException | RuntimeException e) {
+            try {
+                dir.deleteFile(tmp);
+            } catch (IOException ignored) {
+                // Its own new file; left behind only if the folder itself went away.
+            }
+            throw e;
+        }
+    }
+
+    /** Writes a file this call just created, closing it; removes it again if that fails. */
+    private static void fill(SecureDirectoryStream<Path> dir, Path name, SeekableByteChannel ch, byte[] data) throws IOException {
+        try (ch) {
+            ByteBuffer b = ByteBuffer.wrap(data);
+            while (b.hasRemaining()) {
+                ch.write(b);
+            }
+        } catch (IOException | RuntimeException e) {
+            try {
+                dir.deleteFile(name);
+            } catch (IOException ignored) {
+                // It was ours and new; the error below says the write failed.
+            }
+            throw e;
+        }
+    }
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     /** Deletes the plain file {@code file}; refused when a part of its path is a link or it isn't a plain file. */
     // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
     @SuppressWarnings("ReferenceEquality")
@@ -85,7 +163,7 @@ final class PlainFiles {
         List<Path> parts = parts(root, file);
         try (DirectoryStream<Path> top = Files.newDirectoryStream(root)) {
             if (top instanceof SecureDirectoryStream<Path> sds) {
-                SecureDirectoryStream<Path> dir = folder(sds, root, parts, false);
+                SecureDirectoryStream<Path> dir = folder(sds, root, parts, false, () -> {});
                 try {
                     plainFile(dir, parts.getLast(), file);
                     dir.deleteFile(parts.getLast());
@@ -119,13 +197,14 @@ final class PlainFiles {
     /** The folder that holds the file, opened part by part from the root without following links; created when asked. */
     // The folder stream is the root's own (closed by its try) or one opened here: the very object decides who closes it.
     @SuppressWarnings("ReferenceEquality")
-    private static SecureDirectoryStream<Path> folder(SecureDirectoryStream<Path> top, Path root, List<Path> parts, boolean create)
-            throws IOException {
+    private static SecureDirectoryStream<Path> folder(SecureDirectoryStream<Path> top, Path root, List<Path> parts, boolean create,
+            Runnable beforeMkdir) throws IOException {
         SecureDirectoryStream<Path> dir = top;
         Path lexical = root;
         try {
             for (int i = 0; i < parts.size() - 1; i++) {
                 Path name = parts.get(i);
+                Path parent = lexical;
                 lexical = lexical.resolve(name);
                 SecureDirectoryStream<Path> next;
                 try {
@@ -134,14 +213,7 @@ final class PlainFiles {
                     if (!create) {
                         throw e;
                     }
-                    // No mkdir relative to an open folder in Java: make it by path, then open it relative to its parent,
-                    // which refuses it if the path led anywhere else.
-                    try {
-                        Files.createDirectory(lexical);
-                    } catch (FileAlreadyExistsException raced) {
-                        // Someone made it meanwhile; opening it below checks what it is.
-                    }
-                    next = dir.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS);
+                    next = made(dir, parent, name, lexical, beforeMkdir);
                 } catch (IOException e) {
                     throw new NotPlain(lexical + " isn't a plain folder: " + e.getMessage());
                 }
@@ -159,7 +231,44 @@ final class PlainFiles {
         }
     }
 
-    private static void plainFile(SecureDirectoryStream<Path> dir, Path name, Path file) throws IOException {
+    /**
+     * Makes the missing folder {@code name} in {@code dir} and opens it. Java has no mkdir relative to an open folder, so
+     * it is made by path: the path to its parent must lead to the very folder open as {@code dir} right before and right
+     * after, and the new folder is then opened through {@code dir} without following a link.
+     */
+    private static SecureDirectoryStream<Path> made(SecureDirectoryStream<Path> dir, Path parent, Path name, Path lexical, Runnable beforeMkdir)
+            throws IOException {
+        Object key = dir.getFileAttributeView(BasicFileAttributeView.class).readAttributes().fileKey();
+        beforeMkdir.run();
+        if (!leadsTo(parent, key)) {
+            throw new NotPlain(parent + " changed while the edit was written");
+        }
+        try {
+            Files.createDirectory(lexical);
+        } catch (FileAlreadyExistsException raced) {
+            // Someone made it meanwhile; opening it below checks what it is.
+        }
+        if (!leadsTo(parent, key)) {
+            throw new NotPlain(parent + " changed while its folder " + name + " was made");
+        }
+        try {
+            return dir.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException e) {
+            throw new NotPlain(lexical + " isn't a plain folder: " + e.getMessage());
+        }
+    }
+
+    /** Whether {@code path}, its last part not followed, is the file whose key is {@code key}. */
+    private static boolean leadsTo(Path path, Object key) {
+        try {
+            return key != null && key.equals(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** The target's attributes, when it is a plain file with one name; refused otherwise. */
+    private static BasicFileAttributes plainFile(SecureDirectoryStream<Path> dir, Path name, Path file) throws IOException {
         BasicFileAttributes a;
         try {
             a = dir.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes();
@@ -169,12 +278,25 @@ final class PlainFiles {
         if (!a.isRegularFile()) {
             throw new NotPlain(file + " isn't a plain file any more");
         }
+        if (links(file, a.fileKey()) > 1) {
+            throw new NotPlain(file + " has more than one name (a hard link), so it may be a file outside the workspace too");
+        }
+        return a;
     }
 
-    private static void writeAll(SeekableByteChannel ch, byte[] data) throws IOException {
-        ByteBuffer b = ByteBuffer.wrap(data);
-        while (b.hasRemaining()) {
-            ch.write(b);
+    /**
+     * How many names the file has ({@code unix:nlink}), read by path and counted only when that path is still the file the
+     * folder holds; 1 where the attribute isn't available.
+     */
+    private static int links(Path file, Object key) throws IOException {
+        try {
+            var m = Files.readAttributes(file, "unix:nlink,fileKey", LinkOption.NOFOLLOW_LINKS);
+            if (!Objects.equals(m.get("fileKey"), key)) {
+                throw new NotPlain(file + " changed while it was checked");
+            }
+            return m.get("nlink") instanceof Integer n ? n : 1;
+        } catch (UnsupportedOperationException | IllegalArgumentException e) {
+            return 1;
         }
     }
 }

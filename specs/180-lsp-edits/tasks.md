@@ -39,6 +39,13 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T022 F6: drop a versioned publication for a closed file, reset on reopen; `LanguageServersTest#aLatePublicationForAClosedFileDoesntHideTheReopenedOnes`
 - [x] T023 Module tests on Linux and macOS, SpotBugs, CI green after the fixes
 
+## Group 7 — Deep re-review at e31a3445
+- [x] T024 N1: check the parent's file key right before and after making a missing folder, open it through the parent stream; T-68 and D-229 name the window left; `PlainFilesTest#aParentSwappedBeforeAFolderIsMadeMakesNothingOutside` (AC-02)
+- [x] T025 N2: a PlainFiles write is whole or nothing; put back only files the edit changed; `Checkpoints.forget` for a change that didn't happen; `HostApiCodeTest#aFileCreatedMeanwhileByAnotherSurvives` (AC-04)
+- [x] T026 N3: replace an existing file by a new file renamed over it, refuse a second name (`unix:nlink`); planning reads can't block on a FIFO; `PlainFilesTest#hardLinksAndFifosAreRefusedAndAReplacedFileKeepsItsMode`, `WorkspaceEditsTest#aFifoOrAnUnwritableFileIsRefusedWithoutBlocking` (AC-02)
+- [x] T027 Native check: api.code rename and create through PlainFiles in the native binary (CI, Linux and macOS)
+- [x] T028 Module tests on Linux and macOS, CI green after the fixes
+
 ## Traceability
 
 | AC | Tasks |

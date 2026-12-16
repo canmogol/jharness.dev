@@ -171,11 +171,15 @@ public final class Checkpoints {
         return dir;
     }
 
-    /** Saves the file's current content the first time it is changed in this turn. */
-    public synchronized void beforeChange(int turn, Path file, String display) {
+    /**
+     * Saves the file's current content the first time it is changed in this turn.
+     *
+     * @return whether this call saved it (false when the turn already had it)
+     */
+    public synchronized boolean beforeChange(int turn, Path file, String display) {
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
         if (t.containsKey(file)) {
-            return;
+            return false;
         }
         try {
             boolean existed = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
@@ -196,8 +200,30 @@ public final class Checkpoints {
             writeManifest(turn);
             bus.publish(origin.get(), "checkpoint.saved", Json.object().put("path", display).put("checkpointTurn", turn)
                     .put("existed", existed).put("tooLarge", large));
+            return true;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot save checkpoint for " + display, e);
+        }
+    }
+
+    /**
+     * Spec 180 re-review N2: drops what {@link #beforeChange} just saved for a change that then didn't happen, so
+     * {@code /undo} never "restores" a file the agent didn't touch (such as deleting one someone else created meanwhile).
+     */
+    public synchronized void forget(int turn, Path file) {
+        Map<Path, Entry> t = turns.get(turn);
+        if (t == null || t.remove(file) == null) {
+            return;
+        }
+        try {
+            if (t.isEmpty()) {
+                turns.remove(turn);
+                Files.deleteIfExists(root.resolve(Integer.toString(turn)).resolve("manifest.json"));
+            } else {
+                writeManifest(turn);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

@@ -242,12 +242,31 @@ public final class WorkspaceEdits {
         if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
             throw new Refused(p + " is " + (Files.isDirectory(p) ? "a folder" : "not a plain file") + "; api.code edits only files");
         }
-        try {
-            if (Files.size(p) > maxBytes) {
+        // Re-review N3: opened for reading and writing (a FIFO swapped in meanwhile doesn't block that open), and asked for
+        // its position, which a FIFO or socket fails, before anything is read. The files are to be written anyway.
+        try (java.nio.channels.SeekableByteChannel ch = Files.newByteChannel(p, java.nio.file.StandardOpenOption.READ,
+                java.nio.file.StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                ch.position();
+            } catch (IOException e) {
+                throw new Refused(p + " isn't a plain file; api.code edits only files");
+            }
+            long size = ch.size();
+            if (size > maxBytes) {
                 throw new Refused(p + " is larger than " + maxBytes + " bytes (languageServers.NAME.editBytes)");
             }
+            ByteBuffer buf = ByteBuffer.allocate((int) size);
+            while (buf.hasRemaining() && ch.read(buf) >= 0) {
+                // Until full or the end, if it shrank meanwhile.
+            }
+            if (ch.read(ByteBuffer.allocate(1)) > 0) {
+                throw new Refused(p + " changed while it was read");
+            }
+            buf.flip();
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(Files.readAllBytes(p))).toString();
+                    .decode(buf).toString();
+        } catch (java.nio.file.AccessDeniedException e) {
+            throw new Refused(p + " isn't writable, so api.code can't edit it");
         } catch (CharacterCodingException e) {
             throw new Refused(p + " isn't UTF-8 text; api.code edits only UTF-8 files");
         } catch (IOException e) {

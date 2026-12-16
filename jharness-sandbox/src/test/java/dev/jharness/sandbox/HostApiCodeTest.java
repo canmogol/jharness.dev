@@ -477,6 +477,35 @@ class HostApiCodeTest {
         assertTrue(error(api.code("{\"op\": \"actions\", \"path\": \"s.fake\"}")).contains("needs line"));
     }
 
+    /**
+     * Re-review N2: someone else creates a file the edit was to create, after the checks and before the write; the edit
+     * is refused, the file the edit wrote first is put back, and the other file survives the rollback and /undo.
+     */
+    @Test
+    void aFileCreatedMeanwhileByAnotherSurvives() throws Exception {
+        HostApi api = api();
+        Path a = write("a.fake", "foo\n");
+        Path made = fx.ws.root().resolve("made.fake");
+        extraCreate("made.fake");
+        fx.bus.subscribe(ev -> {
+            if (ev.type().equals("checkpoint.saved") && ev.body().path("path").asText().equals("made.fake")) {
+                try {
+                    Files.writeString(made, "theirs\n");
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        });
+        String err = error(api.code("{\"op\": \"rename\", \"path\": \"a.fake\", \"line\": 1, \"column\": 1, \"newName\": \"bar\"}"));
+        assertTrue(err.contains("appeared while the edit waited"), err);
+        assertEquals("theirs\n", Files.readString(made), "not deleted by the rollback");
+        assertEquals("foo\n", Files.readString(a));
+        Checkpoints.Restore undo = checkpoints.restore(0, false);
+        assertTrue(undo.done(), undo.message());
+        assertEquals("theirs\n", Files.readString(made), "not deleted by /undo");
+        assertFalse(undo.restored().contains("made.fake"), undo.restored().toString());
+    }
+
     /** AC-06: bad requests and a file no server checks fail before the gate, naming the cause. */
     @Test
     void badRequestsFail() throws Exception {
