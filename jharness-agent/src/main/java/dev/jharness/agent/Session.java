@@ -1785,16 +1785,7 @@ public final class Session implements AutoCloseable {
 
     /** Review R2 of PR #308: the folders the MCP and language servers in {@code settings} may write. */
     static List<ToolDefinitions.Writes> serverWrites(dev.jharness.config.Settings settings) {
-        return serverWrites(settings.mcp(), settings.languageServers());
-    }
-
-    static List<ToolDefinitions.Writes> serverWrites(dev.jharness.config.McpSettings mcp, dev.jharness.config.LanguageServerSettings lsp) {
-        List<ToolDefinitions.Writes> out = new java.util.ArrayList<>();
-        mcp.servers().values().forEach(m -> m.writable().forEach(w -> out.add(new ToolDefinitions.Writes("the MCP server " + m.name(), w))));
-        if (lsp != null) {
-            lsp.servers().values().forEach(l -> l.writable().forEach(w -> out.add(new ToolDefinitions.Writes("the language server " + l.name(), w))));
-        }
-        return out;
+        return ToolDefinitions.serverWrites(settings.mcp(), settings.languageServers());
     }
 
     /**
@@ -1919,6 +1910,22 @@ public final class Session implements AutoCloseable {
             var next = Settings.userMcp(home);
             var before = mcpSettings;
             if (!mcpChanges(next).isEmpty()) {
+                // Review S3 of PR #308: before the new servers start, the loaded tools are checked against what they may
+                // write; one whose reads lies there is dropped, even when a project tool file waits for confirmation.
+                List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(ToolDefinitions.serverWrites(next, null));
+                serverWrites.stream().filter(x -> x.who().startsWith("the language server ")).forEach(w::add);
+                serverWrites = List.copyOf(w);
+                ToolDefinitions checked = tools.recheck(home, workspace.root(), serverWrites);
+                if (checked != tools) {
+                    checked.errors().forEach((n, e) -> {
+                        if (!e.equals(tools.errors().get(n))) {
+                            done.add(new ExtensionChange("tools", n, "", "broken", e));
+                        }
+                    });
+                    buildOps.useTools(checked);
+                    tools = checked;
+                    prompt = true;
+                }
                 List<dev.jharness.config.McpSettings.Server> started = new java.util.ArrayList<>();
                 for (var e : mcp.reload(before, next).entrySet()) {
                     String[] r = e.getValue();
@@ -1930,9 +1937,6 @@ public final class Session implements AutoCloseable {
                 // Review R4 (spec 193): a new or changed server's short secrets are named as at start.
                 publishShortSecrets(bus, turns, tooShort(mcpSecretNames(started), childSecrets));
                 mcpSettings = next;
-                List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites(next, null));
-                serverWrites.stream().filter(x -> x.who().startsWith("the language server ")).forEach(w::add);
-                serverWrites = List.copyOf(w);
                 prompt = true;
             }
         } catch (ConfigException e) {

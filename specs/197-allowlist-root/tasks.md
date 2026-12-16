@@ -40,6 +40,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T023 R3: `/tmp` and runtime-folder cases (T021), and the case where a child could swap a link onto a read-back path (T022) (AC-02, AC-04)
 - [x] T024 R4: the docs say naming the Nix daemon's folder keeps its socket covered (AC-08)
 
+## Group 7 — Third deep review of PR #308 (at 8dcd02c8)
+- [x] T025 S1: a deny-listed workspace file read back is kept only when the workspace holds it through no link; a link's target stays hidden (`ChildSandboxTest#aReadBackWorkspaceFileThatIsALinkGivesNothingBack`, Linux and macOS), seen failing first; F-13 says what remains (AC-04, AC-05)
+- [x] T026 S2: `jharness tools` counts the MCP and language servers' writable folders as the session does (`ToolsFlowTest#checkRefusesAReadsEntryInAServersWritableFolder`), seen failing first (AC-04)
+- [x] T027 S3, S5: an `/extensions` reload that changes the MCP servers re-checks the loaded tools before the servers start, also while a project tool file waits (`ExtensionReloadTest#aReloadedServersWritableFolderDropsAToolThatReadsThere`), seen failing first (AC-04)
+- [x] T028 S4: the model helper's kernel cache counts as writable; a `reads` entry that doesn't exist yet and passes through a link in the home is refused; another session's children are named in F-13 and D-227 (AC-04, AC-08)
+
 ## Traceability
 
 | AC | Tasks |
@@ -47,8 +53,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T002, T005, T006 |
 | AC-02 | T001, T003, T004, T006 |
 | AC-03 | T005 |
-| AC-04 | T007 |
-| AC-05 | T006, T009 |
+| AC-04 | T007, T025, T026, T027, T028 |
+| AC-05 | T006, T009, T025 |
 | AC-06 | T008 |
 | AC-07 | T003, T009, T013, T014, T015 |
-| AC-08 | T010, T011, T012 |
+| AC-08 | T010, T011, T012, T028 |

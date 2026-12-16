@@ -176,21 +176,7 @@ public final class ToolDefinitions {
                 errors.put(e.getKey(), (String) e.getValue());
             }
         }
-        List<Writes> writes = new ArrayList<>(others);
-        writes.add(new Writes("the workspace", workspace.toString()));
-        writes.add(new Writes("the language servers' caches", "~/.cache/jharness/lsp"));
-        for (ToolDefinition d : tools.values()) {
-            for (String w : d.writable()) {
-                writes.add(new Writes("the tool " + d.name(), "~/" + w));
-            }
-        }
-        for (String n : List.copyOf(tools.keySet())) {
-            String conflict = readsConflict(tools.get(n), home, writes);
-            if (conflict != null) {
-                tools.remove(n);
-                errors.put(n, conflict);
-            }
-        }
+        refuseReadsInWritable(tools, errors, home, workspace, others);
         List<ProjectTool> project = new ArrayList<>();
         if (useProject) {
             for (ProjectTool p : describeProject(home, workspace)) {
@@ -213,13 +199,66 @@ public final class ToolDefinitions {
         return new ToolDefinitions(tools, errors, project);
     }
 
+    /**
+     * Review S2 of PR #308: the folders the MCP and language servers in these settings may write, for {@link #load} in the
+     * session and in {@code jharness tools}.
+     */
+    public static List<Writes> serverWrites(dev.jharness.config.McpSettings mcp, dev.jharness.config.LanguageServerSettings lsp) {
+        List<Writes> out = new ArrayList<>();
+        if (mcp != null) {
+            mcp.servers().values().forEach(m -> m.writable().forEach(w -> out.add(new Writes("the MCP server " + m.name(), w))));
+        }
+        if (lsp != null) {
+            lsp.servers().values().forEach(l -> l.writable().forEach(w -> out.add(new Writes("the language server " + l.name(), w))));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Review S3 of PR #308: these tools with every one whose {@code reads} entry lies in, or holds, a folder in {@code others}
+     * (or another rule of {@link #load}) moved to the errors; this object itself when none is.
+     */
+    public ToolDefinitions recheck(Path home, Path workspace, List<Writes> others) {
+        Map<String, ToolDefinition> t = new TreeMap<>(tools);
+        Map<String, String> e = new TreeMap<>(errors);
+        refuseReadsInWritable(t, e, home, workspace, others);
+        return t.size() == tools.size() ? this : new ToolDefinitions(t, e, project);
+    }
+
+    /** The folders any child may write, and every tool whose {@code reads} lies in or around one moved to {@code errors}. */
+    private static void refuseReadsInWritable(Map<String, ToolDefinition> tools, Map<String, String> errors, Path home, Path workspace,
+            List<Writes> others) {
+        List<Writes> writes = new ArrayList<>(others);
+        writes.add(new Writes("the workspace", workspace.toString()));
+        writes.add(new Writes("the language servers' caches", "~/.cache/jharness/lsp"));
+        // Review S4 of PR #308: the model helper's kernel cache (ModelHelper.grants).
+        writes.add(new Writes("the model helper", "~/.cache/jharness/models/kernels"));
+        for (ToolDefinition d : tools.values()) {
+            for (String w : d.writable()) {
+                writes.add(new Writes("the tool " + d.name(), "~/" + w));
+            }
+        }
+        for (String n : List.copyOf(tools.keySet())) {
+            String conflict = readsConflict(tools.get(n), home, writes);
+            if (conflict != null) {
+                tools.remove(n);
+                errors.put(n, conflict);
+            }
+        }
+    }
+
     /** Review R2 of PR #308: the error for the first {@code reads} entry of {@code d} in or around a folder in {@code writes}. */
     static String readsConflict(ToolDefinition d, Path home, List<Writes> writes) {
         for (String r : d.reads()) {
             if (!r.startsWith("~/")) {
                 continue;
             }
-            List<Path> read = forms(home.resolve(r.substring(2)));
+            Path entry = home.resolve(r.substring(2));
+            if (throughLink(entry, home)) {
+                return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " doesn't exist yet and passes through a link in your home, so where it"
+                        + " will lead can't be checked; name where the link leads";
+            }
+            List<Path> read = forms(entry);
             for (Writes w : writes) {
                 Path folder = w.folder().startsWith("~/") ? home.resolve(w.folder().substring(2)) : Path.of(w.folder());
                 for (Path f : forms(folder)) {
@@ -232,6 +271,29 @@ public final class ToolDefinitions {
             }
         }
         return null;
+    }
+
+    /**
+     * Review S4 of PR #308: whether {@code p} doesn't exist and the nearest folder above it that does is reached through a
+     * link below {@code home}: what it will lead to can't be checked, so a writable folder could be behind it later.
+     */
+    static boolean throughLink(Path p, Path home) {
+        Path h = home.toAbsolutePath().normalize();
+        Path a = p.toAbsolutePath().normalize();
+        if (!a.startsWith(h)) {
+            return false;
+        }
+        // A path that exists in full is checked where it leads (forms); one that doesn't yet can't be, past a link.
+        Path cur = h;
+        boolean linked = false;
+        for (Path part : h.relativize(a)) {
+            cur = cur.resolve(part);
+            if (!Files.exists(cur)) {
+                return linked;
+            }
+            linked |= Files.isSymbolicLink(cur);
+        }
+        return false;
     }
 
     /** A path as written and, when it exists, where its links lead. */

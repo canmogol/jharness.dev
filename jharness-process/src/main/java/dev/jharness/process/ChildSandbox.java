@@ -854,7 +854,7 @@ public final class ChildSandbox {
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
                     if (denied(dir)) {
-                        add(dir, isKept(dir) ? kept : out);
+                        add(dir);
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;
@@ -863,7 +863,7 @@ public final class ChildSandbox {
                 @Override
                 public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes attrs) {
                     if (!".git".equals(String.valueOf(f.getFileName())) && denied(f)) {
-                        add(f, isKept(f) ? kept : out);
+                        add(f);
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
@@ -881,13 +881,16 @@ public final class ChildSandbox {
                     return readable.denied(ws.relativize(x).toString().replace('\\', '/'));
                 }
 
-                private void add(Path x, List<Path> to) {
+                private void add(Path x) {
                     // A link is hidden where it leads, as the child would open it; one that leads nowhere has nothing to hide.
                     Path real = realOrAbsolute(x);
                     if (!Files.exists(real) || !real.equals(x) && real.startsWith(TMP) && !real.startsWith(ws) && !real.startsWith(p.tmp())) {
                         return;
                     }
-                    to.add(real);
+                    // Review S1 of PR #308: only a file the workspace really holds, through no link below it, is read back; a
+                    // link (committed or made by a build) stays hidden where it leads, so its target never gets a bind.
+                    boolean back = isKept(x) && real.equals(x) && linkFreeBelow(x, ws);
+                    (back ? kept : out).add(real);
                     if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
                         throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES + " files on the deny list (files.deny and the"
                                 + " built-in globs such as *.pem); the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or"

@@ -343,6 +343,17 @@ class ToolDefinitionTest {
         assertTrue(t.errors().get("holds").contains("holds ~/.config/gh, which the MCP server files may write"), t.errors().toString());
         assertTrue(t.errors().get("server").contains("lies in ~/.config/gh"), t.errors().toString());
         assertTrue(t.tools().containsKey("fine") && t.tools().containsKey("around") && t.tools().containsKey("cache"), t.tools().keySet().toString());
+        // Review S4 of PR #308: the model helper's kernel cache, and a path reached through a link in the home.
+        put.accept("kernels", "\"reads\": [\"~/.cache/jharness/models/kernels/k.so\"],");
+        Files.createDirectories(home.resolve("real-conf"));
+        Files.createSymbolicLink(home.resolve(".conf-link"), home.resolve("real-conf"));
+        put.accept("linked", "\"reads\": [\"~/.conf-link/later/x.yml\"],");
+        Files.writeString(home.resolve("real-conf/s.xml"), "<s/>");
+        put.accept("stowed", "\"reads\": [\"~/.conf-link/s.xml\"],");
+        ToolDefinitions k = ToolDefinitions.load(home, root, false);
+        assertTrue(k.errors().get("kernels").contains("which the model helper may write"), k.errors().toString());
+        assertTrue(k.errors().get("linked").contains("passes through a link in your home")
+                && !k.errors().containsKey("stowed"), k.errors().toString());
         // The workspace too, when it is in the home.
         Path ws = Files.createDirectories(home.resolve("src/app"));
         put.accept("project", "\"reads\": [\"~/src/app/.env.local\"],");

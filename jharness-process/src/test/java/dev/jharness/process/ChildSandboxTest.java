@@ -937,6 +937,37 @@ class ChildSandboxTest {
     }
 
     /**
+     * Review S1 of PR #308: a deny-listed workspace file a user tool reads back ({@code reads: [".env"]}) that is a link,
+     * committed or made by a build, gives back nothing: its target (a key in the home, a file outside the root) stays
+     * hidden, on Linux and macOS. A real file is still read back.
+     */
+    @Test
+    void aReadBackWorkspaceFileThatIsALinkGivesNothingBack() throws Exception {
+        Files.createSymbolicLink(ws.resolve(".env"), home.resolve(".ssh/id_ed25519"));
+        Path priv = Files.writeString(outside.resolve("private.txt"), "PRIVATE-OUTSIDE\n");
+        Files.createDirectories(ws.resolve("conf"));
+        Files.createSymbolicLink(ws.resolve("conf/.env"), priv);
+        Path sub = Files.createDirectories(outside.resolve("sub"));
+        Files.writeString(sub.resolve(".env"), "SUB-SECRET\n");
+        Files.createSymbolicLink(ws.resolve("linked"), sub);
+        Files.createDirectories(ws.resolve("app"));
+        Files.writeString(ws.resolve("app/.env"), "PUBLIC-ENV\n");
+        ChildSandbox s = sandbox();
+        var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(List.of(), List.of(".env", "**/.env"), false));
+        String o = new ProcessRunner(new EventBus("s-s1"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
+                "cat .env conf/.env linked/.env 2>/dev/null", "cat app/.env")), List.of(), ws, Duration.ofSeconds(20), Map.of(), g).output();
+        assertFalse(o.contains("SECRET-KEY"), o);
+        if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertFalse(o.contains("PRIVATE-OUTSIDE") || o.contains("SUB-SECRET"), "nothing outside the root comes in: " + o);
+        }
+        assertTrue(o.contains("PUBLIC-ENV"), "a real file is read back: " + o);
+        List<Path> back = new java.util.ArrayList<>();
+        List<Path> hidden = ChildSandbox.deniedInWorkspace(s.policy(), List.of(".env", "**/.env"), back);
+        assertEquals(List.of(ws.resolve("app/.env")), back, "only the real file is kept: " + back);
+        assertTrue(hidden.contains(home.resolve(".ssh/id_ed25519")) && hidden.contains(priv), "the links' targets stay hidden: " + hidden);
+    }
+
+    /**
      * Review R1 of PR #308: a path under /tmp or a runtime folder that a project's tool file or the model names gets no bind
      * back into the run (a Kerberos ticket in /tmp, a registry login in /run/user/UID); one the user's own tool file names
      * still does, as spec 101 binds what the host names there.
