@@ -37,7 +37,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T020 F4: record each file before writing it, put back every touched file on any failure and record it for `/undo`; `HostApiCodeTest#aWriteThatFailsPartWayPutsEveryFileBack` (AC-04)
 - [x] T021 F5: question time doesn't count against `request`; a failed command reports the edits it applied; `HostApiCodeTest#aSlowAnswerToACommandsEditStillApplies` (AC-05)
 - [x] T022 F6: drop a versioned publication for a closed file, reset on reopen; `LanguageServersTest#aLatePublicationForAClosedFileDoesntHideTheReopenedOnes`
-- [ ] T023 Module tests on Linux and macOS, SpotBugs, CI green after the fixes
+- [x] T023 Module tests on Linux and macOS, SpotBugs, CI green after the fixes
 
 ## Traceability
 
