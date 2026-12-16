@@ -2,7 +2,7 @@
   "name": "powershell-ise",
   "title": "PowerShell ISE",
   "kind": "light",
-  "source": "PowerShell ISE from the PowerShell extension for Visual Studio Code, github.com/PowerShell/vscode-powershell (MIT), not affiliated with Microsoft; colors from themes/theme-psise/theme.json",
+  "source": "PowerShell ISE from Microsoft's PowerShell extension for Visual Studio Code, github.com/PowerShell/vscode-powershell (MIT); colors from themes/theme-psise/theme.json",
   "colors": {
     "background": "#ffffff",
     "text": "#000000",

@@ -23,6 +23,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T010 `viewer-check.mjs` on Linux and macOS (AC-05, AC-06)
 - [x] T011 CI green (AC-06)
 
+## Group 5 — Review fixes
+- [x] T012 R1 to R3: the makers' own themes credited as theirs, Darcula Darker not affiliated with JetBrains; `ThemesTest` (AC-07)
+- [x] T013 R4: text 4.5:1 on the card in every theme; the Solarized texts moved; `ThemesTest`, `viewer-check.mjs` (AC-08)
+- [x] T014 R5: `THIRD-PARTY-NOTICES.md`, the guide's link, `package.sh` and `release-check.sh` (AC-08)
+- [ ] T015 CI green after the fixes (AC-06, AC-08)
+
 ## Traceability
 
 | AC | Tasks |
@@ -33,4 +39,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-04 | T003, T006, T009 |
 | AC-05 | T004, T006, T007, T010 |
 | AC-06 | T005, T006, T007, T009, T010, T011 |
-| AC-07 | T008 |
+| AC-07 | T008, T012 |
+| AC-08 | T013, T014, T015 |

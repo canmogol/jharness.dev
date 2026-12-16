@@ -207,7 +207,7 @@ body[data-theme="vue-high-contrast"] { color-scheme: dark; --bg: #002933; --fg: 
 body[data-theme="slack-dark-mode"] { color-scheme: dark; --bg: #222222; --fg: #e6e6e6; --dim: #7a7a7a; --line: #404040; --card: #141414;
   --add: #b5cea8; --del: #f44747; --accent: #569cd6; --warn: #ecb22e; --code: #ce9178;
   --tok-keyword: #569cd6; --tok-string: #ce9178; --tok-number: #b5cea8; --tok-comment: #6a9955; --tok-function: #dcdcaa; }
-body[data-theme="solarized-dark"] { color-scheme: dark; --bg: #002b36; --fg: #839496; --dim: #586e75; --line: #073642; --card: #073642;
+body[data-theme="solarized-dark"] { color-scheme: dark; --bg: #002b36; --fg: #8b9b9d; --dim: #586e75; --line: #073642; --card: #073642;
   --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900;
   --tok-keyword: #859900; --tok-string: #2aa198; --tok-number: #2aa198; --tok-comment: #6a7d83; --tok-function: #268bd2; }
 body[data-theme="darcula-darker"] { color-scheme: dark; --bg: #1e1e1e; --fg: #a9b7c6; --dim: #808080; --line: #18222d; --card: #1a1a1a;
@@ -222,7 +222,7 @@ body[data-theme="catppuccin-latte"] { color-scheme: light; --bg: #eff1f5; --fg: 
 body[data-theme="ayu-light"] { color-scheme: light; --bg: #fcfcfc; --fg: #5c6166; --dim: #8a9199; --line: #eaecee; --card: #ebeef0;
   --add: #6cbf43; --del: #e65050; --accent: #22a4e6; --warn: #f29718; --code: #fa8532;
   --tok-keyword: #d06e2a; --tok-string: #6f9500; --tok-number: #9e76c6; --tok-comment: #87888a; --tok-function: #b57e00; }
-body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #586e75; --dim: #93a1a1; --line: #eee8d5; --card: #eee8d5;
+body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #576c73; --dim: #93a1a1; --line: #eee8d5; --card: #eee8d5;
   --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900;
   --tok-keyword: #7a8d00; --tok-string: #27948c; --tok-number: #d33682; --tok-comment: #7b8787; --tok-function: #268bd2; }
 body[data-theme="powershell-ise"] { color-scheme: light; --bg: #ffffff; --fg: #000000; --dim: #a9a9a9; --line: #a9a9a9; --card: #e1ecf9;

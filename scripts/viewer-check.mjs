@@ -42,8 +42,8 @@
 // keeps the choice and a stored value that isn't an option gets the default; at the largest size nothing overflows a 390 px
 // window (the watch link with the menu open, and the plugins check's control link); screenshots at the smallest and largest
 // size in Dracula and Solarized Light.
-// Spec 198: every built-in theme in the Theme select paints the page in its file's background, text and keyword colors;
-// screenshots of SynthWave '84, Poimandres, GitHub Light and Gruvbox Material Light.
+// Spec 198: every built-in theme in the Theme select paints the page in its file's background, text and keyword colors,
+// and its text is at least 4.5:1 on its card; screenshots of SynthWave '84, Poimandres, GitHub Light and Gruvbox Material Light.
 // Spec 146: theme, font, size and line spacing are in the Settings panel (the checks above open it from the gear to pick
 // them). On a view of its own of the first session: the menu keeps its working controls; the gear (named "Settings") opens
 // a modal dialog with focus on its first setting; Tab and Shift+Tab go round inside it; Esc, a backdrop click and Close
@@ -337,8 +337,22 @@ async function everyTheme(page) {
       getComputedStyle(document.body).color, getComputedStyle(document.querySelector("pre .tok-keyword")).color]);
     const want = [theme, rgb(c.background), rgb(c.text), rgb(c.keyword)];
     if (f.join() !== want.join()) fails.push("theme " + theme + " gave " + f.join(", ") + ", not " + want.join(", "));
+    // Review R4: the page shows text on the card (code blocks, the message box, the menu's selects): 4.5:1 there too.
+    const card = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--card").trim());
+    const ratio = contrast(c.text, card);
+    if (!(ratio >= 4.5)) fails.push("theme " + theme + ": text " + c.text + " on the card " + card + " is " + ratio.toFixed(2) + ":1, under 4.5:1");
   }
   return fails;
+}
+
+// WCAG 2's contrast ratio of two #rrggbb colors.
+function contrast(a, b) {
+  const lum = h => {
+    const v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
 }
 
 // Taken after the page is judged, as WebKit's screenshot style is refused by the CSP (see withPlaywright).

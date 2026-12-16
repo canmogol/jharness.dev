@@ -2,7 +2,7 @@
   "name": "github-light",
   "title": "GitHub Light",
   "kind": "light",
-  "source": "GitHub Light from github-vscode-theme by Primer, github.com/primer/github-vscode-theme (MIT), not affiliated with GitHub; colors from themes/light.json, code its string color, warning its notificationsWarningIcon",
+  "source": "GitHub Light from GitHub's VS Code theme, github.com/primer/github-vscode-theme (MIT); colors from themes/light.json, code its string color, warning its notificationsWarningIcon",
   "colors": {
     "background": "#ffffff",
     "text": "#24292e",

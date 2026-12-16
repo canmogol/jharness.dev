@@ -61,6 +61,15 @@ The `/theme` list's name column is 22 characters wide (was 18), for `gruvbox-mat
 | `gruvbox-material-light` | light | heading `terminal.ansiBlue`, warning the orange of `keyword.operator`; comment darkened |
 | `firefox-light` | light | string the quoted-string color (its `string` is the text color), added its `constant.languageon` green as `markup.inserted` is under 2:1; warning and comment darkened |
 
+## Review fixes
+
+| ID | Change |
+| --- | --- |
+| R1, R2 | PowerShell ISE and GitHub Light credited as Microsoft's and GitHub's own; `ThemesTest` requires that wording and no "not affiliated" for them |
+| R3 | Darcula Darker: not affiliated with JetBrains |
+| R4 | Text on the card at least 4.5:1 for every theme (`ThemesTest`, `viewer-check.mjs`): Solarized Dark's text `#839496` lightened to `#8b9b9d`, Solarized Light's `#586e75` darkened to `#576c73` |
+| R5 | `THIRD-PARTY-NOTICES.md` at the root, linked from the user guide's Credits, copied into the release archives by `package.sh`; `release-check.sh` checks the archive has it |
+
 ## Checks
 
 - [x] `mvn -B -ntp -pl jharness-config,jharness-web,jharness-cli -am verify`
@@ -72,6 +81,6 @@ The `/theme` list's name column is 22 characters wide (was 18), for `gruvbox-mat
 
 | Risk | Response |
 | --- | --- |
-| A theme named after a product reads as the company's own | `source` and the user guide name the author and say it isn't affiliated |
+| A theme named after a product reads as the company's own | The makers' own themes (PowerShell ISE, GitHub Light) say whose they are; third-party ones (Slack, Firefox, Darcula) say they aren't affiliated, in `source` and the user guide |
 | A color is guessed rather than taken | Every value before adjustment is in the theme's file; the adjustments are listed in `source` and the guide |
 | Twenty-odd themes make the picker long | Grouped as today: default, dark, light |

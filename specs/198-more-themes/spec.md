@@ -26,7 +26,8 @@ Ten more built-in themes for the terminal UI and the browser view, in spec 121's
 | AC-04 | `UiSettings.THEMES` lists them, dark after the existing dark themes and light after the existing light ones, so `dracula` and `catppuccin-latte` stay the first of each kind; `/theme` lists them and Tab completes them. |
 | AC-05 | The browser view's stylesheet has a `body[data-theme=NAME]` rule per new theme with the file's values, and the Settings panel's Theme select lists them. |
 | AC-06 | `ThemesTest` and `ThemeStyleTest` cover every new theme (roles, kinds, contrast, stylesheet values, picker); `TuiTest` checks `/theme`'s list and Tab; `viewer-check.mjs` picks every built-in theme and checks the page's colors against the theme files, with screenshots of two dark and two light themes. |
-| AC-07 | The user guide lists the themes, their changed syntax colors and their credits, and says that themes named after a company's product (Slack, GitHub, Firefox, PowerShell) are made by their authors and not affiliated with that company. |
+| AC-07 | The user guide lists the themes, their changed syntax colors and their credits. It says PowerShell ISE and GitHub Light are their makers' own themes (Microsoft's PowerShell extension, GitHub's VS Code theme), and that Slack Theme Dark Mode, Firefox Light and Darcula Darker, made by others and named after a product, are not affiliated with Slack, Mozilla or JetBrains. |
+| AC-08 | Review R4 and R5: text is at least 4.5:1 on the card too in every built-in theme (the browser view shows text there), moved just enough where it isn't, the original named; `THIRD-PARTY-NOTICES.md` has every built-in theme's copyright notice and the MIT License's text, linked from the user guide and packed in the release archives. |
 
 ## Out of scope
 

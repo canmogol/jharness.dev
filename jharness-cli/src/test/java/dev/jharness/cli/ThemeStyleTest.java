@@ -117,6 +117,28 @@ class ThemeStyleTest {
     }
 
     /**
+     * Spec 198 review R4: in the browser view text sits on the card too (code blocks, the message box, the menu's selects),
+     * so every rule's --fg is at least 4.5:1 on its --card, the default light and dark pair included.
+     */
+    @Test
+    void stylesheetTextOnTheCard() throws Exception {
+        String css = resource("/dev/jharness/web/app.css");
+        Matcher m = Pattern.compile("(:root|body\\[data-theme=\"[a-z0-9-]+\"\\]) \\{([^}]*)\\}").matcher(css);
+        int rules = 0;
+        while (m.find()) {
+            Matcher fg = Pattern.compile("--fg: #([0-9a-f]{6});").matcher(m.group(2));
+            Matcher card = Pattern.compile("--card: #([0-9a-f]{6});").matcher(m.group(2));
+            if (!fg.find() || !card.find()) {
+                continue;
+            }
+            rules++;
+            double c = Theme.contrast(Integer.parseInt(fg.group(1), 16), Integer.parseInt(card.group(1), 16));
+            assertTrue(c >= Theme.AA, m.group(1) + " text on card " + c);
+        }
+        assertEquals(UiSettings.THEMES.size() - 1 + 2, rules, "every theme's rule and the default pair");
+    }
+
+    /**
      * Spec 198 AC-05, AC-06: every added theme has its stylesheet rule and a picker entry under its title, and the TUI paints
      * with it: reply text and step lines in its colors, in 24-bit and in xterm's 256.
      */

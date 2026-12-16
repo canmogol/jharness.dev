@@ -40,7 +40,7 @@ class ThemesTest {
             }
         }
         assertEquals(0x282a36, Themes.builtIn().get("dracula").background());
-        assertEquals(0x586e75, Themes.builtIn().get("solarized-light").text(), "Solarized Light's text is base01");
+        assertEquals(0x576c73, Themes.builtIn().get("solarized-light").text(), "Solarized Light's text is base01, darkened to 4.5:1 on its card");
     }
 
     /** AC-08: body text on the background meets WCAG AA (4.5:1) in every built-in theme; every other role is at least 2:1. */
@@ -123,19 +123,29 @@ class ThemesTest {
                 assertTrue(source.contains("colors from themes/"), n + " names its file: " + source);
             }
         }
-        for (var e : Map.of("slack-dark-mode", "Slack", "github-light", "GitHub", "firefox-light", "Mozilla", "powershell-ise", "Microsoft").entrySet()) {
-            String res = "/dev/jharness/config/themes/" + e.getKey() + ".json";
-            try (var in = Themes.class.getResourceAsStream(res)) {
-                String source = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
-                assertTrue(source.contains("not affiliated with " + e.getValue()), source);
-            }
+        // Themes by a third party named after a product say they aren't affiliated; the makers' own themes say whose they are.
+        for (var e : Map.of("slack-dark-mode", "not affiliated with Slack", "firefox-light", "not affiliated with Mozilla",
+                "darcula-darker", "not affiliated with JetBrains", "powershell-ise", "from Microsoft's PowerShell extension",
+                "github-light", "from GitHub's VS Code theme").entrySet()) {
+            String source = source(e.getKey());
+            assertTrue(source.contains(e.getValue()), source);
+        }
+        for (String own : List.of("powershell-ise", "github-light")) {
+            assertFalse(source(own).contains("not affiliated"), "the maker's own theme: " + source(own));
+        }
+    }
+
+    private static String source(String theme) throws java.io.IOException {
+        try (var in = Themes.class.getResourceAsStream("/dev/jharness/config/themes/" + theme + ".json")) {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
         }
     }
 
     /** Spec 198 AC-03: the colors moved to reach a ratio are just over it, and the theme file names each original. */
     @Test
     void adjustedColorsAreNamed() throws Exception {
-        Map<String, List<String>> adjusted = Map.of("solarized-dark", List.of("comment (#586e75) lightened to 3:1"),
+        Map<String, List<String>> adjusted = Map.of("solarized-dark", List.of("text (#839496) to 4.5:1 and comment (#586e75) to 3:1 lightened"),
+                "solarized-light", List.of("base01 (#586e75) darkened to 4.5:1 on base2"),
                 "gruvbox-material-light", List.of("comment (#928374) darkened to 3:1"),
                 "firefox-light", List.of("warning (#ffbf00) darkened to 2:1", "comment (#939393) darkened to 3:1"));
         for (var e : adjusted.entrySet()) {
@@ -153,6 +163,25 @@ class ThemesTest {
         Theme sd = Themes.builtIn().get("solarized-dark");
         double c = Math.min(Theme.contrast(sd.color("comment"), sd.background()), Theme.contrast(sd.color("comment"), sd.color("card")));
         assertTrue(c >= 3.0 && c < 3.1, "just enough: " + c);
+    }
+
+    /**
+     * Spec 198 review R4: the browser view shows text on the card (code blocks, the message box, the menu's selects), so text
+     * meets WCAG AA (4.5:1) on the card too, in every built-in theme; the two Solarized texts are moved just enough.
+     */
+    @Test
+    void textContrastOnTheCard() {
+        for (Theme t : Themes.builtIn().values()) {
+            if (t.palette()) {
+                double c = Theme.contrast(t.text(), t.color("card"));
+                assertTrue(c >= Theme.AA, t.name() + " text on card " + c);
+            }
+        }
+        for (String n : List.of("solarized-dark", "solarized-light")) {
+            Theme t = Themes.builtIn().get(n);
+            double c = Theme.contrast(t.text(), t.color("card"));
+            assertTrue(c < 4.6, n + " just enough: " + c);
+        }
     }
 
     /** AC-09: a user theme names only the roles it changes; the rest come from its base or the first built-in of its kind. */
