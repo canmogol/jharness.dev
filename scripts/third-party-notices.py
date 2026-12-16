@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """License notices for the libraries in the release binaries (spec 199, D-230).
 
-Reads what Maven puts on the native images' class paths (`dependency:list`, runtime scope, for jharness on each release
-target and for jharness-model-helper), each artifact's POM licenses (following its parents) and the license and NOTICE
-files inside its jar, and writes the libraries part of `THIRD-PARTY-NOTICES.md` and the files in
-`third-party-licenses/`. Every license must be in `config/license-allowlist.json`.
+Reads what Maven puts on the native images' class paths (the dependency plugin's `list` goal, runtime scope, for
+jharness on each release target and for jharness-model-helper), each artifact's POM licenses (following its parents)
+and the license and NOTICE files inside its jar, and writes the libraries part of `THIRD-PARTY-NOTICES.md` and the
+files in `third-party-licenses/`. Every license must be in `config/license-allowlist.json`.
 
   python3 -I scripts/third-party-notices.py update [--offline]   write the notices
   python3 -I scripts/third-party-notices.py check [--offline]    fail if the notices are out of date or a license
@@ -62,8 +62,8 @@ class NoticeError(Exception):
 
 
 def parse_list(text):
-    """Artifacts in `dependency:list -DoutputAbsoluteArtifactFilename=true` output: (group, artifact, type, version,
-    path), without this project's own modules and pom-only artifacts."""
+    """Artifacts in the dependency plugin's list output (-DoutputAbsoluteArtifactFilename=true): (group, artifact,
+    type, version, path), without this project's own modules and pom-only artifacts."""
     found = []
     for line in text.splitlines():
         m = LINE.match(line)
@@ -79,7 +79,8 @@ def parse_list(text):
 def run_list(mvn, module, platform, offline):
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "list.txt")
-        cmd = [mvn, "-B", "-ntp", "-q", "-Dcheckstyle.skip", "dependency:list", "-pl", module, "-am",
+        cmd = [mvn, "-B", "-ntp", "-q", "-Dcheckstyle.skip", "org.apache.maven.plugins:maven-dependency-plugin:list",
+               "-pl", module, "-am",
                "-DincludeScope=runtime", "-DoutputAbsoluteArtifactFilename=true", "-DappendOutput=true",
                f"-DoutputFile={out}"]
         if offline:
@@ -94,7 +95,7 @@ def run_list(mvn, module, platform, offline):
 
 
 def collect(lists):
-    """lists: (binary, target or None, dependency:list text). Returns {(group, artifact, version): {path, binaries}}."""
+    """lists: (binary, target or None, list output). Returns {(group, artifact, version): {path, binaries}}."""
     deps = {}
     for binary, target, text in lists:
         for group, artifact, _kind, version, path in parse_list(text):
