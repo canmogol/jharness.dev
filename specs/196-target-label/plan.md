@@ -40,7 +40,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-15
 - [x] `mvn verify` for `jharness-cli` with `-am`
 - [x] `node scripts/viewer-check.mjs` on Linux: chromium, firefox, webkit
 - [x] `node scripts/viewer-check.mjs` on macOS arm64: webkit, chromium, firefox
-- [ ] CI green
+- [x] CI green
 
 | Run, 2026-12-15 | Result |
 | --- | --- |

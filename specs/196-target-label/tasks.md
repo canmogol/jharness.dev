@@ -17,7 +17,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T006 `mvn verify` for `jharness-cli` with `-am` (AC-01, AC-02, AC-03, AC-04, AC-05)
 - [x] T007 The viewer check on Linux: chromium, firefox, webkit (AC-06)
 - [x] T008 The viewer check on macOS arm64: webkit, chromium, firefox (AC-06)
-- [ ] T009 CI green (AC-01, AC-02)
+- [x] T009 CI green (AC-01, AC-02)
 
 ## Traceability
 
