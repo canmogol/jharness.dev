@@ -28,7 +28,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Checks
 - [x] T014 `mvn test` on the changed modules, `ArchitectureTest`, `ThreatModelTest`
 - [x] T015 macOS: the lsp and sandbox tests, and `RealServersTest` rename with a real server installed (AC-09)
-- [ ] T016 CI green
+- [x] T016 CI green
 
 ## Traceability
 
