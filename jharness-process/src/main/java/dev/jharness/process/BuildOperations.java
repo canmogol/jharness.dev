@@ -552,6 +552,8 @@ public final class BuildOperations {
     }
 
     private final Map<String, Started> processes = new java.util.LinkedHashMap<>();
+    /** Review L2 of PR #308: the folders each background process was started able to write. */
+    private final Map<String, List<Path>> processWritable = new java.util.HashMap<>();
     private int nextProcess = 1;
     private volatile int maxProcesses = 4;
     private volatile int keepChars = 200_000;
@@ -613,6 +615,7 @@ public final class BuildOperations {
         self[0] = st;
         synchronized (this) {
             processes.put(id, st);
+            processWritable.put(id, List.copyOf(grants.writable()));
         }
         boolean matched = false;
         if (waitFor != null && !waitFor.isEmpty()) {
@@ -694,6 +697,22 @@ public final class BuildOperations {
         var a = Json.array();
         processes.values().forEach(st -> a.add(info(st)));
         return Json.write(a);
+    }
+
+    /**
+     * Review L2 of PR #308: the folders still-running background processes may write, whatever tool file started them, so
+     * a reload refuses a {@code reads} entry there until they end.
+     */
+    public synchronized List<ToolDefinitions.Writes> runningWrites() {
+        List<ToolDefinitions.Writes> out = new ArrayList<>();
+        for (Started st : processes.values()) {
+            if (st.process().alive()) {
+                for (Path w : processWritable.getOrDefault(st.id(), List.of())) {
+                    out.add(new ToolDefinitions.Writes("the background process " + st.id() + " (" + st.tool() + ")", w.toString()));
+                }
+            }
+        }
+        return out;
     }
 
     /** The background processes, oldest first. */

@@ -297,10 +297,20 @@ public final class ToolDefinitions {
     }
 
     /** A path as written and, when it exists, where its links lead. */
-    private static List<Path> forms(Path p) {
+    static List<Path> forms(Path p) {
         Path a = p.toAbsolutePath().normalize();
+        // Review L1 of PR #308: a path that doesn't exist yet is placed where its nearest existing folder really is, so a
+        // writable folder (or a reads entry) spelled through a link in the home is compared by where it will be.
+        Path existing = a;
+        while (existing != null && !Files.exists(existing)) {
+            existing = existing.getParent();
+        }
+        if (existing == null) {
+            return List.of(a);
+        }
         try {
-            return List.of(a, a.toRealPath());
+            Path real = existing.toRealPath().resolve(existing.relativize(a)).normalize();
+            return real.equals(a) ? List.of(a) : List.of(a, real);
         } catch (IOException e) {
             return List.of(a);
         }

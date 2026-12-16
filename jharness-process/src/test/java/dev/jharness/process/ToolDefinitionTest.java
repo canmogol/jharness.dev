@@ -354,6 +354,13 @@ class ToolDefinitionTest {
         assertTrue(k.errors().get("kernels").contains("which the model helper may write"), k.errors().toString());
         assertTrue(k.errors().get("linked").contains("passes through a link in your home")
                 && !k.errors().containsKey("stowed"), k.errors().toString());
+        // Review L1 of PR #308: a writable folder that doesn't exist yet, spelled through a link in the home, is compared where
+        // it will be: a server's ~/wl/srv with ~/wl -> ~/data, and a reads entry spelled ~/data/srv/token.
+        Files.createDirectories(home.resolve("data"));
+        Files.createSymbolicLink(home.resolve("wl"), home.resolve("data"));
+        put.accept("spelled", "\"reads\": [\"~/data/srv/token\"],");
+        ToolDefinitions l1 = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server srv", "~/wl/srv")));
+        assertTrue(l1.errors().containsKey("spelled") && l1.errors().get("spelled").contains("which the MCP server srv may write"), l1.errors().toString());
         // The workspace too, when it is in the home.
         Path ws = Files.createDirectories(home.resolve("src/app"));
         put.accept("project", "\"reads\": [\"~/src/app/.env.local\"],");

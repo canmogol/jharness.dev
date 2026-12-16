@@ -46,6 +46,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T027 S3, S5: an `/extensions` reload that changes the MCP servers re-checks the loaded tools before the servers start, also while a project tool file waits (`ExtensionReloadTest#aReloadedServersWritableFolderDropsAToolThatReadsThere`), seen failing first (AC-04)
 - [x] T028 S4: the model helper's kernel cache counts as writable; a `reads` entry that doesn't exist yet and passes through a link in the home is refused; another session's children are named in F-13 and D-227 (AC-04, AC-08)
 
+## Group 8 — Fourth deep review of PR #308 (at 2182087c)
+- [x] T029 L1: a writable folder or `reads` entry that doesn't exist yet is compared where its nearest existing folder really is (a case in `ToolDefinitionTest#aReadsEntryInAFolderAChildMayWriteIsRefused`), seen failing first (AC-04)
+- [x] T030 L2: a reload counts the writable folders of background processes still running (`BackgroundProcessApiTest#aRunningProcesssWritableFolderRefusesANewReadsEntryThere`), seen failing first (AC-04)
+
 ## Traceability
 
 | AC | Tasks |
@@ -53,7 +57,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T002, T005, T006 |
 | AC-02 | T001, T003, T004, T006 |
 | AC-03 | T005 |
-| AC-04 | T007, T025, T026, T027, T028 |
+| AC-04 | T007, T025, T026, T027, T028, T029, T030 |
 | AC-05 | T006, T009, T025 |
 | AC-06 | T008 |
 | AC-07 | T003, T009, T013, T014, T015 |

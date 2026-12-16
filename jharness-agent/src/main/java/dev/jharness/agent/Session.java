@@ -1788,6 +1788,15 @@ public final class Session implements AutoCloseable {
         return ToolDefinitions.serverWrites(settings.mcp(), settings.languageServers());
     }
 
+    /** The servers' writable folders and, Review L2 of PR #308, those of the background processes still running. */
+    private List<ToolDefinitions.Writes> reloadWrites() {
+        List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
+        if (buildOps != null) {
+            w.addAll(buildOps.runningWrites());
+        }
+        return w;
+    }
+
     /**
      * The tool definitions as {@link ToolDefinitions#load} reads them now. The project's count only when they did at start,
      * and only while each is the one the user confirmed (D-066); a new or changed one keeps every tool as it is.
@@ -1802,7 +1811,7 @@ public final class Session implements AutoCloseable {
                 return new ToolReload(null, out);
             }
         }
-        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools, serverWrites);
+        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools, reloadWrites());
         ToolDefinitions now = tools;
         for (var d : next.tools().values()) {
             var old = now.tools().get(d.name());
@@ -1915,7 +1924,7 @@ public final class Session implements AutoCloseable {
                 List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(ToolDefinitions.serverWrites(next, null));
                 serverWrites.stream().filter(x -> x.who().startsWith("the language server ")).forEach(w::add);
                 serverWrites = List.copyOf(w);
-                ToolDefinitions checked = tools.recheck(home, workspace.root(), serverWrites);
+                ToolDefinitions checked = tools.recheck(home, workspace.root(), reloadWrites());
                 if (checked != tools) {
                     checked.errors().forEach((n, e) -> {
                         if (!e.equals(tools.errors().get(n))) {
