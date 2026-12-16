@@ -205,4 +205,119 @@ class PlainFilesTest {
         assertEquals("outside\n", Files.readString(target));
         assertFalse(Files.exists(f, java.nio.file.LinkOption.NOFOLLOW_LINKS));
     }
+
+    private static Path mkfifo(Path p) throws Exception {
+        assertEquals(0, new ProcessBuilder("mkfifo", p.toString()).start().waitFor());
+        return p;
+    }
+
+    private static void moveOver(Path from, Path to) {
+        try {
+            Files.move(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static final java.time.Duration IN_TIME = dev.jharness.lsp.BoundedOpen.WAIT.plusSeconds(10);
+
+    /**
+     * Spec 180 re-review A1: a FIFO swapped in after the checks, right before the file or a folder on the way is opened
+     * through the folder streams, is refused within the wait; nothing hangs closing those streams, and the next call works.
+     */
+    @Test
+    void aFifoSwappedInRightBeforeAnOpenIsRefusedInTime() throws Exception {
+        Path f = root.resolve("a.txt");
+        Files.writeString(f, "old\n");
+        Path fifo = mkfifo(outside.resolve("p1"));
+        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class,
+                () -> PlainFiles.read(root, f, s -> { if (s.equals("open")) moveOver(fifo, f); })), "read");
+
+        Files.delete(f);
+        Files.writeString(f, "old\n");
+        Path fifo2 = mkfifo(outside.resolve("p2"));
+        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class,
+                () -> PlainFiles.write(root, f, b("new\n"), false, s -> { if (s.equals("read")) moveOver(fifo2, f); })), "replace's read of the old text");
+
+        Files.createDirectories(root.resolve("sub"));
+        Files.writeString(root.resolve("sub/x.txt"), "x\n");
+        Path fifo3 = mkfifo(outside.resolve("p3"));
+        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.read(root, root.resolve("sub/x.txt"), s -> {
+            if (s.equals("folder")) {
+                try {
+                    Files.delete(root.resolve("sub/x.txt"));
+                    Files.delete(root.resolve("sub"));
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+                moveOver(fifo3, root.resolve("sub"));
+            }
+        })), "a folder on the way");
+
+        Path g = root.resolve("g.txt");
+        Files.writeString(g, "g\n");
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> assertArrayEquals(b("g\n"), PlainFiles.read(root, g)));
+    }
+
+    /** Re-review A3: the temporary file swapped for a FIFO right before its mode is set again: refused in time, the file kept. */
+    @Test
+    void aTemporaryFileSwappedForAFifoBeforeItsModeIsSetIsRefusedInTime() throws Exception {
+        Path f = root.resolve("m.txt");
+        Files.writeString(f, "old\n");
+        assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
+            if (s.equals("chmod")) {
+                try (var l = Files.list(root)) {
+                    Path t = l.filter(x -> x.getFileName().toString().startsWith(".jh-")).findFirst().orElseThrow();
+                    Files.delete(t);
+                    mkfifo(t);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        })));
+        assertEquals("old\n", Files.readString(f));
+        try (var l = Files.list(root)) {
+            assertTrue(l.noneMatch(x -> x.getFileName().toString().startsWith(".jh-")), "no temporary file or FIFO left");
+        }
+    }
+
+    /**
+     * Re-review A6: after the rename the name is swapped. A link there is removed and the old text put back, and the error
+     * says so; another plain file there is left, and the error says the old text couldn't be put back.
+     */
+    @Test
+    void aSwapAfterTheRenameSaysWhetherTheOldTextWasPutBack() throws Exception {
+        Path target = outside.resolve("dotfile");
+        Files.writeString(target, "outside\n");
+        Path f = root.resolve("r.txt");
+        Files.writeString(f, "old\n");
+        String put = assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
+            if (s.equals("renamed")) {
+                try {
+                    Files.delete(f);
+                    Files.createSymbolicLink(f, target);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        })).getMessage();
+        assertTrue(put.contains("its old text was put back"), put);
+        assertEquals("old\n", Files.readString(f));
+        assertFalse(Files.isSymbolicLink(f));
+        assertEquals("outside\n", Files.readString(target));
+
+        String notPut = assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("new\n"), false, s -> {
+            if (s.equals("renamed")) {
+                try {
+                    Files.delete(f);
+                    Files.writeString(f, "theirs\n");
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        })).getMessage();
+        assertFalse(notPut.contains("was put back"), notPut);
+        assertTrue(notPut.contains("couldn't be put back"), notPut);
+        assertEquals("theirs\n", Files.readString(f));
+    }
 }

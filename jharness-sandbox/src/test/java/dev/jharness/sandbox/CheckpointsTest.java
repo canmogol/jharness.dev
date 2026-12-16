@@ -138,9 +138,13 @@ class CheckpointsTest {
         assertTrue(Files.isSymbolicLink(ws.resolve("a.txt")));
         assertFalse(r.restored().contains("a.txt"), r.message());
         assertTrue(r.notRestorable().contains("a.txt"), r.message());
+        assertTrue(r.message().contains("a.txt isn't a plain file") && !r.message().contains("over 10 MB"), r.message());
     }
 
-    /** S1: a created file swapped for a link: /undo removes the link itself, never the file it points at. */
+    /**
+     * S1, re-review A5: a created file swapped for a link: a forced /undo leaves the link and its target as they are (it
+     * isn't the file the agent created), and names it as not restorable, saying why.
+     */
     @Test
     void undoOfACreatedFileSwappedForALinkLeavesTheTarget() throws Exception {
         Path outside = Files.createDirectories(tmp.resolve("outside")).resolve("keep");
@@ -148,7 +152,30 @@ class CheckpointsTest {
         agentWrites(1, "new.txt", "created");
         Files.delete(ws.resolve("new.txt"));
         Files.createSymbolicLink(ws.resolve("new.txt"), outside);
-        cp.restore(0, true);
+        Checkpoints.Restore r = cp.restore(0, true);
         assertEquals("keep", Files.readString(outside));
+        assertTrue(Files.isSymbolicLink(ws.resolve("new.txt")), "the link is left: " + r.message());
+        assertFalse(r.restored().contains("new.txt"), r.message());
+        assertEquals(List.of("new.txt"), r.notRestorable());
+        assertTrue(r.message().contains("new.txt isn't a plain file") && !r.message().contains("over 10 MB"), r.message());
+    }
+
+    /**
+     * Re-review A4: a file the agent wrote that has a second name (a hard link, here outside) is restored by replacing
+     * this name only: the other name keeps its text, and the message says so.
+     */
+    @Test
+    void undoRestoresAFileWithASecondNameWithoutWritingTheOther() throws Exception {
+        Path other = Files.createDirectories(tmp.resolve("outside")).resolve("other");
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        agentWrites(1, "a.txt", "v1");
+        Files.createLink(other, ws.resolve("a.txt"));
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals(List.of("a.txt"), r.restored(), r.message());
+        assertEquals(List.of(), r.notRestorable(), r.message());
+        assertEquals("v0", Files.readString(ws.resolve("a.txt")));
+        assertEquals("v1", Files.readString(other), "the other name isn't written");
+        assertTrue(r.message().contains("hard link"), r.message());
     }
 }

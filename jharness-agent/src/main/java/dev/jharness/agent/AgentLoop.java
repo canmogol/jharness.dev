@@ -543,7 +543,7 @@ public final class AgentLoop {
             after.clear();
             turnsChanged();
             saveState();
-            return new Checkpoints.Restore(true, r.restored(), r.conflicts(), r.notRestorable(), r.gitOps(), undone);
+            return new Checkpoints.Restore(true, r.restored(), r.conflicts(), r.notRestorable(), r.gitOps(), undone, r.notes());
         }
         return r;
     }

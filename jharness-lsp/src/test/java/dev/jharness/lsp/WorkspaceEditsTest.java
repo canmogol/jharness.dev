@@ -216,10 +216,6 @@ class WorkspaceEditsTest {
         Path fifo = ws.resolve("pipe.txt");
         assertEquals(0, new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor());
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.read(ws, fifo, 1 << 20)));
-        // As if it was swapped in after that check: the open itself gives up after OPEN_WAIT instead of blocking.
-        assertTimeoutPreemptively(WorkspaceEdits.OPEN_WAIT.plusSeconds(10),
-                () -> assertTrue(assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.openForReading(fifo).close()).getMessage()
-                        .contains("didn't finish")));
         Path ro = ws.resolve("ro.txt");
         Files.writeString(ro, "x\n");
         assertTrue(ro.toFile().setWritable(false));
@@ -239,5 +235,82 @@ class WorkspaceEditsTest {
         Files.createSymbolicLink(ws.resolve("sub"), outside);
         assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.read(ws, ws.resolve("sub/secret.txt"), 1 << 20));
         assertNull(WorkspaceEdits.read(ws, ws.resolve("none/x.txt"), 1 << 20));
+    }
+
+    private static Path mkfifo(Path p) throws Exception {
+        assertEquals(0, new ProcessBuilder("mkfifo", p.toString()).start().waitFor());
+        return p;
+    }
+
+    /**
+     * Spec 180 re-review A1, A2: a FIFO swapped in after the plain-file check, right before the read's own open through
+     * the folder streams, is refused within the wait; closing those streams afterwards doesn't wait for the open, and the
+     * next read works.
+     */
+    @Test
+    void aFifoSwappedInRightBeforeTheOpenIsRefusedInTime() throws Exception {
+        Files.createDirectories(ws.resolve("sub"));
+        Path f = ws.resolve("sub/a.txt");
+        Files.writeString(f, "x\n");
+        Path fifo = mkfifo(tmp.resolve("pipe"));
+        assertTimeoutPreemptively(BoundedOpen.WAIT.plusSeconds(10), () -> assertTrue(assertThrows(WorkspaceEdits.Refused.class,
+                () -> WorkspaceEdits.read(ws, f, 1 << 20, () -> {
+                    try {
+                        Files.move(fifo, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                })).getMessage().contains("didn't finish")));
+        Files.delete(f);
+        Files.writeString(f, "y\n");
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals("y\n", WorkspaceEdits.read(ws, f, 1 << 20)));
+    }
+
+    /**
+     * Re-review A2: a file swapped between a plain file and a FIFO by renames as fast as it goes, while it is read: every
+     * read ends within the wait (with the text or refused), until one meets the FIFO at its open.
+     */
+    @Test
+    void readsRacedWithAFifoNeverHang() throws Exception {
+        Path stage = Files.createDirectories(tmp.resolve("stage"));
+        Path plain = stage.resolve("plain");
+        Files.writeString(plain, "hello\n");
+        Path fifo = mkfifo(stage.resolve("fifo"));
+        Path f = ws.resolve("f.txt");
+        Files.writeString(f, "hello\n");
+        var stop = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread swapper = Thread.ofPlatform().daemon().start(() -> {
+            for (int i = 0; !stop.get(); i++) {
+                try {
+                    Path t = stage.resolve("t" + i);
+                    Files.createLink(t, i % 2 == 0 ? plain : fifo);
+                    Files.move(t, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.io.IOException e) {
+                    // Raced with itself; the next round swaps again.
+                }
+            }
+        });
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
+                long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+                for (int n = 0; n < 20_000 && System.nanoTime() < end; n++) {
+                    long t0 = System.nanoTime();
+                    String why;
+                    try {
+                        assertEquals("hello\n", WorkspaceEdits.read(ws, f, 1 << 20));
+                        why = "";
+                    } catch (WorkspaceEdits.Refused r) {
+                        why = r.getMessage();
+                    }
+                    assertTrue(System.nanoTime() - t0 < BoundedOpen.WAIT.plusSeconds(5).toNanos(), "read " + n + " took too long");
+                    if (why.contains("didn't finish")) {
+                        return;
+                    }
+                }
+            });
+        } finally {
+            stop.set(true);
+            swapper.join();
+        }
     }
 }

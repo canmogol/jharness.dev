@@ -40,9 +40,17 @@ public final class Checkpoints {
     /** One file in one turn's checkpoint. */
     record Entry(String display, Path path, boolean existed, String blob, String after, boolean tooLarge) {}
 
-    /** The outcome of {@link #restore}. */
+    /**
+     * The outcome of {@link #restore}. {@code notes} say, one sentence each, why a file wasn't restored or what to know
+     * about one that was (spec 180 re-review A4).
+     */
     public record Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable,
-            List<String> gitOps, List<Integer> turns) {
+            List<String> gitOps, List<Integer> turns, List<String> notes) {
+
+        public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
+                List<Integer> turns) {
+            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of());
+        }
 
         public String message() {
             if (turns.isEmpty()) {
@@ -56,8 +64,9 @@ public final class Checkpoints {
             }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
             if (!notRestorable.isEmpty()) {
-                sb.append(" Not restorable (over 10 MB, or no longer a plain file): ").append(String.join(", ", notRestorable)).append('.');
+                sb.append(" Not restorable: ").append(String.join(", ", notRestorable)).append('.');
             }
+            notes.forEach(n -> sb.append(' ').append(n));
             if (!gitOps.isEmpty()) {
                 sb.append(" Git state was not undone (the undone turns ran git ").append(String.join(", ", gitOps)).append(").");
             }
@@ -324,26 +333,33 @@ public final class Checkpoints {
             }
             List<String> restored = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
+            List<String> notes = new ArrayList<>();
             for (Entry e : first.values()) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
+                    notes.add(e.display() + " was over 10 MB, so it wasn't saved.");
                     continue;
                 }
                 // Re-review S1: written or removed only as a plain file, through folders opened without following a
-                // link; a link or anything else at the name (only possible when forced) is left and named.
+                // link; a link or anything else at the name (only possible when forced) is left and named. A4: a file
+                // with a second name is replaced under this name only, which never writes the others.
                 try {
                     boolean there = PlainFiles.exists(e.path());
                     if (!e.existed()) {
                         if (there) {
-                            PlainFiles.delete(workspace, e.path());
+                            PlainFiles.delete(workspace, e.path(), true);
                         }
                     } else {
                         byte[] blob = Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
-                        PlainFiles.write(workspace, e.path(), blob, !there);
+                        if (PlainFiles.restore(workspace, e.path(), blob, !there)) {
+                            notes.add(e.display() + " had a second name (a hard link); only " + e.display()
+                                    + " was restored, and the other name keeps the text it had.");
+                        }
                     }
                     restored.add(e.display());
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     skipped.add(e.display());
+                    notes.add(why(e, x) + "; it was left as it is.");
                 }
             }
             undone.forEach(t -> {
@@ -359,10 +375,17 @@ public final class Checkpoints {
             ev.set("turns", turnsJson);
             ev.put("forced", force && !conflicts.isEmpty());
             bus.publish(origin.get(), "checkpoint.restored", ev);
-            return new Restore(true, restored, conflicts, skipped, gitOps, undone);
+            return new Restore(true, restored, conflicts, skipped, gitOps, undone, notes);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
         }
+    }
+
+    /** Why a file wasn't restored, from the refusal, naming it and its folders as the user sees them. */
+    private String why(Entry e, Exception x) {
+        String m = String.valueOf(x.getMessage()).replace(e.path().toString(), e.display());
+        m = m.replace(workspace + java.io.File.separator, "");
+        return m.startsWith(e.display()) ? m : e.display() + ": " + m;
     }
 
     // The turn that holds this very entry, not an equal one.

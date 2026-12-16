@@ -240,7 +240,12 @@ public final class WorkspaceEdits {
      * re-review S1), so a folder swapped for a link at any moment is refused rather than read through.
      */
     public static String read(Path workspace, Path p, long maxBytes) throws Refused {
-        try (java.nio.channels.SeekableByteChannel ch = openPlain(workspace, p)) {
+        return read(workspace, p, maxBytes, () -> {});
+    }
+
+    /** As {@link #read(Path, Path, long)}; {@code beforeOpen} runs right before the file is opened, for tests. */
+    static String read(Path workspace, Path p, long maxBytes, Runnable beforeOpen) throws Refused {
+        try (java.nio.channels.SeekableByteChannel ch = openPlain(workspace, p, beforeOpen)) {
             if (ch == null) {
                 return null;
             }
@@ -270,17 +275,12 @@ public final class WorkspaceEdits {
         }
     }
 
-    /** How long opening a file for reading may take before it is refused (only a FIFO swapped in waits that long). */
-    static final java.time.Duration OPEN_WAIT = java.time.Duration.ofSeconds(5);
-
-    private static final java.util.concurrent.ExecutorService OPENER = java.util.concurrent.Executors.newCachedThreadPool(
-            r -> Thread.ofPlatform().daemon().name("lsp-edit-open").unstarted(r));
-
     /**
      * The plain file {@code p} opened for reading through folders opened from {@code workspace} without following a link;
-     * null when it or a folder on the way doesn't exist.
+     * null when it or a folder on the way doesn't exist. Every open is bounded ({@link BoundedOpen}), so a FIFO swapped in
+     * at any moment is refused within {@link BoundedOpen#WAIT} and the folder streams still close at once.
      */
-    static java.nio.channels.SeekableByteChannel openPlain(Path workspace, Path p) throws IOException, Refused {
+    static java.nio.channels.SeekableByteChannel openPlain(Path workspace, Path p, Runnable beforeOpen) throws IOException, Refused {
         Path rel = workspace.relativize(p);
         if (!p.startsWith(workspace) || p.equals(workspace) || !p.normalize().equals(p)) {
             throw new Refused(p + " is outside the workspace");
@@ -292,7 +292,8 @@ public final class WorkspaceEdits {
             }
             for (int i = 0; i < rel.getNameCount() - 1; i++) {
                 try {
-                    dir = dir.newDirectoryStream(rel.getName(i), LinkOption.NOFOLLOW_LINKS);
+                    // Re-review A1: bounded, on a copy of the folder, so a FIFO swapped in for it can't block this or its close.
+                    dir = BoundedOpen.folder(dir, rel.getName(i));
                 } catch (java.nio.file.NoSuchFileException e) {
                     return null;
                 } catch (IOException e) {
@@ -313,72 +314,16 @@ public final class WorkspaceEdits {
             if (!a.isRegularFile()) {
                 throw new Refused(p + " is " + (a.isDirectory() ? "a folder" : "not a plain file") + "; api.code edits only files");
             }
-            java.nio.file.SecureDirectoryStream<Path> in = dir;
-            return openForReading(p, () -> in.newByteChannel(name, java.util.Set.of(java.nio.file.StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)));
+            beforeOpen.run();
+            try {
+                return BoundedOpen.forReading(dir, name);
+            } catch (BoundedOpen.Stuck e) {
+                throw new Refused(p + " isn't a plain file (opening it didn't finish); api.code edits only files");
+            }
         } finally {
             for (var d : open) {
                 d.close();
             }
-        }
-    }
-
-    /** Opens a channel; may block on a FIFO. */
-    interface Opener {
-        java.nio.channels.SeekableByteChannel open() throws IOException;
-    }
-
-    static java.nio.channels.SeekableByteChannel openForReading(Path p) throws IOException, Refused {
-        return openForReading(p, () -> Files.newByteChannel(p, java.nio.file.StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
-    }
-
-    /**
-     * Runs {@code opener} for {@code p} on a daemon thread, waiting at most {@link #OPEN_WAIT}. An open
-     * that is still blocked then (a FIFO without a writer) is refused; its thread stays parked until the FIFO gets a writer
-     * or the process exits, and a channel it opens late is closed at once.
-     */
-    static java.nio.channels.SeekableByteChannel openForReading(Path p, Opener opener) throws IOException, Refused {
-        var open = new java.util.concurrent.CompletableFuture<java.nio.channels.SeekableByteChannel>();
-        boolean[] abandoned = {false};
-        OPENER.execute(() -> {
-            java.nio.channels.SeekableByteChannel ch;
-            try {
-                ch = opener.open();
-            } catch (IOException | RuntimeException e) {
-                open.completeExceptionally(e);
-                return;
-            }
-            // Handed over only while the caller still waits; otherwise closed here, so a late channel never leaks.
-            synchronized (abandoned) {
-                if (!abandoned[0]) {
-                    open.complete(ch);
-                    return;
-                }
-            }
-            try {
-                ch.close();
-            } catch (IOException ignored) {
-                // A late channel nobody reads.
-            }
-        });
-        try {
-            return open.get(OPEN_WAIT.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
-        } catch (java.util.concurrent.TimeoutException | InterruptedException e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            synchronized (abandoned) {
-                abandoned[0] = true;
-            }
-            java.nio.channels.SeekableByteChannel late = open.getNow(null);
-            if (late != null) {
-                late.close();
-            }
-            throw new Refused(p + " isn't a plain file (opening it didn't finish); api.code edits only files");
-        } catch (java.util.concurrent.ExecutionException e) {
-            if (e.getCause() instanceof IOException io) {
-                throw io;
-            }
-            throw new IOException(e.getCause());
         }
     }
 
