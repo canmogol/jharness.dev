@@ -1104,13 +1104,18 @@ public final class GitOperations {
         return args.stream().skip(1).filter(x -> !x.startsWith("-")).findFirst().orElse("origin");
     }
 
-    /** The local branches as {@code git branch --list} prints them, the current one marked, sorted by name. */
-    static final List<String> BRANCH_LIST = List.of("for-each-ref", "--format=%(if)%(HEAD)%(then)* %(else)  %(end)%(refname:lstrip=2)",
+    /**
+     * The local branches by name, one a line: {@code * } before the current one, {@code + } before one checked out in
+     * another worktree, two spaces before the rest, as {@code git branch --list} marks them.
+     */
+    static final List<String> BRANCH_LIST = List.of("for-each-ref",
+            "--format=%(if)%(HEAD)%(then)* %(else)%(if)%(worktreepath)%(then)+ %(else)  %(end)%(end)%(refname:lstrip=2)",
             "--sort=refname", "refs/heads/");
 
     /**
      * Review F2: the branch list without {@code git branch}, which would sort by the repository's {@code branch.sort}
-     * (a signature check among them); a detached HEAD gets the line {@code git branch} gives it, from two typed queries.
+     * (a signature check among them). A detached HEAD gets a first line {@code * (HEAD detached at <short sha>)} from two
+     * typed queries; git itself may name a ref there ("detached at/from <name>", "(no branch, rebasing X)").
      */
     private ProcessResult branchList(List<String> args, Duration t, Map<String, String> env) {
         ProcessResult r = query(t, env, args.toArray(String[]::new));

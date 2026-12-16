@@ -260,15 +260,20 @@ class GitHostileConfigTest {
     }
 
     /**
-     * Review F2: the branch list reads the same as {@code git branch --list} in a plain clone, on a branch and with a
-     * detached HEAD; and with the hostile config and {@code branch.sort} by signature, neither of its calls runs anything.
+     * Review F2, R6: the branch list is the branches by name with git's markers ({@code * } current, {@code + } in another
+     * worktree) and, when HEAD is detached, a first line {@code * (HEAD detached at <short sha>)}; here, with a branch in a
+     * second worktree and HEAD detached at a commit, that equals {@code git branch --list} (which names a ref instead when
+     * HEAD was detached at one). With the hostile config and {@code branch.sort} by signature, no call runs anything.
      */
     @Test
     void theBranchListReadsAsGitsOwnOnABranchAndDetachedAndRunsNothing() throws Exception {
         signedCommitUpstream();
         Path plain = hostileClone("plain");
         git(plain, "branch", "signed", "origin/main");
-        assertEquals(out(plain, "branch", "--list", "--no-color"), ok(ops(plain), "{\"op\":\"branch\"}").full());
+        git(plain, "worktree", "add", "-q", ws.resolve("plain-wt").toString(), "-b", "elsewhere");
+        String listed = ok(ops(plain), "{\"op\":\"branch\"}").full();
+        assertEquals(out(plain, "branch", "--list", "--no-color"), listed);
+        assertTrue(listed.contains("+ elsewhere\n"), listed);
         String sha = out(plain, "rev-parse", "HEAD~1").strip();
         git(plain, "switch", "-q", "--detach", sha);
         String detached = ok(ops(plain), "{\"op\":\"branch\"}").full();
