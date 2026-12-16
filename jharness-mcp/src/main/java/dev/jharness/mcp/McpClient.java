@@ -149,6 +149,12 @@ public final class McpClient implements AutoCloseable {
         if (n.isTextual()) {
             return TextNode.valueOf(Redaction.redact(n.asText(), hidden));
         }
+        if (n.isNumber()) {
+            // Review R2 (third round): an all-digit secret sent back as a number becomes the redacted text.
+            String t = n.asText();
+            String r = Redaction.redact(t, hidden);
+            return r.equals(t) ? n : TextNode.valueOf(r);
+        }
         if (n.isArray()) {
             ArrayNode a = Json.array();
             n.forEach(x -> a.add(clean(x, hidden)));
@@ -172,7 +178,7 @@ public final class McpClient implements AutoCloseable {
         } catch (TimeoutException e) {
             throw new McpException(method + " took longer than " + timeout.toSeconds() + " s");
         } catch (BadAnswer e) {
-            throw new McpException(e.getMessage());
+            throw new McpException(e.shown(secrets));
         } catch (IOException e) {
             throw new McpException("the server closed the connection: "
                     + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
@@ -194,8 +200,26 @@ public final class McpClient implements AutoCloseable {
 
     /** Spec 163: the server answered, but not with what MCP expects: an HTTP error, text that isn't JSON, a line too long. */
     static final class BadAnswer extends IOException {
+        /** Review R1 (third round): the server's own text this answer quotes, whole, so it is redacted before the cut. */
+        private final String quoted;
+
         BadAnswer(String message) {
+            this(message, null);
+        }
+
+        BadAnswer(String message, String quoted) {
             super(message);
+            this.quoted = quoted;
+        }
+
+        /** The message, with the quoted text's secrets replaced first and only then cut to 80 characters. */
+        String shown(List<String> secrets) {
+            if (quoted == null) {
+                return getMessage();
+            }
+            String q = Redaction.redact(quoted, secrets);
+            q = q.length() > 80 ? q.substring(0, 80) + "…" : q;
+            return getMessage() + q.replaceAll("\\p{Cntrl}", " ");
         }
     }
 
@@ -392,8 +416,8 @@ public final class McpClient implements AutoCloseable {
             try {
                 return Json.parse(text);
             } catch (IllegalArgumentException e) {
-                String shown = text.length() > 80 ? text.substring(0, 80) + "…" : text;
-                throw new BadAnswer("the server's answer is not JSON: " + shown.replaceAll("\\p{Cntrl}", " "));
+                // Review R1 (third round): quoted whole (up to 64 KiB); BadAnswer.shown replaces secrets, then cuts.
+                throw new BadAnswer("the server's answer is not JSON: ", text.length() > 65_536 ? text.substring(0, 65_536) : text);
             }
         }
 
