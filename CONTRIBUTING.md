@@ -100,6 +100,18 @@ After a dependency or plugin change (a Dependabot pull request, a new dependency
 
 `python3 -I scripts/maven-pins.py check` resolves CI's builds against the pins; `selftest` shows that a changed or missing pin fails a build. Old versions' lines stay until someone deletes them; they trust nothing the build uses. A one-off plugin that isn't in the build, such as `help:effective-pom`, has no pin: run it with `-Daether.artifactResolver.postProcessor.trustedChecksums=false`, never in CI. The spike (`spike/`) has its own empty `.mvn/maven.config` and isn't pinned.
 
+### Third-party notices (spec 199, D-230)
+
+`THIRD-PARTY-NOTICES.md` lists every library in the release binaries with its version, license and copyright, and carries each library's NOTICE file; `third-party-licenses/` holds the license texts and the license files the jars carry. `scripts/third-party-notices.py` writes the libraries part from the Maven build: `dependency:list` (runtime scope) for `jharness` on each release target and for `jharness-model-helper`, each POM's licenses (from its parents when it names none) and the jars' `META-INF` license and notice files. The `Maven pins` CI job runs `check`, which fails when the files are out of date or a library's license isn't in `config/license-allowlist.json`.
+
+After a dependency change (a Dependabot pull request, a new dependency):
+
+1. Run `python3 -I scripts/third-party-notices.py update`; add `--offline` when `~/.m2` already has all three targets' artifacts.
+2. Read `git diff THIRD-PARTY-NOTICES.md third-party-licenses/` and commit it with the pom change.
+3. If it says a license isn't mapped or allowed, don't add it to the allowlist yourself. Raise it in the pull request: a license joins the list only after it is checked as one an MIT project may ship in a free binary, with its text in `third-party-licenses/`.
+
+The theme credits above the generated part and the license texts at the top of `third-party-licenses/` are kept by hand.
+
 ### Reproducible jars (spec 178, D-214)
 
 Two builds of one commit give byte-identical jars. `project.build.outputTimestamp` in the root `pom.xml` fixes every entry's time (the jar plugin's own default did too); the jar plugin sorts the entries. The `Maven pins` CI job runs `python3 -I scripts/reproducible-check.py`: two `mvn package -DskipTests` builds in two copies of the commit, two seconds apart, and every `*/target/*.jar` compared; a jar that differs fails the job with each differing entry named (content, timestamp, order, in one build only). About 4 minutes; locally it checks `HEAD`, so commit first.

@@ -47,6 +47,8 @@ class Jharness < Formula
     bin.install "jharness"
     # The local reviewer's model process (spec 075); jharness finds it next to its real path in the Cellar.
     bin.install "jharness-model-helper" if File.exist?("jharness-model-helper")
+    # The third-party notices and license files (spec 199); Homebrew keeps LICENSE and README.md itself.
+    doc.install "THIRD-PARTY-NOTICES.md", "third-party-licenses" if File.exist?("THIRD-PARTY-NOTICES.md")
   end
 
   test do

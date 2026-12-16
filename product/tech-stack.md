@@ -180,3 +180,4 @@ The sandbox also limits network access to the proxy port, so a build script can'
 | macOS | Code-signed and notarized |
 | Development | On the JVM; native builds in CI and before releases |
 | Source license | MIT (`LICENSE`) |
+| Third-party notices | `THIRD-PARTY-NOTICES.md` and `third-party-licenses/`, written from the Maven build by `scripts/third-party-notices.py` and checked in CI; licenses allowed in `config/license-allowlist.json` (D-230) |

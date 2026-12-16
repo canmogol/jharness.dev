@@ -19,6 +19,11 @@ for t in linux-amd64 linux-aarch64 macos-aarch64; do
   mkdir -p "$work/pkg/jharness-$t"
   printf '#!/bin/sh\necho jharness 9.9.9\n' > "$work/pkg/jharness-$t/jharness"
   chmod 755 "$work/pkg/jharness-$t/jharness"
+  # Spec 199: the notices the archives carry next to the binary.
+  echo MIT > "$work/pkg/jharness-$t/LICENSE"
+  echo notices > "$work/pkg/jharness-$t/THIRD-PARTY-NOTICES.md"
+  mkdir -p "$work/pkg/jharness-$t/third-party-licenses"
+  echo text > "$work/pkg/jharness-$t/third-party-licenses/MIT.txt"
   tar -C "$work/pkg" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
 done
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
@@ -63,6 +68,18 @@ echo "$out" | grep -q "Checked the build attestation: canmogol/jharness.dev's re
 echo "$args" | grep -q -- "--repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml" \
   || fail "gh wasn't asked for this repository's release workflow: $args"
 case "$args" in *--source-ref*) fail "a latest install named a tag: $args" ;; esac
+
+# Spec 199: the notices go to share/doc/jharness beside the install folder, or to JHARNESS_DOC_DIR.
+for f in LICENSE THIRD-PARTY-NOTICES.md third-party-licenses/MIT.txt; do
+  [ -f "$work/share/doc/jharness/$f" ] || fail "$f wasn't installed beside the binary's folder"
+done
+echo "$out" | grep -q "The license and third-party notices are in $work/share/doc/jharness" \
+  || fail "no line saying where the notices are: $out"
+export JHARNESS_DOC_DIR="$work/docs"
+install pass "$work/gh"
+unset JHARNESS_DOC_DIR
+[ -f "$work/docs/THIRD-PARTY-NOTICES.md" ] && [ -f "$work/docs/third-party-licenses/MIT.txt" ] \
+  || fail "JHARNESS_DOC_DIR didn't get the notices"
 
 install pass "$work/gh" --require-attestation
 installed || fail "--require-attestation with a passing attestation didn't install: $err"

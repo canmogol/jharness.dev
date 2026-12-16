@@ -7,6 +7,8 @@
 #
 # JHARNESS_VERSION      a version such as 0.1.0 (default: the latest release)
 # JHARNESS_INSTALL_DIR  where the binary goes (default: ~/.local/bin; no sudo needed)
+# JHARNESS_DOC_DIR      where the license and third-party notices go (default: share/doc/jharness beside the
+#                       install folder, so ~/.local/share/doc/jharness)
 # JHARNESS_DOWNLOAD_BASE  a URL or file:// folder with the release files, instead of GitHub (for tests and mirrors)
 # JHARNESS_ATTESTATION  auto (default): check the attestation when gh can; require: install nothing unless it passes
 #                       (the same as --require-attestation)
@@ -16,6 +18,7 @@ set -eu
 repo=canmogol/jharness.dev
 version=${JHARNESS_VERSION:-latest}
 dir=${JHARNESS_INSTALL_DIR:-$HOME/.local/bin}
+doc=${JHARNESS_DOC_DIR:-$(dirname "$dir")/share/doc/jharness}
 base=${JHARNESS_DOWNLOAD_BASE:-}
 attestation=${JHARNESS_ATTESTATION:-auto}
 gh=${JHARNESS_GH:-gh}
@@ -122,7 +125,17 @@ if [ -f "$tmp/jharness-$target/jharness-model-helper" ]; then
   mv -f "$dir/.jharness-model-helper.new" "$dir/jharness-model-helper"
 fi
 
+# Spec 199: the license and the third-party notices go with the binaries; the libraries' licenses ask for them.
+pkg="$tmp/jharness-$target"
+if [ -f "$pkg/THIRD-PARTY-NOTICES.md" ]; then
+  mkdir -p "$doc"
+  cp "$pkg/THIRD-PARTY-NOTICES.md" "$doc/"
+  if [ -f "$pkg/LICENSE" ]; then cp "$pkg/LICENSE" "$doc/"; fi
+  if [ -d "$pkg/third-party-licenses" ]; then cp -R "$pkg/third-party-licenses" "$doc/"; fi
+fi
+
 echo "Installed $("$dir/jharness" --version 2>/dev/null || echo jharness) to $dir/jharness"
+if [ -f "$pkg/THIRD-PARTY-NOTICES.md" ]; then echo "The license and third-party notices are in $doc"; fi
 case ":$PATH:" in
   *":$dir:"*) ;;
   *)
