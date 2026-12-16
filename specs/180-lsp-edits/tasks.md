@@ -64,7 +64,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T039 A4: `/undo` restores a file with a second name under this name only and says so; each file not restored is named with its reason; the user guide's Undo section says how a file comes back; `CheckpointsTest#undoRestoresAFileWithASecondNameWithoutWritingTheOther` (AC-04)
 - [x] T040 A5: `CheckpointsTest#undoOfACreatedFileSwappedForALinkLeavesTheTarget` asserts the link is left and named (AC-04)
 - [x] T041 A6: a swap after the rename says whether the old text was put back; `PlainFilesTest#aSwapAfterTheRenameSaysWhetherTheOldTextWasPutBack` (AC-02)
-- [ ] T042 Module tests on Linux and macOS, CI green
+- [x] T042 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
