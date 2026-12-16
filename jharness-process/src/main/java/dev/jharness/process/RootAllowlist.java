@@ -84,6 +84,17 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
 
     static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<List<String>> commands,
             Map<String, String> env) {
+        return ofCommands(home, sessionTmp, runtime, readable, commands, env, null, ChildSandbox.Confined.NONE);
+    }
+
+    /**
+     * As above, trusting only the host and the user (review A1 of PR #308): the argv entries and environment variables in
+     * {@code confined}, which a trusted project's tool file or the model chose, bring nothing in, nor does the {@code #!}
+     * line of a program in the workspace; what they name is seen only when it lies in the workspace, a grant or a folder
+     * the root already holds, and otherwise a failed run names it in {@code process.unlisted}.
+     */
+    static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<List<String>> commands,
+            Map<String, String> env, Path workspace, ChildSandbox.Confined confined) {
         Builder b = new Builder(home, sessionTmp, runtime);
         for (Path s : SYSTEM) {
             b.add(s, Kind.SELF);
@@ -96,11 +107,15 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
         for (Path r : readable) {
             b.add(r, Kind.SELF);
         }
+        Path ws = workspace == null ? null : Builder.real(workspace);
         for (List<String> argv : commands) {
-            command(b, argv);
+            command(b, argv, confined.args(), ws);
         }
         for (Map.Entry<String, String> e : new java.util.TreeMap<>(env).entrySet()) {
             String v = e.getValue();
+            if (confined.env().contains(e.getKey())) {
+                continue;
+            }
             if (e.getKey().equals("PATH")) {
                 for (String p : v.split(":")) {
                     b.add(p, Kind.PATH_ENTRY);
@@ -113,14 +128,14 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
     }
 
     /** A program (its folder as a {@code PATH} entry and where it really is) and the absolute paths among its arguments. */
-    private static void command(Builder b, List<String> argv) {
+    private static void command(Builder b, List<String> argv, List<String> confined, Path workspace) {
         for (int i = 0; i < argv.size(); i++) {
             String a = argv.get(i);
-            if (!a.startsWith("/")) {
+            if (!a.startsWith("/") || confined.contains(a)) {
                 continue;
             }
             if (i == 0) {
-                program(b, a, 0);
+                program(b, a, 0, workspace);
                 continue;
             }
             // A class path names several, separated by colons (the bridge on the JVM).
@@ -138,17 +153,30 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
      * {@code lib/node_modules}, and node sits next to the link); and the interpreter its {@code #!} line names, so a virtual
      * environment's {@code bin/pytest} brings the Python its {@code bin/python} leads to.
      */
-    private static void program(Builder b, String a, int depth) {
+    private static void program(Builder b, String a, int depth, Path workspace) {
         int slash = a.lastIndexOf('/');
         if (slash > 0) {
             b.add(a.substring(0, slash), Kind.PATH_ENTRY);
         }
         b.add(a, Kind.PROGRAM);
-        if (depth < MAX_INTERPRETERS) {
+        if (depth < MAX_INTERPRETERS && !inWorkspace(a, workspace)) {
             String interpreter = interpreter(a);
             if (interpreter != null) {
-                program(b, interpreter, depth + 1);
+                program(b, interpreter, depth + 1, workspace);
             }
+        }
+    }
+
+    /** Whether the program, followed through its links, lies in the workspace: the repository chose its {@code #!} line. */
+    private static boolean inWorkspace(String program, Path workspace) {
+        if (workspace == null) {
+            return false;
+        }
+        try {
+            Path p = Path.of(program).toAbsolutePath().normalize();
+            return p.startsWith(workspace) || Builder.real(p).startsWith(workspace);
+        } catch (java.nio.file.InvalidPathException e) {
+            return true;
         }
     }
 
@@ -195,6 +223,8 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
 
     private static final class Builder {
         private final List<Path> homes = new ArrayList<>();
+        /** JHarness's own folder, never bound, by whatever path or link (review A5 of PR #308). */
+        private final List<Path> forbidden = new ArrayList<>();
         private final Path sessionTmp;
         private final List<Path> own = new ArrayList<>(OWN);
         private final TreeSet<Path> folders = new TreeSet<>();
@@ -204,6 +234,9 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
             if (home != null) {
                 homes.add(home.toAbsolutePath().normalize());
                 homes.add(real(home));
+                for (Path h : homes) {
+                    forbidden.add(h.resolve(".jharness"));
+                }
             }
             this.sessionTmp = sessionTmp == null ? null : real(sessionTmp);
             own.add(HostSockets.RUN);
@@ -236,7 +269,7 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
                 return;
             }
             Path bind = widen(r, k);
-            if (bind == null) {
+            if (bind == null || HostSockets.underAny(bind, forbidden) || forbidden.stream().anyMatch(f -> f.startsWith(bind))) {
                 return;
             }
             folders.add(bind);
@@ -341,7 +374,7 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
             return new RootAllowlist(kept, ls);
         }
 
-        private static Path real(Path p) {
+        static Path real(Path p) {
             try {
                 return p.toRealPath();
             } catch (IOException e) {

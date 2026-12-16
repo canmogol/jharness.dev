@@ -69,6 +69,15 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
      * credential paths stay hidden inside a folder named here, as the sandbox hides them after binding it.
      */
     static List<String> readable(String where, JsonNode v) throws ConfigException {
+        String h = System.getProperty("user.home");
+        return readable(where, v, h == null || h.isBlank() ? null : Path.of(h));
+    }
+
+    /**
+     * As above, for the user whose home is {@code home} (review A5 of PR #308): the home, a folder above it and
+     * {@code ~/.jharness} are refused by any spelling, links resolved.
+     */
+    static List<String> readable(String where, JsonNode v, Path userHome) throws ConfigException {
         if (!v.isArray() || v.size() > MAX_READABLE) {
             throw new ConfigException(where + " must be a list of at most " + MAX_READABLE + " folders, such as [\"~/.sdkman\", \"/data/sdk\"]");
         }
@@ -92,9 +101,41 @@ public record ProcessSettings(int max, int outputChars, List<String> readable) {
             if (home && (clean.equals(".jharness") || clean.startsWith(".jharness/"))) {
                 throw new ConfigException(where + ": " + s + " holds JHarness's own settings and secrets; no process reads it");
             }
-            out.add(home ? "~/" + clean : "/" + clean);
+            String entry = home ? "~/" + clean : "/" + clean;
+            if (userHome != null) {
+                refusePrivate(where, entry, home ? userHome.resolve(clean) : Path.of("/" + clean), userHome);
+            }
+            out.add(entry);
         }
         return List.copyOf(out);
+    }
+
+    /** Refuses {@code p} when it, or where its links lead, is the home, a folder above it or in {@code ~/.jharness}. */
+    private static void refusePrivate(String where, String entry, Path p, Path home) throws ConfigException {
+        List<Path> homes = List.of(home.toAbsolutePath().normalize(), real(home));
+        for (Path x : List.of(p.toAbsolutePath().normalize(), real(p))) {
+            for (Path h : homes) {
+                if (h.startsWith(x)) {
+                    throw new ConfigException(where + ": " + entry + " is your home or holds it; name the folders tools need");
+                }
+                if (x.startsWith(h.resolve(".jharness"))) {
+                    throw new ConfigException(where + ": " + entry + " holds JHarness's own settings and secrets; no process reads it");
+                }
+            }
+        }
+    }
+
+    /** {@code p} with the links of its deepest existing folder resolved, and the rest as written. */
+    private static Path real(Path p) {
+        Path a = p.toAbsolutePath().normalize();
+        for (Path at = a; at != null; at = at.getParent()) {
+            try {
+                return at.toRealPath().resolve(at.relativize(a));
+            } catch (java.io.IOException e) {
+                // not there: try the folder above
+            }
+        }
+        return a;
     }
 
     private static int whole(String where, JsonNode v, int min, int max) throws ConfigException {

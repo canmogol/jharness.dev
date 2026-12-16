@@ -209,6 +209,11 @@ public final class BuildOperations {
 
     /** The argv after the executable, validated. Exposed for tests; {@code settings} is Maven's generated settings file. */
     List<String> args(ToolDefinition d, ObjectNode req, Path settings) {
+        return args(d, req, settings, new ArrayList<>());
+    }
+
+    /** As above; the entries the model's field values made go to {@code fromModel} too (review A1 of PR #308). */
+    List<String> args(ToolDefinition d, ObjectNode req, Path settings, List<String> fromModel) {
         String op = op(d, req);
         Map<String, JsonNode> values = values(d, op, req);
         List<String> a = new ArrayList<>();
@@ -235,7 +240,9 @@ public final class BuildOperations {
             if (m.matches()) {
                 JsonNode v = values.get(m.group(1));
                 if (v != null) {
-                    a.addAll(expand(d.fields().get(m.group(1)), v));
+                    List<String> e = expand(d.fields().get(m.group(1)), v);
+                    a.addAll(e);
+                    fromModel.addAll(e);
                 }
                 continue;
             }
@@ -248,6 +255,9 @@ public final class BuildOperations {
             m.appendTail(sb);
             if (!sb.isEmpty()) {
                 a.add(sb.toString());
+                if (!sb.toString().equals(x)) {
+                    fromModel.add(sb.toString());
+                }
             }
         }
         return a;
@@ -496,7 +506,8 @@ public final class BuildOperations {
         Path dir = dir(d, req);
         Executable exe = executable(d, dir);
         Path settings = d.proxy() == Proxy.MAVEN_SETTINGS ? writeMavenSettings(route) : null;
-        List<String> argv = args(d, req, settings);
+        List<String> fromModel = new ArrayList<>();
+        List<String> argv = args(d, req, settings, fromModel);
         List<Path> caches = caches(d);
         for (Path c : caches) {
             try {
@@ -506,7 +517,28 @@ public final class BuildOperations {
             }
         }
         Map<String, String> env = env(d, exe, route, sandbox.policy().tmp());
-        return new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)), route, dir);
+        return new Prepared(exe, argv, env, grants(d, op(d, req), caches).withReads(reads(d)).withConfined(confined(d, argv, fromModel, settings)), route,
+                dir);
+    }
+
+    /**
+     * Review A1 of PR #308 (D-227): what in this run a trusted project's tool file or the model chose, which brings no folder
+     * into a Linux child's root. A project's file: its fixed arguments and its environment (not the host's {@code PATH},
+     * {@code JAVA_HOME} or the proxy's values). Any file: the arguments the model's field values made.
+     */
+    static ChildSandbox.Confined confined(ToolDefinition d, List<String> argv, List<String> fromModel, Path settings) {
+        List<String> args = new ArrayList<>(fromModel);
+        List<String> env = new ArrayList<>();
+        if (d.source() == ToolDefinition.Source.PROJECT) {
+            for (String a : argv) {
+                if (settings == null || !a.equals(settings.toString())) {
+                    args.add(a);
+                }
+            }
+            env.addAll(d.env().keySet());
+            env.addAll(d.offlineEnv().keySet());
+        }
+        return new ChildSandbox.Confined(args, env);
     }
 
     // --- Background processes (spec 092) -------------------------------------------------------
@@ -799,20 +831,22 @@ public final class BuildOperations {
     }
 
     /**
-     * Spec 197 (D-227): a failed run whose output names paths its child's root on Linux didn't hold gets a hint naming them
-     * and the setting that adds them. Only the user adds that entry.
+     * Spec 197 (D-227): a failed run whose output names paths its child's root on Linux didn't hold gets a hint naming the
+     * setting that adds them. Only the user adds that entry.
      */
     static String unlistedHint(String tool, ProcessResult r) {
         if (r.exitCode() == 0 || r.unlisted().isEmpty()) {
             return null;
         }
-        String list = String.join(", ", r.unlisted());
-        String quoted = String.join(", ", r.unlisted().stream().map(x -> "\"" + x + "\"").toList());
-        return "If this failed because " + list + (r.unlisted().size() == 1 ? " isn't" : " aren't") + " there: on Linux the OS sandbox shows "
-                + tool + " only the system folders, its own toolchain's, the workspace and the folders the user's settings add, and no api call"
-                + " can change that. Tell the user: if " + tool + " needs " + (r.unlisted().size() == 1 ? "it" : "them") + ", they (not the agent)"
-                + " add \"processes\": {\"readable\": [" + quoted + "]} to ~/.jharness/settings.json, which every process then reads read-only.";
+        // Review A3 of PR #308: no path here, since the run's output chose which ones the host looked up; the user's
+        // process.unlisted event names them.
+        return "If this failed because a file or folder outside the workspace isn't there: on Linux the OS sandbox shows " + tool
+                + " only the system folders, its own toolchain's, the workspace and the folders the user's settings add, and no api call"
+                + " can change that. Tell the user: the session's log names what it didn't see (process.unlisted); if " + tool
+                + " needs it, they (not the agent) add it to processes.readable in their own JHarness settings, which every process then reads"
+                + " read-only.";
     }
+
 
     /**
      * Spec 177: a failed run whose output names a path the OS sandbox hid from it, home or workspace, gets a hint naming the

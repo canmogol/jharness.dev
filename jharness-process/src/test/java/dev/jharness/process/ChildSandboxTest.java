@@ -889,8 +889,71 @@ class ChildSandboxTest {
     }
 
     /**
+     * Review A3 of PR #308: a failed run's output chooses which strings the host tests for existence, so the model's hint
+     * names no path (it would learn which exist outside the root), and the user's event never names the home, a folder
+     * above it, a hidden path or anything in ~/.jharness, which the setting refuses anyway.
+     */
+    @Test
+    void aFailedRunsHintNamesNoPathAndItsEventNoPrivateOne() throws Exception {
+        ChildSandbox s = sandbox();
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        Path sdk = Files.createDirectories(outside.resolve("sdk"));
+        Files.createDirectories(home.resolve(".jharness"));
+        Files.writeString(home.resolve(".jharness/x"), "x");
+        String realHome = System.getProperty("user.home");
+        ProcessResult r = new ProcessRunner(new EventBus("s-oracle"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
+                "echo " + home + " " + home.getParent() + " " + base + " " + home.resolve(".jharness/x") + " " + home.resolve(".ssh/id_ed25519")
+                        + " " + realHome + " " + Path.of(realHome).getParent() + " " + sdk,
+                "exit 2")), List.of(), ws, Duration.ofSeconds(20), Map.of());
+        assertEquals(2, r.exitCode(), r.output());
+        assertEquals(List.of(sdk.toString()), r.unlisted(), r.output());
+        String hint = BuildOperations.unlistedHint("maven", r);
+        assertNotNull(hint);
+        assertFalse(hint.contains("/"), "no path in the model's hint: " + hint);
+        assertTrue(hint.contains("processes.readable"), hint);
+    }
+
+    /**
+     * Review A2 of PR #308: a user tool's {@code reads} entry un-hides a hidden path only as written, inside it, through no
+     * link. A link a build plants in a writable cache ({@code ~/.npm/extra -> ~/.ssh}) un-hides nothing, on Linux and macOS.
+     */
+    @Test
+    void aLinkInAReadsEntryUnhidesNothing() throws Exception {
+        Files.createDirectories(home.resolve(".npm"));
+        Files.createSymbolicLink(home.resolve(".npm/extra"), home.resolve(".ssh"));
+        Files.createDirectories(home.resolve(".config/gh"));
+        Files.writeString(home.resolve(".config/gh/hosts.yml"), "SECRET-GH\n");
+        Files.createSymbolicLink(home.resolve(".npm/gh"), home.resolve(".config/gh/hosts.yml"));
+        Files.writeString(home.resolve(".config/gh/config.yml"), "PUBLIC-GH\n");
+        ChildSandbox s = sandbox();
+        var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(List.of(home.resolve(".npm/extra"), home.resolve(".npm/gh"),
+                home.resolve(".config/gh/config.yml")), List.of(), false));
+        String o = new ProcessRunner(new EventBus("s-reads"), () -> Origin.main(1), 30_000, s).run(script(String.join("\n",
+                "cat " + home.resolve(".ssh/id_ed25519") + " " + home.resolve(".npm/extra/id_ed25519") + " 2>/dev/null",
+                "cat " + home.resolve(".config/gh/hosts.yml") + " " + home.resolve(".npm/gh") + " 2>/dev/null",
+                "cat " + home.resolve(".config/gh/config.yml"))), List.of(), ws, Duration.ofSeconds(20), Map.of(), g).output();
+        assertFalse(o.contains("SECRET"), o);
+        assertTrue(o.contains("PUBLIC-GH"), "an entry as written inside a hidden folder is still read back: " + o);
+    }
+
+    /**
+     * Review A5 of PR #308: a system folder in the root that holds a daemon's socket folder, as /nix holds
+     * /nix/var/nix/daemon-socket, gets that folder empty, unless the user's processes.readable names it.
+     */
+    @Test
+    void aSystemSocketFolderIsEmptiedUnlessTheUserReadsIt() throws Exception {
+        Path sys = Files.createDirectories(outside.resolve("nix/var/nix/daemon-socket"));
+        RootAllowlist root = new RootAllowlist(List.of(outside.resolve("nix")), Map.of());
+        assertEquals(List.of(sys), ChildSandbox.socketFolderCovers(root, List.of(), List.of(sys, outside.resolve("missing"))));
+        assertEquals(List.of(), ChildSandbox.socketFolderCovers(root, List.of(sys), List.of(sys)), "the user reads it back");
+        assertEquals(List.of(), ChildSandbox.socketFolderCovers(new RootAllowlist(List.of(Path.of("/usr")), Map.of()), List.of(), List.of(sys)),
+                "not in the root: nothing to cover");
+        assertTrue(ChildSandbox.SOCKET_FOLDERS.contains(Path.of("/nix/var/nix/daemon-socket")));
+    }
+
+    /**
      * Spec 197 AC-06: a failed run whose output names a host folder its root doesn't hold logs process.unlisted with it, and
-     * its result names it for the build hint; folders it does see, hidden paths and missing ones aren't named.
+     * its result names it, which gives the build a hint; folders it does see, hidden paths and missing ones aren't named.
      */
     @Test
     void aFailedRunNamesTheFoldersItsRootLacks() throws Exception {
@@ -914,7 +977,8 @@ class ChildSandboxTest {
         assertEquals(sdk.resolve("core.jar").toString(), ev.getFirst().body().get("paths").get(0).asText());
         assertEquals("processes.readable", ev.getFirst().body().get("setting").asText());
         String hint = BuildOperations.unlistedHint("maven", r);
-        assertTrue(hint.contains(sdk.resolve("core.jar").toString()) && hint.contains("\"processes\": {\"readable\""), hint);
+        // Review A3 of PR #308: the model's hint names no path; the paths are the user's, in the event.
+        assertTrue(!hint.contains(sdk.toString()) && hint.contains("processes.readable"), hint);
         // A run that succeeds, or one whose output names only what it sees, names nothing.
         ProcessResult ok = runner.run(script("cat " + sdk.resolve("core.jar") + "; exit 0"), List.of(), ws, Duration.ofSeconds(20), Map.of());
         assertEquals(List.of(), ok.unlisted());

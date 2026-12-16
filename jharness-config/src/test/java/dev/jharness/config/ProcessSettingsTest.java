@@ -54,4 +54,22 @@ class ProcessSettingsTest {
         assertEquals(2, l.settings().processes().max(), "the rest of the section still applies");
         assertTrue(l.ignored().contains("processes.readable"), l.ignored().toString());
     }
+
+    /** Review A5 of PR #308: the home, a folder above it and ~/.jharness are refused by any spelling, links resolved. */
+    @Test
+    void readableRefusesTheHomeAndJHarnesssFolderByAnySpelling(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
+        Path home = java.nio.file.Files.createDirectories(tmp.resolve("home")).toRealPath();
+        java.nio.file.Files.createDirectories(home.resolve(".jharness"));
+        java.nio.file.Files.createDirectories(home.resolve("tools"));
+        java.nio.file.Files.createSymbolicLink(home.resolve("jh"), home.resolve(".jharness"));
+        java.nio.file.Files.createSymbolicLink(tmp.resolve("me"), home);
+        for (String bad : List.of(home.toString(), home.getParent().toString(), home + "/.jharness", home + "/.jharness/secrets", "~/jh",
+                "~/jh/secrets", tmp.resolve("me").toString(), tmp.resolve("me") + "/.jharness")) {
+            var v = dev.jharness.events.Json.parse("[" + dev.jharness.events.Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(bad)) + "]");
+            ConfigException e = assertThrows(ConfigException.class, () -> ProcessSettings.readable("t", v, home), bad);
+            assertTrue(e.getMessage().contains(bad), e.getMessage());
+        }
+        var ok = dev.jharness.events.Json.parse("[\"~/tools\", \"" + tmp + "/elsewhere\"]");
+        assertEquals(List.of("~/tools", tmp + "/elsewhere"), ProcessSettings.readable("t", ok, home));
+    }
 }

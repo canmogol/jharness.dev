@@ -370,6 +370,45 @@ class HostSocketsTest {
         closed("F-10", connect(s, List.of(outside.resolve("ns.sock").toString())), "a socket bound in another network namespace was reachable");
     }
 
+    /**
+     * Review A1 of PR #308: a trusted project's tool file can't bring a host folder into every run's root, through an
+     * environment value or an argument that is one absolute path; the model's field values can't either. The user's own
+     * tool file may (the third case, which shows the socket is there to reach). F-10's socket, which no listing shows.
+     */
+    @Test
+    void aProjectsToolFileCantWidenTheRoot() throws Exception {
+        sandbox();
+        Path o = alias("o", outside);
+        serveIn(List.of(ChildSandbox.BWRAP.toString(), "--die-with-parent", "--unshare-net", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc"),
+                "stream:" + o.resolve("ns.sock"));
+        String sock = outside.resolve("ns.sock").toString();
+        // The socket's path is in the script, not the arguments: a user's fixed argument would bring its folder in itself.
+        Files.writeString(ws.resolve("probe.py"), CONNECT.replace("sys.argv[1:]", "['" + sock + "']"));
+        String field = "\"fields\": {\"at\": {\"type\": \"string\", \"pattern\": \"/.{1,200}\", \"args\": [\"{}\"], \"description\": \"x\"}}";
+        String def = """
+                {"description": "probe", "executable": "python3", "proxy": "none", "env": ENV,
+                 "operations": {"connect": {"args": ["-I", "probe.py", "ARG", "{at}"]}}, FIELD}
+                """.replace("FIELD", field);
+        String app = "{\"APP_DIR\": \"" + outside + "\"}";
+        record Case(String name, ToolDefinition.Source source, String env, String arg, String at, boolean open) {}
+        List<Case> cases = List.of(new Case("project env", ToolDefinition.Source.PROJECT, app, "-", null, false),
+                new Case("project arg", ToolDefinition.Source.PROJECT, "{}", outside.toString(), null, false),
+                new Case("user env", ToolDefinition.Source.USER, app, "-", null, true),
+                new Case("model value", ToolDefinition.Source.USER, "{}", "-", outside.toString(), false));
+        EventBus bus = new EventBus("s-a1");
+        try (TestProxy net = new TestProxy(ws, bus, tmp, home)) {
+            ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+            for (Case c : cases) {
+                ToolDefinition d = ToolDefinition.parse("probe", def.replace("ENV", c.env()).replace("ARG", c.arg()), c.source(), "probe.json", "h");
+                BuildOperations ops = new BuildOperations(runner, new dev.jharness.security.Workspace(ws), dev.jharness.config.Timeouts.defaults(), true, ToolDefinitions.of(Map.of("probe", d)),
+                        Map.of("probe", new Executable("python3", PYTHON)), home, null, false);
+                String req = c.at() == null ? "{\"op\": \"connect\"}" : "{\"op\": \"connect\", \"at\": \"" + c.at() + "\"}";
+                String out = ops.run("probe", dev.jharness.events.Json.parseObject(req)).output();
+                assertTrue(out.contains((c.open() ? "OPEN " : "closed ") + sock), c.name() + ": " + out);
+            }
+        }
+    }
+
     /** F-11: a socket bound by a program that sees the folder at another path (another mount namespace, a bind mount). */
     @Test
     void aSocketBoundThroughAnotherMountIsNotConnectable() throws Exception {

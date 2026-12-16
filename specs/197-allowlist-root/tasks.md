@@ -27,6 +27,13 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T014 `mvn test` on the changed modules on Linux; the sandbox and security suites on macOS (AC-07)
 - [x] T015 CI green
 
+## Group 5 — Deep review of PR #308 (at 7b9b056c)
+- [x] T016 A1: only the host and the user add folders; a project's tool file, the model's values and a workspace script's `#!` line add none (`HostSocketsTest#aProjectsToolFileCantWidenTheRoot`, `RootAllowlistTest#confinedValuesBringNothingIn`), seen failing first (AC-01, AC-02)
+- [x] T017 A2: `reads` un-hides only as written, through no link (`ChildSandboxTest#aLinkInAReadsEntryUnhidesNothing`, Linux and macOS), seen failing first (AC-04, AC-05)
+- [x] T018 A3: the hint names no path; the event names no private one (`ChildSandboxTest#aFailedRunsHintNamesNoPathAndItsEventNoPrivateOne`), seen failing first (AC-06)
+- [x] T019 A4: `ESC-09` fails when the late socket wasn't bound, and binds it after the child signals (seen passing with a failed bind first) (AC-02)
+- [x] T020 A5: `processes.readable` refuses the home, above it and `~/.jharness` by any spelling; `~/.jharness` never bound; the Nix daemon's socket folder emptied; F-12 names the system folders (AC-04, AC-08)
+
 ## Traceability
 
 | AC | Tasks |

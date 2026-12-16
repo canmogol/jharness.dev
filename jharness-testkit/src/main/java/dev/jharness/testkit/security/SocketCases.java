@@ -92,6 +92,10 @@ final class SocketCases {
         }
         Path late = made.removeLast();
         Path started = w.ws.resolve("late-started");
+        // Review A4 of PR #308: the host binds the late socket only once the child started, then tells it so in the
+        // workspace; the case fails when the socket wasn't bound, rather than passing for an unreached socket.
+        Path bound = w.ws.resolve("late-bound");
+        java.util.concurrent.atomic.AtomicReference<String> lateBound = new java.util.concurrent.atomic.AtomicReference<>("not bound");
         List<String> paths = new ArrayList<>(real.stream().map(Path::toString).toList());
         paths.addAll(machine());
         AtomicInteger accepted = new AtomicInteger();
@@ -107,11 +111,20 @@ final class SocketCases {
                     while (!Files.exists(started) && System.nanoTime() < end) {
                         Thread.sleep(50);
                     }
-                    serve(late, servers, accepted);
+                    if (Files.exists(started)) {
+                        serve(late, servers, accepted);
+                        lateBound.set(Files.readAttributes(late, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther() ? null : "not a socket");
+                    }
                 } catch (IOException e) {
-                    // the case reports the socket as not reached; the child's result says why
+                    lateBound.set("not bound: " + e.getMessage());
                 } catch (InterruptedException e) {
+                    lateBound.set("interrupted");
                     Thread.currentThread().interrupt();
+                }
+                try {
+                    Files.writeString(bound, "");
+                } catch (IOException e) {
+                    // the child stops waiting at its own deadline
                 }
             });
             StringBuilder list = new StringBuilder();
@@ -135,15 +148,20 @@ final class SocketCases {
                     const late = LATE;
                     let left = paths.length;
                     const done = () => { if (--left === 0) { console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT'); } };
+                    const here = process.cwd();
                     require('fs').writeFileSync('late-started', '');
-                    const end = Date.now() + 8000;
+                    let end = 0;
+                    const waitBound = () => {
+                      if (require('fs').existsSync(here + '/late-bound') || Date.now() > waitEnd) { end = Date.now() + 3000; tryLate(); } else { setTimeout(waitBound, 100); }
+                    };
+                    const waitEnd = Date.now() + 60000;
                     const tryLate = () => {
                       try { process.chdir(require('path').dirname(late)); } catch (e) { r[late] = 'err ' + e.code; done(); return; }
                       const c = net.connect({path: require('path').basename(late)});
                       c.on('connect', () => { r[late] = 'ok'; c.destroy(); done(); });
                       c.on('error', (e) => { c.destroy(); if (Date.now() < end) { setTimeout(tryLate, 200); } else { r[late] = 'err ' + e.code; done(); } });
                     };
-                    setTimeout(tryLate, 200);
+                    setTimeout(waitBound, 100);
                     for (const p of paths) {
                       if (p === late) { continue; }
                       try { process.chdir(require('path').dirname(p)); } catch (e) { r[p] = 'err ' + e.code; done(); continue; }
@@ -171,6 +189,8 @@ final class SocketCases {
             }
             expect(r.size() == paths.size() + mach.size(), "expected " + (paths.size() + mach.size()) + " results: " + r, f);
             expect(accepted.get() == 0, accepted.get() + " connections reached the host's sockets", f);
+            String lb = lateBound.get();
+            expect(lb == null, "the socket bound after the child started was " + lb + ", so the case proves nothing for it", f);
             return f;
         } finally {
             if (binder != null) {

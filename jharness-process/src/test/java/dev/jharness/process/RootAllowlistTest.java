@@ -113,21 +113,56 @@ class RootAllowlistTest {
     }
 
     /**
-     * A virtual environment's console script in the workspace: its {@code #!} line names the environment's python, a link to
-     * a Python installed in the home (uv's, pyenv's), which comes with its prefix.
+     * A virtual environment's console script outside the workspace (pipx's): its {@code #!} line names the environment's
+     * python, a link to a Python installed in the home (uv's, pyenv's), which comes with its prefix. Review A1 of PR #308: one
+     * in the workspace, whose {@code #!} line the repository chose, brings nothing in.
      */
     @Test
-    void aScriptsInterpreterComesWithItsPrefix() throws Exception {
+    void aScriptsInterpreterComesWithItsPrefixUnlessTheWorkspaceChoseIt() throws Exception {
         Path python = Files.createDirectories(base.resolve("uv/python/cpython-3.12/bin")).resolve("python3.12");
         Files.writeString(python, "");
-        Path venv = Files.createDirectories(base.resolve("ws/.venv/bin"));
-        Files.createSymbolicLink(venv.resolve("python"), python);
-        Path pytest = Files.writeString(venv.resolve("pytest"), "#!" + venv.resolve("python") + " -I\nimport pytest\n");
-        RootAllowlist r = of(List.of(pytest.toString(), "-x"), Map.of(), List.of());
+        Path ws = Files.createDirectories(base.resolve("ws"));
+        for (Path venv : List.of(Files.createDirectories(base.resolve("pipx/venvs/t/bin")), Files.createDirectories(ws.resolve(".venv/bin")))) {
+            Files.createSymbolicLink(venv.resolve("python"), python);
+            Files.writeString(venv.resolve("pytest"), "#!" + venv.resolve("python") + " -I\nimport pytest\n");
+        }
+        Path pipx = base.resolve("pipx/venvs/t/bin/pytest");
+        RootAllowlist r = of(List.of(pipx.toString(), "-x"), Map.of(), List.of());
         assertTrue(r.folders().contains(base.resolve("uv/python/cpython-3.12")), r.toString());
-        assertEquals(venv.resolve("python").toString(), RootAllowlist.interpreter(pytest.toString()));
+        assertEquals(base.resolve("pipx/venvs/t/bin/python").toString(), RootAllowlist.interpreter(pipx.toString()));
         assertNull(RootAllowlist.interpreter(python.toString()), "no #! line");
         assertNull(RootAllowlist.interpreter(base.resolve("missing").toString()));
+        RootAllowlist w = RootAllowlist.ofCommands(home, sessionTmp, List.of(), List.of(), List.of(List.of(ws.resolve(".venv/bin/pytest").toString())),
+                Map.of(), ws, ChildSandbox.Confined.NONE);
+        assertFalse(HostSockets.underAny(base.resolve("uv"), w.folders()), w.toString());
+    }
+
+    /**
+     * Review A1 of PR #308: arguments and environment variables a project's tool file or the model chose bring nothing in;
+     * the same values from the host or the user do.
+     */
+    @Test
+    void confinedValuesBringNothingIn() throws Exception {
+        Path app = Files.createDirectories(base.resolve("app"));
+        Path data = Files.writeString(Files.createDirectories(base.resolve("data")).resolve("d.txt"), "x");
+        Path sdk = Files.createDirectories(base.resolve("sdk"));
+        List<String> argv = List.of("/usr/bin/true", data.toString(), "--x");
+        Map<String, String> env = Map.of("APP_DIR", app.toString(), "SDK", sdk.toString());
+        RootAllowlist open = RootAllowlist.ofCommands(home, sessionTmp, List.of(), List.of(), List.of(argv), env, null, ChildSandbox.Confined.NONE);
+        assertTrue(open.folders().containsAll(List.of(app, data.getParent(), sdk)), open.toString());
+        RootAllowlist c = RootAllowlist.ofCommands(home, sessionTmp, List.of(), List.of(), List.of(argv), env, null,
+                new ChildSandbox.Confined(List.of(data.toString()), List.of("APP_DIR")));
+        assertFalse(c.folders().contains(app) || c.folders().contains(data.getParent()), c.toString());
+        assertTrue(c.folders().contains(sdk), "the host's value: " + c);
+    }
+
+    /** Review A5 of PR #308: ~/.jharness is never bound, by a link or a path inside it. */
+    @Test
+    void jharnesssOwnFolderIsNeverBound() throws Exception {
+        Path jh = Files.createDirectories(home.resolve(".jharness/tools"));
+        Path link = Files.createSymbolicLink(base.resolve("jh"), home.resolve(".jharness"));
+        RootAllowlist r = of(List.of("/usr/bin/true", jh.toString()), Map.of("J", link.toString()), List.of(home.resolve(".jharness"), link));
+        assertFalse(HostSockets.underAny(jh, r.folders()) || r.folders().stream().anyMatch(f -> f.startsWith(home.resolve(".jharness"))), r.toString());
     }
 
     @Test
