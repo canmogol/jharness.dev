@@ -1,6 +1,6 @@
 # Spec 196 — The message box names a custom agent as the Agent select does
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-15
+Status: Done · Phase: After v0.1 · Created: 2026-12-15
 
 ## Summary
 
@@ -35,7 +35,7 @@ A custom agent `adversarial-reviewer` runs as `sub-1`. In the browser view's con
 | AC-03 | The placeholder follows the picked option, and a target not in the list goes by its name. |
 | AC-04 | The To select, the Agent select and the Todos panel use one label function in `app.js`; no copy of it is left. |
 | AC-05 | The terminal's `/switch main`, `/switch` usage and `/follow all` refusal lines name a custom agent's subagent as the prompt does, `tester (sub-1)`. |
-| AC-06 | The viewer's browser check has a `target` check for AC-01 and AC-02, run on Linux (chromium, firefox, webkit) and macOS (webkit, chromium); `docs/manual-checks.md` and the user guide say so. |
+| AC-06 | The viewer's browser check has a `target` check for AC-01 and AC-02, run on Linux and macOS (chromium, firefox, webkit); `docs/manual-checks.md` and the user guide say so. |
 
 ## Out of scope
 

@@ -1,6 +1,6 @@
 # Plan 196 — The message box names a custom agent as the Agent select does
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-15
+Spec: `spec.md` · Status: Done · Created: 2026-12-15
 
 ## Approach
 
@@ -37,15 +37,18 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-15
 
 ## Checks
 
-- [ ] `mvn verify` for `jharness-cli` with `-am`
-- [ ] `node scripts/viewer-check.mjs` on Linux: chromium, firefox, webkit
-- [x] `node scripts/viewer-check.mjs` on macOS arm64: webkit, chromium
+- [x] `mvn verify` for `jharness-cli` with `-am`
+- [x] `node scripts/viewer-check.mjs` on Linux: chromium, firefox, webkit
+- [x] `node scripts/viewer-check.mjs` on macOS arm64: webkit, chromium, firefox
 - [ ] CI green
 
 | Run, 2026-12-15 | Result |
 | --- | --- |
 | Viewer check, macOS arm64 (WebKit 27.2, Chromium 159) | Every check passes on both, `target` included; the box reads `To adversarial-reviewer (sub-1)` and `Message adversarial-reviewer (sub-1) (⌘+Enter sends)`. Safari didn't start (safaridriver timed out connecting: the Mac's remote automation setting), so its viewer check didn't run |
-| Viewer check, Linux x86-64 (Chromium 159, Firefox 159, WebKit 27.2) | `target` and every other check pass on all three but `follow` on WebKit (the watch link's PageUp left the page at the bottom), a scrolling check this spec doesn't touch; to rerun |
+| Viewer check, Linux x86-64 (Chromium 159, Firefox 159, WebKit 27.2) | `target` and every other check pass on all three but `follow` on WebKit (the watch link's PageUp left the page at the bottom), a scrolling check this spec doesn't touch |
+| `mvn verify`, `jharness-cli` with `-am`, after merging master (2026-12-16) | Passes: 471 tests in `jharness-cli` |
+| Viewer check after merging master, Linux x86-64 (Chromium, Firefox, WebKit) | Every check passes on all three, `follow` on WebKit included |
+| Viewer check after merging master, macOS arm64 (WebKit, Chromium, Firefox) | Every check passes on all three |
 
 ## Risks
 
