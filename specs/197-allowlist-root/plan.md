@@ -74,13 +74,13 @@ Not bound, with what that costs:
 
 ## Performance
 
-Measured on the VPS (8 cores, 314 sockets in `/proc/net/unix`): `ProcessRunner` running `/usr/bin/true` 50 times in one JVM, and a native `--version`. Numbers in `tasks.md` T013.
+Measured on the VPS (8 cores, about 310 sockets in `/proc/net/unix`): `ProcessRunner` running `/usr/bin/true` 100 times in one JVM after a warm-up. A child starts faster than before (median 22 ms to 17 ms; building the arguments 9 ms to 3.5 ms), since only sockets inside the root are listed and covered. Numbers in `tasks.md` T013.
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-process -am test`
-- [ ] `mvn -B -ntp -pl jharness-testkit -am test`
-- [ ] The gap tests fail on the old code, pass on the new
+- [x] `mvn -B -ntp -pl jharness-process -am test`
+- [x] `mvn -B -ntp -pl jharness-testkit -am test` (and every module's tests)
+- [x] The gap tests fail on the old code, pass on the new
 - [ ] Sandbox and security suites on macOS
 - [ ] CI green
 
