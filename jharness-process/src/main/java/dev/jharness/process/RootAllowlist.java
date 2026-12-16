@@ -120,13 +120,7 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
                 continue;
             }
             if (i == 0) {
-                // The folder it was started from, as a PATH entry, and where it really is: npm's bin/npm is a link into
-                // lib/node_modules, and node sits next to the link.
-                int slash = a.lastIndexOf('/');
-                if (slash > 0) {
-                    b.add(a.substring(0, slash), Kind.PATH_ENTRY);
-                }
-                b.add(a, Kind.PROGRAM);
+                program(b, a, 0);
                 continue;
             }
             // A class path names several, separated by colons (the bridge on the JVM).
@@ -134,6 +128,45 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
                 b.add(part, Kind.ARGUMENT);
             }
         }
+    }
+
+    /** Interpreters followed from a program's {@code #!} line, at most: a script run by a script's interpreter. */
+    static final int MAX_INTERPRETERS = 2;
+
+    /**
+     * A program: the folder it was started from, as a PATH entry, and where it really is (npm's {@code bin/npm} is a link into
+     * {@code lib/node_modules}, and node sits next to the link); and the interpreter its {@code #!} line names, so a virtual
+     * environment's {@code bin/pytest} brings the Python its {@code bin/python} leads to.
+     */
+    private static void program(Builder b, String a, int depth) {
+        int slash = a.lastIndexOf('/');
+        if (slash > 0) {
+            b.add(a.substring(0, slash), Kind.PATH_ENTRY);
+        }
+        b.add(a, Kind.PROGRAM);
+        if (depth < MAX_INTERPRETERS) {
+            String interpreter = interpreter(a);
+            if (interpreter != null) {
+                program(b, interpreter, depth + 1);
+            }
+        }
+    }
+
+    /** The absolute path a script's {@code #!} line starts with, or null. */
+    static String interpreter(String program) {
+        byte[] head = new byte[256];
+        int n;
+        try (var in = Files.newInputStream(Path.of(program))) {
+            n = in.readNBytes(head, 0, head.length);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (n < 3 || head[0] != '#' || head[1] != '!') {
+            return null;
+        }
+        String line = new String(head, 2, n - 2, java.nio.charset.StandardCharsets.UTF_8).lines().findFirst().orElse("").strip();
+        String first = line.split("\\s+", 2)[0];
+        return first.startsWith("/") ? first : null;
     }
 
     /** Whether {@code p} lies in a bound folder (or is a bound file). */

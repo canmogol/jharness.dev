@@ -26,6 +26,8 @@ class RootAllowlistTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        // The allowlist builds bubblewrap's root, on Linux only; macOS's own folder layout (/etc a link) isn't its business.
+        assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "Linux only");
         base = Files.createTempDirectory(Files.createDirectories(Path.of("target", "allowlist-test")).toAbsolutePath(), "a-").toRealPath();
         home = Files.createDirectories(base.resolve("home"));
         sessionTmp = Files.createDirectories(base.resolve("sess/tmp"));
@@ -33,6 +35,9 @@ class RootAllowlistTest {
 
     @AfterEach
     void tearDown() throws Exception {
+        if (base == null) {
+            return;
+        }
         try (var w = Files.walk(base)) {
             for (Path f : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(f);
@@ -107,6 +112,24 @@ class RootAllowlistTest {
         }
     }
 
+    /**
+     * A virtual environment's console script in the workspace: its {@code #!} line names the environment's python, a link to
+     * a Python installed in the home (uv's, pyenv's), which comes with its prefix.
+     */
+    @Test
+    void aScriptsInterpreterComesWithItsPrefix() throws Exception {
+        Path python = Files.createDirectories(base.resolve("uv/python/cpython-3.12/bin")).resolve("python3.12");
+        Files.writeString(python, "");
+        Path venv = Files.createDirectories(base.resolve("ws/.venv/bin"));
+        Files.createSymbolicLink(venv.resolve("python"), python);
+        Path pytest = Files.writeString(venv.resolve("pytest"), "#!" + venv.resolve("python") + " -I\nimport pytest\n");
+        RootAllowlist r = of(List.of(pytest.toString(), "-x"), Map.of(), List.of());
+        assertTrue(r.folders().contains(base.resolve("uv/python/cpython-3.12")), r.toString());
+        assertEquals(venv.resolve("python").toString(), RootAllowlist.interpreter(pytest.toString()));
+        assertNull(RootAllowlist.interpreter(python.toString()), "no #! line");
+        assertNull(RootAllowlist.interpreter(base.resolve("missing").toString()));
+    }
+
     @Test
     void anArgumentFileBringsItsFolderAndAClassPathEachEntry() throws Exception {
         Path models = Files.createDirectories(base.resolve("models"));
@@ -134,7 +157,6 @@ class RootAllowlistTest {
 
     @Test
     void theRealHomesDefaults() throws Exception {
-        assumeTrue(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux"), "Linux only");
         Files.writeString(home.resolve(".gitconfig"), "[user]\n");
         Files.createDirectories(home.resolve(".rustup/toolchains"));
         Files.createDirectories(home.resolve(".config/git"));
