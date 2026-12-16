@@ -36,11 +36,12 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-16
 | `git@bitbucket.org:acme/menu.git`, `ssh://git@bitbucket.org/acme/menu.git` | `bitbucket` | `acme/menu` | the same |
 | `https://HOST/scm/PLAT/api.git` | `bitbucket-datacenter`, only if `git.hosts` names `HOST` | `PLAT/api` | `HOST/PLAT/api`, `HOST/PLAT`, `HOST` |
 | `ssh://git@HOST:7999/PLAT/api.git`, `git@HOST:PLAT/api.git` | the same | `PLAT/api` | the same (an ssh port isn't the web port) |
-| `https://HOST:8443/scm/~jane/notes.git` | named `HOST:8443` | `~jane/notes` | `HOST:8443/~jane/notes`, … |
+| `https://HOST:8443/scm/~jane/notes.git` | named `HOST:8443` | `~jane/notes` | `HOST:8443/~jane/notes`, `HOST:8443/~jane`, `HOST:8443` |
 
 - The host is never guessed from a project or a probe (D-208): a Data Center host is unknown until the user's `git.hosts` names it; project settings never set `git` (D-055).
 - `bitbucket` names bitbucket.org only: Cloud's API is fixed, so another host named `bitbucket` would get that host's token on `api.bitbucket.org`. `Forges.of` refuses it, and `BitbucketCloudForge.api` refuses any other host.
 - The kind is `bitbucket-datacenter`, not spec 172's working name `bitbucket-server`: Atlassian ended Server in 2024 and calls the product Data Center.
+- A key's owner may be `~USER` (review R1): `GitCredentials.Key` takes a leading `~` on the owner only, and `gitTarget` reads the URL through the adapter even when its path isn't plain names, so the keys the messages suggest parse and match for push and pull requests. `~jane` never matches a project named `jane`.
 - Remotes with a user name (`https://USER@bitbucket.org/…`, Cloud's default clone URL) stay refused, as on every host (spec 134); the message gives the `git remote set-url` line.
 
 ### Tokens
@@ -94,6 +95,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-16
 | A Data Center host is never guessed | `BitbucketDataCenterForgeTest#theTokenStaysOnTheGitHost`, `GitBitbucketTest#bitbucketDataCenter` |
 | Cloud's API gets bitbucket.org's token only | `BitbucketCloudForgeTest#theApiIsBitbucketOrgsOnly`, `ForgesTest#builtInHostsKeepTheirKind`, `GitBitbucketTest#bitbucketCloud` (an `api.bitbucket.org` key never counts) |
 | git sends the host's header to its URL only | `GitBitbucketTest#gitSendsTheHostsHeader` |
+| A personal repository's suggested keys parse and match, and another user's don't | `GitBitbucketTest#personalRepositoriesHaveKeysThatWork`, `GitHostsSettingsTest#personalProjectKeys` |
 | Code and fakes fit the contracts | `ForgeContractTest`, `BitbucketDataCenterForgeTest#aFakeOutsideTheContractFails` |
 
 | Piece | Where |
@@ -109,6 +111,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-16
 - [x] `mvn -B -ntp -pl jharness-config,jharness-net,jharness-process,jharness-sandbox,jharness-agent,jharness-testkit -am test` on Linux
 - [x] The changed modules' tests on macOS
 - [x] `scripts/api-reference.sh` (docs/api.md from api.d.ts)
+- [x] Mutation testing of `jharness-net` (with `-am`): 82 % (threshold 77 %)
 - [ ] CI green
 
 No TUI change: no manual terminal check is needed.

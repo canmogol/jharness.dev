@@ -1065,7 +1065,8 @@ public final class GitOperations {
     GitCredentials.Target gitTarget(String url) {
         GitCredentials.Target t = GitCredentials.Target.of(uri(null, url));
         Forge f = forges.forHost(t.host());
-        if (f != null && t.owner() != null) {
+        // A path the URL's own rules don't read (Data Center's ~USER) is still the adapter's to read.
+        if (f != null) {
             try {
                 return f.repository(GitRemote.parse(url)).target();
             } catch (IllegalArgumentException e) {

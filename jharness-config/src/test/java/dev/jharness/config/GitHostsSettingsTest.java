@@ -51,6 +51,20 @@ class GitHostsSettingsTest {
         assertEquals(Map.of("bitbucket.org", "bitbucket", "stash.acme.corp:8443", "bitbucket-datacenter"), s.git().hosts());
     }
 
+    /** Review R1: a Bitbucket Data Center personal project ({@code ~USER}) is a key's owner; {@code ~} only leads an owner. */
+    @Test
+    void personalProjectKeys() throws Exception {
+        assertEquals("dc.acme.corp/~jane/notes", GitCredentials.Key.parse("dc.acme.corp/~Jane/notes").text());
+        assertEquals("dc.acme.corp/~jane", GitCredentials.Key.parse("dc.acme.corp/~jane").text());
+        for (String bad : List.of("dc.acme.corp/~", "dc.acme.corp/~~jane", "dc.acme.corp/ja~ne", "dc.acme.corp/~jane/no~tes", "~dc.acme.corp",
+                "dc.acme.corp/~./x", "dc.acme.corp/~../x")) {
+            assertThrows(IllegalArgumentException.class, () -> GitCredentials.Key.parse(bad), bad);
+        }
+        assertTrue(GitCredentials.Key.parse("dc.acme.corp/~jane").matches(new GitCredentials.Target("dc.acme.corp", "~JANE", "notes")));
+        assertFalse(GitCredentials.Key.parse("dc.acme.corp/~jane").matches(new GitCredentials.Target("dc.acme.corp", "jane", "notes")),
+                "~jane is the personal project, not a project named jane");
+    }
+
     /** Spec 173, AC-07: nor a Bitbucket Data Center host, which would get the user's bitbucket key for it. */
     @Test
     void aProjectNeverNamesABitbucketHost() throws Exception {

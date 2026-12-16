@@ -142,6 +142,29 @@ class GitBitbucketTest {
         assertEquals("bitbucket.acme.corp", g.gitTarget("https://bitbucket.acme.corp/x").text(), "a path the adapter doesn't take: the URL's own");
     }
 
+    /**
+     * Review R1: a Data Center personal repository ({@code ~USER}) gets the keys its messages suggest, and those keys parse,
+     * for its pull requests and for git alike.
+     */
+    @Test
+    void personalRepositoriesHaveKeysThatWork() throws Exception {
+        remote("https://bitbucket.acme.corp/scm/~jane/notes.git");
+        OperationException e = assertThrows(OperationException.class, () -> git(Map.of(), HOSTS).pullRequest(req(PR)));
+        assertTrue(e.getMessage().contains("\"bitbucket.acme.corp/~jane/notes\": \"BITBUCKET_TOKEN\"")
+                && e.getMessage().contains("\"bitbucket.acme.corp/~jane\""), e.getMessage());
+        for (String key : List.of("bitbucket.acme.corp/~jane/notes", "bitbucket.acme.corp/~jane", "bitbucket.acme.corp/~Jane")) {
+            dev.jharness.config.GitCredentials.Key.parse(key); // the suggested keys parse
+            GitOperations g = git(Map.of(key, "tok-jane", "bitbucket.acme.corp/~bob", "tok-bob"), HOSTS);
+            assertEquals("tok-jane", g.token(g.pullRequest(req(PR))), key);
+            assertEquals("tok-jane", g.tokenFor("https://bitbucket.acme.corp/scm/~jane/notes.git"), key + ": git too");
+            assertEquals(List.of(Map.entry("http.https://bitbucket.acme.corp/scm/~jane/notes.git.extraHeader", "Authorization: Bearer tok-jane")),
+                    headers(g.networkConfig(new ChildSandbox.ProxyRoute(3128, null, "u", "p"), "https://bitbucket.acme.corp/scm/~jane/notes.git")));
+        }
+        assertEquals("bitbucket.acme.corp/~jane/notes", git(Map.of(), HOSTS).gitTarget("https://bitbucket.acme.corp/scm/~jane/notes.git").text());
+        assertNull(git(Map.of("bitbucket.acme.corp/~bob", "tok-bob"), HOSTS).tokenFor("https://bitbucket.acme.corp/scm/~jane/notes.git"),
+                "another user's key never covers it");
+    }
+
     /** AC-04: a push to a Bitbucket host that wants a token says what Bitbucket's token needs, not GitHub's. */
     @Test
     void pushHintsNameTheProduct() throws Exception {
