@@ -701,6 +701,9 @@ class EgressProxyTest {
         String url = "http://upstream.test:" + up.port() + "/x";
         List<String> bad = List.of("GET " + url + " HTTP/1.1\r\nX-A: a\u0000b\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u0001b\r\n",
                 "GET " + url + " HTTP/1.1\r\nX-A: a\u000bb\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u007fb\r\n",
+                // Review R5 (third round): at a value's ends too, where only spaces and tabs are trimmed.
+                "GET " + url + " HTTP/1.1\r\nX-A: \u000ba\r\n", "GET " + url + " HTTP/1.1\r\nX-A: a\u000c\r\n",
+                "GET " + url + " HTTP/1.1\r\nX-A: a\u001c\r\n", "GET " + url + " HTTP/1.1\r\nX-A: \u001fa\r\n",
                 "GET " + url + "\u0000y HTTP/1.1\r\n", "G@T " + url + " HTTP/1.1\r\n", "GE/T " + url + " HTTP/1.1\r\n",
                 "G\u00e9T " + url + " HTTP/1.1\r\n");
         for (String head : bad) {
