@@ -93,10 +93,21 @@ public final class BuildOperations {
      * the workspace; a background process already running keeps its own.
      */
     public void useTools(ToolDefinitions next) {
+        useTools(next, held -> next);
+    }
+
+    /**
+     * Review Q1 of PR #308: puts in use what {@code check} makes of {@code next} given the folders every running child
+     * holds now, in one step under the lock {@link #hold} takes, so a tool the check drops is never in use, and a run
+     * either is counted by the check or sees the checked tools. Returns what was put in use.
+     */
+    public ToolDefinitions useTools(ToolDefinitions next, java.util.function.Function<List<ToolDefinitions.Writes>, ToolDefinitions> check) {
         Map<String, Executable> found = findOnPath(next, workspace.root());
         synchronized (this) {
+            ToolDefinitions checked = check.apply(runningWrites());
             this.onPath = Map.copyOf(found);
-            this.tools = next;
+            this.tools = checked;
+            return checked;
         }
     }
 
@@ -591,8 +602,21 @@ public final class BuildOperations {
             }
         }
         String k = key != null ? key : "run-" + nextHold++;
-        holds.put(k, new Hold(who, List.copyOf(writable), () -> true));
+        holds.put(k, new Hold(who, placed(writable), () -> true));
         return k;
+    }
+
+    /**
+     * Review Q2 of PR #308: each folder as written and where it leads when the child starts, fixed then, so a link changed
+     * later doesn't move what a reload compares against while the child still writes the old place.
+     */
+    private static List<Path> placed(List<Path> writable) {
+        java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
+        for (Path w : writable) {
+            List<Path> f = ToolDefinitions.forms(w);
+            out.addAll(f == null ? List.of(w.toAbsolutePath().normalize()) : f);
+        }
+        return List.copyOf(out);
     }
 
     private synchronized void release(String key) {
@@ -668,7 +692,8 @@ public final class BuildOperations {
         self[0] = st;
         synchronized (this) {
             processes.put(id, st);
-            holds.put(id, new Hold(who, List.copyOf(grants.writable()), b::alive));
+            Hold before = holds.get(id);
+            holds.put(id, new Hold(who, before != null ? before.writable() : placed(grants.writable()), b::alive));
         }
         boolean matched = false;
         if (waitFor != null && !waitFor.isEmpty()) {

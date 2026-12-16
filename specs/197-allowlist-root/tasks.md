@@ -58,6 +58,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T033 P1: a `reads` entry that passes through a link inside a writable folder is refused, wherever the link leads now (a case in `ToolDefinitionTest#aReadsEntryInAFolderAChildMayWriteIsRefused`), seen failing first (AC-04)
 - [x] T034 P2: a run holds its folders under the lock the tool definitions are swapped in, and is refused when they were replaced after it was prepared; the reload checks again after the swap (`BackgroundProcessesTest#aRunPreparedFromReplacedDefinitionsIsRefused`), seen failing first; F-13 leaves any other swap between check and bind to the spec 201 native helper (AC-04, AC-08)
 
+## Group 11 — Seventh deep review of PR #308 (at b8e761d9)
+- [x] T035 Q1: a reload checks the new tools against the running children and puts the result in use in one step, under the lock runs hold their folders with (`BackgroundProcessesTest#aToolTheReloadDropsIsNeverInUse`), seen failing first (AC-04)
+- [x] T036 Q2: a running child's writable folders are placed once, when it starts (`BackgroundProcessesTest#aHeldFolderStaysWhereItWasWhenTheChildStarted`), seen failing first; F-13 and D-227 say so (AC-04, AC-08)
+
 ## Traceability
 
 | AC | Tasks |
@@ -65,8 +69,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T002, T005, T006 |
 | AC-02 | T001, T003, T004, T006 |
 | AC-03 | T005 |
-| AC-04 | T007, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034 |
+| AC-04 | T007, T025, T026, T027, T028, T029, T030, T031, T032, T033, T034, T035, T036 |
 | AC-05 | T006, T009, T025 |
 | AC-06 | T008 |
 | AC-07 | T003, T009, T013, T014, T015 |
-| AC-08 | T010, T011, T012, T028, T034 |
+| AC-08 | T010, T011, T012, T028, T034, T036 |

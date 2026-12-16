@@ -1789,22 +1789,24 @@ public final class Session implements AutoCloseable {
     }
 
     /**
-     * Review P2 of PR #308: puts {@code next} in use, then checks it again against the children running now; a child
-     * started between the first check and the swap holds its folders by then, and one started after it runs the new
-     * definitions (BuildOperations refuses a run prepared from replaced ones).
+     * Reviews P2 and Q1 of PR #308: puts {@code next} in use as checked against the children running at that moment, in
+     * one step; a child started before holds its folders by then, and one started after runs the checked definitions
+     * (BuildOperations refuses a run prepared from replaced ones).
      */
     private void useCheckedTools(ToolDefinitions next, List<ExtensionChange> done) {
-        buildOps.useTools(next);
-        tools = next;
-        ToolDefinitions again = next.recheck(home, workspace.root(), reloadWrites());
+        // Review Q1 of PR #308: checked against the children running now and put in use as one step.
+        ToolDefinitions again = buildOps.useTools(next, held -> {
+            List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
+            w.addAll(held);
+            return next.recheck(home, workspace.root(), w);
+        });
+        tools = again;
         if (again != next) {
             again.errors().forEach((n, e) -> {
                 if (!e.equals(next.errors().get(n))) {
                     done.add(new ExtensionChange("tools", n, "", "broken", e));
                 }
             });
-            buildOps.useTools(again);
-            tools = again;
         }
     }
 
