@@ -207,16 +207,22 @@ class WorkspaceEditsTest {
         assertTrue(refused("{\"documentChanges\": [" + one + "]}").contains("took longer than languageServers.NAME.request"));
     }
 
-    /** Spec 180 re-review N3: reading a FIFO (swapped in for a file) is refused at once, never blocks; so is an unwritable file. */
+    /**
+     * Spec 180 re-review N3, R1: a FIFO (swapped in for a file) is refused without blocking; a read-only file is read, and
+     * reading opens nothing for writing.
+     */
     @Test
-    void aFifoOrAnUnwritableFileIsRefusedWithoutBlocking() throws Exception {
+    void aFifoIsRefusedWithoutBlockingAndReadOnlyFilesAreRead() throws Exception {
         Path fifo = ws.resolve("pipe.txt");
         assertEquals(0, new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor());
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.read(fifo, 1 << 20)));
+        // As if it was swapped in after that check: the open itself gives up after OPEN_WAIT instead of blocking.
+        assertTimeoutPreemptively(WorkspaceEdits.OPEN_WAIT.plusSeconds(10),
+                () -> assertTrue(assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.openForReading(fifo).close()).getMessage()
+                        .contains("didn't finish")));
         Path ro = ws.resolve("ro.txt");
         Files.writeString(ro, "x\n");
         assertTrue(ro.toFile().setWritable(false));
-        assertTrue(assertThrows(WorkspaceEdits.Refused.class, () -> WorkspaceEdits.read(ro, 1 << 20)).getMessage().contains("isn't writable"));
-        assertEquals("one two\nthree two\n", WorkspaceEdits.read(ws.resolve("a.txt"), 1 << 20));
+        assertEquals("x\n", WorkspaceEdits.read(ro, 1 << 20));
     }
 }

@@ -242,10 +242,9 @@ public final class WorkspaceEdits {
         if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
             throw new Refused(p + " is " + (Files.isDirectory(p) ? "a folder" : "not a plain file") + "; api.code edits only files");
         }
-        // Re-review N3: opened for reading and writing (a FIFO swapped in meanwhile doesn't block that open), and asked for
-        // its position, which a FIFO or socket fails, before anything is read. The files are to be written anyway.
-        try (java.nio.channels.SeekableByteChannel ch = Files.newByteChannel(p, java.nio.file.StandardOpenOption.READ,
-                java.nio.file.StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+        // Re-review N3, R1: opened only for reading. A FIFO swapped in after the check above would block that open while it has
+        // no writer, so the open runs on its own thread, bounded; a FIFO or socket then fails the position query at once.
+        try (java.nio.channels.SeekableByteChannel ch = openForReading(p)) {
             try {
                 ch.position();
             } catch (IOException e) {
@@ -265,12 +264,67 @@ public final class WorkspaceEdits {
             buf.flip();
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(buf).toString();
-        } catch (java.nio.file.AccessDeniedException e) {
-            throw new Refused(p + " isn't writable, so api.code can't edit it");
         } catch (CharacterCodingException e) {
             throw new Refused(p + " isn't UTF-8 text; api.code edits only UTF-8 files");
         } catch (IOException e) {
             throw new Refused(p + " can't be read: " + e.getMessage());
+        }
+    }
+
+    /** How long opening a file for reading may take before it is refused (only a FIFO swapped in waits that long). */
+    static final java.time.Duration OPEN_WAIT = java.time.Duration.ofSeconds(5);
+
+    private static final java.util.concurrent.ExecutorService OPENER = java.util.concurrent.Executors.newCachedThreadPool(
+            r -> Thread.ofPlatform().daemon().name("lsp-edit-open").unstarted(r));
+
+    /**
+     * Opens {@code p} for reading without following a link, on a daemon thread, waiting at most {@link #OPEN_WAIT}. An open
+     * that is still blocked then (a FIFO without a writer) is refused; its thread stays parked until the FIFO gets a writer
+     * or the process exits, and a channel it opens late is closed at once.
+     */
+    static java.nio.channels.SeekableByteChannel openForReading(Path p) throws IOException, Refused {
+        var open = new java.util.concurrent.CompletableFuture<java.nio.channels.SeekableByteChannel>();
+        boolean[] abandoned = {false};
+        OPENER.execute(() -> {
+            java.nio.channels.SeekableByteChannel ch;
+            try {
+                ch = Files.newByteChannel(p, java.nio.file.StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException | RuntimeException e) {
+                open.completeExceptionally(e);
+                return;
+            }
+            // Handed over only while the caller still waits; otherwise closed here, so a late channel never leaks.
+            synchronized (abandoned) {
+                if (!abandoned[0]) {
+                    open.complete(ch);
+                    return;
+                }
+            }
+            try {
+                ch.close();
+            } catch (IOException ignored) {
+                // A late channel nobody reads.
+            }
+        });
+        try {
+            return open.get(OPEN_WAIT.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            synchronized (abandoned) {
+                abandoned[0] = true;
+            }
+            java.nio.channels.SeekableByteChannel late = open.getNow(null);
+            if (late != null) {
+                late.close();
+            }
+            throw new Refused(p + " isn't a plain file (opening it didn't finish); api.code edits only files");
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw new IOException(e.getCause());
         }
     }
 

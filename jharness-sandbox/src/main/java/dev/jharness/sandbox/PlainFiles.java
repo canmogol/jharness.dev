@@ -16,6 +16,7 @@ import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -105,21 +106,32 @@ final class PlainFiles {
         fill(dir, name, ch, data);
     }
 
-    /** An existing plain file's text replaced by a new file renamed over it, in the same folder. */
+    /**
+     * An existing plain file's text replaced by a new file renamed over it, in the same folder. The new file gets the old
+     * one's permission bits from its creation; a file with setuid or setgid is refused, as the rename would drop them.
+     */
     private static void replace(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data) throws IOException {
         BasicFileAttributes before = plainFile(dir, name, file);
-        Set<PosixFilePermission> mode = null;
+        if ((mode(file, before.fileKey()) & 06000) != 0) {
+            throw new NotPlain(file + " has the setuid or setgid bit, which replacing it would drop");
+        }
+        Set<PosixFilePermission> perms = null;
         PosixFileAttributeView posix = dir.getFileAttributeView(name, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         if (posix != null) {
-            mode = posix.readAttributes().permissions();
+            perms = posix.readAttributes().permissions();
         }
-        byte[] r = new byte[6];
+        byte[] r = new byte[8];
         RANDOM.nextBytes(r);
-        Path tmp = Path.of("." + name + ".jharness-" + HexFormat.of().formatHex(r) + ".tmp");
-        fill(dir, tmp, dir.newByteChannel(tmp, NEW_FILE), data);
+        // Short and fixed in length, so a long file name can't make it too long for the system.
+        Path tmp = Path.of(".jh-" + HexFormat.of().formatHex(r) + ".tmp");
+        SeekableByteChannel ch = perms == null ? dir.newByteChannel(tmp, NEW_FILE)
+                : dir.newByteChannel(tmp, NEW_FILE, PosixFilePermissions.asFileAttribute(perms));
+        boolean moved = false;
         try {
-            if (mode != null) {
-                dir.getFileAttributeView(tmp, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).setPermissions(mode);
+            fill(dir, tmp, ch, data);
+            if (perms != null) {
+                // The umask may have narrowed them at creation (never widened).
+                dir.getFileAttributeView(tmp, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).setPermissions(perms);
             }
             // The same plain file with one name as checked, right before it is replaced.
             BasicFileAttributes now = plainFile(dir, name, file);
@@ -127,13 +139,28 @@ final class PlainFiles {
                 throw new NotPlain(file + " was replaced while the edit was written");
             }
             dir.move(tmp, dir, name);
-        } catch (IOException | RuntimeException e) {
-            try {
-                dir.deleteFile(tmp);
-            } catch (IOException ignored) {
-                // Its own new file; left behind only if the folder itself went away.
+            moved = true;
+        } finally {
+            if (!moved) {
+                try {
+                    dir.deleteFile(tmp);
+                } catch (IOException ignored) {
+                    // Its own new file: already gone, or left only if the folder itself went away.
+                }
             }
-            throw e;
+        }
+    }
+
+    /** The file's {@code unix:mode}, read by path and used only while that path is still the checked file; 0 where unknown. */
+    private static int mode(Path file, Object key) throws IOException {
+        try {
+            var m = Files.readAttributes(file, "unix:mode,fileKey", LinkOption.NOFOLLOW_LINKS);
+            if (!Objects.equals(m.get("fileKey"), key)) {
+                throw new NotPlain(file + " changed while it was checked");
+            }
+            return m.get("mode") instanceof Integer n ? n : 0;
+        } catch (UnsupportedOperationException | IllegalArgumentException e) {
+            return 0;
         }
     }
 

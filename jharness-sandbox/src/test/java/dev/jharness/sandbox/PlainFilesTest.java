@@ -129,4 +129,22 @@ class PlainFilesTest {
         assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("mine\n"), true));
         assertEquals("theirs\n", Files.readString(f));
     }
+
+    /** Re-review R3, R4: a setuid or setgid file is refused, not stripped; a long name still gets a temporary file. */
+    @Test
+    void setuidFilesAreRefusedAndLongNamesAreReplaced() throws Exception {
+        Path su = root.resolve("su.sh");
+        Files.writeString(su, "old\n");
+        Files.setAttribute(su, "unix:mode", 04755);
+        assertTrue(assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, su, b("new\n"), false)).getMessage().contains("setuid"));
+        assertEquals("old\n", Files.readString(su));
+
+        Path longName = root.resolve("n".repeat(250) + ".txt");
+        Files.writeString(longName, "old\n");
+        PlainFiles.write(root, longName, b("new\n"), false);
+        assertEquals("new\n", Files.readString(longName));
+        try (var l = Files.list(root)) {
+            assertTrue(l.noneMatch(x -> x.getFileName().toString().endsWith(".tmp")), "no temporary file left");
+        }
+    }
 }

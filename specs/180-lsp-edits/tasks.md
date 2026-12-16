@@ -42,9 +42,15 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 7 — Deep re-review at e31a3445
 - [x] T024 N1: check the parent's file key right before and after making a missing folder, open it through the parent stream; T-68 and D-229 name the window left; `PlainFilesTest#aParentSwappedBeforeAFolderIsMadeMakesNothingOutside` (AC-02)
 - [x] T025 N2: a PlainFiles write is whole or nothing; put back only files the edit changed; `Checkpoints.forget` for a change that didn't happen; `HostApiCodeTest#aFileCreatedMeanwhileByAnotherSurvives` (AC-04)
-- [x] T026 N3: replace an existing file by a new file renamed over it, refuse a second name (`unix:nlink`); planning reads can't block on a FIFO; `PlainFilesTest#hardLinksAndFifosAreRefusedAndAReplacedFileKeepsItsMode`, `WorkspaceEditsTest#aFifoOrAnUnwritableFileIsRefusedWithoutBlocking` (AC-02)
+- [x] T026 N3: replace an existing file by a new file renamed over it, refuse a second name (`unix:nlink`); planning reads can't block on a FIFO; `PlainFilesTest#hardLinksAndFifosAreRefusedAndAReplacedFileKeepsItsMode`, `WorkspaceEditsTest#aFifoIsRefusedWithoutBlockingAndReadOnlyFilesAreRead` (AC-02)
 - [x] T027 Native check: api.code rename and create through PlainFiles in the native binary (CI, Linux and macOS)
 - [x] T028 Module tests on Linux and macOS, CI green after the fixes
+
+## Group 8 — Re-review at fe269b56
+- [x] T029 R1: planning reads open files only for reading, the open bounded on its own thread; read-only files are read again; `WorkspaceEditsTest#aFifoIsRefusedWithoutBlockingAndReadOnlyFilesAreRead` (AC-02)
+- [x] T030 R2, R4: the temporary file is created with the old mode and a short fixed-length name, and removed on any failure; `PlainFilesTest#setuidFilesAreRefusedAndLongNamesAreReplaced` (AC-02)
+- [x] T031 R3: setuid or setgid files refused; what a replace keeps and loses in D-229 and the user guide
+- [x] T032 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
