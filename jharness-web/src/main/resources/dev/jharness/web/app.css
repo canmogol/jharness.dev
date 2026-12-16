@@ -187,7 +187,7 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 aside h2 .status { text-transform: none; letter-spacing: 0; font-weight: normal; margin-left: 4px; }
 aside h2 .status:not(:empty)::before { content: "· "; }
 
-/* Spec 121: the themes, chosen in the menu or following the terminal's ui.theme; app.js sets body's data-theme. The
+/* Spec 121 and 198: the themes, chosen in the menu or following the terminal's ui.theme; app.js sets body's data-theme. The
    default theme is the light and dark pair above. The values match the TUI's palettes (Theme.java; ThemeTest checks). */
 body[data-theme="dracula"] { color-scheme: dark; --bg: #282a36; --fg: #f8f8f2; --dim: #6272a4; --line: #44475a; --card: #21222c;
   --add: #50fa7b; --del: #ff5555; --accent: #bd93f9; --warn: #ffb86c; --code: #f1fa8c;
@@ -198,15 +198,45 @@ body[data-theme="night-owl"] { color-scheme: dark; --bg: #011627; --fg: #d6deeb;
 body[data-theme="catppuccin-mocha"] { color-scheme: dark; --bg: #1e1e2e; --fg: #cdd6f4; --dim: #9399b2; --line: #313244; --card: #181825;
   --add: #a6e3a1; --del: #f38ba8; --accent: #89b4fa; --warn: #fab387; --code: #f9e2af;
   --tok-keyword: #cba6f7; --tok-string: #a6e3a1; --tok-number: #fab387; --tok-comment: #9399b2; --tok-function: #89b4fa; }
+body[data-theme="synthwave-84"] { color-scheme: dark; --bg: #262335; --fg: #ffffff; --dim: #848bbd; --line: #495495; --card: #241b2f;
+  --add: #72f1b8; --del: #fe4450; --accent: #ff7edb; --warn: #fede5d; --code: #72f1b8;
+  --tok-keyword: #fede5d; --tok-string: #ff8b39; --tok-number: #f97e72; --tok-comment: #848bbd; --tok-function: #36f9f6; }
+body[data-theme="vue-high-contrast"] { color-scheme: dark; --bg: #002933; --fg: #e6e6e6; --dim: #9e9e9e; --line: #404954; --card: #000000;
+  --add: #14c5ab; --del: #ff0e56; --accent: #00b7ff; --warn: #ffbe79; --code: #8be1f7;
+  --tok-keyword: #ff0e56; --tok-string: #00b7ff; --tok-number: #ff5622; --tok-comment: #9e9e9e; --tok-function: #09cbdd; }
+body[data-theme="slack-dark-mode"] { color-scheme: dark; --bg: #222222; --fg: #e6e6e6; --dim: #7a7a7a; --line: #404040; --card: #141414;
+  --add: #b5cea8; --del: #f44747; --accent: #569cd6; --warn: #ecb22e; --code: #ce9178;
+  --tok-keyword: #569cd6; --tok-string: #ce9178; --tok-number: #b5cea8; --tok-comment: #6a9955; --tok-function: #dcdcaa; }
+body[data-theme="solarized-dark"] { color-scheme: dark; --bg: #002b36; --fg: #8b9b9d; --dim: #586e75; --line: #073642; --card: #073642;
+  --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900;
+  --tok-keyword: #859900; --tok-string: #2aa198; --tok-number: #2aa198; --tok-comment: #6a7d83; --tok-function: #268bd2; }
+body[data-theme="darcula-darker"] { color-scheme: dark; --bg: #1e1e1e; --fg: #a9b7c6; --dim: #808080; --line: #18222d; --card: #1a1a1a;
+  --add: #608b4e; --del: #fb467b; --accent: #ffc66d; --warn: #fbff00; --code: #cc7832;
+  --tok-keyword: #cc7832; --tok-string: #6a8759; --tok-number: #6897bb; --tok-comment: #808080; --tok-function: #ffc66d; }
+body[data-theme="poimandres"] { color-scheme: dark; --bg: #1b1e28; --fg: #a6accd; --dim: #767c9d; --line: #303340; --card: #202430;
+  --add: #5fb3a1; --del: #d0679d; --accent: #add7ff; --warn: #fffac2; --code: #7390aa;
+  --tok-keyword: #91b4d5; --tok-string: #5de4c7; --tok-number: #5de4c7; --tok-comment: #767c9d; --tok-function: #add7ff; }
 body[data-theme="catppuccin-latte"] { color-scheme: light; --bg: #eff1f5; --fg: #4c4f69; --dim: #7c7f93; --line: #ccd0da; --card: #e6e9ef;
   --add: #40a02b; --del: #d20f39; --accent: #1e66f5; --warn: #fe640b; --code: #8839ef;
   --tok-keyword: #8839ef; --tok-string: #3d9829; --tok-number: #e2590a; --tok-comment: #7c7f93; --tok-function: #1e66f5; }
 body[data-theme="ayu-light"] { color-scheme: light; --bg: #fcfcfc; --fg: #5c6166; --dim: #8a9199; --line: #eaecee; --card: #ebeef0;
   --add: #6cbf43; --del: #e65050; --accent: #22a4e6; --warn: #f29718; --code: #fa8532;
   --tok-keyword: #d06e2a; --tok-string: #6f9500; --tok-number: #9e76c6; --tok-comment: #87888a; --tok-function: #b57e00; }
-body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #586e75; --dim: #93a1a1; --line: #eee8d5; --card: #eee8d5;
+body[data-theme="solarized-light"] { color-scheme: light; --bg: #fdf6e3; --fg: #576c73; --dim: #93a1a1; --line: #eee8d5; --card: #eee8d5;
   --add: #859900; --del: #dc322f; --accent: #268bd2; --warn: #cb4b16; --code: #b58900;
   --tok-keyword: #7a8d00; --tok-string: #27948c; --tok-number: #d33682; --tok-comment: #7b8787; --tok-function: #268bd2; }
+body[data-theme="powershell-ise"] { color-scheme: light; --bg: #ffffff; --fg: #000000; --dim: #a9a9a9; --line: #a9a9a9; --card: #e1ecf9;
+  --add: #006400; --del: #ff4500; --accent: #0000ff; --warn: #ff4500; --code: #8b0000;
+  --tok-keyword: #00008b; --tok-string: #8b0000; --tok-number: #800080; --tok-comment: #006400; --tok-function: #0000ff; }
+body[data-theme="github-light"] { color-scheme: light; --bg: #ffffff; --fg: #24292e; --dim: #6a737d; --line: #e1e4e8; --card: #f6f8fa;
+  --add: #22863a; --del: #b31d28; --accent: #005cc5; --warn: #e36209; --code: #032f62;
+  --tok-keyword: #d73a49; --tok-string: #032f62; --tok-number: #005cc5; --tok-comment: #6a737d; --tok-function: #6f42c1; }
+body[data-theme="gruvbox-material-light"] { color-scheme: light; --bg: #fbf1c7; --fg: #654735; --dim: #928374; --line: #e0cfa9; --card: #f2e5bc;
+  --add: #6c782e; --del: #c14a4a; --accent: #45707a; --warn: #c35e0a; --code: #b47109;
+  --tok-keyword: #c14a4a; --tok-string: #b47109; --tok-number: #945e80; --tok-comment: #908172; --tok-function: #6c782e; }
+body[data-theme="firefox-light"] { color-scheme: light; --bg: #ffffff; --fg: #4a4a4f; --dim: #939393; --line: #e0e0e1; --card: #f9f9fa;
+  --add: #1f971b; --del: #cc3d3d; --accent: #8000d7; --warn: #e8ae00; --code: #058b00;
+  --tok-keyword: #dd00a9; --tok-string: #003eaa; --tok-number: #003eaa; --tok-comment: #909090; --tok-function: #058b00; }
 .md code { color: var(--code, inherit); }
 .md pre code { color: inherit; }
 

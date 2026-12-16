@@ -2,10 +2,10 @@
   "name": "solarized-light",
   "title": "Solarized Light",
   "kind": "light",
-  "source": "Solarized by Ethan Schoonover, ethanschoonover.com/solarized (MIT); text is base01, as base00 is under 4.5:1 on base3; syntax roles from VS Code's Solarized Light (MIT), keyword (#859900), string (#2aa198) and comment (#93a1a1) darkened to 3:1",
+  "source": "Solarized by Ethan Schoonover, ethanschoonover.com/solarized (MIT); text is base01 (#586e75) darkened to 4.5:1 on base2, as base00 is under 4.5:1 on base3; syntax roles from VS Code's Solarized Light (MIT), keyword (#859900), string (#2aa198) and comment (#93a1a1) darkened to 3:1",
   "colors": {
     "background": "#fdf6e3",
-    "text": "#586e75",
+    "text": "#576c73",
     "dim": "#93a1a1",
     "step": "#2aa198",
     "heading": "#268bd2",

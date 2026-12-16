@@ -1,0 +1,25 @@
+{
+  "name": "synthwave-84",
+  "title": "SynthWave '84",
+  "kind": "dark",
+  "source": "SynthWave '84 by Robb Owen, github.com/robb0wen/synthwave-vscode (MIT); colors from themes/synthwave-color-theme.json, warning its terminal.ansiBrightYellow",
+  "colors": {
+    "background": "#262335",
+    "text": "#ffffff",
+    "dim": "#848bbd",
+    "step": "#03edf9",
+    "heading": "#ff7edb",
+    "code": "#72f1b8",
+    "added": "#72f1b8",
+    "removed": "#fe4450",
+    "error": "#fe4450",
+    "warning": "#fede5d",
+    "line": "#495495",
+    "card": "#241b2f",
+    "keyword": "#fede5d",
+    "string": "#ff8b39",
+    "number": "#f97e72",
+    "comment": "#848bbd",
+    "function": "#36f9f6"
+  }
+}

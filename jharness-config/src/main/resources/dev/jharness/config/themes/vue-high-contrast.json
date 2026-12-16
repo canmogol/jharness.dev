@@ -1,0 +1,25 @@
+{
+  "name": "vue-high-contrast",
+  "title": "Vue Theme High Contrast",
+  "kind": "dark",
+  "source": "Vue Theme by Mário Rodeghiero, github.com/mariorodeghiero/vue-theme-vscode (MIT); colors from themes/vue-theme-color-theme-high-contrast.json, number its constant.numeric.decimal (#ff5622de) without the alpha",
+  "colors": {
+    "background": "#002933",
+    "text": "#e6e6e6",
+    "dim": "#9e9e9e",
+    "step": "#09cbdd",
+    "heading": "#00b7ff",
+    "code": "#8be1f7",
+    "added": "#14c5ab",
+    "removed": "#ff0e56",
+    "error": "#ff0e56",
+    "warning": "#ffbe79",
+    "line": "#404954",
+    "card": "#000000",
+    "keyword": "#ff0e56",
+    "string": "#00b7ff",
+    "number": "#ff5622",
+    "comment": "#9e9e9e",
+    "function": "#09cbdd"
+  }
+}

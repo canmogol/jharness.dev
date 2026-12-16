@@ -40,7 +40,7 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 
 | File | What |
 | --- | --- |
-| `jharness-linux-amd64.tar.gz`, `jharness-linux-aarch64.tar.gz`, `jharness-macos-aarch64.tar.gz` | `jharness-TARGET/{jharness, LICENSE, README.md}` |
+| `jharness-linux-amd64.tar.gz`, `jharness-linux-aarch64.tar.gz`, `jharness-macos-aarch64.tar.gz` | `jharness-TARGET/{jharness, jharness-model-helper, LICENSE, THIRD-PARTY-NOTICES.md, README.md}` |
 | `SHA256SUMS` | `sha256sum` lines for the three archives |
 | `install.sh` | The installer, the same as `scripts/install.sh` at the tag |
 
