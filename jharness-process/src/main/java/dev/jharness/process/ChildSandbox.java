@@ -41,7 +41,70 @@ public final class ChildSandbox {
             ".vault-token", ".pgpass", ".my.cnf", ".s3cfg", ".boto", ".oci", ".composer/auth.json", ".config/composer/auth.json",
             ".huggingface/token", ".cache/huggingface/token",
             // Spec 186 (review R5 of PR #303): the XDG places of files above, and MySQL's login paths.
-            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf");
+            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf",
+            // Spec 186 (review B4 of PR #303): pip (shipped) and Poetry index credentials, Bundler's, Terraform's CLI config,
+            // NuGet's and Helm's registry logins.
+            ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/auth.toml", ".bundle/config", ".terraformrc",
+            ".nuget/NuGet/NuGet.Config", ".config/helm/registry/config.json");
+
+    /**
+     * Spec 186 (review B3 of PR #303): where the host's environment moves files of {@link #HOME_HIDDEN}: the XDG folders
+     * ({@code .config/}, {@code .local/share/} and {@code .cache/} entries under {@code XDG_CONFIG_HOME}, {@code XDG_DATA_HOME}
+     * and {@code XDG_CACHE_HOME}), {@code GH_CONFIG_DIR}, {@code DOCKER_CONFIG}'s {@code config.json}, {@code CARGO_HOME}'s
+     * credentials and every file {@code KUBECONFIG} lists. Hidden besides the default places; a relative or empty value is
+     * ignored, as the tools themselves treat it as unset or relative to a folder they would change to.
+     */
+    static List<Path> envHidden(Map<String, String> env) {
+        List<Path> out = new ArrayList<>();
+        for (String[] xdg : new String[][] {{"XDG_CONFIG_HOME", ".config/"}, {"XDG_DATA_HOME", ".local/share/"}, {"XDG_CACHE_HOME", ".cache/"}}) {
+            Path base = absolute(env.get(xdg[0]));
+            if (base != null) {
+                for (String h : HOME_HIDDEN) {
+                    if (h.startsWith(xdg[1])) {
+                        out.add(base.resolve(h.substring(xdg[1].length())));
+                    }
+                }
+            }
+        }
+        Path gh = absolute(env.get("GH_CONFIG_DIR"));
+        if (gh != null) {
+            out.add(gh);
+        }
+        Path docker = absolute(env.get("DOCKER_CONFIG"));
+        if (docker != null) {
+            out.add(docker.resolve("config.json"));
+        }
+        Path cargo = absolute(env.get("CARGO_HOME"));
+        if (cargo != null) {
+            out.add(cargo.resolve("credentials"));
+            out.add(cargo.resolve("credentials.toml"));
+        }
+        String kube = env.get("KUBECONFIG");
+        if (kube != null) {
+            for (String k : kube.split(java.io.File.pathSeparator)) {
+                Path f = absolute(k);
+                if (f != null) {
+                    out.add(f);
+                }
+            }
+        }
+        return out.stream().distinct().toList();
+    }
+
+    private static Path absolute(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            Path p = Path.of(value);
+            return p.isAbsolute() ? p.normalize() : null;
+        } catch (java.nio.file.InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /** Spec 186: {@link #envHidden} of this host, read once when JHarness starts. */
+    static final List<Path> HOST_ENV_HIDDEN = envHidden(dev.jharness.config.Environment.all());
 
     /** Spec 177: a run with more deny-listed workspace files than this is refused rather than run with some of them readable. */
     static final int MAX_HIDDEN_FILES = 2000;
@@ -71,7 +134,22 @@ public final class ChildSandbox {
 
         /** {@link #HOME_HIDDEN} under {@code home}, and the deny list with the session's {@code files.deny} globs. */
         public static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny) {
-            return new Policy(workspace, tmp, HOME_HIDDEN.stream().map(home::resolve).toList(), new DenyList(deny));
+            return forSession(workspace, tmp, home, deny, null);
+        }
+
+        /**
+         * Spec 186 (review B3 of PR #303): also where {@code env} moves those files ({@link ChildSandbox#envHidden}); null
+         * is this host's environment, as JHarness read it at start.
+         */
+        static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny, Map<String, String> env) {
+            List<Path> hidden = new ArrayList<>(HOME_HIDDEN.stream().map(home::resolve).toList());
+            for (Path e : env == null ? HOST_ENV_HIDDEN : envHidden(env)) {
+                // Never a folder that holds the home or the workspace (a variable set to / or the home would hide them).
+                if (!hidden.contains(e) && e.getNameCount() > 0 && !home.startsWith(e) && !workspace.toAbsolutePath().normalize().startsWith(e)) {
+                    hidden.add(e);
+                }
+            }
+            return new Policy(workspace, tmp, List.copyOf(hidden), new DenyList(deny));
         }
     }
 
@@ -990,10 +1068,12 @@ public final class ChildSandbox {
             a.addAll(List.of("--bind", dir, dir));
         }
         Hidden hidden = hidden(p, g, hideWorkspace);
-        if (hidden.paths().stream().anyMatch(h -> !Files.isDirectory(h) && Files.exists(h))) {
-            // Spec 186 (review R1 of PR #303): a folder bound writable above may hold the stand-in, as a workspace at the
-            // host's /tmp does; its folder is then an empty one here, so the run can't change the file every run shares.
-            // The binds below still take the host's file: bubblewrap reads a bind's source outside the sandbox.
+        {
+            // Spec 186 (reviews R1 and B2 of PR #303): a folder bound writable above may hold the stand-in, as a workspace at
+            // the host's /tmp does; its folder is then an empty one here, so the run can't change the file every other run
+            // binds over its hidden files, whether or not this run hides a file itself. The stand-in is made first, so it
+            // can't appear later inside a writable folder of a run already going. The binds below still take the host's
+            // file: bubblewrap reads a bind's source outside the sandbox.
             Path standIn = realOrAbsolute(emptyFile().getParent());
             List<Path> writable = new ArrayList<>(g.writable());
             writable.add(p.tmp());

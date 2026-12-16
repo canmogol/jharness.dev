@@ -431,7 +431,10 @@ class ChildSandboxTest {
             ".cache/huggingface/token",
             // Spec 186 (review R5 of PR #303): the XDG places of the same files: git's credential store, RubyGems' credentials,
             // Podman's registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
-            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf");
+            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf",
+            // Spec 186 (review B4 of PR #303): pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's registry logins.
+            ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/auth.toml", ".bundle/config", ".terraformrc",
+            ".nuget/NuGet/NuGet.Config", ".config/helm/registry/config.json");
 
     private void plantCredentials() throws IOException {
         for (String c : MORE_CREDENTIALS) {
@@ -513,6 +516,71 @@ class ChildSandboxTest {
         int bind = args.indexOf("--bind");
         int mask = args.indexOf(standIn.getParent().toString());
         assertTrue(bind >= 0 && mask > bind && args.get(mask - 1).equals("--tmpfs"), "the stand-in's folder is hidden after the binds: " + args);
+    }
+
+    /**
+     * Spec 186 (review B2 of PR #303): a run that hides no file of its own, only a folder, but can write the stand-in's temp
+     * folder, still can't change the stand-in that other runs bind over their hidden files.
+     */
+    @Test
+    void aRunWithoutHiddenFilesCantFillTheStandInEither() throws Exception {
+        Files.createDirectories(home.resolve(".ssh"));
+        ChildSandbox s = ChildSandbox.detect(new ChildSandbox.Policy(ws, childTmp, List.of(home.resolve(".ssh"))));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "the stand-in is Linux's");
+        Path standIn = ChildSandbox.emptyFile();
+        String o = run(s, String.join("\n",
+                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
+                "echo FILLED > " + standIn + " 2>/dev/null && echo filled"),
+                new ChildSandbox.Grants(List.of(standIn.getParent().getParent()), false, false)).output();
+        assertEquals(0, Files.size(standIn), "the stand-in stays empty: " + o);
+        assertFalse(Files.isWritable(standIn), "and read-only: " + o);
+    }
+
+    /**
+     * Spec 186 (review B3 of PR #303): the host's XDG folders and the tools' own folder variables move the files; both the
+     * default place and the one the variable names are hidden. A relative or empty value is ignored.
+     */
+    @Test
+    void theHostsXdgAndToolFoldersAreHiddenToo() throws Exception {
+        Path cfg = outside.resolve("cfg");
+        Path data = outside.resolve("data");
+        Path gh = outside.resolve("gh-dir");
+        Path docker = outside.resolve("docker-dir");
+        Path cargo = outside.resolve("cargo-home");
+        Path kube1 = outside.resolve("kube/one");
+        Path kube2 = outside.resolve("kube/two");
+        Map<String, String> env = Map.of("XDG_CONFIG_HOME", cfg.toString(), "XDG_DATA_HOME", data.toString(), "GH_CONFIG_DIR", gh.toString(),
+                "DOCKER_CONFIG", docker.toString(), "CARGO_HOME", cargo.toString(), "KUBECONFIG", kube1 + ":relative/k::" + kube2);
+        List<Path> extra = ChildSandbox.envHidden(env);
+        for (Path p : List.of(cfg.resolve("git/credentials"), cfg.resolve("gh"), cfg.resolve("pip/pip.conf"), cfg.resolve("containers/auth.json"),
+                data.resolve("gem/credentials"), gh, docker.resolve("config.json"), cargo.resolve("credentials"), cargo.resolve("credentials.toml"),
+                kube1, kube2)) {
+            assertTrue(extra.contains(p), p + " in " + extra);
+        }
+        assertTrue(extra.stream().allMatch(Path::isAbsolute), extra.toString());
+        assertEquals(List.of(), ChildSandbox.envHidden(Map.of("XDG_CONFIG_HOME", "relative/cfg", "GH_CONFIG_DIR", "", "KUBECONFIG", "a:b")));
+        var root = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of("GH_CONFIG_DIR", "/", "DOCKER_CONFIG", home.toString(),
+                "XDG_CONFIG_HOME", "/"));
+        assertFalse(root.hidden().stream().anyMatch(h -> home.startsWith(h) || ws.startsWith(h)), "nothing that holds the home or the workspace: " + root.hidden());
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), env);
+        assertTrue(p.hidden().contains(home.resolve(".config/git/credentials")), "the default place stays hidden: " + p.hidden());
+        List<Path> planted = List.of(cfg.resolve("git/credentials"), data.resolve("gem/credentials"), gh.resolve("hosts.yml"),
+                docker.resolve("config.json"), cargo.resolve("credentials.toml"), kube2);
+        for (Path f : planted) {
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, "SECRET-" + f.getFileName() + "\n");
+        }
+        ChildSandbox s = ChildSandbox.detect(p);
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        StringBuilder b = new StringBuilder();
+        for (Path f : planted) {
+            b.append("cat ").append(f).append(" 2>/dev/null\n");
+        }
+        b.append("echo done\n");
+        String o = run(s, b.toString()).output();
+        assertFalse(o.contains("SECRET"), o);
+        assertTrue(o.contains("done"), o);
     }
 
     /** Spec 177 AC-02, F-02: deny-listed workspace files are empty and read-only to a child; .git and other files are not. */

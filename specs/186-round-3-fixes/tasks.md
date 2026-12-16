@@ -40,13 +40,20 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T027 R5: the XDG credential files on the hidden list (AC-03)
 - [x] T028 D-222, the user guide, the threat model (AC-13)
 
+## Group 5 — Second review of PR #303 (each test failed first)
+
+- [x] T029 B2: the stand-in's folder is masked for every run that can write it; `ChildSandboxTest#aRunWithoutHiddenFilesCantFillTheStandInEither` (AC-03)
+- [x] T030 B3: the host's XDG and tool folder variables; `ChildSandboxTest#theHostsXdgAndToolFoldersAreHiddenToo` (AC-03)
+- [x] T031 B4: pip, Poetry, Bundler, Terraform, NuGet and Helm on the hidden list (AC-03)
+- [x] T032 D-222, the user guide, the threat model for B2 to B4; B1 recorded as closed by spec 194 (AC-13)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
 | AC-01 | T001, T007, T019 |
 | AC-02 | T001, T007 |
-| AC-03 | T001, T002, T007, T024, T027 |
+| AC-03 | T001, T002, T007, T024, T027, T029, T030, T031 |
 | AC-04 | T003, T008 |
 | AC-05 | T004, T009 |
 | AC-06 | T006, T010 |
@@ -56,4 +63,4 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-10 | T014, T020, T023 |
 | AC-11 | T015, T026 |
 | AC-12 | T016, T025 |
-| AC-13 | T017, T018, T022, T028 |
+| AC-13 | T017, T018, T022, T028, T032 |

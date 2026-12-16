@@ -38,8 +38,9 @@ Since spec 177 the OS sandbox hides `~/.m2/settings.xml`, and on Linux Maven sto
 | F-07 | Foreground process lines name git's command (`git status exited 0`), and exit 1 with no output reads `▸ git config: nothing found in 13 ms` |
 | Viewer token | `app.js` keeps the address's token in the tab's `sessionStorage` (`jharness.t:PATH`) and removes `t` with `history.replaceState`. `GET /` without `t` (and without a pairing cookie) is still a 403, now with a page whose script (`/reopen.js`, served without a token, holding none) fetches the page with the stored token and writes it in place, so a reload never navigates with the token and the browser's history keeps only the first visit; with no stored token, or one the viewer refuses, it says to open the printed link. A wrong token still gets the plain refusal. Later, in a spec of its own: a one-time link exchanged for a cookie |
 | Isolate imports | `ArchitectureTest#theIsolateClassesUseNoProcessNetworkOrMcpCode` reads the constant pools of the compiled `IsolateManager` and `AgentIsolate` and their nested classes: no class of `dev.jharness.process`, `.net` or `.mcp` is referenced |
-| Stand-in and the host's /tmp | A run whose writable folders (workspace, temp, grants, serve folder) hold the stand-in's folder gets an empty tmpfs there; the hidden files' binds still take the host's file |
-| More hidden files | `~/.config/git/credentials`, `~/.local/share/gem/credentials`, `~/.config/containers/auth.json`, `~/.config/pnpm/rc`, `~/.mylogin.cnf` |
+| Stand-in and the host's /tmp | Every run whose writable folders (workspace, temp, grants, serve folder) hold the stand-in's folder gets an empty tmpfs there, whether or not it hides a file; the hidden files' binds still take the host's file |
+| More hidden files | `~/.config/git/credentials`, `~/.local/share/gem/credentials`, `~/.config/containers/auth.json`, `~/.config/pnpm/rc`, `~/.mylogin.cnf`; pip, Poetry, Bundler, `~/.terraformrc`, NuGet and Helm (B4) |
+| Moved by the environment | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `GH_CONFIG_DIR`, `DOCKER_CONFIG`, `CARGO_HOME` and `KUBECONFIG`, read once at start; both places hidden; relative or empty values ignored (B3) |
 | Proxy summary | After PR #294: each per-minute summary of refusals left out (the credential-less 407s above all) names up to 3 distinct hosts they went to, `host:port`, each cut to 64 characters, in a `hosts` field apart from the reason. Every reason is one of a fixed set of the proxy's texts; any other is logged as `the request was refused`. A test pins the set and that every refusal in the source names one |
 
 ## Acceptance criteria
@@ -48,7 +49,7 @@ Since spec 177 the OS sandbox hides `~/.m2/settings.xml`, and on Linux Maven sto
 | --- | --- |
 | AC-01 | With `~/.m2/settings.xml` present, a real Maven run through the sandbox succeeds and doesn't read it (regression test first, Linux and macOS) |
 | AC-02 | With `"reads": ["~/.m2/settings.xml"]` in the user's tool file, Maven reads the real file; another `reads` entry changes nothing |
-| AC-03 | On Linux a hidden file reads as empty and can't be written; the stand-in stays empty, even for a run that can write the host's `/tmp`; the XDG places of the hidden files are hidden too; Yarn runs with a hidden `~/.yarnrc.yml` and Gradle with a hidden `gradle.properties`; on macOS Yarn's failure carries the `reads` hint |
+| AC-03 | On Linux a hidden file reads as empty and can't be written; the stand-in stays empty, even for a run that can write the host's `/tmp` and hides no file itself; the XDG places of the hidden files are hidden too, and the places the host's XDG and tool folder variables name; Yarn runs with a hidden `~/.yarnrc.yml` and Gradle with a hidden `gradle.properties`; on macOS Yarn's failure carries the `reads` hint |
 | AC-04 | Closing the terminal twice with the status open, then writing, throws nothing (pty test, failed first) |
 | AC-05 | Two questions of one step: no "Still waiting" line (failed first) |
 | AC-06 | `/mode`, `/reviewer`, `/checks` and `/network` at 80 columns wrap at words; a styled line keeps its colors |
