@@ -153,6 +153,21 @@ class EgressProxyTest {
         }
     }
 
+    /**
+     * Review R4 (fourth round): a header value's OWS is trimmed in one pass from each end; a long run of spaces inside
+     * the value is kept whole and costs no more than its length.
+     */
+    @Test
+    void owsIsTrimmedFromTheEndsOnlyInOnePass() {
+        String inner = " ".repeat(200_000);
+        String v = "\t \t" + "a" + inner + "\u0001" + inner + "b" + " \t ";
+        assertEquals("a" + inner + "\u0001" + inner + "b", EgressProxy.Head.trimOws(v));
+        assertEquals("x\u0001", EgressProxy.Head.trimOws(" x\u0001"), "a control character at the end stays");
+        assertEquals("", EgressProxy.Head.trimOws(" \t" + inner));
+        assertEquals("", EgressProxy.Head.trimOws(""));
+        assertEquals("a b", EgressProxy.Head.trimOws("a b"));
+    }
+
     @Test
     void requiresTheSessionCredentials() throws Exception {
         start("", true, null);

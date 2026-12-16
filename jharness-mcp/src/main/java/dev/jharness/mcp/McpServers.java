@@ -58,6 +58,13 @@ public final class McpServers implements AutoCloseable {
         this.origin = origin;
     }
 
+    /** Tests: servers already connected. */
+    static McpServers of(Map<String, Server> servers, EventBus bus, Supplier<Origin> origin) {
+        McpServers s = new McpServers(bus, origin);
+        s.servers = Map.copyOf(servers);
+        return s;
+    }
+
     /**
      * Connects to every configured server, in parallel.
      *

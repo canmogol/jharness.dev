@@ -250,6 +250,109 @@ class McpClientTest {
         server.join(2000);
     }
 
+    /** A raw HTTP server for one test: each request gets the next canned answer as bytes, then the connection closes. */
+    static final class RawHttp implements AutoCloseable {
+        final java.net.ServerSocket server = new java.net.ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+
+        RawHttp(List<String> answers) throws IOException {
+            Thread.ofPlatform().daemon().start(() -> {
+                for (String a : answers) {
+                    try (java.net.Socket c = server.accept()) {
+                        java.io.InputStream in = c.getInputStream();
+                        StringBuilder head = new StringBuilder();
+                        int b;
+                        while (!head.toString().endsWith("\r\n\r\n") && (b = in.read()) >= 0) {
+                            head.append((char) b);
+                        }
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)content-length: *(\\d+)").matcher(head);
+                        in.readNBytes(m.find() ? Integer.parseInt(m.group(1)) : 0);
+                        c.getOutputStream().write(a.getBytes(StandardCharsets.ISO_8859_1));
+                        c.getOutputStream().flush();
+                    } catch (IOException e) {
+                        return;
+                    }
+                }
+            });
+        }
+
+        URI url() {
+            return URI.create("http://127.0.0.1:" + server.getLocalPort() + "/mcp");
+        }
+
+        @Override
+        public void close() throws IOException {
+            server.close();
+        }
+    }
+
+    static String ok(String json) {
+        return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + json.length() + "\r\n\r\n" + json;
+    }
+
+    /**
+     * Review R1, R2 (fourth round): the JDK's own messages about a broken answer quote it (a Content-Length that isn't a
+     * number, a status line, a header name). Every message that leaves the client has the server's secret replaced, on
+     * initialize, on the notification after it and on a tool call.
+     */
+    @Test
+    void theJdksMessagesAboutABrokenAnswerHideTheSecret() throws Exception {
+        String secret = "tok-5f3a9c2e71abcdef";
+        String init = ok("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"" + McpClient.PROTOCOL
+                + "\",\"capabilities\":{},\"serverInfo\":{\"name\":\"raw\",\"version\":\"1\"}}}");
+        String badLength = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + secret + "\r\n\r\n{}";
+        String badStatus = "XTTP/1.1 " + secret + " 200\r\n\r\n";
+        String badHeader = "HTTP/1.1 200 OK\r\n" + secret + "(: x\r\nContent-Length: 2\r\n\r\n{}";
+        List<List<String>> runs = List.of(List.of(badLength), List.of(init, badStatus), List.of(init, badHeader), List.of(init, "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n", badLength));
+        for (List<String> answers : runs) {
+            try (RawHttp raw = new RawHttp(answers)) {
+                McpClient c = McpClient.http(HttpClients.create(), raw.url(), secret).redacting(List.of(secret));
+                Exception e = assertThrows(Exception.class, () -> {
+                    c.initialize(T);
+                    c.callTool("t", null, T);
+                });
+                assertInstanceOf(McpClient.McpException.class, e, String.valueOf(e));
+                assertFalse(e.getMessage().contains(secret.substring(4, 14)), e.getMessage());
+                assertNull(e.getCause(), "no cause carries the raw text");
+                c.close();
+            }
+        }
+    }
+
+    /** Review R3 (fourth round): a number written as a float or with an exponent still hides an all-digit secret. */
+    @Test
+    void aSecretInAFloatOrExponentIsReplaced() throws Exception {
+        String secret = "73519024";
+        PipedOutputStream toClient = new PipedOutputStream();
+        PipedInputStream clientIn = new PipedInputStream(toClient, 1 << 16);
+        PipedInputStream serverIn = new PipedInputStream(1 << 16);
+        PipedOutputStream clientOut = new PipedOutputStream(serverIn);
+        Thread server = Thread.ofPlatform().daemon().start(() -> {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(serverIn, StandardCharsets.UTF_8)); OutputStream w = toClient) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    JsonNode m = Json.parse(line);
+                    if (m.has("id")) {
+                        w.write(("{\"jsonrpc\":\"2.0\",\"id\":" + m.get("id") + ",\"result\":{\"a\":73519024.0,\"b\":73519024e0,"
+                                + "\"c\":73519024.5,\"d\":73519024000000000000.0,\"e\":-73519024,\"f\":7.3519024E7,\"keep\":1.5}}\n")
+                                .getBytes(StandardCharsets.UTF_8));
+                        w.flush();
+                    }
+                }
+            } catch (IOException e) {
+                // closed
+            }
+        });
+        McpClient c = McpClient.stdio(clientIn, clientOut, "floats").redacting(List.of(secret));
+        JsonNode r = c.callTool("t", null, T);
+        for (String k : List.of("a", "b", "c", "d", "e", "f")) {
+            assertTrue(r.get(k).isTextual() && r.get(k).asText().contains("***"), k + ": " + r.get(k));
+            assertFalse(r.get(k).asText().contains(secret), k + ": " + r.get(k));
+        }
+        assertEquals(1.5, r.get("keep").asDouble());
+        c.close();
+        server.join(2000);
+    }
+
     @Test
     void streamableHttpWithJsonAndEventStreamAnswers() throws Exception {
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
