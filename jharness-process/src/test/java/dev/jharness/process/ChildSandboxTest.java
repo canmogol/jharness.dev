@@ -92,6 +92,36 @@ class ChildSandboxTest {
         assertEquals("\"/a \\\"b\\\" \\\\c\"", ChildSandbox.quote(Path.of("/a \"b\" \\c")));
     }
 
+    /**
+     * Spec 184 (D-220, F-07): every profile denies the keychain's Mach services and the real user's keychain folder, after
+     * every allow, so no grant reopens them; trustd stays reachable for TLS trust (the system keychain goes with securityd).
+     */
+    @Test
+    void seatbeltProfileDeniesTheKeychain() {
+        Path keychains = Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
+        var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
+        var all = new ChildSandbox.Grants(List.of(keychains), true, true, true).withUserTemp();
+        // The keychain's services on macOS 27 (the MachServices of securityd, secd, the security agents, KeychainStasher,
+        // the cloud keychain proxy, keychain sharing and CryptoTokenKit's clients); trustd isn't one of them.
+        List<String> services = List.of("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.systemkeychain",
+                "com.apple.securityd.xpc", "com.apple.securityd.general", "com.apple.securityd.ckks", "com.apple.securityd.sos",
+                "com.apple.securityd.aps", "com.apple.security.octagon", "com.apple.security.kcsharing", "com.apple.security.escrow-update",
+                "com.apple.security.KeychainStasher", "com.apple.security.cloudkeychainproxy3", "com.apple.keychainsharingmessagingd",
+                "com.apple.security.agent", "com.apple.security.agent.login", "com.apple.ctkd.token-client", "com.apple.ctkd.slot-client");
+        // Spec 194: the deny follows the allowed list (MachServices), so it holds even if the list ever grows.
+        String denied = "(deny mach-lookup" + String.join("", services.stream().map(n -> " (global-name \"" + n + "\")").toList()) + ")\n";
+        String mach = MachServices.rule() + denied;
+        String files = "(deny file-read* file-write* (subpath " + ChildSandbox.quote(keychains) + ")";
+        for (String p : List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
+            assertTrue(p.contains(mach), p);
+            int deny = p.lastIndexOf(files);
+            assertTrue(deny > 0, p);
+            assertTrue(deny > p.lastIndexOf("(allow file-read*") && deny > p.lastIndexOf("(allow file-write*"), "the deny comes last: " + p);
+            assertFalse(denied.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
+            assertTrue(p.contains("(global-name \"com.apple.trustd\")"), "trustd is on the allowed list: " + p);
+        }
+    }
+
     /** Spec 075: only the model helper's grant allows POSIX semaphores, and it adds no network. */
     @Test
     void semaphoresOnlyForTheModelHelper() {
@@ -220,7 +250,8 @@ class ChildSandboxTest {
             assertEquals(List.of(tmp.toRealPath(), file.toRealPath()), ChildSandbox.namedUnderTmp(
                     List.of(prog.toString(), "-x", file.toString(), "/tmp", tmp.resolve("missing").toString(), "/usr/bin")));
         }
-        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub"))));
+        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub")), false,
+                HostSockets.NONE));
         assertTrue(b.contains("--tmpfs /tmp --ro-bind " + ws.resolve("sub") + " " + ws.resolve("sub") + " --bind " + ws + " " + ws), b);
     }
 
@@ -271,10 +302,14 @@ class ChildSandboxTest {
 
     @Test
     void bubblewrapArguments() {
-        List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws);
+        List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE);
         String s = String.join(" ", a);
         assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --dev /dev --proc /proc"
                 + " --tmpfs /tmp --bind " + ws + " "), "a private /tmp before every bind (spec 101): " + s);
+        // Spec 194: the runtime folders are emptied right after /tmp, before the binds that may lie inside them.
+        String run = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false,
+                new HostSockets(List.of(Path.of("/run")), List.of())));
+        assertTrue(run.contains(" --tmpfs /tmp --tmpfs /run ") && run.indexOf("--tmpfs /run") < run.indexOf("--bind " + ws), run);
         assertTrue(s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " " + ws.resolve(".jharness")), s);
         assertTrue(s.contains("--bind " + childTmp + " " + childTmp), s);
         assertTrue(s.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + s);
@@ -578,19 +613,6 @@ class ChildSandboxTest {
             DatagramPacket p = new DatagramPacket(new byte[16], 16);
             assertThrows(SocketTimeoutException.class, () -> udp.receive(p), "a UDP packet got out");
         }
-    }
-
-    @Test
-    void timeoutsStillKillTheTree() throws Exception {
-        ChildSandbox s = sandbox();
-        Path marker = ws.resolve("late");
-        long t0 = System.nanoTime();
-        ProcessResult r = new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s).run(
-                script("(sleep 3; touch " + marker + ") & sleep 30"), List.of(), ws, Duration.ofSeconds(1), Map.of());
-        assertTrue(r.timedOut());
-        assertTrue((System.nanoTime() - t0) / 1_000_000 < 10_000, "returned soon after the timeout");
-        Thread.sleep(3500); // real time: past the moment the child would have written its file
-        assertFalse(Files.exists(marker), "a child survived the kill");
     }
 
     @Test

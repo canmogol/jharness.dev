@@ -57,6 +57,10 @@
 // View's Events select has none, steps, details and all; at each one the lines shown are exactly those whose host-stamped
 // level it includes (an event line per event only at all); the choice is remembered after a reload; the Agent select is
 // main, all. The agents check also wants the Agent select to be main, sub-1, sub-2, all, as /follow's Tab offers.
+// Spec 196 (target): a live session whose main agent starts the custom agent adversarial-reviewer as sub-1 and a default
+// subagent as sub-2: on the control link the message box's To select and the View's Agent select both name them
+// "adversarial-reviewer (sub-1)" and "sub-2", the options' values stay main, sub-1 and sub-2, and the placeholder names
+// the picked one, "Message adversarial-reviewer (sub-1) (⌘+Enter sends)", or "the main agent"; screenshots of the box.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -87,6 +91,14 @@ const REPLY = [
   "See [the docs](https://example.com/docs).",
 ].join("\n");
 const STEP = "```js\napi.readFile(\"note.txt\");\napi.git({op: \"status\"});\n\"read\"\n```";
+// Spec 196: the main agent starts the custom agent adversarial-reviewer as sub-1, then a default subagent as sub-2.
+const TARGET_AGENT = "adversarial-reviewer";
+const TARGET_REPLIES = [
+  "```js\napi.spawnAgent({agent: " + JSON.stringify(TARGET_AGENT) + ", task: 'Review note.txt'});\napi.spawnAgent({task: 'Read note.txt'});\n'started'\n```",
+  "Reviewed it.",
+  "Read it.",
+  "Started them.",
+];
 // Spec 131: the main agent starts sub-1 (which replies at once) and sub-2 (in the background, which waits on a question).
 const AGENT_TASK = "Read note.txt and every file next to it, list what each one says, then compare them with the README and say "
   + "which notes are out of date, which are missing, and what you would change first, with file paths.";
@@ -1239,6 +1251,57 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   }
 }
 
+// Spec 196: the message box's To select and placeholder name a custom agent as the Agent select does; values stay names.
+async function checkTarget(pw, name, url, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    const choices = sel => page.evaluate(s => [...document.querySelectorAll(s + " option")].map(o => o.textContent + "=" + o.value).join(","), sel);
+    const label = TARGET_AGENT + " (sub-1)";
+    try {
+      await page.waitForFunction(() => document.querySelectorAll("#to option").length === 3, null, { timeout: timeout * 1000 });
+    } catch {
+      fails.push("the To select never had three choices: " + await choices("#to"));
+    }
+    const to = await choices("#to");
+    if (to !== "main=main," + label + "=sub-1,sub-2=sub-2") fails.push("the To select offers " + to + ", want main, " + label + ", sub-2");
+    if (await page.evaluate(() => document.getElementById("toLabel").classList.contains("hidden"))) fails.push("the To select is hidden");
+    await openSection(page, "pView");
+    const agent = await choices("#agent");
+    if (agent !== "main=main," + label + "=sub-1,sub-2=sub-2,all=") fails.push("the Agent select offers " + agent + ", want main, " + label + ", sub-2, all");
+    const hint = () => page.evaluate(() => document.getElementById("message").placeholder);
+    const keys = "(?:⌘|Ctrl)\\+Enter";
+    const shots = [];
+    for (const [value, want] of [["sub-1", "Message " + label.replace(/[()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
+      ["sub-2", "Message sub-2 \\(" + keys + " sends\\)"], ["main", "Message the main agent \\(" + keys + " sends\\)"]]) {
+      await page.selectOption("#to", value);
+      const h = await hint();
+      if (!new RegExp("^" + want + "$").test(h)) fails.push("with " + value + " the placeholder says " + JSON.stringify(h));
+      if (await page.evaluate(() => document.getElementById("to").value) !== value) fails.push("the To select's value isn't " + value);
+    }
+    await page.selectOption("#to", "sub-1");
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp) fails.push("CSP violation: " + v);
+    const judged = [...fails];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "target-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#control").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await pickSetting(page, "#theme", "");
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 174: runs in the page: each todo list's agent, title and state, and its icon buttons' names and looks.
 function todoPanelFacts() {
   return {
@@ -2160,6 +2223,39 @@ async function main() {
           const ok = r.fails.length === 0;
           failed = failed || !ok;
           console.log("agents " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
+    // Spec 196: the message box's To select and placeholder, on a live session with a custom agent's subagent.
+    if (cardBrowsers.length && want("target")) {
+      const live = startLive(args.bin, tmp, args.timeout, "target", TARGET_REPLIES.map(reply => ({ reply })), "go", "Started them.", {
+        setup(home) {
+          const dir = path.join(home, ".jharness", "agents", TARGET_AGENT);
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, "agent.json"), JSON.stringify({ description: "reviews changes" }));
+        },
+      });
+      try {
+        let url = null;
+        try {
+          url = (await live.urls).control;
+        } catch (e) {
+          console.log("target fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of url ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkTarget(pw, name, url, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("target " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
             + (ok ? "" : "\n  " + r.fails.join("\n  ")));
         }
       } finally {

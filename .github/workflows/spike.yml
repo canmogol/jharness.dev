@@ -112,7 +112,8 @@ jobs:
         run: |
           mkdir -p results
           mvn -B -ntp verify
-          cp="target/classes:$(mvn -q -ntp dependency:build-classpath -Dmdep.outputFile=/dev/stdout)"
+          # Spec 187: the plugin by its full coordinates, so Maven reads no version metadata to pick one.
+          cp="target/classes:$(mvn -q -ntp org.apache.maven.plugins:maven-dependency-plugin:3.11.0:build-classpath -Dmdep.outputFile=/dev/stdout)"
           # The KV cache for an 8k prompt does not fit the default heap (a quarter of the runner's 16 GB).
           jvm() { java -Xmx8g --add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED -cp "$cp" dev.jharness.spike.Main model "$@"; }
           jvm --gen 8 --prompt-tokens 128 | tee results/model-jvm-small.jsonl

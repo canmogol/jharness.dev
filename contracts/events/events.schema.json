@@ -138,6 +138,7 @@
     "conversation.cleared": {"required": ["messages", "clearedThrough"], "properties": {"clearedThrough": {"type": "integer"}, "messages": {"type": "integer"}}},
     "checkpoints.pruned": {"required": ["sessions", "bytes", "days"], "properties": {"bytes": {"type": "integer"}, "days": {"type": "integer"}, "sessions": {"type": "integer"}}},
     "settings.ignored": {"required": ["keys"], "properties": {"keys": {"type": "array"}, "reason": {"type": "string"}}},
+    "secrets.short": {"required": ["names", "minLength"], "properties": {"minLength": {"type": "integer"}, "names": {"type": "array"}}},
     "instructions.loaded": {"required": ["listed", "files", "missing", "refused"], "properties": {"files": {"type": "array"}, "folder": {"type": "string"}, "listed": {"type": "array"}, "missing": {"type": "array"}, "profile": {"type": ["null", "string"]}, "refused": {"type": "array"}, "sizes": {"type": "array"}, "totalChars": {"type": "integer"}}},
     "instructions.changed": {"required": ["profile", "before", "listed", "files", "missing", "refused"], "properties": {"before": {"type": "array"}, "files": {"type": "array"}, "listed": {"type": "array"}, "missing": {"type": "array"}, "profile": {"type": "string"}, "refused": {"type": "array"}}},
     "api.call": {"required": ["api", "status"], "properties": {"api": {"type": "string"}, "error": {"type": "string"}, "status": {"type": "string"}, "summary": {"type": "string"}}},

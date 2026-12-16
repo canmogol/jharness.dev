@@ -58,6 +58,13 @@ public final class McpServers implements AutoCloseable {
         this.origin = origin;
     }
 
+    /** Tests: servers already connected. */
+    static McpServers of(Map<String, Server> servers, EventBus bus, Supplier<Origin> origin) {
+        McpServers s = new McpServers(bus, origin);
+        s.servers = Map.copyOf(servers);
+        return s;
+    }
+
     /**
      * Connects to every configured server, in parallel.
      *
@@ -150,15 +157,17 @@ public final class McpServers implements AutoCloseable {
             }
         }
         List<Thread> threads = new ArrayList<>();
+        ChildSandbox.Mechanism mechanism = mechanism(runner);
         for (McpSettings.Server cfg : configs) {
             Object o = opened.get(cfg.name());
             String kind = cfg.stdio() ? "stdio" : "http";
             if (o instanceof String err) {
+                // Not started (no program, no secret): nothing read the keychain, so no note.
                 started.put(cfg.name(), new Server(cfg.name(), kind, null, Json.array(), err, cfg.timeout(), null));
                 continue;
             }
             Opened op = (Opened) o;
-            threads.add(Thread.ofPlatform().daemon().name("mcp-start-" + cfg.name()).start(() -> started.put(cfg.name(), handshake(cfg, op))));
+            threads.add(Thread.ofPlatform().daemon().name("mcp-start-" + cfg.name()).start(() -> started.put(cfg.name(), handshake(cfg, op, mechanism))));
         }
         for (Thread t : threads) {
             try {
@@ -204,12 +213,16 @@ public final class McpServers implements AutoCloseable {
                 env.put("NO_PROXY", "localhost,127.0.0.1");
                 env.put("no_proxy", "localhost,127.0.0.1");
                 env.putAll(cfg.env());
+                // Review R1 (fifth round): the server holds the proxy password in its proxy variables, so whatever it
+                // answers has it replaced, like its own secrets.
+                List<String> hidden = new ArrayList<>(List.of(route.password()));
                 for (var e : cfg.secretEnv().entrySet()) {
                     String v = secrets.apply(e.getValue());
                     if (v == null || v.isBlank()) {
                         throw new IllegalStateException("secret " + e.getValue() + " for " + e.getKey() + " is not set (environment or ~/.jharness/secrets)");
                     }
                     env.put(e.getKey(), v.strip());
+                    hidden.add(v.strip());
                 }
                 List<Path> writable = new ArrayList<>();
                 for (String w : cfg.writable()) {
@@ -217,8 +230,8 @@ public final class McpServers implements AutoCloseable {
                     Files.createDirectories(p);
                     writable.add(p);
                 }
-                live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false));
-                client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name());
+                live = runner.start(exe, cfg.args(), workspace, env, new ChildSandbox.Grants(writable, true, false), hidden);
+                client = McpClient.stdio(live.stdout(), live.stdin(), cfg.name()).redacting(hidden);
             } else {
                 String token = null;
                 if (cfg.tokenSecret() != null) {
@@ -228,13 +241,13 @@ public final class McpServers implements AutoCloseable {
                     }
                     token = token.strip();
                 }
-                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token);
+                client = McpClient.http(HttpClients.create(), URI.create(cfg.url()), token).redacting(token == null ? List.of() : List.of(token));
             }
         }
         return new Opened(client, live);
     }
 
-    private static Server handshake(McpSettings.Server cfg, Opened op) {
+    private static Server handshake(McpSettings.Server cfg, Opened op, ChildSandbox.Mechanism mechanism) {
         String kind = cfg.stdio() ? "stdio" : "http";
         ProcessRunner.Live live = op.live();
         McpClient client = op.client();
@@ -254,8 +267,32 @@ public final class McpServers implements AutoCloseable {
             if (client != null) {
                 client.close();
             }
-            return new Server(cfg.name(), kind, null, Json.array(), why, cfg.timeout(), null);
+            return new Server(cfg.name(), kind, null, Json.array(), handshakeError(cfg, why, mechanism), cfg.timeout(), null);
         }
+    }
+
+    /** The OS sandbox the servers' processes run in. */
+    static ChildSandbox.Mechanism mechanism(ProcessRunner runner) {
+        return runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism();
+    }
+
+    /** Spec 184: a failed handshake's error; a stdio server's gets the keychain note on macOS. */
+    static String handshakeError(McpSettings.Server cfg, String why, ChildSandbox.Mechanism mechanism) {
+        return cfg.stdio() ? why + keychainNote(mechanism) : why;
+    }
+
+    /**
+     * Spec 184 (D-220): on macOS, every stdio server that started but failed its handshake is told what to do if it read its
+     * token from the keychain. Keytar says only "An unknown error occurred.", so no output test can tell; the note is
+     * conditional.
+     */
+    static String keychainNote(ChildSandbox.Mechanism mechanism) {
+        if (mechanism != ChildSandbox.Mechanism.SEATBELT) {
+            return "";
+        }
+        return ". If it reads its token from the macOS keychain: the OS sandbox keeps the keychain out of reach of MCP servers;"
+                + " pass the token with \"secretEnv\" in ~/.jharness/settings.json and its value in ~/.jharness/secrets (the user"
+                + " guide's \"Tokens kept in the keychain\" section)";
     }
 
     public Map<String, Server> servers() {

@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 
-# Maven Central sometimes answers 429; retry with a pause instead of failing the run.
+# Maven Central sometimes answers 429; retry with a pause instead of failing the run (the host setup also adds a mirror).
 env:
   MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
 
@@ -104,6 +104,22 @@ jobs:
       - name: Reproducible check script check
         run: python3 -I scripts/reproducible-check-test.py
 
+      # Spec 187, D-223: the workflows and scripts call plugin goals as group:artifact:goal with a version in the root
+      # pom (or group:artifact:version:goal), never by prefix, so Maven reads no metadata from Maven Central to find a
+      # plugin or pick its version; the checker's own cases first.
+      - name: Maven plugin versions
+        run: |
+          python3 -I scripts/maven-plugin-versions-test.py
+          python3 -I scripts/maven-plugin-versions.py
+
+      # Spec 187: the host setup's guard that fails a job whose Maven build downloaded maven-metadata.xml.
+      - name: Maven metadata guard check
+        run: scripts/maven-metadata-guard-check.sh
+
+      # Spec 193, D-225: the sandbox-skip and coverage-floor gates' own cases.
+      - name: Test gates check
+        run: python3 -I scripts/test-gates-test.py
+
   # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
   # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
   # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);
@@ -119,14 +135,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: ./.github/actions/host-setup
+      # Spec 187, D-223: this job resolves what every Linux x64 job needs, so it saves that Maven cache.
+      - id: setup
+        uses: ./.github/actions/host-setup
         with:
           read-build: "false"
           tools: "false"
           go: "false"
+          save-maven-cache: "true"
 
       - name: Check the pins
         run: python3 -I scripts/maven-pins.py check
+
+      # Spec 187: before a new cache is saved, load what the native jobs need too: the native-image plugin and its
+      # reachability metadata zip (which only an image build fetches), so a native job that only restores downloads nothing.
+      - name: Native plugin into the Maven cache
+        if: steps.setup.outputs.maven-cache-hit != 'true'
+        run: |
+          mvn -B -ntp -Pnative -pl jharness-testkit -am -DskipTests -DskipNativeBuild=true -Dcheckstyle.skip package
+          v=$(sed -n 's:.*<native.maven.plugin.version>\(.*\)</native.maven.plugin.version>.*:\1:p' pom.xml)
+          mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:get -Dtransitive=false \
+            -Dartifact="org.graalvm.buildtools:graalvm-reachability-metadata:${v}:zip:repository"
 
       - name: A changed or missing pin fails the build
         run: python3 -I scripts/maven-pins.py selftest
@@ -152,7 +181,7 @@ jobs:
           go: "false"
 
       - name: SpotBugs
-        run: mvn -B -ntp -DskipTests package spotbugs:check
+        run: mvn -B -ntp -DskipTests package com.github.spotbugs:spotbugs-maven-plugin:check
 
       - name: SpotBugs summary
         if: always()

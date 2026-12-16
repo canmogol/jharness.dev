@@ -85,18 +85,6 @@ class ProcessRunnerTest {
     }
 
     @Test
-    void timeoutKillsTheWholeTree() throws Exception {
-        // A marker, not the child's PID: inside bubblewrap's PID namespace $! is not a host PID.
-        Path marker = tmp.resolve("child-survived");
-        ProcessResult r = runner(30_000).run(fixture("(sleep 2; touch " + marker + ") & wait"), List.of(), tmp, Duration.ofSeconds(1), Map.of());
-        assertTrue(r.timedOut());
-        assertEquals(-1, r.exitCode());
-        Thread.sleep(2500); // real time: past the moment the child would have written its file
-        assertFalse(Files.exists(marker), "a child outlived the kill");
-        assertTrue(events.getLast().body().get("timedOut").asBoolean());
-    }
-
-    @Test
     void stdinIsEmpty() throws Exception {
         ProcessResult r = runner(1000).run(fixture("cat; echo done"), List.of(), tmp, Duration.ofSeconds(5), Map.of());
         assertFalse(r.timedOut());

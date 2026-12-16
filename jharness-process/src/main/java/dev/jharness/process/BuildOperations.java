@@ -759,16 +759,26 @@ public final class BuildOperations {
      */
     public String toJson(String tool, ProcessResult r) {
         String json = GitOperations.toJson(r);
-        String hint = readHint(tool, r);
-        if (hint == null) {
-            hint = writeHint(tool, r);
-        }
+        String hint = hint(tool, r, runner.sandbox() == null ? ChildSandbox.Mechanism.NONE : runner.sandbox().mechanism());
         if (hint == null) {
             return json;
         }
         ObjectNode o = Json.parseObject(json);
         o.put("hint", hint);
         return Json.write(o);
+    }
+
+    /**
+     * The hint for a failed run, or null: a hidden file's, else a refused write's; then, on macOS, the keychain's when the
+     * output mentions it (spec 184), after the other.
+     */
+    String hint(String tool, ProcessResult r, ChildSandbox.Mechanism m) {
+        String first = readHint(tool, r);
+        if (first == null) {
+            first = writeHint(tool, r);
+        }
+        String keychain = keychainHint(tool, r, m);
+        return first == null ? keychain : keychain == null ? first : first + " " + keychain;
     }
 
     /**
@@ -810,6 +820,20 @@ public final class BuildOperations {
                 + " Tell the user: if " + tool + " needs " + (named.size() == 1 ? "it" : "them") + ", they (not the agent) add \"reads\": ["
                 + String.join(", ", named.stream().distinct().limit(5).map(x -> "\"" + x + "\"").toList()) + "] to ~/.jharness/tools/" + tool
                 + ".json, which " + tool + " then reads read-only.";
+    }
+
+    /**
+     * Spec 184 (D-220): on macOS a failed run whose output mentions the keychain, even loosely, gets a conditional hint: the
+     * OS sandbox keeps every tool from it, and the user passes the token another way.
+     */
+    static String keychainHint(String tool, ProcessResult r, ChildSandbox.Mechanism m) {
+        if (r.exitCode() == 0 || !ChildSandbox.keychainMentioned(m, r.output())) {
+            return null;
+        }
+        return "If " + tool + " reads a token from the macOS keychain: the OS sandbox keeps the keychain out of reach of every tool"
+                + " JHarness runs, and no api call can change that. Tell the user: they (not the agent) pass the token another way, such"
+                + " as a variable in \"env\" in ~/.jharness/tools/" + tool + ".json, or a credential file " + tool + " reads, given with"
+                + " \"reads\" there; the user guide's \"Tokens kept in the keychain\" section has the steps.";
     }
 
     String writeHint(String tool, ProcessResult r) {

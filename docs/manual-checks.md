@@ -63,6 +63,12 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 | Todos panel (spec 174) | Lists other than `main · no todo items` (open) and `sub-2 · no todo items` (closed); two items added to main with the **Add the item** button not giving `main · 0/2`; **Mark item 1 done** not giving `1/2`; icon buttons other than Remove item 1, Mark item 2 done, Remove item 2, a title unlike the name, a button not 1.4–2.2 times the text's height, or Remove in the same color as Mark; closing main and opening sub-2 not stored as `-todo:main` and `todo:sub-2`, or lost after a reload; the Agent filter on `sub-2` showing more than its list, or `all` not showing both; Remove item 2 and 1 not giving `main · no todo items` (after the screenshots `todo-panel-BROWSER-THEME-OS.png` in Dracula and Solarized Light) |
 | Main filter (spec 141) | With the agent filter on `main`: no `[sub-1] started: …` line with `(Agent: sub-1 shows its steps)`, no `[sub-2] is waiting for you: …` line, or any other subagent line (its reply, steps, end); with `sub-1`, fewer than two of its lines |
 
+Then (spec 196, `target`) it starts a live session whose main agent starts the custom agent `adversarial-reviewer` (from the home's `.jharness/agents/`) as `sub-1` and a default subagent as `sub-2`, and checks the control link's message box:
+
+| Check | Fails on |
+| --- | --- |
+| Message target (spec 196) | The To select hidden or not `main`, `adversarial-reviewer (sub-1)`, `sub-2` with the values `main`, `sub-1`, `sub-2`; the View's Agent select not naming them the same, with `all` last; with each picked, a placeholder other than `Message adversarial-reviewer (sub-1) (⌘+Enter sends)`, `Message sub-2 (…)` or `Message the main agent (…)` (Ctrl+Enter off a Mac); a console error or CSP violation. It saves the box in Dracula and Solarized Light (`target-BROWSER-THEME-OS.png`) (Playwright browsers only) |
+
 Then (spec 128) it starts a live session with the example plugin (`examples/.jharness/plugins/changes`), whose agent changes `a.txt` in `auto` mode, and checks the control link's plugins pane:
 
 | Check | Fails on |
@@ -112,7 +118,7 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, plugins-empty, follow, dictation, events)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, target, plugins, plugins-empty, follow, dictation, events)
 ```
 
 ### Dictation with a real microphone (spec 145)
@@ -276,6 +282,7 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `viewer`, `events`, `settings`, `menu` and `agents` | `events` passes at 80x24, 120x40 and 50x16 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass `plugins` and the new `plugins-empty`: with no plugin the control link's pane shows `No plugins loaded. …` and Reload plugins; the example plugin copied in loads with the click, its section appears and the terminal notes it. The first run failed in WebKit only on the CSP error Playwright's element screenshot causes; the check now leaves those out while it shoots | Not run: no TUI change |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `plugins` and `plugins-empty` | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 reached the keychain item and the login keychain file (F-07) |
+| 2026-12-15 | 0.1.0-SNAPSHOT (spec 184) | macOS arm64 | Not run (no viewer change) | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 passes with the keychain block, and git fetch over https, `npm ci`, `mvn -q -o validate`, an MCP server and `curl` over https from a child still work (spec 184 plan, Checks) |
 | 2026-12-15 | 0.1.0-SNAPSHOT (spec 185) | Linux x86-64 | Not run (no viewer change) | Not run (no TUI change). `npm9-proxy-check.sh` passes: Ubuntu's npm 9.2.0 adds and removes packages through the proxy; with the bridge's `--auth` taken out it fails with `E407` as in release test 3's F-01 |
 
 Notes:

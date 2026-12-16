@@ -325,7 +325,14 @@ public final class ChildSandbox {
         ChildSandbox s = new ChildSandbox(real, m, null);
         // The probes read nothing, so they skip the walk for deny-listed files (spec 177): too many of them refuse a run, not the sandbox.
         Grants probing = Grants.NONE.withReads(Reads.DENIED_FILES);
-        ProcessRunner.Probe p = ProcessRunner.probe(s.wrap(List.of(TRUE.toString()), real.workspace(), probing), real.workspace(), Duration.ofSeconds(15));
+        List<String> probeTrue;
+        try {
+            probeTrue = s.wrap(List.of(TRUE.toString()), real.workspace(), probing);
+        } catch (OperationException e) {
+            // Spec 194: the host's sockets can't be listed, or too many are in reach.
+            return unavailable(real, m, e.getMessage());
+        }
+        ProcessRunner.Probe p = ProcessRunner.probe(probeTrue, real.workspace(), Duration.ofSeconds(15));
         if (p.exitCode() != 0) {
             String why = m.wire() + " did not start a process (exit " + p.exitCode() + "): " + clip(p.output());
             if (m == Mechanism.BUBBLEWRAP) {
@@ -451,7 +458,9 @@ public final class ChildSandbox {
                 }
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
                         real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads());
-                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv), hide));
+                // Spec 194: the host's sockets, read for each run, so a service started during the session is covered too.
+                HostSockets sockets = HostSockets.ofThisHost();
+                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnder(argv, sockets.folders()), hide, sockets));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
@@ -646,9 +655,22 @@ public final class ChildSandbox {
                 (allow process-exec)
                 (allow signal (target same-sandbox))
                 (allow sysctl-read)
-                (allow mach-lookup)
                 (allow ipc-posix-shm-read-data)
                 (allow file-read*)
+                """);
+        // Spec 194, D-226: Mach lookups of the services the tools need, never a user service that would act for the child.
+        sb.append(MachServices.rule());
+        // Spec 184, D-220: the keychain's services stay denied after the list, should it ever grow; the last matching rule wins.
+        sb.append("""
+                (deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") \
+                (global-name "com.apple.securityd.systemkeychain") (global-name "com.apple.securityd.xpc") \
+                (global-name "com.apple.securityd.general") (global-name "com.apple.securityd.ckks") \
+                (global-name "com.apple.securityd.sos") (global-name "com.apple.securityd.aps") \
+                (global-name "com.apple.security.octagon") (global-name "com.apple.security.kcsharing") \
+                (global-name "com.apple.security.escrow-update") (global-name "com.apple.security.KeychainStasher") \
+                (global-name "com.apple.security.cloudkeychainproxy3") (global-name "com.apple.keychainsharingmessagingd") \
+                (global-name "com.apple.security.agent") (global-name "com.apple.security.agent.login") \
+                (global-name "com.apple.ctkd.token-client") (global-name "com.apple.ctkd.slot-client"))
                 """);
         Hidden hidden = hidden(p, g, hideWorkspace);
         List<Path> named = seatbeltPaths(hidden.paths());
@@ -742,7 +764,36 @@ public final class ChildSandbox {
             sb.append("(allow network-inbound (local ip \"localhost:*\"))\n");
             sb.append("(allow network-outbound (remote ip \"localhost:*\"))\n");
         }
+        // Spec 184 (D-220, F-07): the real user's keychain files, after every allow of reads and writes so no grant reopens
+        // them; with the Mach denies above a child can't reach a keychain item. trustd stays open, so TLS trust still works;
+        // the system keychain goes with securityd.
+        sb.append("(deny file-read* file-write*");
+        for (Path k : seatbeltPaths(List.of(keychains()))) {
+            sb.append(" (subpath ").append(quote(k)).append(')');
+        }
+        sb.append(")\n");
         return sb.toString();
+    }
+
+    /**
+     * Spec 184 (D-220): output that may come from a keychain read, matched loosely on purpose. Libraries word a refused
+     * read in many ways (Python's keyring: "Can't get password from keychain: (-50, ...)", git-credential-osxkeychain:
+     * "failed to get: -50", @napi-rs/keyring: "A default keychain could not be found", keytar: "An unknown error occurred."),
+     * so exact texts keep missing
+     * some. The hint it adds is conditional, so a false match costs a sentence.
+     */
+    static final java.util.regex.Pattern KEYCHAIN_MENTIONED = java.util.regex.Pattern.compile(
+            "keychain|keyring|An unknown error occurred\\.|\\bSecKeychain|\\bSecItem|\\berrSec|failed to get|OSStatus|(?<![\\w.-])-(?:50|25291|25300|25308|34018)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Spec 184 (D-220): whether a failed child's output may be a keychain read the Seatbelt profile refused. */
+    public static boolean keychainMentioned(Mechanism m, String output) {
+        return m == Mechanism.SEATBELT && output != null && KEYCHAIN_MENTIONED.matcher(output).find();
+    }
+
+    /** The real user's keychain folder: {@code user.home}, not the session's home, as securityd serves the OS user. */
+    static Path keychains() {
+        return Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
     }
 
     static String quote(Path p) {
@@ -760,12 +811,25 @@ public final class ChildSandbox {
 
     static final Path TMP = Path.of("/tmp");
 
+    /** Spec 194: what bubblewrap replaces with its own, so a host socket under them is out of a child's sight. */
+    static final List<Path> REPLACED = List.of(Path.of("/dev"), Path.of("/proc"), Path.of("/sys"));
+
     /**
      * What the private /tmp would hide from a run that the host itself named (spec 101): the folder of the program it
      * starts, and existing paths its arguments name, such as a folder {@code rg} searches. They are bound read-only, as
      * every read outside the hidden folders was before; writes there stay refused.
      */
     static List<Path> namedUnderTmp(List<String> argv) {
+        return namedUnder(argv, List.of());
+    }
+
+    /**
+     * {@link #namedUnderTmp}, also under the runtime folders every child sees empty (spec 194): a program or a path a run
+     * names there is bound back read-only. A socket named there is not: binding one back would make it connectable.
+     */
+    static List<Path> namedUnder(List<String> argv, List<Path> emptied) {
+        List<Path> roots = new ArrayList<>(List.of(TMP));
+        roots.addAll(emptied);
         java.util.TreeSet<Path> out = new java.util.TreeSet<>();
         for (int i = 0; i < argv.size(); i++) {
             String a = argv.get(i);
@@ -778,13 +842,13 @@ public final class ChildSandbox {
             } catch (java.nio.file.InvalidPathException e) {
                 continue;
             }
-            if (!Files.exists(p)) {
+            if (!Files.exists(p) || HostSockets.isSocket(p)) {
                 continue;
             }
             // Both the path as given, which may pass through a link under /tmp, and where it really is.
             for (Path q : List.of(p.toAbsolutePath().normalize(), realOrAbsolute(p))) {
                 Path named = i == 0 ? q.getParent() : q;
-                if (named != null && named.startsWith(TMP) && !named.equals(TMP)) {
+                if (named != null && roots.stream().anyMatch(r -> named.startsWith(r) && !named.equals(r))) {
                     out.add(named);
                 }
             }
@@ -806,17 +870,62 @@ public final class ChildSandbox {
         return out;
     }
 
+    /** Spec 194: what a bubblewrap child sees empty or not at all. */
+    private static List<Path> emptied(Policy p, HostSockets sockets, Hidden hidden, boolean hideWorkspace) {
+        List<Path> out = new ArrayList<>(REPLACED);
+        out.add(TMP);
+        out.addAll(sockets.folders());
+        for (Path h : hidden.paths()) {
+            if (Files.isDirectory(h)) {
+                out.add(h);
+            }
+        }
+        if (hideWorkspace) {
+            out.add(p.workspace());
+        }
+        return out;
+    }
+
+    /** Spec 194: what {@link #bubblewrapArgs} binds again inside those. */
+    private static List<Path> boundBack(Policy p, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace, HostSockets sockets,
+            Hidden hidden) {
+        List<Path> out = new ArrayList<>(named);
+        if (!hideWorkspace) {
+            out.add(p.workspace());
+        }
+        out.add(p.tmp());
+        out.addAll(g.writable());
+        if (g.network()) {
+            out.add(route.socket().getParent());
+        }
+        if (g.serves() != 0) {
+            out.add(g.serveSocket().getParent());
+        }
+        out.addAll(sockets.kept());
+        out.addAll(hidden.back());
+        out.addAll(hidden.readOnly());
+        return out;
+    }
+
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named) {
         return bubblewrapArgs(p, cwd, g, route, named, false);
     }
 
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace) {
+        return bubblewrapArgs(p, cwd, g, route, named, hideWorkspace, HostSockets.ofThisHost());
+    }
+
+    static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace,
+            HostSockets sockets) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
         // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and no
         // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
         List<String> a = new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all",
                 "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"));
+        // Spec 194, D-226: the folders where services keep their sockets are empty too (a read-only bind doesn't stop a
+        // connect), with the few things builds read there put back; before the binds below, which may lie inside them.
+        a.addAll(sockets.emptyFolders());
         for (Path n : named) {
             // Before the workspace's bind, so a path inside the workspace leaves it writable.
             a.addAll(List.of("--ro-bind", n.toString(), n.toString()));
@@ -871,6 +980,12 @@ public final class ChildSandbox {
         for (Path r : hidden.readOnly()) {
             // Spec 177: a deny-listed workspace file the tool reads back, bound again read-only over the writable workspace.
             a.addAll(List.of("--ro-bind", r.toString(), r.toString()));
+        }
+        // Spec 194, D-226: every socket bound outside the sandbox that this child would still see, the workspace included,
+        // becomes /dev/null; only the session's proxy socket stays connectable. Last, so no bind above puts one back.
+        for (Path c : sockets.covered(emptied(p, sockets, hidden, hideWorkspace), boundBack(p, g, route, named, hideWorkspace, sockets, hidden),
+                route == null ? List.of() : List.of(route.socket()))) {
+            a.addAll(List.of("--ro-bind", "/dev/null", c.toString()));
         }
         a.addAll(List.of("--chdir", cwd.toString()));
         return a;

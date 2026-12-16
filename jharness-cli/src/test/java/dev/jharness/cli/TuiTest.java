@@ -1187,7 +1187,7 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws152r"));
         java.util.function.BooleanSupplier one = () -> screen().contains("done after");
         java.util.function.BooleanSupplier two = () -> screen().split("done after", -1).length > 2;
-        Tui tui = new Tui(xterm(new Keys("/a-tester Hi\r", one, "/switch tester\r/switch main\r/a-tester again\r", two,
+        Tui tui = new Tui(xterm(new Keys("/a-tester Hi\r", one, "/switch tester\r/switch\r/follow all\r/switch main\r/a-tester again\r", two,
                 "/switch sub-2\r/exit\r")), null, java.util.Map.of());
         try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).interactive(true),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(
@@ -1205,6 +1205,11 @@ class TuiTest {
         assertTrue(sc.contains("Talking to tester (sub-1). Your messages go to it and its questions come to you; /switch main goes back."), sc);
         assertFalse(sc.contains("Talking to sub-1 (Hi)"), "no task text for a named one: " + sc);
         assertTrue(sc.contains("tester (sub-1)> /switch main"), "the prompt: " + sc);
+        // Spec 196: /switch main's line names it as the prompt did; the command to go back takes its sub-N.
+        assertTrue(sc.contains("Back to the main agent; tester (sub-1) keeps its conversation (/switch sub-1 to go on)."), sc);
+        // Spec 196 review R2: /switch's usage line and /follow all's refusal name it the same way.
+        assertTrue(sc.contains("Usage: /switch NAME or /switch main. Talking to tester (sub-1)."), sc);
+        assertTrue(sc.contains("You are talking to tester (sub-1); /switch main first, then /follow all."), sc);
         assertTrue(sc.contains("tester · ask · ws152r"), "the status line: " + sc);
     }
 
