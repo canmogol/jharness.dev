@@ -647,8 +647,9 @@ public final class LanguageServers implements AutoCloseable {
             throw new CodeEdits.Failed(label(s) + " is off for this session");
         }
         long deadline = System.nanoTime() + s.edits().request().toNanos();
-        if (!srv.awaitReady(deadline)) {
-            if (srv.state() == LspServer.State.STOPPED) {
+        LspServer.State state = srv.awaitReady(deadline);
+        if (state != LspServer.State.READY) {
+            if (state == LspServer.State.STOPPED) {
                 throw new CodeEdits.Failed(label(s) + " stopped" + (srv.endedFor() == null ? "" : ": " + srv.endedFor()));
             }
             throw new CodeEdits.Failed(label(s) + " is still starting after " + LanguageServerSettings.text(s.edits().request())

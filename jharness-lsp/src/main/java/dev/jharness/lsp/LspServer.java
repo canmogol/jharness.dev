@@ -309,21 +309,21 @@ final class LspServer {
         return capabilities;
     }
 
-    /** Waits until the server is ready, stops, or the deadline passes; true when it is ready. */
-    synchronized boolean awaitReady(long deadlineNanos) {
+    /** Waits until the server is ready, stops, or the deadline passes; returns its state then, read under the same lock. */
+    synchronized State awaitReady(long deadlineNanos) {
         while (state == State.STARTING) {
             long ms = (deadlineNanos - System.nanoTime()) / 1_000_000;
             if (ms <= 0) {
-                return false;
+                return state;
             }
             try {
                 wait(Math.min(ms, 50));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return false;
+                return state;
             }
         }
-        return state == State.READY;
+        return state;
     }
 
     /** The version and text the server has of a file, or null when it doesn't have it open. */
@@ -536,6 +536,12 @@ final class LspServer {
         }
         Integer version = params.path("version").isInt() ? params.get("version").asInt() : null;
         synchronized (this) {
+            Published kept = published.get(f);
+            if (version != null && kept != null && kept.version() != null && version < kept.version()) {
+                // Spec 180: a publication for an older version that arrives late (a server's threads can reorder them)
+                // never replaces a newer one, or the file would wait for fresh diagnostics until the deadline.
+                return;
+            }
             long now = System.nanoTime();
             published.put(f, new Published(List.copyOf(list), now, version, params.path("diagnostics").isArray()
                     ? params.get("diagnostics").deepCopy() : Json.array()));
