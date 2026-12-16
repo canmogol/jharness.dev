@@ -13,14 +13,14 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T004 [P] Stylesheet rules and the Theme select's options (AC-05)
 
 ## Group 3 — Tests
-- [ ] T005 `ThemesTest`: kinds, roles, contrast and a value from each new theme (AC-02, AC-03, AC-06)
-- [ ] T006 `ThemeStyleTest` and `TuiTest`: stylesheet, picker, `/theme`'s list and Tab (AC-04, AC-05, AC-06)
-- [ ] T007 `viewer-check.mjs` picks every built-in theme; screenshots of two dark and two light (AC-05, AC-06)
+- [x] T005 `ThemesTest`: kinds, roles, contrast and a value from each new theme (AC-02, AC-03, AC-06)
+- [x] T006 `ThemeStyleTest` and `TuiTest`: stylesheet, picker, `/theme`'s list and Tab (AC-04, AC-05, AC-06)
+- [x] T007 `viewer-check.mjs` picks every built-in theme; screenshots of two dark and two light (AC-05, AC-06)
 
 ## Group 4 — Docs and checks
-- [ ] T008 User guide (table, syntax changes, contrast, credits, not affiliated), README if it lists themes, `docs/manual-checks.md`, roadmap (AC-07)
-- [ ] T009 `mvn verify` on the touched modules; `/theme` and Tab in tmux (AC-04, AC-06)
-- [ ] T010 `viewer-check.mjs` on Linux and macOS (AC-05, AC-06)
+- [x] T008 User guide (table, syntax changes, contrast, credits, not affiliated), README if it lists themes, `docs/manual-checks.md`, roadmap (AC-07)
+- [x] T009 `mvn verify` on the touched modules; `/theme` and Tab in tmux (AC-04, AC-06)
+- [x] T010 `viewer-check.mjs` on Linux and macOS (AC-05, AC-06)
 - [ ] T011 CI green (AC-06)
 
 ## Traceability

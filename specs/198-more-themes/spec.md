@@ -8,7 +8,7 @@ Ten more built-in themes for the terminal UI and the browser view, in spec 121's
 
 ## Roadmap items
 
-- Ten more built-in themes: SynthWave '84, Vue Theme High Contrast, Slack Theme Dark Mode, Solarized Dark, Best Themes Darcula Darker, Poimandres; PowerShell ISE, GitHub Light, Gruvbox Material Light, Firefox Light (D-155, spec 198)
+- Ten more built-in themes: SynthWave '84, Vue Theme High Contrast, Slack Theme Dark Mode, Solarized Dark, Best Themes Darcula Darker, Poimandres; PowerShell ISE, GitHub Light, Gruvbox Material Light, Firefox Light, each MIT; FlatUI left out (CC BY-NC-SA 4.0) (D-155, spec 198)
 
 ## User stories
 
@@ -30,7 +30,7 @@ Ten more built-in themes for the terminal UI and the browser view, in spec 121's
 
 ## Out of scope
 
-- FlatUI (lkytal.FlatUI): CC BY-NC-SA 4.0, not MIT. Held back for the user.
+- FlatUI (lkytal.FlatUI): CC BY-NC-SA 4.0, not MIT (spec 121 AC-01). The user hasn't asked for it under that license.
 - Ayu Light: already built in.
 - Each theme's other variants (SynthWave's glow, Poimandres Storm, GitHub Light Default, and so on).
 

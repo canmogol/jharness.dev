@@ -45,6 +45,9 @@ Poimandres's package has no LICENSE file; its repository's LICENSE and its `pack
 
 ## Design
 
+The `/theme` list's name column is 22 characters wide (was 18), for `gruvbox-material-light`. `viewer-check.mjs` takes the four screenshots after the page is judged, as WebKit's screenshot style is refused by the CSP.
+
+
 | Name | Kind | Roles not under their own key or scope |
 | --- | --- | --- |
 | `synthwave-84` | dark | warning `terminal.ansiBrightYellow` (its `editorWarning.foreground` is green with an alpha) |
@@ -60,9 +63,9 @@ Poimandres's package has no LICENSE file; its repository's LICENSE and its `pack
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-config,jharness-cli -am verify`
-- [ ] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux, and on macOS
-- [ ] `/theme` and Tab in tmux
+- [x] `mvn -B -ntp -pl jharness-config,jharness-web,jharness-cli -am verify`
+- [x] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux, and on macOS
+- [x] `/theme` and Tab in tmux
 - [ ] CI green
 
 ## Risks

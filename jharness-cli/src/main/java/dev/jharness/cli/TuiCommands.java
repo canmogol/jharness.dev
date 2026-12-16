@@ -150,7 +150,7 @@ final class TuiCommands {
             tui.out.println("Theme: " + current.name() + ". /theme NAME switches and saves it. Your themes go in "
                     + dev.jharness.config.Themes.dir(session.home()) + "/NAME.json.");
             for (var t : listing.themes()) {
-                String line = (t.name().equals(current.name()) ? "* " : "  ") + String.format("%-18s %-8s %s", t.name(),
+                String line = (t.name().equals(current.name()) ? "* " : "  ") + String.format("%-22s %-8s %s", t.name(),
                         t.builtIn() ? "built-in" : "yours", t.kind()) + lowContrast(t);
                 tui.raw.println(t.name().equals(current.name()) ? tui.styler.heading(line) : TerminalSafe.escape(line));
             }

@@ -1453,12 +1453,19 @@ class TuiTest {
         try (Session session = Session.open(home, ws, st, Session.Access.prompter(tui.prompter()),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(), bus, turns))) {
             log = session.logPath();
+            // Spec 198 AC-04: Tab offers every built-in theme, the added ones too, and the user's.
+            List<String> tab = Completion.argChoices("/theme", List.of(), session);
+            assertTrue(tab.containsAll(dev.jharness.config.UiSettings.THEMES) && tab.contains("mine"), tab.toString());
+            assertTrue(tab.contains("gruvbox-material-light") && tab.contains("synthwave-84"), tab.toString());
             tui.run(session);
         }
         String sc = screen();
         assertTrue(sc.contains("Theme broken is unavailable, so the default is used: ") && sc.contains("colors.text must be a color"), sc);
-        assertTrue(sc.contains("* default") && sc.contains("dracula            built-in dark") && sc.contains("mine               yours    dark"), sc);
-        assertTrue(sc.contains("faint              yours    light · text 1.6:1 on its background, under WCAG AA's 4.5:1"), sc);
+        assertTrue(sc.contains("* default") && sc.contains("dracula                built-in dark") && sc.contains("mine                   yours    dark"), sc);
+        assertTrue(sc.contains("faint                  yours    light · text 1.6:1 on its background, under WCAG AA's 4.5:1"), sc);
+        // Spec 198 AC-04: the added themes are listed, the longest name in its column.
+        assertTrue(sc.contains("synthwave-84           built-in dark") && sc.contains("poimandres             built-in dark"), sc);
+        assertTrue(sc.contains("gruvbox-material-light built-in light") && sc.contains("firefox-light          built-in light"), sc);
         assertTrue(sc.contains("Can't use " + themes.resolve("broken.json")), sc);
         assertTrue(sc.contains("Can't use theme nope: no theme nope"), sc);
         assertTrue(sc.contains("Theme: mine (dark), saved in ~/.jharness/settings.json. The terminal keeps its own background: use a dark one."), sc);

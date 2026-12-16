@@ -26,12 +26,12 @@ class ThemesTest {
         return assertThrows(ConfigException.class, () -> Theme.parse(json, "t.json", false, Themes.builtIn()), json);
     }
 
-    /** AC-01: the default and six built-in themes, three dark and three light, every role given. */
+    /** AC-01 (and spec 198 AC-02): the default and sixteen built-in themes, nine dark and seven light, every role given. */
     @Test
     void builtInThemes() {
         assertEquals(UiSettings.THEMES, List.copyOf(Themes.builtIn().keySet()));
         assertFalse(Themes.builtIn().get("default").palette());
-        assertEquals(List.of(true, true, true, false, false, false),
+        assertEquals(List.of(true, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false),
                 Themes.builtIn().values().stream().filter(Theme::palette).map(Theme::dark).toList());
         for (Theme t : Themes.builtIn().values()) {
             assertTrue(t.builtIn());
@@ -77,6 +77,82 @@ class ThemesTest {
         assertEquals(0xff79c6, Themes.builtIn().get("dracula").color("keyword"), "Dracula's keywords are pink");
         assertEquals(0x637777, Themes.builtIn().get("night-owl").color("comment"));
         assertEquals(1.0, Theme.contrast(0x777777, 0x777777), 0.01);
+    }
+
+    /**
+     * Spec 198 AC-01 to AC-04: the ten added themes, in order after the existing ones of their kind, each with a value taken
+     * from its published theme file, each credited as MIT with the file named; the product-named ones say they aren't affiliated.
+     */
+    @Test
+    void addedThemes() throws Exception {
+        Map<String, Integer> sample = new java.util.LinkedHashMap<>();
+        sample.put("synthwave-84", 0x262335);
+        sample.put("vue-high-contrast", 0x002933);
+        sample.put("slack-dark-mode", 0x222222);
+        sample.put("solarized-dark", 0x002b36);
+        sample.put("darcula-darker", 0x1e1e1e);
+        sample.put("poimandres", 0x1b1e28);
+        sample.put("powershell-ise", 0xffffff);
+        sample.put("github-light", 0xffffff);
+        sample.put("gruvbox-material-light", 0xfbf1c7);
+        sample.put("firefox-light", 0xffffff);
+        assertEquals(List.of("default", "dracula", "night-owl", "catppuccin-mocha", "synthwave-84", "vue-high-contrast", "slack-dark-mode",
+                "solarized-dark", "darcula-darker", "poimandres", "catppuccin-latte", "ayu-light", "solarized-light", "powershell-ise",
+                "github-light", "gruvbox-material-light", "firefox-light"), UiSettings.THEMES);
+        assertEquals("dracula", Themes.builtIn().values().stream().filter(t -> t.palette() && t.dark()).findFirst().orElseThrow().name());
+        assertEquals("catppuccin-latte", Themes.builtIn().values().stream().filter(t -> t.palette() && !t.dark()).findFirst().orElseThrow().name());
+        for (var e : sample.entrySet()) {
+            Theme t = Themes.builtIn().get(e.getKey());
+            assertNotNull(t, e.getKey());
+            assertEquals((int) e.getValue(), t.background(), t.name());
+        }
+        assertEquals(0xff7edb, Themes.builtIn().get("synthwave-84").color("heading"), "SynthWave's markup.heading");
+        assertEquals(0xd73a49, Themes.builtIn().get("github-light").color("keyword"));
+        assertEquals(0x91b4d5, Themes.builtIn().get("poimandres").color("keyword"), "Poimandres's storage.type, not its text-colored keyword");
+        for (String n : UiSettings.THEMES) {
+            if (n.equals("default")) {
+                continue;
+            }
+            String res = "/dev/jharness/config/themes/" + n + ".json";
+            String source;
+            try (var in = Themes.class.getResourceAsStream(res)) {
+                source = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
+            }
+            assertTrue(source.contains("(MIT"), n + ": " + source);
+            if (sample.containsKey(n)) {
+                assertTrue(source.contains("colors from themes/"), n + " names its file: " + source);
+            }
+        }
+        for (var e : Map.of("slack-dark-mode", "Slack", "github-light", "GitHub", "firefox-light", "Mozilla", "powershell-ise", "Microsoft").entrySet()) {
+            String res = "/dev/jharness/config/themes/" + e.getKey() + ".json";
+            try (var in = Themes.class.getResourceAsStream(res)) {
+                String source = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
+                assertTrue(source.contains("not affiliated with " + e.getValue()), source);
+            }
+        }
+    }
+
+    /** Spec 198 AC-03: the colors moved to reach a ratio are just over it, and the theme file names each original. */
+    @Test
+    void adjustedColorsAreNamed() throws Exception {
+        Map<String, List<String>> adjusted = Map.of("solarized-dark", List.of("comment (#586e75) lightened to 3:1"),
+                "gruvbox-material-light", List.of("comment (#928374) darkened to 3:1"),
+                "firefox-light", List.of("warning (#ffbf00) darkened to 2:1", "comment (#939393) darkened to 3:1"));
+        for (var e : adjusted.entrySet()) {
+            String source;
+            try (var in = Themes.class.getResourceAsStream("/dev/jharness/config/themes/" + e.getKey() + ".json")) {
+                source = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).get("source").asText();
+            }
+            for (String note : e.getValue()) {
+                assertTrue(source.contains(note), e.getKey() + ": " + source);
+            }
+        }
+        Theme ff = Themes.builtIn().get("firefox-light");
+        double w = Theme.contrast(ff.color("warning"), ff.background());
+        assertTrue(w >= 2.0 && w < 2.1, "just enough: " + w);
+        Theme sd = Themes.builtIn().get("solarized-dark");
+        double c = Math.min(Theme.contrast(sd.color("comment"), sd.background()), Theme.contrast(sd.color("comment"), sd.color("card")));
+        assertTrue(c >= 3.0 && c < 3.1, "just enough: " + c);
     }
 
     /** AC-09: a user theme names only the roles it changes; the rest come from its base or the first built-in of its kind. */
@@ -157,8 +233,9 @@ class ThemesTest {
         write("good", "{\"name\": \"good\", \"kind\": \"dark\", \"colors\": {}}");
         write("broken", "{not json");
         var l = Themes.list(home);
-        assertEquals(List.of("default", "dracula", "night-owl", "catppuccin-mocha", "catppuccin-latte", "ayu-light", "solarized-light", "good"),
-                l.themes().stream().map(Theme::name).toList());
+        List<String> names = new java.util.ArrayList<>(UiSettings.THEMES);
+        names.add("good");
+        assertEquals(names, l.themes().stream().map(Theme::name).toList(), "the built-in themes in order, then the user's");
         assertEquals(List.of("broken.json", "dracula.json", "other.json"), l.problems().keySet().stream().map(p -> p.getFileName().toString()).toList());
         assertTrue(l.problems().get(Themes.dir(home).resolve("dracula.json")).contains("built-in theme's name"));
         assertTrue(Themes.list(home.resolve("none")).problems().isEmpty());
