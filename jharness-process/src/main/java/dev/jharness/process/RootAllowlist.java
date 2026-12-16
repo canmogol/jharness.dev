@@ -254,7 +254,8 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
             if (base == null || never(base)) {
                 return k == Kind.PROGRAM && !never(r) ? r : null;
             }
-            if ((k == Kind.PROGRAM || k == Kind.PATH_ENTRY) && base.getFileName() != null && base.getFileName().toString().equals("bin")) {
+            Path name = base.getFileName();
+            if ((k == Kind.PROGRAM || k == Kind.PATH_ENTRY) && name != null && name.toString().equals("bin")) {
                 Path prefix = base.getParent();
                 if (prefix != null && !never(prefix)) {
                     return prefix;

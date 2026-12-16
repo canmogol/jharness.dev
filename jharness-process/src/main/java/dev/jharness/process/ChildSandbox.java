@@ -653,7 +653,7 @@ public final class ChildSandbox {
     static final int UNLISTED_SCANNED = 200;
     static final int UNLISTED_SHOWN = 5;
 
-    private static final java.util.regex.Pattern ABSOLUTE = java.util.regex.Pattern.compile("(?<![\\w.~$-])(/[\\w.@+~-]+(?:/[\\w.@+~-]+)*)");
+    private static final java.util.regex.Pattern ABSOLUTE = java.util.regex.Pattern.compile("(?<![\\w.~$-])(/[\\w.@+~-]++(?:/[\\w.@+~-]++)*+)");
 
     /**
      * Spec 197 (D-227): paths a failed run's output names that exist on this machine but outside everything its child's
