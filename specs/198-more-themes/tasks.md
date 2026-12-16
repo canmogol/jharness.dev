@@ -27,7 +27,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T012 R1 to R3: the makers' own themes credited as theirs, Darcula Darker not affiliated with JetBrains; `ThemesTest` (AC-07)
 - [x] T013 R4: text 4.5:1 on the card in every theme; the Solarized texts moved; `ThemesTest`, `viewer-check.mjs` (AC-08)
 - [x] T014 R5: `THIRD-PARTY-NOTICES.md`, the guide's link, `package.sh` and `release-check.sh` (AC-08)
-- [ ] T015 CI green after the fixes (AC-06, AC-08)
+- [x] T015 CI green after the fixes (AC-06, AC-08)
 
 ## Traceability
 
