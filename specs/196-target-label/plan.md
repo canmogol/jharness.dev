@@ -49,6 +49,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-15
 | `mvn verify`, `jharness-cli` with `-am`, after merging master (2026-12-16) | Passes: 471 tests in `jharness-cli` |
 | Viewer check after merging master, Linux x86-64 (Chromium, Firefox, WebKit) | Every check passes on all three, `follow` on WebKit included |
 | Viewer check after merging master, macOS arm64 (WebKit, Chromium, Firefox) | Every check passes on all three |
+| Review fixes R1 and R2 | `mvn verify` for `jharness-cli` with `-am` passes; `target` and `agents` pass on Linux in Chromium, Firefox and WebKit |
 
 ## Risks
 

@@ -18,10 +18,15 @@ function jharnessEventsChoice(stored, oldDetails) {
   return oldDetails === "on" ? "details" : "steps";
 }
 
-// Spec 196: an agent as the page names it everywhere: its custom agent's name and sub-N when it runs as one,
-// "tester (sub-1)", else its own name, "sub-1" or "main".
+// Spec 196: an agent as the page names it everywhere, by the terminal's rule (Talking.nameOf): its custom agent's name,
+// without control, format or space characters and cut to 20 with "…", then sub-N, "tester (sub-1)"; else its own name,
+// "sub-1" or "main". A custom agent named default, main, all or sub-N has no name of its own there either.
 function jharnessAgentLabel(a) {
-  return a && a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : String(a && a.name || "");
+  const own = String(a && a.name || "");
+  const n = typeof (a && a.customAgent) === "string" ? a.customAgent.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\t\n\v\f\r ]+/gu, "") : "";
+  if (!n || n === "default" || n === "main" || n === "all" || /^sub-\d+$/.test(n)) return own;
+  const cut = n.length <= 20 ? n : n.slice(0, /[\uD800-\uDBFF]/.test(n.charAt(18)) ? 18 : 19) + "\u2026";
+  return cut + " (" + own + ")";
 }
 
 // Spec 196: the message box's target select: main, then each open subagent but the one the terminal talks to, named as

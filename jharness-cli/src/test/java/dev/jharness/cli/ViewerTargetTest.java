@@ -98,7 +98,30 @@ class ViewerTargetTest {
         assertTrue(app.contains("message.placeholder = jharnessMessageHint(targets, toSel.value, keys);"), "the placeholder");
         assertTrue(app.contains("o.value = v.value;"), "an option's value is the agent's name");
         assertTrue(app.contains("const to = toSel.value || \"main\";"), "sending takes the value, as before");
-        assertEquals(1, Pattern.compile("customAgent !== \"default\" \\? ").matcher(app).results().count(),
+        assertEquals(0, Pattern.compile("customAgent !== \"default\" \\? ").matcher(app).results().count(),
                 "one label function: " + app.lines().filter(l -> l.contains("customAgent !== \"default\"")).toList());
+        assertEquals(3, Pattern.compile("label: jharnessAgentLabel\\(a\\)").matcher(app).results().count(),
+                "the Agent select, the Todos panel and the To select use it");
+    }
+
+    /**
+     * Review R1: the page's label follows the terminal's rule (Talking.nameOf): a custom agent named default, main, all or
+     * sub-N has no name of its own; control, format and space characters go; a long name is cut to 20 with "…".
+     */
+    @Test
+    void theLabelFollowsTheTerminalsRule() {
+        String[] names = {"tester", "default", "main", "all", "sub-3", "", "evil\u001b[2J\nname\u202e", "a b",
+            "a-very-long-agent-name-for-tests", "adversarial-reviewer", "\u2028", "sub-x", "main2"};
+        for (String n : names) {
+            String named = Talking.nameOf(n);
+            String want = named == null ? "sub-1" : named + " (sub-1)";
+            js.getBindings("js").putMember("customName", n);
+            assertEquals(want, eval("jharnessAgentLabel({name: 'sub-1', customAgent: customName})"), "custom agent " + n);
+        }
+        assertEquals("sub-1|sub-2|sub-3",
+                eval("jharnessTargetChoices([{name: 'sub-1', customAgent: 'main', open: true}, {name: 'sub-2', customAgent: 'sub-3', open: true},"
+                        + " {name: 'sub-3', customAgent: 'all', open: true}], null).slice(1).map(c => c.label).join('|')"));
+        assertEquals("sub-1", eval("jharnessAgentLabel({name: 'sub-1', customAgent: 7})"), "a name that isn't text");
+        assertEquals("", eval("jharnessAgentLabel(null)"));
     }
 }

@@ -19,6 +19,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 The viewer check on macOS arm64: webkit, chromium, firefox (AC-06)
 - [x] T009 CI green (AC-01, AC-02)
 
+## Group 4 — Review fixes
+- [x] T010 R1: `jharnessAgentLabel` follows `Talking.nameOf` (controls stripped, cut to 20, `default`, `main`, `all`, `sub-N` are no name); `ViewerTargetTest` compares it with `nameOf` (AC-04)
+- [x] T011 R2: `TuiTest` checks `/switch`'s usage line and `/follow all`'s refusal for a named subagent (AC-05)
+- [x] T012 `mvn verify` for `jharness-cli` with `-am`, the `target` browser check on Linux, CI green (AC-04, AC-05, AC-06)
+
 ## Traceability
 
 | AC | Tasks |
@@ -26,6 +31,6 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T002, T003, T006, T009 |
 | AC-02 | T002, T003, T006, T009 |
 | AC-03 | T002, T003, T006 |
-| AC-04 | T001, T003, T006 |
-| AC-05 | T004, T006 |
-| AC-06 | T005, T007, T008 |
+| AC-04 | T001, T003, T006, T010, T012 |
+| AC-05 | T004, T006, T011, T012 |
+| AC-06 | T005, T007, T008, T012 |
