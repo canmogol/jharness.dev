@@ -232,6 +232,34 @@ class TurnStopTest {
         }
     }
 
+    /**
+     * Spec 186 (release test round 3 F-05): Esc while the terminal asks a question says so, not "while its code ran": the
+     * question is denied by the stop, and that doesn't move where the turn stood.
+     */
+    @Test
+    void escAtAQuestionSaysAQuestionWaited() throws Exception {
+        CountDownLatch asked = new CountDownLatch(1);
+        dev.jharness.security.Prompter p = op -> {
+            asked.countDown();
+            try {
+                Thread.sleep(20_000); // real time: the question waits until Esc interrupts it
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return dev.jharness.security.Prompter.Answer.DENY;
+        };
+        Path ws = Files.createDirectories(tmp.resolve("ws-q"));
+        String code = "```js\napi.writeFile('g.txt', 'new\\n');\n```";
+        try (Session s = Session.open(tmp.resolve("home-q"), ws, Settings.parse("{}", "t"), Session.Access.prompter(p),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of(code, "unused"), bus, turns))) {
+            s.bus().subscribe(events::add);
+            TurnResult r = turnWith(s, "write it", asked, () -> s.loop().interrupt());
+            assertEquals("Stopped while a question waited for you (Allow writeFile: write g.txt (4 bytes)); it was denied.", r.notice());
+            assertEquals("No files changed.", r.after());
+            assertFalse(Files.exists(ws.resolve("g.txt")));
+        }
+    }
+
     @Test
     void wordsForEachState() {
         assertEquals("No files changed.", TurnStop.filesLine(0, 2));
@@ -249,10 +277,25 @@ class TurnStopTest {
         bus.publish(main, "process.started", Json.object().put("executable", "/usr/bin/mvn").<com.fasterxml.jackson.databind.node.ObjectNode>set("args", Json.array()).put("background", false));
         assertEquals("Stopped step 2 while mvn ran; mvn was stopped.", t.where(false));
         bus.publish(main, "process.completed", Json.object().put("executable", "/usr/bin/mvn").put("exitCode", 0).put("durationMs", 1).put("output", ""));
-        bus.publish(main, "question.waiting", Json.object().put("api", "writeFile").put("summary", "Allow writeFile: a.txt"));
-        assertEquals("Stopped while a question waited for you (Allow writeFile: a.txt); it was denied.", t.where(false));
+        bus.publish(main, "question.waiting", Json.object().put("api", "writeFile").put("summary", "write a.txt (4 bytes)"));
+        assertEquals("Stopped while a question waited for you (Allow writeFile: write a.txt (4 bytes)); it was denied.", t.where(false));
         bus.publish(main, "question.wait_ended", Json.object().put("api", "writeFile").put("outcome", "answered"));
         assertEquals("Stopped step 2 while its code ran.", t.where(false));
+        // Spec 186: a question asked on the terminal at once, and one let go to the terminal from waiting.
+        bus.publish(main, "permission.asked", Json.object().put("api", "writeFile").put("kind", "write").put("summary", "write g.txt (4 bytes)"));
+        assertEquals("Stopped while a question waited for you (Allow writeFile: write g.txt (4 bytes)); it was denied.", t.where(false));
+        bus.publish(main, "permission.decided", Json.object().put("api", "writeFile").put("kind", "write").put("allowed", true));
+        assertEquals("Stopped step 2 while its code ran.", t.where(false));
+        bus.publish(main, "question.waiting", Json.object().put("api", "writeFile").put("summary", "write b.txt (1 bytes)"));
+        bus.publish(main, "question.wait_ended", Json.object().put("api", "writeFile").put("outcome", "asked"));
+        assertTrue(t.where(false).startsWith("Stopped while a question waited for you (Allow writeFile: write b.txt"), t.where(false));
+        // Spec 186: once the stop came, what it ends doesn't move where the turn stood.
+        t.stopping();
+        bus.publish(main, "permission.decided", Json.object().put("api", "writeFile").put("kind", "write").put("allowed", false));
+        bus.publish(main, "loop.result", Json.object().put("step", 2).put("status", "cancelled"));
+        assertTrue(t.where(false).startsWith("Stopped while a question waited for you"), t.where(false));
+        bus.publish(main, "turn.started", Json.object().put("prompt", "y"));
+        bus.publish(main, "loop.code", Json.object().put("step", 2).put("lines", 3));
         bus.publish(new dev.jharness.events.Origin("sub-1", 1), "subagent.started", Json.object().put("task", "t").put("customAgent", "default")
                 .put("maxSteps", 5).put("background", false));
         assertEquals("Stopped while sub-1 worked; it was stopped too.", t.where(false));

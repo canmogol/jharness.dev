@@ -27,6 +27,8 @@ public final class TurnStop {
     private String subagent = "";
     private final Set<String> files = new HashSet<>();
     private JsonNode lastError;
+    /** Spec 186: set when the turn is being stopped; where it stood stays as it was, whatever the stop ends after it. */
+    private boolean stopping;
 
     TurnStop(String agent) {
         this.agent = agent;
@@ -41,6 +43,18 @@ public final class TurnStop {
                 subagent = e.agent();
             } else if (e.type().equals("subagent.completed") && phase.equals("subagent") && e.agent().equals(subagent)) {
                 phase = "code";
+            }
+            return;
+        }
+        if (e.type().equals("turn.started")) {
+            stopping = false;
+        } else if (stopping) {
+            // Spec 186 (release test round 3 F-05): what the stop itself ends (a question denied, a process killed, the
+            // step cancelled) doesn't move where the turn stood when Esc came.
+            if (e.type().equals("file.changed")) {
+                files.add(b.path("path").asText());
+            } else if (e.type().equals("model.error")) {
+                lastError = b;
             }
             return;
         }
@@ -79,12 +93,19 @@ public final class TurnStop {
                     phase = "code";
                 }
             }
-            case "question.waiting" -> {
+            case "question.waiting", "permission.asked" -> {
+                // Spec 186: a question asked on the terminal at once publishes only permission.asked.
                 phase = "question";
-                summary = b.path("summary").asText("");
+                summary = question(b);
+            }
+            case "permission.decided" -> {
+                if (phase.equals("question")) {
+                    phase = "code";
+                }
             }
             case "question.wait_ended" -> {
-                if (phase.equals("question")) {
+                // "asked": it is asked on the terminal next, so it still waits for the user.
+                if (phase.equals("question") && !b.path("outcome").asText().equals("asked")) {
                     phase = "code";
                 }
             }
@@ -93,6 +114,18 @@ public final class TurnStop {
                 // Not a change of where the turn stands.
             }
         }
+    }
+
+    /** The question as the user saw it: {@code Allow writeFile: write a.txt (4 bytes)}. */
+    private static String question(JsonNode b) {
+        String api = b.path("api").asText("");
+        String summary = b.path("summary").asText("");
+        return api.isBlank() ? summary : "Allow " + api + (summary.isBlank() ? "" : ": " + summary);
+    }
+
+    /** Spec 186: the turn is being stopped (Esc); called before the stop reaches the model, the code or a question. */
+    synchronized void stopping() {
+        stopping = true;
     }
 
     private static String executable(String path) {

@@ -198,7 +198,10 @@ final class Talking {
                 tui.terminal.setAttributes(saved);
             }
         }
-        List<String> more = tui.prompter().holding() ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
+        // Spec 186 (release test round 3 F-03): in the main chat a question of the main agent's takes the prompt at once
+        // (spec 067), as the next question of a step does after this answer, so it never waits for /answer.
+        boolean mainTakesPrompt = tui.talking == null;
+        List<String> more = tui.prompter().holding() && !mainTakesPrompt ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
         // The main agent's own question never left the main chat (release test finding F-07): only what still waits.
         String waiting = more.isEmpty() ? "" : "Still waiting: " + String.join(", ", more) + " (/answer).";
         if (!n.equals("main")) {

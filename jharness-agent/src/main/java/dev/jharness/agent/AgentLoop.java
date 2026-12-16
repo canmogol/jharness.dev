@@ -180,6 +180,10 @@ public final class AgentLoop {
 
     /** Esc (US-2.5): stops the model stream and the running block; the turn ends with {@code interrupted}. */
     public void interrupt() {
+        TurnStop ts = stops;
+        if (ts != null) {
+            ts.stopping();
+        }
         interrupted = true;
         AgentLoop c = child;
         if (c != null) {

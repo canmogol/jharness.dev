@@ -100,7 +100,7 @@ final class LogFormat {
             Map.entry("network.allowed", List.of("host", "port", "reason")),
             Map.entry("network.blocked", List.of("host", "port", "reason")),
             Map.entry("network.asked", List.of("host", "port", "reason")),
-            Map.entry("network.refused", List.of("status", "request", "reason", "caller")),
+            Map.entry("network.refused", List.of("status", "request", "reason", "hosts", "caller")),
             Map.entry("network.failed", List.of("host", "port", "reason")),
             Map.entry("http.request", List.of("method", "url")),
             Map.entry("http.response", List.of("method", "url", "status", "durationMs")),

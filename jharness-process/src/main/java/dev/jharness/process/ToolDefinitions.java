@@ -319,8 +319,9 @@ public final class ToolDefinitions {
                             + (ops.size() == 1 ? "it" : "them") + " (jharness tools reset " + n + " writes the shipped file instead)");
                     continue;
                 }
-                out.add("Your ~/.jharness/tools/" + n + ".json differs from the one this JHarness ships (jharness tools show " + n
-                        + "); jharness tools reset " + n + " writes the shipped one in its place");
+                // Spec 186 (release test round 3 F-06): such a file is often the user's own reads line; reset would drop it.
+                out.add("Your ~/.jharness/tools/" + n + ".json has your changes, so it was kept; it has every shipped operation, so"
+                        + " there is nothing to update (jharness tools reset " + n + " writes the shipped file instead, without your changes)");
             }
             return out;
         }

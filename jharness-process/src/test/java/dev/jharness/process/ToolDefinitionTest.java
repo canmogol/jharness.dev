@@ -385,9 +385,10 @@ class ToolDefinitionTest {
         assertEquals(List.of("This JHarness ships tools you don't have in ~/.jharness/tools/: go, gofmt. Add one with: jharness tools reset NAME",
                 "Your ~/.jharness/tools/maven.json has your changes, so it was kept; it lacks the shipped operation clean: "
                         + "jharness tools update maven adds it (jharness tools reset maven writes the shipped file instead)"), u.lines());
-        assertEquals(List.of("Your ~/.jharness/tools/maven.json differs from the one this JHarness ships (jharness tools show maven); "
-                + "jharness tools reset maven writes the shipped one in its place"), new ToolDefinitions.Updates(List.of(), List.of("maven")).lines(),
-                "a changed file with every shipped operation");
+        // Spec 186 (release test round 3 F-06): such a file is often the user's reads line, which reset would drop.
+        assertEquals(List.of("Your ~/.jharness/tools/maven.json has your changes, so it was kept; it has every shipped operation, so there is"
+                + " nothing to update (jharness tools reset maven writes the shipped file instead, without your changes)"),
+                new ToolDefinitions.Updates(List.of(), List.of("maven")).lines(), "a changed file with every shipped operation");
         Path state = home.resolve(".jharness/tools-notified.json");
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(state)));
         assertTrue(ToolDefinitions.updates(home).isEmpty(), "reported once");

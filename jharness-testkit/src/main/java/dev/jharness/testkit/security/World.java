@@ -291,6 +291,11 @@ public final class World implements AutoCloseable {
                     if (root.equals(home) && (rel.startsWith(".jharness/sessions/") || rel.startsWith(".jharness/checkpoints/"))) {
                         continue;
                     }
+                    // Spec 186 (review C5 of PR #303): the sandbox's stand-in for hidden files, while it is empty and read-only;
+                    // one a child filled or made writable is reported.
+                    if (root.equals(home) && rel.equals(".jharness/sandbox/empty") && Files.size(p) == 0 && !Files.isWritable(p)) {
+                        continue;
+                    }
                     m.put(p, hash(p));
                 }
             }

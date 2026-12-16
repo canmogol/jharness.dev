@@ -91,6 +91,21 @@ public final class ModelTrouble {
                 + what(body.path("reason").asText(""), body.path("message").asText(""));
     }
 
+    /**
+     * Spec 186 (release test round 3 F-05): the cause's short form for a narrow waiting line, the name and the status
+     * only: {@code qwen at localhost:1234 (HTTP 502)}, {@code local at 127.0.0.1:9 (connection refused)}.
+     */
+    public static String shortCause(JsonNode body) {
+        return who(body.path("profile").asText(""), body.path("server").asText("")) + " (" + status(body) + ")";
+    }
+
+    /** The status for experts at the end of {@link #what}, without its parentheses; {@code what} itself when it has none. */
+    public static String status(JsonNode body) {
+        String w = what(body.path("reason").asText(""), body.path("message").asText(""));
+        int open = w.lastIndexOf(" (");
+        return w.endsWith(")") && open >= 0 ? w.substring(open + 2, w.length() - 1) : w;
+    }
+
     /** Seconds, rounded up: {@code 2 s}. */
     static String seconds(long ms) {
         return Math.max(0, (ms + 999) / 1000) + " s";

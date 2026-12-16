@@ -62,9 +62,31 @@ class BuildOperationsTest {
     void mavenArgv() throws Exception {
         Files.createDirectories(root.resolve("core"));
         assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "test"), ops().args("maven", req("{\"op\":\"test\"}")));
-        assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "--global-settings", "/s.xml", "-pl", "core", "-am",
+        assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "--global-settings", "/s.xml", "--settings", "/s.xml", "-pl", "core", "-am",
                 "-Dtest=AppTest#adds", "-Dsurefire.failIfNoSpecifiedTests=false", "test"),
                 ops().args("maven", req("{\"op\":\"test\",\"module\":\"core\",\"tests\":\"AppTest#adds\"}"), Path.of("/s.xml")));
+    }
+
+    /**
+     * Spec 186 (D-222): the session's settings stand in for the hidden ~/.m2/settings.xml, unless the user's own tool file
+     * reads it back; then Maven reads the real one.
+     */
+    @Test
+    void mavenUsesTheSessionSettingsUnlessTheUsersAreReadBack() throws Exception {
+        var onPath = Map.of("maven", new Executable("mvn", Path.of("/opt/maven/bin/mvn")));
+        for (String entry : List.of("~/.m2/settings.xml")) {
+            var d = (com.fasterxml.jackson.databind.node.ObjectNode) dev.jharness.events.Json.parse(ToolDefinitions.defaultText("maven"));
+            d.putArray("reads").add(entry);
+            ToolDefinition user = ToolDefinition.parse("maven", dev.jharness.events.Json.write(d), ToolDefinition.Source.USER, "maven.json", null);
+            BuildOperations o = new BuildOperations(runner, ws, Timeouts.defaults(), true, ToolDefinitions.of(Map.of("maven", user)), onPath, home, null, false);
+            assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "--global-settings", "/s.xml", "compile"),
+                    o.args("maven", req("{\"op\":\"compile\"}"), Path.of("/s.xml")), entry);
+        }
+        var d = (com.fasterxml.jackson.databind.node.ObjectNode) dev.jharness.events.Json.parse(ToolDefinitions.defaultText("maven"));
+        d.putArray("reads").add("~/.m2/settings-security.xml");
+        ToolDefinition other = ToolDefinition.parse("maven", dev.jharness.events.Json.write(d), ToolDefinition.Source.USER, "maven.json", null);
+        BuildOperations o = new BuildOperations(runner, ws, Timeouts.defaults(), true, ToolDefinitions.of(Map.of("maven", other)), onPath, home, null, false);
+        assertTrue(o.args("maven", req("{\"op\":\"compile\"}"), Path.of("/s.xml")).contains("--settings"), "another file read back changes nothing");
     }
 
     @Test
