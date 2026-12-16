@@ -34,12 +34,7 @@ class ProxyWiringTest {
     Path tmp;
     StubModelServer stub;
 
-    static final String HELLO = """
-            data: {"choices":[{"index":0,"delta":{"content":"Hello through the proxy."},"finish_reason":"stop"}]}
-
-            data: [DONE]
-
-            """;
+    static final String HELLO = Streams.chunk("Hello through the proxy.", "stop") + "data: [DONE]\n\n";
 
     @AfterEach
     void tearDown() {

@@ -1,4 +1,5 @@
 # A tiny stdio MCP server for tests (spec 037): echo, add, and whoami (reads an env variable).
+# Spec 169: `--tools N` adds N more tools, tool0 to tool(N-1), each echoing its text, for the load test.
 import json
 import os
 import sys
@@ -8,6 +9,10 @@ TOOLS = [
     {"name": "add", "description": "Adds two numbers.", "inputSchema": {"type": "object", "properties": {"a": {"type": "number"}, "b": {"type": "number"}}}},
     {"name": "env", "description": "Shows FAKE_TOKEN's length.", "inputSchema": {"type": "object"}},
 ]
+if "--tools" in sys.argv:
+    for i in range(int(sys.argv[sys.argv.index("--tools") + 1])):
+        TOOLS.append({"name": f"tool{i}", "description": f"Load-test tool {i}: echoes the text with its number.",
+                      "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}})
 
 for line in sys.stdin:
     try:
@@ -26,6 +31,8 @@ for line in sys.stdin:
         args = m["params"].get("arguments", {})
         if name == "echo":
             text = args.get("text", "")
+        elif name.startswith("tool"):
+            text = name + ": " + args.get("text", "")
         elif name == "add":
             text = str(args.get("a", 0) + args.get("b", 0))
         else:

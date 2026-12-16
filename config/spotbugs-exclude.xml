@@ -611,6 +611,7 @@
       <Method name="~lambda\$injection\$\d+"/>
       <Method name="~lambda\$repo\$\d+"/>
       <Method name="~lambda\$runaway\$\d+"/>
+      <Method name="~lambda\$keychain\$\d+"/>
     </Or>
     <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
   </Match>
@@ -745,6 +746,12 @@
     <Method name="git"/>
     <Bug pattern="COMMAND_INJECTION"/>
   </Match>
+  <!-- Test setup only (spec 179's keychain case): a fixed host program with a typed argument list, no shell. -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.World"/>
+    <Method name="host"/>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
 
   <!-- REDOS (10): A regular expression that may backtrack. -->
   <!-- Measured linear (spec 160): no nested or adjacent quantifiers that overlap on the inputs it sees; 200,000-character hostile inputs take milliseconds. -->
@@ -800,7 +807,7 @@
   </Match>
 
   <!-- UNENCRYPTED_SERVER_SOCKET (7): A server socket without TLS. -->
-  <!-- Bound to 127.0.0.1 or a Unix socket on this machine: the egress proxy (Article V), the sandbox's port forward and its bridge. TLS is end to end through the CONNECT tunnel. -->
+  <!-- Bound to 127.0.0.1 or a Unix socket on this machine: the egress proxy (Article V), the sandbox's port forward and its bridge. TLS is end to end through the CONNECT tunnel. PortForward.bindOnce only binds and closes, on each local address, to see whether a port is free. -->
   <Match>
     <Class name="dev.jharness.net.EgressProxy"/>
     <Method name="start"/>
@@ -809,7 +816,7 @@
   <Match>
     <Class name="dev.jharness.process.PortForward"/>
     <Or>
-      <Method name="checkFree"/>
+      <Method name="bindOnce"/>
       <Method name="open"/>
     </Or>
     <Bug pattern="UNENCRYPTED_SERVER_SOCKET"/>
@@ -901,11 +908,27 @@
     <Bug pattern="PATH_TRAVERSAL_IN"/>
   </Match>
 
-  <!-- DMI_HARDCODED_ABSOLUTE_FILENAME (6): An absolute file name in code. -->
+  <!-- DMI_HARDCODED_ABSOLUTE_FILENAME (8): An absolute file name in code. -->
   <!-- System paths that are fixed by the platform (/usr/bin/bwrap, /proc, /tmp, /etc). -->
   <Match>
     <Class name="dev.jharness.process.ChildSandbox"/>
     <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+  <!-- Spec 194: the runtime folders, /proc/net/unix and /etc/resolv.conf are fixed by the platform. -->
+  <Match>
+    <Class name="dev.jharness.process.HostSockets"/>
+    <Method name="&lt;clinit&gt;"/>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+  <!-- Spec 194's socket case: /usr/bin/python3 for the Mach lookups, /proc/self for the uid, /tmp for short socket paths on macOS. -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.SocketCases"/>
+    <Or>
+      <Method name="&lt;clinit&gt;"/>
+      <Method name="run"/>
+      <Method name="machine"/>
+    </Or>
     <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
   </Match>
   <!-- Test paths in the security suite (/tmp and paths outside the workspace that it must refuse). -->
@@ -915,6 +938,12 @@
       <Method name="run"/>
       <Method name="worldRoot"/>
     </Or>
+    <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
+  </Match>
+  <!-- macOS's keychain tool is always /usr/bin/security (spec 179's keychain case). -->
+  <Match>
+    <Class name="dev.jharness.testkit.security.SecuritySuite"/>
+    <Method name="~lambda\$keychain\$\d+"/>
     <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/>
   </Match>
 

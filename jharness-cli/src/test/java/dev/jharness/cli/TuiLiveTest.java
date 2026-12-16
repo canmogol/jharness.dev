@@ -72,6 +72,13 @@ class TuiLiveTest {
         return () -> screen().contains(text);
     }
 
+    /** Spec 186: the second question of {@code write both} shows its choices, after its own diff. */
+    private boolean secondQuestionAsks() {
+        String p = plain();
+        int at = p.indexOf("write a2.txt");
+        return at >= 0 && p.indexOf("[y] once", at) >= 0;
+    }
+
     private BooleanSupplier settled() {
         return Keys.settled(() -> tui[0]);
     }
@@ -193,6 +200,25 @@ class TuiLiveTest {
         assertTrue(tui[0].historyLines().contains("write it"), tui[0].historyLines().toString());
         var events = SessionLog.read(log);
         assertTrue(events.stream().anyMatch(e -> e.get("type").asText().equals("question.wait_ended") && e.get("outcome").asText().equals("asked")));
+    }
+
+    /**
+     * Spec 186 (release test round 3 F-03): a step that asks twice: the second question takes the prompt as soon as the
+     * first is answered, and nothing says the main agent still waits for {@code /answer}.
+     */
+    @Test
+    void aSecondQuestionOfTheSameStepFollowsWithoutAStillWaitingLine() throws Exception {
+        live("write both\r", running(), shows("a1.txt"), shows("[y] once"), Keys.pause(300), "y\r", (BooleanSupplier) this::secondQuestionAsks, Keys.pause(300), "y\r",
+                shows("Both written."), settled(), "/exit\r");
+        Path ws;
+        try (Session s = open("twice", "{}", "```js\nconst t = Date.now(); while (Date.now() - t < 800) {}\napi.writeFile('a1.txt', 'a'); api.writeFile('a2.txt', 'b')\n```",
+                "Both written.")) {
+            ws = s.workspace().root();
+            tui[0].run(s);
+        }
+        String sc = plain();
+        assertFalse(sc.contains("Still waiting"), sc);
+        assertTrue(Files.exists(ws.resolve("a1.txt")) && Files.exists(ws.resolve("a2.txt")), sc);
     }
 
     /**

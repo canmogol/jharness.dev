@@ -19,9 +19,14 @@ for t in linux-amd64 linux-aarch64 macos-aarch64; do
 done
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
 
+# A local build has no attestation, so install.sh is pointed at a gh that doesn't exist; scripts/install-check.sh
+# checks the attestation step (spec 178).
+export JHARNESS_GH="$work/no-gh"
 out=$(JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin" sh "$root/scripts/install.sh")
 echo "$out"
 "$work/bin/jharness" --version | grep -q "^jharness " || { echo "release-check: the installed binary doesn't run" >&2; exit 1; }
+echo "$out" | grep -q "The build attestation wasn't checked (gh isn't installed)" \
+  || { echo "release-check: no line saying the attestation wasn't checked" >&2; exit 1; }
 echo "$out" | grep -q "isn't on your PATH" || { echo "release-check: no PATH hint" >&2; exit 1; }
 # Release test finding F-13 (spec 104): the hint names the file the user's login shell reads.
 for case in "/bin/zsh:.zprofile" "/bin/bash:.profile" "/bin/sh:.profile"; do

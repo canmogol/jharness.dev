@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -66,13 +67,24 @@ public final class ChaosServer implements AutoCloseable {
         acceptor = Thread.ofPlatform().daemon().name("chaos-server").start(this::accept);
     }
 
-    /** A URL on 127.0.0.1 where nothing listens: a connection there is refused. */
+    /** The ports {@link #refusedUrl} picks from: below the range the kernel hands out for port 0 (Linux 32768, macOS 49152). */
+    static final int REFUSED_FROM = 20_000;
+    static final int REFUSED_TO = 30_000;
+
+    /**
+     * A URL on 127.0.0.1 where nothing listens: a connection there is refused. The port is outside the range a
+     * server asking for port 0 gets, so another test's server can't take it in the meantime and answer instead.
+     */
     public static String refusedUrl() {
-        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return "http://127.0.0.1:" + s.getLocalPort();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        for (int i = 0; i < 100; i++) {
+            int port = REFUSED_FROM + ThreadLocalRandom.current().nextInt(REFUSED_TO - REFUSED_FROM);
+            try (ServerSocket s = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
+                return "http://127.0.0.1:" + s.getLocalPort();
+            } catch (IOException e) {
+                // Taken: try another.
+            }
         }
+        throw new UncheckedIOException(new IOException("no free port between " + REFUSED_FROM + " and " + REFUSED_TO));
     }
 
     public String baseUrl() {

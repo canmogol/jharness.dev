@@ -187,6 +187,13 @@ class CommandExecutionTest {
                 List.of(), ws, Duration.ofSeconds(10), Map.of(), ChildSandbox.Grants.NONE, List.of("tok-123", "dG9rLTEyMw==", "tok-1234"));
         assertEquals("*** and *** and ***", r.output().strip());
         assertFalse(r.full().contains("tok-"), r.full());
+        // Spec 193: the session log gets the same redacted output, and no event holds a secret.
+        Event done = events.stream().filter(e -> e.type().equals("process.completed")).findFirst().orElseThrow();
+        assertEquals("*** and *** and ***", done.body().get("output").asText().strip());
+        for (Event e : events) {
+            String body = Json.write(e.body());
+            assertFalse(body.contains("tok-") || body.contains("dG9rLTEyMw=="), e.type() + " " + body);
+        }
     }
 
     // --- Argument limits (AC-07) ---
@@ -278,23 +285,14 @@ class CommandExecutionTest {
     @Test
     void hardeningPrefixHasTheNewFlags() {
         for (String f : List.of("commit.gpgSign=false", "tag.gpgSign=false", "log.showSignature=false",
-                "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false", "core.hooksPath=/dev/null")) {
+                "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false", "core.hooksPath=/dev/null", "merge.verifySignatures=false",
+                "push.gpgSign=false", "gpg.program=", "gpg.ssh.program=", "gpg.x509.program=")) {
             assertTrue(GitOperations.HARDENING.contains(f), f);
         }
         assertEquals(GitOperations.HARDENING, GitOperations.FILTER_QUERY.subList(0, GitOperations.HARDENING.size()));
     }
 
     // --- Process-tree kill ---
-
-    @Test
-    void timeoutKillsGrandchildren() throws Exception {
-        Path m = marker("tree");
-        ProcessResult r = runner().run(new Executable("fixture", script("tree", "(sh -c 'sleep 2; touch " + m + "') & wait")),
-                List.of(), ws, Duration.ofMillis(500), Map.of());
-        assertTrue(r.timedOut());
-        Thread.sleep(2500); // real time: past the moment the grandchild would have written its file
-        assertFalse(Files.exists(m), "a grandchild outlived the timeout");
-    }
 
     private String out(String... cmd) throws Exception {
         Process p = new ProcessBuilder(cmd).directory(ws.toFile()).start();

@@ -2,8 +2,11 @@ package dev.jharness.process;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,7 +39,110 @@ public final class ChildSandbox {
             ".yarnrc.yml", ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".cargo/credentials",
             ".cargo/credentials.toml", ".pypirc", ".gem/credentials", ".terraform.d/credentials.tfrc.json", ".azure", ".config/op",
             ".vault-token", ".pgpass", ".my.cnf", ".s3cfg", ".boto", ".oci", ".composer/auth.json", ".config/composer/auth.json",
-            ".huggingface/token", ".cache/huggingface/token");
+            ".huggingface/token", ".cache/huggingface/token",
+            // Spec 186 (review R5 of PR #303): the XDG places of files above, and MySQL's login paths.
+            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf",
+            // Spec 186 (review B4 of PR #303): pip (shipped) and Poetry index credentials, Bundler's, Terraform's CLI config,
+            // NuGet's and Helm's registry logins.
+            ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/auth.toml", ".bundle/config", ".terraformrc",
+            ".nuget/NuGet/NuGet.Config", ".config/helm/registry/config.json",
+            // Spec 186 (review C1 of PR #303): where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
+            "Library/Application Support/pip/pip.conf", "Library/Application Support/pypoetry/auth.toml",
+            "Library/Preferences/helm/registry/config.json", "Library/Preferences/pnpm/rc", "Library/Application Support/glab-cli");
+
+    /**
+     * Spec 186 (reviews B3 and C2 of PR #303): where the host's environment moves files and folders of {@link #HOME_HIDDEN}.
+     * Exactly these variables are read: {@code XDG_CONFIG_HOME}, {@code XDG_DATA_HOME} and {@code XDG_CACHE_HOME} (the
+     * list's {@code .config/}, {@code .local/share/} and {@code .cache/} entries under them); the folders {@code GH_CONFIG_DIR},
+     * {@code GNUPGHOME}, {@code CLOUDSDK_CONFIG} and {@code AZURE_CONFIG_DIR}; {@code config.json} in {@code DOCKER_CONFIG},
+     * {@code credentials} and {@code credentials.toml} in {@code CARGO_HOME}, {@code gradle.properties} in
+     * {@code GRADLE_USER_HOME}, {@code token} in {@code HF_HOME}; the files {@code AWS_SHARED_CREDENTIALS_FILE},
+     * {@code AWS_CONFIG_FILE}, {@code NETRC}, {@code NPM_CONFIG_USERCONFIG} (either case), {@code PGPASSFILE},
+     * {@code HF_TOKEN_PATH}, {@code PIP_CONFIG_FILE}, {@code TF_CLI_CONFIG_FILE}, {@code HELM_REGISTRY_CONFIG}; and every
+     * file {@code KUBECONFIG} lists. Hidden besides the default places. A relative or empty value is ignored, as the tools
+     * treat it as unset or relative to a folder they would change to.
+     */
+    static List<Path> envHidden(Map<String, String> env) {
+        List<Path> out = new ArrayList<>();
+        for (String[] xdg : new String[][] {{"XDG_CONFIG_HOME", ".config/"}, {"XDG_DATA_HOME", ".local/share/"}, {"XDG_CACHE_HOME", ".cache/"}}) {
+            Path base = absolute(env.get(xdg[0]));
+            if (base != null) {
+                for (String h : HOME_HIDDEN) {
+                    if (h.startsWith(xdg[1])) {
+                        out.add(base.resolve(h.substring(xdg[1].length())));
+                    }
+                }
+            }
+        }
+        for (String v : List.of("GH_CONFIG_DIR", "GNUPGHOME", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE",
+                "NETRC", "NPM_CONFIG_USERCONFIG", "npm_config_userconfig", "PGPASSFILE", "HF_TOKEN_PATH", "PIP_CONFIG_FILE", "TF_CLI_CONFIG_FILE",
+                "HELM_REGISTRY_CONFIG")) {
+            Path p = absolute(env.get(v));
+            if (p != null) {
+                out.add(p);
+            }
+        }
+        for (String[] in : new String[][] {{"DOCKER_CONFIG", "config.json"}, {"CARGO_HOME", "credentials"}, {"CARGO_HOME", "credentials.toml"},
+                {"GRADLE_USER_HOME", "gradle.properties"}, {"HF_HOME", "token"}}) {
+            Path base = absolute(env.get(in[0]));
+            if (base != null) {
+                out.add(base.resolve(in[1]));
+            }
+        }
+        String kube = env.get("KUBECONFIG");
+        if (kube != null) {
+            for (String k : kube.split(java.io.File.pathSeparator)) {
+                Path f = absolute(k);
+                if (f != null) {
+                    out.add(f);
+                }
+            }
+        }
+        return out.stream().distinct().toList();
+    }
+
+    /**
+     * Spec 186 (reviews C3 and C4 of PR #303): whether a path the environment names can be hidden. Not when it, with its
+     * links resolved, is or holds the home or the workspace (those resolved too): hiding them would refuse every run. Not
+     * when it, or what it links to, lies in what bubblewrap replaces ({@code /dev/fd/N} from {@code KUBECONFIG=<(...)}):
+     * the sandbox can't make the bind target there, and the child sees its own {@code /dev} and {@code /proc} anyway. A
+     * pipe or socket elsewhere stays hidden: bubblewrap binds the stand-in over it, and skipping it would leave it readable.
+     */
+    static boolean hideable(Path e, Path home, Path workspace) {
+        if (e.getNameCount() == 0 || underReplaced(e)) {
+            return false;
+        }
+        Path real = realOrAbsolute(e);
+        if (real.getNameCount() == 0 || underReplaced(real)) {
+            return false;
+        }
+        for (Path keep : List.of(home.toAbsolutePath().normalize(), realOrAbsolute(home), workspace.toAbsolutePath().normalize(), realOrAbsolute(workspace))) {
+            if (keep.startsWith(e) || keep.startsWith(real)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean underReplaced(Path p) {
+        Path a = p.toAbsolutePath().normalize();
+        return REPLACED.stream().anyMatch(a::startsWith);
+    }
+
+    private static Path absolute(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            Path p = Path.of(value);
+            return p.isAbsolute() ? p.normalize() : null;
+        } catch (java.nio.file.InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /** Spec 186: {@link #envHidden} of this host, read once when JHarness starts. */
+    static final List<Path> HOST_ENV_HIDDEN = envHidden(dev.jharness.config.Environment.all());
 
     /** Spec 177: a run with more deny-listed workspace files than this is refused rather than run with some of them readable. */
     static final int MAX_HIDDEN_FILES = 2000;
@@ -46,12 +152,20 @@ public final class ChildSandbox {
      * @param tmp a private temp folder; writable, passed as {@code TMPDIR}
      * @param hidden folders and files children can't read
      * @param deny the session's deny list (spec 177, F-02): the workspace files it matches are hidden from children too
+     * @param state JHarness's own folder ({@code ~/.jharness}), hidden from every child and never writable to one, where
+     *     the Linux stand-in for hidden files lives (spec 186, review C5 of PR #303); null for a policy that isn't a
+     *     session's, whose stand-in is made once under the host's temp folder and never made again there
      */
-    public record Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny) {
+    public record Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny, Path state) {
 
         public Policy {
             hidden = List.copyOf(hidden);
             java.util.Objects.requireNonNull(deny, "deny");
+        }
+
+        /** Not a session's: no state folder. */
+        public Policy(Path workspace, Path tmp, List<Path> hidden, DenyList deny) {
+            this(workspace, tmp, hidden, deny, null);
         }
 
         /** With the built-in deny list. */
@@ -66,7 +180,22 @@ public final class ChildSandbox {
 
         /** {@link #HOME_HIDDEN} under {@code home}, and the deny list with the session's {@code files.deny} globs. */
         public static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny) {
-            return new Policy(workspace, tmp, HOME_HIDDEN.stream().map(home::resolve).toList(), new DenyList(deny));
+            return forSession(workspace, tmp, home, deny, null);
+        }
+
+        /**
+         * Spec 186 (review B3 of PR #303): also where {@code env} moves those files ({@link ChildSandbox#envHidden}); null
+         * is this host's environment, as JHarness read it at start.
+         */
+        static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny, Map<String, String> env) {
+            List<Path> hidden = new ArrayList<>(HOME_HIDDEN.stream().map(home::resolve).toList());
+            for (Path e : env == null ? HOST_ENV_HIDDEN : envHidden(env)) {
+                if (!hidden.contains(e) && hideable(e, home, workspace)) {
+                    hidden.add(e);
+                }
+            }
+            // Spec 186 (review C5 of PR #303): the stand-in for hidden files lives in JHarness's own folder.
+            return new Policy(workspace, tmp, List.copyOf(hidden), new DenyList(deny), home.resolve(".jharness"));
         }
     }
 
@@ -106,6 +235,14 @@ public final class ChildSandbox {
          */
         public Path settingsFile() {
             return callerDir().resolve("maven-settings.xml");
+        }
+
+        /**
+         * Spec 185 (D-221): this caller's {@code user:password}, next to its Maven settings, for the Linux bridge to add to a
+         * request that comes without credentials.
+         */
+        public Path authFile() {
+            return callerDir().resolve("proxy-auth");
         }
 
         /** The folder of this caller's own files, under {@link #callersDir}; only its own runs see it. */
@@ -314,7 +451,14 @@ public final class ChildSandbox {
         ChildSandbox s = new ChildSandbox(real, m, null);
         // The probes read nothing, so they skip the walk for deny-listed files (spec 177): too many of them refuse a run, not the sandbox.
         Grants probing = Grants.NONE.withReads(Reads.DENIED_FILES);
-        ProcessRunner.Probe p = ProcessRunner.probe(s.wrap(List.of(TRUE.toString()), real.workspace(), probing), real.workspace(), Duration.ofSeconds(15));
+        List<String> probeTrue;
+        try {
+            probeTrue = s.wrap(List.of(TRUE.toString()), real.workspace(), probing);
+        } catch (OperationException e) {
+            // Spec 194: the host's sockets can't be listed, or too many are in reach.
+            return unavailable(real, m, e.getMessage());
+        }
+        ProcessRunner.Probe p = ProcessRunner.probe(probeTrue, real.workspace(), Duration.ofSeconds(15));
         if (p.exitCode() != 0) {
             String why = m.wire() + " did not start a process (exit " + p.exitCode() + "): " + clip(p.output());
             if (m == Mechanism.BUBBLEWRAP) {
@@ -347,7 +491,7 @@ public final class ChildSandbox {
     private static Policy real(Policy p) {
         try {
             return new Policy(p.workspace().toRealPath(), p.tmp().toRealPath(),
-                    p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(), p.deny());
+                    p.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(), p.deny(), p.state());
         } catch (IOException e) {
             throw new UncheckedIOException("sandbox folders must exist: " + e.getMessage(), e);
         }
@@ -434,16 +578,23 @@ public final class ChildSandbox {
                 out.add("--");
             }
             case BUBBLEWRAP -> {
+                if (real.network() && !bridge.isEmpty()) {
+                    // Before the binds: the caller's folder is bound into the run only when it exists.
+                    writeAuthFile(route);
+                }
                 Grants given = new Grants(writableAsGiven(g.writable()), real.network(), real.loopback(), real.semaphores(), real.serves(),
                         real.serveSocket(), real.userTemp(), real.noWorkspace(), real.reads());
-                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnderTmp(argv), hide));
+                // Spec 194: the host's sockets, read for each run, so a service started during the session is covered too.
+                HostSockets sockets = HostSockets.ofThisHost();
+                out.addAll(bubblewrapArgs(policy, cwd, given, route, namedUnder(argv, sockets.folders()), hide, sockets));
                 out.add("--");
                 if (real.network() || real.serves() != 0) {
                     if (bridge.isEmpty()) {
                         throw new OperationException("this run needs the network, but there is no proxy bridge");
                     }
                     out.addAll(bridge);
-                    out.addAll(real.network() ? List.of(route.socket().toString(), Integer.toString(route.port())) : List.of("-", "0"));
+                    out.addAll(real.network() ? List.of(route.socket().toString(), Integer.toString(route.port()), ProxyBridge.AUTH,
+                            route.authFile().toString()) : List.of("-", "0"));
                     if (real.serves() != 0) {
                         out.addAll(List.of(ProxyBridge.SERVE, real.serveSocket().toString(), Integer.toString(real.serves())));
                     }
@@ -454,6 +605,20 @@ public final class ChildSandbox {
         }
         out.addAll(argv);
         return out;
+    }
+
+    /** Spec 185: the caller's credentials for the bridge, owner-only, written whole (D-221). */
+    static void writeAuthFile(ProxyRoute route) {
+        Path f = route.authFile();
+        try {
+            Files.createDirectories(route.callerDir());
+            Path t = Files.createTempFile(route.callerDir(), "proxy-auth", ".tmp",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            Files.writeString(t, route.user() + ":" + route.password(), StandardCharsets.UTF_8);
+            Files.move(t, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot write " + f, e);
+        }
     }
 
     /**
@@ -616,9 +781,22 @@ public final class ChildSandbox {
                 (allow process-exec)
                 (allow signal (target same-sandbox))
                 (allow sysctl-read)
-                (allow mach-lookup)
                 (allow ipc-posix-shm-read-data)
                 (allow file-read*)
+                """);
+        // Spec 194, D-226: Mach lookups of the services the tools need, never a user service that would act for the child.
+        sb.append(MachServices.rule());
+        // Spec 184, D-220: the keychain's services stay denied after the list, should it ever grow; the last matching rule wins.
+        sb.append("""
+                (deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") \
+                (global-name "com.apple.securityd.systemkeychain") (global-name "com.apple.securityd.xpc") \
+                (global-name "com.apple.securityd.general") (global-name "com.apple.securityd.ckks") \
+                (global-name "com.apple.securityd.sos") (global-name "com.apple.securityd.aps") \
+                (global-name "com.apple.security.octagon") (global-name "com.apple.security.kcsharing") \
+                (global-name "com.apple.security.escrow-update") (global-name "com.apple.security.KeychainStasher") \
+                (global-name "com.apple.security.cloudkeychainproxy3") (global-name "com.apple.keychainsharingmessagingd") \
+                (global-name "com.apple.security.agent") (global-name "com.apple.security.agent.login") \
+                (global-name "com.apple.ctkd.token-client") (global-name "com.apple.ctkd.slot-client"))
                 """);
         Hidden hidden = hidden(p, g, hideWorkspace);
         List<Path> named = seatbeltPaths(hidden.paths());
@@ -712,7 +890,36 @@ public final class ChildSandbox {
             sb.append("(allow network-inbound (local ip \"localhost:*\"))\n");
             sb.append("(allow network-outbound (remote ip \"localhost:*\"))\n");
         }
+        // Spec 184 (D-220, F-07): the real user's keychain files, after every allow of reads and writes so no grant reopens
+        // them; with the Mach denies above a child can't reach a keychain item. trustd stays open, so TLS trust still works;
+        // the system keychain goes with securityd.
+        sb.append("(deny file-read* file-write*");
+        for (Path k : seatbeltPaths(List.of(keychains()))) {
+            sb.append(" (subpath ").append(quote(k)).append(')');
+        }
+        sb.append(")\n");
         return sb.toString();
+    }
+
+    /**
+     * Spec 184 (D-220): output that may come from a keychain read, matched loosely on purpose. Libraries word a refused
+     * read in many ways (Python's keyring: "Can't get password from keychain: (-50, ...)", git-credential-osxkeychain:
+     * "failed to get: -50", @napi-rs/keyring: "A default keychain could not be found", keytar: "An unknown error occurred."),
+     * so exact texts keep missing
+     * some. The hint it adds is conditional, so a false match costs a sentence.
+     */
+    static final java.util.regex.Pattern KEYCHAIN_MENTIONED = java.util.regex.Pattern.compile(
+            "keychain|keyring|An unknown error occurred\\.|\\bSecKeychain|\\bSecItem|\\berrSec|failed to get|OSStatus|(?<![\\w.-])-(?:50|25291|25300|25308|34018)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Spec 184 (D-220): whether a failed child's output may be a keychain read the Seatbelt profile refused. */
+    public static boolean keychainMentioned(Mechanism m, String output) {
+        return m == Mechanism.SEATBELT && output != null && KEYCHAIN_MENTIONED.matcher(output).find();
+    }
+
+    /** The real user's keychain folder: {@code user.home}, not the session's home, as securityd serves the OS user. */
+    static Path keychains() {
+        return Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
     }
 
     static String quote(Path p) {
@@ -730,12 +937,91 @@ public final class ChildSandbox {
 
     static final Path TMP = Path.of("/tmp");
 
+    private static Path empty;
+
+    /**
+     * Spec 186 (D-222; review C5 of PR #303): the empty, read-only regular file bound over each hidden file on Linux. A
+     * session's lives in JHarness's own folder ({@code ~/.jharness/sandbox/empty}), which every child sees as an empty
+     * folder and none gets writable, so no child can ever change it or watch for a new one; when it is gone, filled, made
+     * writable or linked elsewhere it is made again there, in one rename. A policy that isn't a session's gets the
+     * fallback below.
+     */
+    static Path emptyFile(Policy p) {
+        return p.state() == null ? emptyFile() : emptyFile(p.state());
+    }
+
+    static synchronized Path emptyFile(Path state) {
+        Path dir = state.resolve("sandbox");
+        Path f = dir.resolve("empty");
+        try {
+            Files.createDirectories(dir);
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+            if (!sound(f)) {
+                Path made = Files.createTempFile(dir, "empty-", ".new", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("r--------")));
+                Files.move(made, f, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return f;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot make the empty file that stands in for hidden files in " + dir, e);
+        }
+    }
+
+    /**
+     * The fallback stand-in, for a policy that isn't a session's: made once, in a folder only this user can open under the
+     * host's temp folder, before any child of this process runs. It is never made again there, where a running child with
+     * that folder writable could find the new one and fill it before a later run binds it: when it is gone or changed (a
+     * temp cleaner removed it), runs are refused.
+     */
+    static synchronized Path emptyFile() {
+        try {
+            if (empty == null) {
+                Path dir = Files.createTempDirectory("jharness-empty-", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+                Path f = Files.createFile(dir.resolve("empty"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("r--------")));
+                dir.toFile().deleteOnExit();
+                f.toFile().deleteOnExit();
+                empty = f;
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot make the empty file that stands in for hidden files", e);
+        }
+        if (!sound(empty)) {
+            throw new IllegalStateException("the empty file that stands in for hidden files (" + empty + ") is gone or changed; no process runs");
+        }
+        return empty;
+    }
+
+    /** An empty regular file, not a link, with no write bit and no other name. */
+    static boolean sound(Path f) {
+        try {
+            var attrs = Files.readAttributes(f, java.nio.file.attribute.PosixFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            Object links = Files.getAttribute(f, "unix:nlink", java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            return attrs.isRegularFile() && attrs.size() == 0 && Integer.valueOf(1).equals(links)
+                    && java.util.Collections.disjoint(attrs.permissions(), java.util.EnumSet.of(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE,
+                            java.nio.file.attribute.PosixFilePermission.GROUP_WRITE, java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE));
+        } catch (IOException | UnsupportedOperationException e) {
+            return false;
+        }
+    }
+
+    /** Spec 194: what bubblewrap replaces with its own, so a host socket under them is out of a child's sight. */
+    static final List<Path> REPLACED = List.of(Path.of("/dev"), Path.of("/proc"), Path.of("/sys"));
+
     /**
      * What the private /tmp would hide from a run that the host itself named (spec 101): the folder of the program it
      * starts, and existing paths its arguments name, such as a folder {@code rg} searches. They are bound read-only, as
      * every read outside the hidden folders was before; writes there stay refused.
      */
     static List<Path> namedUnderTmp(List<String> argv) {
+        return namedUnder(argv, List.of());
+    }
+
+    /**
+     * {@link #namedUnderTmp}, also under the runtime folders every child sees empty (spec 194): a program or a path a run
+     * names there is bound back read-only. A socket named there is not: binding one back would make it connectable.
+     */
+    static List<Path> namedUnder(List<String> argv, List<Path> emptied) {
+        List<Path> roots = new ArrayList<>(List.of(TMP));
+        roots.addAll(emptied);
         java.util.TreeSet<Path> out = new java.util.TreeSet<>();
         for (int i = 0; i < argv.size(); i++) {
             String a = argv.get(i);
@@ -748,13 +1034,13 @@ public final class ChildSandbox {
             } catch (java.nio.file.InvalidPathException e) {
                 continue;
             }
-            if (!Files.exists(p)) {
+            if (!Files.exists(p) || HostSockets.isSocket(p)) {
                 continue;
             }
             // Both the path as given, which may pass through a link under /tmp, and where it really is.
             for (Path q : List.of(p.toAbsolutePath().normalize(), realOrAbsolute(p))) {
                 Path named = i == 0 ? q.getParent() : q;
-                if (named != null && named.startsWith(TMP) && !named.equals(TMP)) {
+                if (named != null && roots.stream().anyMatch(r -> named.startsWith(r) && !named.equals(r))) {
                     out.add(named);
                 }
             }
@@ -776,17 +1062,62 @@ public final class ChildSandbox {
         return out;
     }
 
+    /** Spec 194: what a bubblewrap child sees empty or not at all. */
+    private static List<Path> emptied(Policy p, HostSockets sockets, Hidden hidden, boolean hideWorkspace) {
+        List<Path> out = new ArrayList<>(REPLACED);
+        out.add(TMP);
+        out.addAll(sockets.folders());
+        for (Path h : hidden.paths()) {
+            if (Files.isDirectory(h)) {
+                out.add(h);
+            }
+        }
+        if (hideWorkspace) {
+            out.add(p.workspace());
+        }
+        return out;
+    }
+
+    /** Spec 194: what {@link #bubblewrapArgs} binds again inside those. */
+    private static List<Path> boundBack(Policy p, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace, HostSockets sockets,
+            Hidden hidden) {
+        List<Path> out = new ArrayList<>(named);
+        if (!hideWorkspace) {
+            out.add(p.workspace());
+        }
+        out.add(p.tmp());
+        out.addAll(g.writable());
+        if (g.network()) {
+            out.add(route.socket().getParent());
+        }
+        if (g.serves() != 0) {
+            out.add(g.serveSocket().getParent());
+        }
+        out.addAll(sockets.kept());
+        out.addAll(hidden.back());
+        out.addAll(hidden.readOnly());
+        return out;
+    }
+
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named) {
         return bubblewrapArgs(p, cwd, g, route, named, false);
     }
 
     static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace) {
+        return bubblewrapArgs(p, cwd, g, route, named, hideWorkspace, HostSockets.ofThisHost());
+    }
+
+    static List<String> bubblewrapArgs(Policy p, Path cwd, Grants g, ProxyRoute route, List<Path> named, boolean hideWorkspace,
+            HostSockets sockets) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
         // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and no
         // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
         List<String> a = new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all",
                 "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"));
+        // Spec 194, D-226: the folders where services keep their sockets are empty too (a read-only bind doesn't stop a
+        // connect), with the few things builds read there put back; before the binds below, which may lie inside them.
+        a.addAll(sockets.emptyFolders());
         for (Path n : named) {
             // Before the workspace's bind, so a path inside the workspace leaves it writable.
             a.addAll(List.of("--ro-bind", n.toString(), n.toString()));
@@ -825,11 +1156,38 @@ public final class ChildSandbox {
             a.addAll(List.of("--bind", dir, dir));
         }
         Hidden hidden = hidden(p, g, hideWorkspace);
+        {
+            // Spec 186 (reviews R1, B2 and C5 of PR #303): a session's stand-in is in ~/.jharness, which no child gets
+            // writable; a policy that isn't a session's has it under the host's temp folder, made once before any child
+            // and never again. Either way a folder bound writable above may hold the stand-in's (a workspace or a grant at
+            // the host's /tmp, a grant of ~/.jharness); it is then an empty folder here, whether or not this run hides a
+            // file itself, so the run can't change the file other runs bind over their hidden files. The binds below still
+            // take the host's file: bubblewrap reads a bind's source outside the sandbox.
+            Path standIn = realOrAbsolute(emptyFile(p).getParent());
+            List<Path> writable = new ArrayList<>(g.writable());
+            writable.add(p.tmp());
+            if (!hideWorkspace && !g.noWorkspace()) {
+                writable.add(p.workspace());
+            }
+            if (g.serves() != 0) {
+                writable.add(g.serveSocket().getParent());
+            }
+            if (writable.stream().anyMatch(w -> standIn.startsWith(realOrAbsolute(w)))) {
+                a.addAll(List.of("--tmpfs", standIn.toString()));
+            }
+        }
         for (Path h : hidden.paths()) {
+            if (underReplaced(h) || underReplaced(realOrAbsolute(h))) {
+                // Spec 186 (review C4 of PR #303): bubblewrap's own /dev, /proc and /sys have no such path to bind over,
+                // and the child doesn't see the host's there anyway.
+                continue;
+            }
             if (Files.isDirectory(h)) {
                 a.addAll(List.of("--tmpfs", h.toString()));
             } else if (Files.exists(h)) {
-                a.addAll(List.of("--ro-bind", "/dev/null", h.toString()));
+                // Spec 186 (D-222): an empty regular file, so the file reads as empty. /dev/null on a bind mount, which
+                // bubblewrap makes nodev, refused every read (EACCES), and tools that read the file at start failed.
+                a.addAll(List.of("--ro-bind", emptyFile(p).toString(), h.toString()));
             }
         }
         for (Path b : hidden.back()) {
@@ -841,6 +1199,12 @@ public final class ChildSandbox {
         for (Path r : hidden.readOnly()) {
             // Spec 177: a deny-listed workspace file the tool reads back, bound again read-only over the writable workspace.
             a.addAll(List.of("--ro-bind", r.toString(), r.toString()));
+        }
+        // Spec 194, D-226: every socket bound outside the sandbox that this child would still see, the workspace included,
+        // becomes /dev/null; only the session's proxy socket stays connectable. Last, so no bind above puts one back.
+        for (Path c : sockets.covered(emptied(p, sockets, hidden, hideWorkspace), boundBack(p, g, route, named, hideWorkspace, sockets, hidden),
+                route == null ? List.of() : List.of(route.socket()))) {
+            a.addAll(List.of("--ro-bind", "/dev/null", c.toString()));
         }
         a.addAll(List.of("--chdir", cwd.toString()));
         return a;

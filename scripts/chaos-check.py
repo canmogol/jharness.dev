@@ -25,11 +25,11 @@ import time
 PROBES = {"/v1/models", "/props", "/api/v0/models", "/api/v1/models", "/api/ps", "/api/show"}
 
 OK = (
-    'data: {"choices":[{"index":0,"delta":{"content":"Recovered."},"finish_reason":null}]}\n\n'
-    'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+    'data: {"id":"chatcmpl-stub","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"delta":{"content":"Recovered."},"finish_reason":null}]}\n\n'
+    'data: {"id":"chatcmpl-stub","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
     "data: [DONE]\n\n"
 )
-HALF = 'data: {"choices":[{"index":0,"delta":{"content":"half"},"finish_reason":null}]}\n\n'
+HALF = 'data: {"id":"chatcmpl-stub","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"delta":{"content":"half"},"finish_reason":null}]}\n\n'
 STREAM_HEAD = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
 
 
@@ -192,7 +192,7 @@ CASES = [
      "Recovered.", 30),
     ("dropped-before-text", [("drop", ": hello\n\n"), ("sse", OK)], {"retries": 1}, 0, "Recovered.", 30),
     ("dropped-mid-reply", [("drop", HALF)], {"retries": 3}, 1, "stream from http://127.0.0.1", 30),
-    ("malformed-chunk", [("sse", 'data: {"choices":[{"index":0,"del\n\n')], {"retries": 3}, 1, "stream chunk from", 30),
+    ("malformed-chunk", [("sse", 'data: {"id":"chatcmpl-stub","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"del\n\n')], {"retries": 3}, 1, "stream chunk from", 30),
     ("stalled-stream", [("stall", HALF)], {"retries": 0, "responseTimeout": "5s"}, 1, "stopped sending for longer than responseTimeout", 40),
     ("endless-line", [("flood", 64 << 20)], {"retries": 0}, 1, "longer than 4 MiB", 60),
 ]

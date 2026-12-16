@@ -105,6 +105,11 @@ public final class AgentLoop {
     interface StopHook {
         /** @return a message to continue with, or null to end the turn */
         String onStop(String agent, int turn, String reply, int steps, int continued);
+
+        /** Spec 164: what {@code postTool} hooks said about this agent's calls since the last step, for its result; "" for nothing. */
+        default String messages(String agent) {
+            return "";
+        }
     }
 
     /** At most this many times a turn may be continued by stop hooks. */
@@ -116,8 +121,8 @@ public final class AgentLoop {
     }
 
     /**
-     * Spec 166: what JHarness adds to a step's result after its code ran, such as language-server diagnostics for the files
-     * it changed. Spec 164's checks may join it here.
+     * Spec 166: what JHarness adds to a step's result after its code ran: spec 164's afterEdit checks, then
+     * language-server diagnostics for the files it changed, each its own block.
      */
     interface StepFeedback {
         /** Before a step's code runs. */
@@ -125,10 +130,32 @@ public final class AgentLoop {
 
         /** After it ran: text to append to its result ("" for none); may wait a little, less once {@code stop} says so. */
         String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop);
+
+        /** The parts in order, nulls left out; null when none is left. */
+        static StepFeedback all(StepFeedback... parts) {
+            List<StepFeedback> list = java.util.Arrays.stream(parts).filter(java.util.Objects::nonNull).toList();
+            if (list.size() <= 1) {
+                return list.isEmpty() ? null : list.getFirst();
+            }
+            return new StepFeedback() {
+                @Override
+                public void beginStep(String agent) {
+                    list.forEach(f -> f.beginStep(agent));
+                }
+
+                @Override
+                public String afterStep(dev.jharness.events.Origin who, int step, java.util.function.BooleanSupplier stop) {
+                    StringBuilder out = new StringBuilder();
+                    list.forEach(f -> out.append(f.afterStep(who, step, stop)));
+                    return out.toString();
+                }
+            };
+        }
     }
 
     private volatile StepFeedback stepFeedback;
 
+    /** Spec 166: the session's feedback, such as language servers; this loop's checks join it per step. */
     void useStepFeedback(StepFeedback f) {
         stepFeedback = f;
     }
@@ -136,12 +163,27 @@ public final class AgentLoop {
     StepFeedback stepFeedback() {
         return stepFeedback;
     }
+
+    /** Spec 164: the {@code checks} setting; null for none. Its afterEdit checks run through {@link StepFeedback}. */
+    private volatile Checks checks;
+
+    void useChecks(Checks c) {
+        checks = c;
+    }
+
+    Checks checks() {
+        return checks;
+    }
     private volatile Thread turnThread;
     /** The subagent running inside this loop's current block, if any (spec 026). */
     private volatile AgentLoop child;
 
     /** Esc (US-2.5): stops the model stream and the running block; the turn ends with {@code interrupted}. */
     public void interrupt() {
+        TurnStop ts = stops;
+        if (ts != null) {
+            ts.stopping();
+        }
         interrupted = true;
         AgentLoop c = child;
         if (c != null) {
@@ -644,6 +686,10 @@ public final class AgentLoop {
         boolean takeBack = stops != null && !auto && before.isEmpty();
         int steps = 0;
         int continued = 0;
+        // Spec 164: times beforeDone checks made this turn go on, and whether they failed or were given up on.
+        int checkTries = 0;
+        boolean checksFailed = false;
+        boolean checksGaveUp = false;
         boolean nudged = false;
         stepsNow = 0;
         if (interrupted) {
@@ -709,6 +755,25 @@ public final class AgentLoop {
                     conversation.add(ChatMessage.user(UNRUN_PREFIX + unrun + UNRUN_NOTE));
                     continue;
                 }
+                Checks ck = checks;
+                if (ck != null && !checksGaveUp && !interrupted) {
+                    Checks.Done d = ck.beforeDone(turns.agent(), turns, this::runCheck, checksFailed, checkTries, () -> interrupted);
+                    if (interrupted) {
+                        return end(new TurnResult(last, "interrupted", steps, null));
+                    }
+                    if (d.failed() && checkTries < ck.settings().maxContinues()) {
+                        checkTries++;
+                        checksFailed = true;
+                        conversation.add(ChatMessage.user(withStepNotes(d.text())));
+                        continue;
+                    }
+                    if (d.failed()) {
+                        checksGaveUp = true;
+                        ck.stillFailing(turns, d.failing(), checkTries);
+                    } else if (d.ran()) {
+                        checksFailed = false;
+                    }
+                }
                 StopHook h = stopHook;
                 String more = h != null && continued < MAX_CONTINUES ? h.onStop(turns.agent(), turns.current(), last, steps, continued) : null;
                 if (more != null && !interrupted) {
@@ -733,7 +798,8 @@ public final class AgentLoop {
             if (ff != null) {
                 ff.clearMarks(turns.agent());
             }
-            StepFeedback fb = stepFeedback;
+            Checks ck = checks;
+            StepFeedback fb = StepFeedback.all(ck == null ? null : ck.feedback(turns, this::runCheck), stepFeedback);
             if (fb != null) {
                 fb.beginStep(turns.agent());
             }
@@ -750,18 +816,32 @@ public final class AgentLoop {
             }
             bus.publish(turns.get(), "loop.result", result);
             if (interrupted) {
-                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc." + folderText)));
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + "The user stopped this code with Esc." + folderText + hookMessages())));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            // Spec 165 folder files, then spec 166 language-server diagnostics: after the cap, so they are never cut.
+            // Spec 165 folder files, then spec 164's checks and spec 166's diagnostics (the step feedback), then what postTool
+            // hooks said: all after the cap, so none is cut by it.
             String feedback = fb == null ? "" : fb.afterStep(turns.get(), steps, () -> interrupted);
+            String said = hookMessages();
             if (interrupted) {
-                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback
+                conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback + said
                         + "\n\nThe user stopped this turn with Esc.")));
                 return end(new TurnResult(last, "interrupted", steps, null));
             }
-            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback)));
+            conversation.add(ChatMessage.user(withStepNotes(RESULT_PREFIX + cap(forModel(r)) + ignoredNote(ignored) + folderText + feedback + said)));
         }
+    }
+
+    /** Spec 164: one check's code, in this agent's isolate with its services, as a block of its own would run. */
+    private RunResult runCheck(String code) {
+        return isolate.run(code, services);
+    }
+
+    /** Spec 164: postTool hooks' messages since the last step, under a heading; "" for none. */
+    private String hookMessages() {
+        StopHook h = stopHook;
+        String m = h == null ? "" : h.messages(turns.agent());
+        return m == null || m.isEmpty() ? "" : "\n\nHook notes:\n" + m;
     }
 
     /** Adds the limit's name, so the model knows which limit stopped it (AC-02). */

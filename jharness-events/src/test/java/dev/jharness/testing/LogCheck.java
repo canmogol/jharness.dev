@@ -16,7 +16,8 @@ import dev.jharness.events.Json;
 
 /**
  * Spec 163: what a session log must still be after any fault: every line one JSON object with the whole envelope, ids
- * in order, and each turn that started also completed. In the events test jar, for every module's tests.
+ * in order, each turn that started also completed, and (spec 168) every event fits contracts/events. In the events test jar,
+ * for every module's tests.
  */
 public final class LogCheck {
 
@@ -41,6 +42,8 @@ public final class LogCheck {
                     throw new AssertionError(log + " line " + (i + 1) + " has no \"" + f + "\": " + cut(line));
                 }
             }
+            // Spec 168: and fits the event stream's contract.
+            EventContract.get().require(e, log + " line " + (i + 1));
             String id = e.get("id").asText();
             if (id.compareTo(lastId) <= 0) {
                 throw new AssertionError(log + " line " + (i + 1) + ": id " + id + " is not after " + lastId);

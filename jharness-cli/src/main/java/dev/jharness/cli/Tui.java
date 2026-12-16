@@ -29,6 +29,7 @@ final class Tui {
               /agents         list this session's subagents
               /agents NAME    show a subagent's last 20 events
               /answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main chat
+              /checks [on|off]  show the checks the settings run after edits and before done, with their last results; or turn them off or on for this session
               /clear          empty the conversation so the model starts fresh (files stay as they are)
               /close NAME|idle  close an idle subagent, or all idle ones, to free its memory (the one you talk to stays)
               /compact        summarize the conversation now to free context
@@ -208,6 +209,8 @@ final class Tui {
      */
     final PrintWriter out;
     final PrintWriter raw;
+    /** Spec 186: wraps a slash command's lines at word boundaries. */
+    final CommandWrap commandWrap;
     /** Under {@link #raw}: whole lines above the prompt while a turn runs in the background (spec 055). */
     private final AboveWriter above;
     /**
@@ -302,7 +305,8 @@ final class Tui {
         this.output = r.outputLock();
         this.direct = new PrintWriter(new LockedWriter(terminal.writer(), output), false);
         this.above = new AboveWriter(new LockedWriter(terminal.writer(), output), reader);
-        this.raw = new PrintWriter(above, false);
+        this.commandWrap = new CommandWrap(above, terminal::getColumns, terminal);
+        this.raw = new PrintWriter(commandWrap, false);
         this.out = new PrintWriter(new TerminalSafe.SafeWriter(raw), false);
         this.styler = Styler.forTerminal(terminal, env);
         this.styler.width(() -> terminal.getColumns() > 1 ? terminal.getColumns() : 80);
@@ -631,7 +635,8 @@ final class Tui {
                 above.ruleBeforeNext(rule());
             }
             if (t.startsWith("/")) {
-                boolean go = router.command(session, t);
+                // Spec 186 (release test round 3 F-04): its lines wrap at word boundaries for the window.
+                boolean go = commandWrap.during(() -> router.command(session, t));
                 // A command that printed nothing leaves no rule waiting for unrelated text.
                 above.dropRule();
                 if (!go) {
@@ -972,7 +977,8 @@ final class Tui {
     void contextLine(Session session) {
         String n = session.contextNotice();
         if (n != null) {
-            raw.println(n.startsWith("Context window:") ? styler.dim(TerminalSafe.escape(n)) : styler.error(TerminalSafe.escape("▸ " + n)));
+            // Spec 186 (release test round 3 F-04): wrapped at word boundaries, as the other notices.
+            raw.println(n.startsWith("Context window:") ? styler.dim(wrap(TerminalSafe.escape(n))) : styler.error(wrap(TerminalSafe.escape("▸ " + n))));
         }
     }
 

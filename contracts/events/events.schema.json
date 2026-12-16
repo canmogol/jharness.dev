@@ -1,0 +1,264 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Spec 168 (D-204): the JHarness event stream, the contract between the host, the TUI, the browser viewer and session logs. An event is one JSON object: the envelope the host stamps, then the type's fields. Host types are closed: a field not listed here fails EventContractTest; required fields are EventTypes' list. Guest and plugin events have any body. When code emits a new type or field, add it here (docs/contract-tests.md).",
+  "definitions": {
+    "envelope": {
+      "type": "object",
+      "required": [
+        "id",
+        "ts",
+        "session",
+        "agent",
+        "turn",
+        "source",
+        "type",
+        "level"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{22}$",
+          "description": "Time-ordered: 12 hex digits of milliseconds, 4 of sequence, 6 random"
+        },
+        "ts": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$"
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source": {
+          "enum": [
+            "host",
+            "guest"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "level": {
+          "enum": [
+            "none",
+            "steps",
+            "details",
+            "all"
+          ],
+          "description": "Spec 176: the lowest /events choice that shows the event (EventLevel.of), stamped by the host"
+        }
+      }
+    },
+    "guestBody": {
+      "type": "object"
+    }
+  },
+  "guestTypes": [
+    {
+      "pattern": "^(agent|custom)\\.[A-Za-z0-9_.-]+$",
+      "source": "guest",
+      "description": "api.emit from the agent's code"
+    },
+    {
+      "pattern": "^plugin\\.[a-z0-9][a-z0-9-]{0,39}\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*$",
+      "source": "guest",
+      "description": "a plugin's own events (spec 128)"
+    }
+  ],
+  "records": {
+    "result": {
+      "$comment": "Not an event: the one line jharness -p --output json prints at the end (HeadlessResult); no envelope but type and session.",
+      "required": [
+        "type",
+        "session",
+        "stopReason",
+        "exitCode"
+      ],
+      "properties": {
+        "type": {
+          "const": "result"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stopReason": {
+          "type": "string"
+        },
+        "reply": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "durationMs": {
+          "type": "integer"
+        },
+        "usage": {
+          "type": "object"
+        },
+        "filesChanged": {
+          "type": "array"
+        },
+        "denied": {
+          "type": "array"
+        },
+        "subagents": {
+          "type": "array"
+        }
+      }
+    }
+  },
+  "types": {
+    "session.started": {"required": ["workspace"], "properties": {"agentSource": {"type": "string"}, "branch": {"type": ["null", "string"]}, "customAgent": {"type": "string"}, "detached": {"type": "boolean"}, "model": {"type": "string"}, "offline": {"type": "boolean"}, "provider": {"type": "string"}, "theme": {"type": "string"}, "themeColors": {"type": "object"}, "trusted": {"type": "boolean"}, "workspace": {"type": "string"}}},
+    "session.crashed": {"required": ["exception", "report"], "properties": {"exception": {"type": "string"}, "report": {"type": "string"}}},
+    "session.model_changed": {"required": ["profile", "provider", "model"], "properties": {"contextWindow": {"type": "integer"}, "during": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "provider": {"type": "string"}}},
+    "project.trusted": {"required": ["trusted"], "properties": {"trusted": {"type": "boolean"}}},
+    "checkpoint.saved": {"required": ["path"], "properties": {"checkpointTurn": {"type": "integer"}, "existed": {"type": "boolean"}, "path": {"type": "string"}, "tooLarge": {"type": "boolean"}}},
+    "checkpoint.restored": {"required": ["files", "turns"], "properties": {"files": {"type": "array"}, "forced": {"type": "boolean"}, "turns": {"type": "array"}}},
+    "file.changed": {"required": ["path", "diff"], "properties": {"deleted": {"type": "boolean"}, "diff": {"type": "string"}, "movedTo": {"type": "string"}, "path": {"type": "string"}}},
+    "folder.deleted": {"required": ["path", "files", "bytes"], "properties": {"bytes": {"type": "integer"}, "files": {"type": "integer"}, "path": {"type": "string"}}},
+    "tools.updates": {"required": ["missing", "differ"], "properties": {"differ": {"type": "array"}, "missing": {"type": "array"}, "updated": {"type": "array"}}},
+    "conversation.cleared": {"required": ["messages", "clearedThrough"], "properties": {"clearedThrough": {"type": "integer"}, "messages": {"type": "integer"}}},
+    "checkpoints.pruned": {"required": ["sessions", "bytes", "days"], "properties": {"bytes": {"type": "integer"}, "days": {"type": "integer"}, "sessions": {"type": "integer"}}},
+    "settings.ignored": {"required": ["keys"], "properties": {"keys": {"type": "array"}, "reason": {"type": "string"}}},
+    "secrets.short": {"required": ["names", "minLength"], "properties": {"minLength": {"type": "integer"}, "names": {"type": "array"}}},
+    "instructions.loaded": {"required": ["listed", "files", "missing", "refused"], "properties": {"files": {"type": "array"}, "folder": {"type": "string"}, "listed": {"type": "array"}, "missing": {"type": "array"}, "profile": {"type": ["null", "string"]}, "refused": {"type": "array"}, "sizes": {"type": "array"}, "totalChars": {"type": "integer"}}},
+    "instructions.changed": {"required": ["profile", "before", "listed", "files", "missing", "refused"], "properties": {"before": {"type": "array"}, "files": {"type": "array"}, "listed": {"type": "array"}, "missing": {"type": "array"}, "profile": {"type": "string"}, "refused": {"type": "array"}}},
+    "api.call": {"required": ["api", "status"], "properties": {"api": {"type": "string"}, "error": {"type": "string"}, "status": {"type": "string"}, "summary": {"type": "string"}}},
+    "git.pr_created": {"required": ["provider", "host", "repository", "number", "url", "base", "head"], "properties": {"base": {"type": "string"}, "head": {"type": "string"}, "host": {"type": "string"}, "number": {"type": "integer"}, "provider": {"type": "string"}, "repository": {"type": "string"}, "url": {"type": "string"}}},
+    "github.pr_created": {"required": ["repository", "number", "url", "base", "head"], "properties": {"base": {"type": "string"}, "head": {"type": "string"}, "number": {"type": "integer"}, "repository": {"type": "string"}, "url": {"type": "string"}}},
+    "git.credentials_needed": {"required": ["op", "refused", "notice"], "properties": {"key": {"type": "string"}, "notice": {"type": "string"}, "op": {"type": "string"}, "refused": {"type": "boolean"}, "secret": {"type": "string"}, "target": {"type": "string"}}},
+    "permission.decided": {"required": ["api", "kind", "allowed"], "properties": {"allowed": {"type": "boolean"}, "api": {"type": "string"}, "by": {"type": "string"}, "kind": {"type": "string"}, "reason": {"type": "string"}, "summary": {"type": "string"}}},
+    "permission.asked": {"required": ["api", "kind", "summary"], "properties": {"api": {"type": "string"}, "kind": {"type": "string"}, "summary": {"type": "string"}}},
+    "permission.rule_added": {"required": ["kind"], "properties": {"kind": {"type": "string"}, "op": {"type": "string"}, "path": {"type": "string"}}},
+    "process.started": {"required": ["executable", "args"], "properties": {"args": {"type": "array"}, "background": {"type": "boolean"}, "cwd": {"type": "string"}, "executable": {"type": "string"}, "loopback": {"type": "boolean"}, "network": {"type": "boolean"}, "path": {"type": "string"}, "process": {"type": "string"}, "sandbox": {"type": "string"}, "serves": {"type": "integer"}, "userTemp": {"type": "boolean"}}},
+    "process.completed": {"required": ["executable", "exitCode", "durationMs", "output"], "properties": {"cancelled": {"type": "boolean"}, "durationMs": {"type": "integer"}, "error": {"type": "string"}, "executable": {"type": "string"}, "exitCode": {"type": "integer"}, "output": {"type": "string"}, "outputTruncated": {"type": "boolean"}, "process": {"type": "string"}, "stopped": {"type": "boolean"}, "timedOut": {"type": "boolean"}}},
+    "process.refused": {"required": ["executable", "path", "reason"], "properties": {"executable": {"type": "string"}, "path": {"type": "string"}, "reason": {"type": "string"}}},
+    "process.retried": {"required": ["executable", "attempt", "attempts", "reason"], "properties": {"attempt": {"type": "integer"}, "attempts": {"type": "integer"}, "executable": {"type": "string"}, "reason": {"type": "string"}, "remainingMs": {"type": "integer"}}},
+    "http.request": {"required": ["method", "url"], "properties": {"body": {"type": "string"}, "headers": {"type": "object"}, "method": {"type": "string"}, "url": {"type": "string"}}},
+    "http.response": {"required": ["method", "url", "status", "durationMs"], "properties": {"body": {"type": "string"}, "bytes": {"type": "integer"}, "contentType": {"type": "string"}, "durationMs": {"type": "integer"}, "error": {"type": "string"}, "headers": {"type": "object"}, "method": {"type": "string"}, "redirects": {"type": "integer"}, "status": {"type": "integer"}, "truncated": {"type": "boolean"}, "url": {"type": "string"}}},
+    "sandbox.run_started": {"required": ["profile"], "properties": {"profile": {"type": "string"}}},
+    "sandbox.run_completed": {"required": ["status", "durationMs"], "properties": {"durationMs": {"type": "integer"}, "error": {"type": "string"}, "line": {"type": "integer"}, "status": {"type": "string"}}},
+    "sandbox.limit_exceeded": {"required": ["limit", "message"], "properties": {"limit": {"type": "string"}, "message": {"type": "string"}}},
+    "sandbox.watchdog": {"required": ["step"], "properties": {"step": {"type": "string"}, "wallClockMs": {"type": "integer"}}},
+    "sandbox.memory_protection": {"required": ["available"], "properties": {"available": {"type": "boolean"}, "detail": {"type": "string"}}},
+    "model.request": {"required": ["provider", "model"], "properties": {"attempt": {"type": "integer"}, "messages": {"type": "integer"}, "model": {"type": "string"}, "profile": {"type": "string"}, "provider": {"type": "string"}}},
+    "model.delta": {"required": ["text"], "properties": {"text": {"type": "string"}}},
+    "model.thinking_delta": {"required": ["text"], "properties": {"text": {"type": "string"}}},
+    "model.response": {"required": ["provider", "model", "attempt", "status", "durationMs"], "properties": {"attempt": {"type": "integer"}, "durationMs": {"type": "integer"}, "headers": {"type": "object"}, "model": {"type": "string"}, "provider": {"type": "string"}, "requestId": {"type": "string"}, "status": {"type": "integer"}}},
+    "model.completed": {"required": ["provider", "model", "stopReason"], "properties": {"cacheReadTokens": {"type": "integer"}, "cacheWriteTokens": {"type": "integer"}, "costUsd": {"type": "number"}, "inputTokens": {"type": "integer"}, "model": {"type": "string"}, "outputTokens": {"type": "integer"}, "provider": {"type": "string"}, "stopReason": {"type": "string"}, "text": {"type": "string"}, "textCut": {"type": "integer"}, "thinking": {"type": "string"}, "thinkingChars": {"type": "integer"}, "thinkingCut": {"type": "integer"}}},
+    "model.context_window": {"required": ["profile", "model", "window", "from"], "properties": {"from": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "reported": {"type": "integer"}, "server": {"type": "string"}, "set": {"type": "integer"}, "window": {"type": "integer"}}},
+    "model.error": {"required": ["provider", "message"], "properties": {"attempts": {"type": "integer"}, "message": {"type": "string"}, "profile": {"type": "string"}, "provider": {"type": "string"}, "reason": {"type": "string"}, "server": {"type": "string"}}},
+    "model.retry": {"required": ["provider", "model", "attempt", "attempts", "waitMs", "reason"], "properties": {"attempt": {"type": "integer"}, "attempts": {"type": "integer"}, "fromServer": {"type": "boolean"}, "message": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "provider": {"type": "string"}, "reason": {"type": "string"}, "server": {"type": "string"}, "waitMs": {"type": "integer"}}},
+    "subagent.started": {"required": ["task", "customAgent", "maxSteps", "background"], "properties": {"background": {"type": "boolean"}, "by": {"type": "string"}, "customAgent": {"type": "string"}, "maxSteps": {"type": "integer"}, "mode": {"type": "string"}, "model": {"type": "string"}, "modelId": {"type": "string"}, "task": {"type": "string"}}},
+    "subagent.completed": {"required": ["stopReason", "steps", "durationMs"], "properties": {"durationMs": {"type": "integer"}, "error": {"type": "string"}, "steps": {"type": "integer"}, "stopReason": {"type": "string"}}},
+    "subagent.delivered": {"required": ["agents"], "properties": {"agents": {"type": "array"}}},
+    "subagent.waiting": {"required": ["api", "summary"], "properties": {"api": {"type": "string"}, "summary": {"type": "string"}}},
+    "subagent.wait_ended": {"required": ["outcome"], "properties": {"outcome": {"type": "string"}}},
+    "question.waiting": {"required": ["api", "summary"], "properties": {"api": {"type": "string"}, "summary": {"type": "string"}}},
+    "dictation.started": {"required": [], "properties": {}},
+    "dictation.completed": {"required": ["audioSeconds", "chars", "durationMs"], "properties": {"audioSeconds": {"type": "number"}, "chars": {"type": "integer"}, "durationMs": {"type": "integer"}}},
+    "dictation.failed": {"required": ["reason"], "properties": {"reason": {"type": "string"}}},
+    "question.wait_ended": {"required": ["api", "outcome"], "properties": {"api": {"type": "string"}, "outcome": {"type": "string"}}},
+    "web.control": {"required": ["action", "outcome"], "properties": {"action": {"type": "string"}, "outcome": {"type": "string"}}},
+    "ui.theme": {"required": ["theme", "before"], "properties": {"before": {"type": "string"}, "colors": {"type": "object"}, "theme": {"type": "string"}}},
+    "mcp.connected": {"required": ["server", "transport", "tools"], "properties": {"error": {"type": "string"}, "server": {"type": "string"}, "tools": {"type": "integer"}, "transport": {"type": "string"}}},
+    "mcp.stopped": {"required": ["server", "reason"], "properties": {"reason": {"type": "string"}, "server": {"type": "string"}}},
+    "mcp.called": {"required": ["server", "tool", "isError"], "properties": {"durationMs": {"type": "integer"}, "error": {"type": "string"}, "isError": {"type": "boolean"}, "server": {"type": "string"}, "tool": {"type": "string"}}},
+    "context.compacted": {"required": ["by", "tokensBefore", "tokensAfter", "messagesBefore", "messagesAfter"], "properties": {"by": {"type": "string"}, "messagesAfter": {"type": "integer"}, "messagesBefore": {"type": "integer"}, "summary": {"type": "string"}, "summaryChars": {"type": "integer"}, "tokensAfter": {"type": "integer"}, "tokensBefore": {"type": "integer"}}},
+    "context.compact_failed": {"required": ["by", "error"], "properties": {"attempts": {"type": "integer"}, "by": {"type": "string"}, "error": {"type": "string"}, "maxTokens": {"type": "integer"}, "outputTokens": {"type": "integer"}, "stopReason": {"type": "string"}, "thinkingChars": {"type": "integer"}}},
+    "prompt.attached": {"required": ["files", "skipped", "chars"], "properties": {"chars": {"type": "integer"}, "files": {"type": "array"}, "skipped": {"type": "array"}}},
+    "review.verdict": {"required": ["api", "kind", "confidence", "outcome", "durationMs", "inputChars"], "properties": {"api": {"type": "string"}, "confidence": {"type": "number"}, "durationMs": {"type": "integer"}, "inputChars": {"type": "integer"}, "kind": {"type": "string"}, "outcome": {"type": "string"}, "waitedMs": {"type": "integer"}}},
+    "review.failed": {"required": ["api", "kind", "error", "outcome", "durationMs", "inputChars"], "properties": {"api": {"type": "string"}, "durationMs": {"type": "integer"}, "error": {"type": "string"}, "inputChars": {"type": "integer"}, "kind": {"type": "string"}, "outcome": {"type": "string"}}},
+    "review.check": {"required": ["api", "kind", "check", "outcome"], "properties": {"api": {"type": "string"}, "check": {"type": "string"}, "kind": {"type": "string"}, "outcome": {"type": "string"}}},
+    "review.skipped": {"required": ["api", "kind", "reason"], "properties": {"api": {"type": "string"}, "kind": {"type": "string"}, "reason": {"type": "string"}}},
+    "reviewer.ready": {"required": ["url", "model"], "properties": {"askBelow": {"type": "number"}, "askBelowByKind": {"type": "object"}, "checks": {"type": "boolean"}, "denyBelow": {"type": "number"}, "missing": {"type": ["null", "string"]}, "model": {"type": "string"}, "onError": {"type": "string"}, "timeoutMs": {"type": "integer"}, "url": {"type": ["null", "string"]}}},
+    "reviewer.helper.started": {"required": ["model", "kernel", "loadMs", "rssMb"], "properties": {"kernel": {"type": "string"}, "loadMs": {"type": "integer"}, "model": {"type": "string"}, "rssMb": {"type": "integer"}}},
+    "reviewer.helper.failed": {"required": ["error"], "properties": {"error": {"type": "string"}, "exitCode": {"type": "integer"}, "signal": {"type": "string"}, "stderr": {"type": "string"}}},
+    "reviewer.helper.restarted": {"required": ["reason"], "properties": {"reason": {"type": "string"}}},
+    "reviewer.helper.calibrated": {"required": ["inputBudgetChars", "reached", "targetMs"], "properties": {"calibrationMs": {"type": "integer"}, "error": {"type": "string"}, "fixedMs": {"type": "integer"}, "inputBudgetChars": {"type": "integer"}, "longMs": {"type": "integer"}, "reached": {"type": "boolean"}, "shortMs": {"type": "integer"}, "targetMs": {"type": "integer"}}},
+    "reviewer.helper.stopped": {"required": ["reason"], "properties": {"reason": {"type": "string"}}},
+    "model.download.started": {"required": ["model", "url", "bytes"], "properties": {"bytes": {"type": "integer"}, "model": {"type": "string"}, "url": {"type": "string"}}},
+    "model.download.completed": {"required": ["model", "path", "bytes", "sha256", "durationMs"], "properties": {"bytes": {"type": "integer"}, "durationMs": {"type": "integer"}, "model": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string"}}},
+    "model.download.failed": {"required": ["model", "error"], "properties": {"error": {"type": "string"}, "model": {"type": "string"}}},
+    "model.removed": {"required": ["model", "path"], "properties": {"model": {"type": "string"}, "path": {"type": "string"}}},
+    "network.rule_added": {"required": ["file", "line", "reason"], "properties": {"file": {"type": "string"}, "line": {"type": "string"}, "reason": {"type": "string"}}},
+    "todo.updated": {"required": ["items", "by"], "properties": {"by": {"type": "string"}, "items": {"type": "array"}}},
+    "plan.mode": {"required": ["plan", "mode"], "properties": {"by": {"type": "string"}, "mode": {"type": "string"}, "plan": {"type": "boolean"}}},
+    "permission.mode": {"required": ["mode", "before", "by"], "properties": {"before": {"type": "string"}, "by": {"type": "string"}, "mode": {"type": "string"}}},
+    "command.changed": {"required": ["name", "scope", "kind", "change"], "properties": {"change": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
+    "check.started": {"required": ["check", "when", "tool"], "properties": {"check": {"type": "string"}, "step": {"type": "integer"}, "tool": {"type": "string"}, "when": {"type": "string"}}},
+    "check.finished": {"required": ["check", "when", "tool", "outcome", "exitCode", "timedOut", "durationMs", "summary"], "properties": {"check": {"type": "string"}, "durationMs": {"type": "integer"}, "exitCode": {"type": "integer"}, "outcome": {"type": "string"}, "step": {"type": "integer"}, "summary": {"type": "string"}, "timedOut": {"type": "boolean"}, "tool": {"type": "string"}, "when": {"type": "string"}}},
+    "checks.still_failing": {"required": ["checks", "tries"], "properties": {"checks": {"type": "array"}, "tries": {"type": "integer"}}},
+    "checks.toggled": {"required": ["on", "by"], "properties": {"by": {"type": "string"}, "on": {"type": "boolean"}}},
+    "agent.changed": {"required": ["name", "scope", "change"], "properties": {"change": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
+    "subagent.continued": {"required": ["message", "background"], "properties": {"background": {"type": "boolean"}, "message": {"type": "string"}}},
+    "subagent.closed": {"required": ["by", "reason"], "properties": {"by": {"type": "string"}, "reason": {"type": "string"}}},
+    "files.mount_changed": {"required": ["path", "scope", "change", "by"], "properties": {"by": {"type": "string"}, "change": {"type": "string"}, "path": {"type": "string"}, "scope": {"type": "string"}}},
+    "function.changed": {"required": ["name", "scope", "change"], "properties": {"change": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
+    "skill.loaded": {"required": ["name", "scope"], "properties": {"file": {"type": "string"}, "helpers": {"type": "boolean"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
+    "skill.changed": {"required": ["name", "scope", "change"], "properties": {"change": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
+    "plan.proposed": {"required": ["plan"], "properties": {"plan": {"type": "string"}}},
+    "plan.decided": {"required": ["approved"], "properties": {"approved": {"type": "boolean"}, "by": {"type": "string"}}},
+    "commands.loaded": {"required": ["commands"], "properties": {"commands": {"type": "array"}, "errors": {"type": "object"}}},
+    "command.shadowed": {"required": ["name", "file", "from"], "properties": {"file": {"type": "string"}, "from": {"type": "string"}, "name": {"type": "string"}}},
+    "statusline.ready": {"required": ["from", "items"], "properties": {"from": {"type": "string"}, "items": {"type": "array"}}},
+    "statusline.failed": {"required": ["reason", "error"], "properties": {"error": {"type": "string"}, "reason": {"type": "string"}}},
+    "statusline.reloaded": {"required": ["from"], "properties": {"from": {"type": "string"}}},
+    "session.resumed": {"required": ["from", "fork", "turns", "messages"], "properties": {"fork": {"type": "boolean"}, "from": {"type": "string"}, "messages": {"type": "integer"}, "savedModel": {"type": "string"}, "savedProfile": {"type": "null"}, "turns": {"type": "integer"}}},
+    "session.state_failed": {"required": ["error"], "properties": {"error": {"type": "string"}}},
+    "session.log_notice": {"required": ["notice"], "properties": {"notice": {"type": "string"}}},
+    "command.ran": {"required": ["name", "from", "kind", "outcome"], "properties": {"durationMs": {"type": "integer"}, "error": {"type": "string"}, "from": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "outcome": {"type": "string"}}},
+    "hooks.loaded": {"required": ["hooks"], "properties": {"errors": {"type": "object"}, "hooks": {"type": "array"}}},
+    "hook.ran": {"required": ["hook", "event", "outcome"], "properties": {"durationMs": {"type": "integer"}, "event": {"type": "string"}, "hook": {"type": "string"}, "outcome": {"type": "string"}, "reason": {"type": "string"}}},
+    "hook.proposed": {"required": ["rule", "scope", "hookable"], "properties": {"cases": {"type": "integer"}, "chars": {"type": "integer"}, "file": {"type": ["null", "string"]}, "hookable": {"type": "boolean"}, "name": {"type": "string"}, "path": {"type": "string"}, "reason": {"type": ["null", "string"]}, "rule": {"type": "string"}, "scope": {"type": "string"}}},
+    "hook.tested": {"required": ["name", "passed", "failed", "cases"], "properties": {"cases": {"type": "array"}, "error": {"type": ["null", "string"]}, "failed": {"type": "integer"}, "name": {"type": "string"}, "passed": {"type": "integer"}}},
+    "hook.saved": {"required": ["name", "scope", "path"], "properties": {"name": {"type": "string"}, "path": {"type": "string"}, "rule": {"type": "string"}, "scope": {"type": "string"}}},
+    "hook.declined": {"required": ["rule", "by", "reason"], "properties": {"by": {"type": "string"}, "reason": {"type": ["null", "string"]}, "rule": {"type": "string"}}},
+    "tools.loaded": {"required": ["tools", "projectTools"], "properties": {"errors": {"type": "object"}, "projectTools": {"type": "boolean"}, "tools": {"type": "array"}}},
+    "tools.project_ignored": {"required": ["tools", "reason"], "properties": {"reason": {"type": "string"}, "tools": {"type": "array"}}},
+    "turn.started": {"required": ["prompt"], "properties": {"auto": {"type": "boolean"}, "prompt": {"type": "string"}}},
+    "turn.completed": {"required": ["steps", "stopReason"], "properties": {"contextTokens": {"type": "integer"}, "contextWindow": {"type": "integer"}, "error": {"type": "string"}, "filesChanged": {"type": "integer"}, "notice": {"type": "string"}, "steps": {"type": "integer"}, "stopReason": {"type": "string"}, "stoppedAt": {"type": "string"}, "unsent": {"type": "boolean"}}},
+    "lsp.started": {"required": ["server", "command", "root", "durationMs"], "properties": {"command": {"type": "string"}, "durationMs": {"type": "integer"}, "root": {"type": "string"}, "server": {"type": "string"}}},
+    "lsp.stopped": {"required": ["server", "root", "reason", "message", "restarting", "disabled", "durationMs"], "properties": {"disabled": {"type": "boolean"}, "durationMs": {"type": "integer"}, "message": {"type": ["null", "string"]}, "reason": {"type": "string"}, "restarting": {"type": "boolean"}, "root": {"type": "string"}, "server": {"type": "string"}}},
+    "lsp.diagnostics": {"required": ["server", "root", "step", "files", "errors", "warnings", "shown", "waitedMs", "outcome"], "properties": {"errors": {"type": "integer"}, "files": {"type": "integer"}, "late": {"type": "boolean"}, "outcome": {"type": "string"}, "root": {"type": "string"}, "server": {"type": "string"}, "shown": {"type": "integer"}, "step": {"type": "integer"}, "waitedMs": {"type": "integer"}, "warnings": {"type": "integer"}}},
+    "lsp.toggled": {"required": ["on", "by"], "properties": {"by": {"type": "string"}, "on": {"type": "boolean"}}},
+    "loop.code": {"required": ["step", "lines"], "properties": {"ignoredBlocks": {"type": "integer"}, "lines": {"type": "integer"}, "step": {"type": "integer"}}},
+    "loop.nudged": {"required": ["reason"], "properties": {"reason": {"type": "string"}}},
+    "loop.result": {"required": ["step", "status"], "properties": {"error": {"type": "string"}, "limit": {"type": "string"}, "line": {"type": "integer"}, "status": {"type": "string"}, "step": {"type": "integer"}}},
+    "network.allowed": {"required": ["host", "port", "reason"], "properties": {"host": {"type": "string"}, "ip": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
+    "network.blocked": {"required": ["host", "port", "reason"], "properties": {"host": {"type": "string"}, "ip": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
+    "network.asked": {"required": ["host", "port", "reason"], "properties": {"caller": {"type": "string"}, "host": {"type": "string"}, "ip": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
+    "network.refused": {"required": ["status", "reason"], "properties": {"caller": {"type": "string"}, "hosts": {"type": "array", "items": {"type": "string"}, "maxItems": 3}, "reason": {"type": "string"}, "request": {"type": "string"}, "status": {"type": "integer"}, "suppressed": {"type": "integer"}}},
+    "network.failed": {"required": ["host", "port", "reason"], "properties": {"host": {"type": "string"}, "port": {"type": "integer"}, "reason": {"type": "string"}}},
+    "sandbox.os": {"required": ["mechanism", "available"], "properties": {"available": {"type": "boolean"}, "mechanism": {"type": "string"}, "reason": {"type": "string"}, "tmp": {"type": "string"}}},
+    "plugins.loaded": {"required": ["plugins", "errors"], "properties": {"errors": {"type": "object"}, "plugins": {"type": "array"}}},
+    "plugins.ran": {"required": ["plugin", "entry", "events", "calls", "durationMs", "outcome"], "properties": {"calls": {"type": "integer"}, "durationMs": {"type": "integer"}, "entry": {"type": "string"}, "events": {"type": "integer"}, "outcome": {"type": "string"}, "plugin": {"type": "string"}}},
+    "plugins.failed": {"required": ["plugin", "entry", "reason", "error"], "properties": {"entry": {"type": "string"}, "error": {"type": "string"}, "plugin": {"type": "string"}, "reason": {"type": "string"}}},
+    "plugins.display": {"required": ["plugin", "line", "badge", "rows", "actions"], "properties": {"actions": {"type": "array"}, "badge": {"type": "string"}, "line": {"type": "string"}, "plugin": {"type": "string"}, "rows": {"type": "array"}}},
+    "plugins.action": {"required": ["plugin", "action", "kind", "by", "outcome"], "properties": {"action": {"type": "string"}, "by": {"type": "string"}, "kind": {"type": "string"}, "outcome": {"type": "string"}, "plugin": {"type": "string"}}},
+    "plugins.toggled": {"required": ["plugin", "on", "by", "reason"], "properties": {"by": {"type": "string"}, "on": {"type": "boolean"}, "plugin": {"type": "string"}, "reason": {"type": "string"}}},
+    "plugins.limited": {"required": ["plugin", "limit"], "properties": {"limit": {"type": "string"}, "plugin": {"type": "string"}}},
+    "plugins.unloaded": {"required": ["plugin", "reason", "by"], "properties": {"by": {"type": "string"}, "plugin": {"type": "string"}, "reason": {"type": "string"}}},
+    "plugins.reloaded": {"required": ["plugins", "errors", "changes", "by"], "properties": {"by": {"type": "string"}, "changes": {"type": "array"}, "errors": {"type": "object"}, "plugins": {"type": "array"}}},
+    "extensions.reloaded": {"required": ["by", "changes", "prompt"], "properties": {"by": {"type": "string"}, "changes": {"type": "array"}, "error": {"type": "string"}, "prompt": {"type": "boolean"}}},
+    "git.branch": {"required": ["branch", "detached", "before"], "properties": {"before": {"type": "string"}, "branch": {"type": ["null", "string"]}, "detached": {"type": "boolean"}}}
+  }
+}

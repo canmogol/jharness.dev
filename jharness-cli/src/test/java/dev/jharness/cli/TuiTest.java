@@ -239,7 +239,8 @@ class TuiTest {
         assertTrue(sc.contains("Session log: " + log), sc);
         assertTrue(sc.contains("▸ step 1: error"), sc);
         assertTrue(sc.contains("  line 2: ") && sc.contains("null"), sc);
-        assertTrue(sc.contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
+        // Spec 186: command output wraps at words, so a long log path starts a line of its own.
+        assertTrue(sc.replaceAll("\\s+", " ").contains("Events: steps (none, steps, details, all). Session log: " + log), sc);
         assertTrue(sc.contains("Usage: /events [none|steps|details|all]"), sc);
         assertFalse(sc.contains("\u001b["), "no color on a dumb terminal");
     }
@@ -1187,7 +1188,7 @@ class TuiTest {
         Path ws = Files.createDirectories(tmp.resolve("ws152r"));
         java.util.function.BooleanSupplier one = () -> screen().contains("done after");
         java.util.function.BooleanSupplier two = () -> screen().split("done after", -1).length > 2;
-        Tui tui = new Tui(xterm(new Keys("/a-tester Hi\r", one, "/switch tester\r/switch main\r/a-tester again\r", two,
+        Tui tui = new Tui(xterm(new Keys("/a-tester Hi\r", one, "/switch tester\r/switch\r/follow all\r/switch main\r/a-tester again\r", two,
                 "/switch sub-2\r/exit\r")), null, java.util.Map.of());
         try (Session session = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(tui.prompter()).interactive(true),
                 (bus, turns) -> ReplayProvider.ofReplies(List.of(
@@ -1205,6 +1206,11 @@ class TuiTest {
         assertTrue(sc.contains("Talking to tester (sub-1). Your messages go to it and its questions come to you; /switch main goes back."), sc);
         assertFalse(sc.contains("Talking to sub-1 (Hi)"), "no task text for a named one: " + sc);
         assertTrue(sc.contains("tester (sub-1)> /switch main"), "the prompt: " + sc);
+        // Spec 196: /switch main's line names it as the prompt did; the command to go back takes its sub-N.
+        assertTrue(sc.contains("Back to the main agent; tester (sub-1) keeps its conversation (/switch sub-1 to go on)."), sc);
+        // Spec 196 review R2: /switch's usage line and /follow all's refusal name it the same way.
+        assertTrue(sc.contains("Usage: /switch NAME or /switch main. Talking to tester (sub-1)."), sc);
+        assertTrue(sc.contains("You are talking to tester (sub-1); /switch main first, then /follow all."), sc);
         assertTrue(sc.contains("tester · ask · ws152r"), "the status line: " + sc);
     }
 
@@ -1423,7 +1429,7 @@ class TuiTest {
     /** Spec 024 AC-03: every command in the help is completed, each with its description. */
     @Test
     void commandsComeFromTheHelp() {
-        assertEquals(List.of("/agents", "/answer", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help", "/hook-from-rule", "/lsp",
+        assertEquals(List.of("/agents", "/answer", "/checks", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/events", "/exit", "/extensions", "/follow", "/help", "/hook-from-rule", "/lsp",
                 "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/reviewer", "/rewind", "/stop", "/switch",
                 "/theme", "/thinking", "/todos", "/undo", "/unmount", "/usage", "/view"), List.copyOf(Tui.COMMANDS.keySet()));
         // Spec 046: the help lists the commands in alphabetical order, then the keys.
@@ -1788,6 +1794,45 @@ class TuiTest {
         assertTrue(sc.contains("INPUT is the whole prompt, cached tokens included."), sc);
     }
 
+    /** Spec 164, AC-09 and AC-10: check lines in the steps, /checks with the last results, and /checks off; none set says how. */
+    @Test
+    void checksShowTheirLinesAndChecksListsThem() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-checks"));
+        Path home = tmp.resolve("home-checks");
+        Files.createDirectories(home.resolve(".jharness/tools"));
+        Files.writeString(home.resolve(".jharness/tools/gitv.json"), """
+                {"description": "git checks", "executable": "git", "proxy": "none",
+                 "operations": {"version": {"args": ["--version"]}, "bad": {"args": ["rev-parse", "--verify", "no-such-ref-164"]}}}
+                """);
+        Tui tui = new Tui(terminal("/checks\ngo\n/checks\n/checks off\n/checks maybe\n/exit\n"), null);
+        try (Session session = Session.open(home, ws, Settings.parse("""
+                {"permissions": {"mode": "auto"}, "checks": {"afterEdit": [{"tool": "gitv", "op": "version", "paths": ["*.txt"]}],
+                 "beforeDone": [{"tool": "gitv", "op": "bad", "label": "bad ref"}], "maxContinues": 0}}
+                """, "t"), Session.Access.prompter(tui.prompter()).trusted(true),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("```js\napi.writeFile('a.txt', 'new')\n```", "Done."), bus, turns))) {
+            tui.run(session);
+        }
+        String sc = screen();
+        assertTrue(sc.contains("  gitv version (*.txt) · not run yet"), sc);
+        assertTrue(sc.contains("▸ check gitv version: running"), sc);
+        assertTrue(sc.contains("▸ check gitv version: passed ("), sc);
+        assertTrue(sc.contains("▸ check bad ref: failed (exit "), sc);
+        assertTrue(java.util.regex.Pattern.compile("Done\\.\n\n?▸ check bad ref: running").matcher(sc).find(), "after the reply, on a line of its own: " + sc);
+        assertTrue(sc.contains("  fatal:"), "the first failing line: " + sc);
+        assertTrue(sc.contains("▸ checks still fail: bad ref"), sc);
+        assertTrue(sc.contains("  bad ref · failed in "), sc);
+        assertTrue(sc.contains("Checks are off for this session; /checks on starts them again."), sc);
+        assertTrue(sc.contains("Usage: /checks [on|off]"), sc);
+
+        screen.reset();
+        Tui none = new Tui(terminal("/checks\n/checks on\n/exit\n"), null);
+        try (Session session = replaySession(tmp.resolve("home-checks2"), ws, "{}", none)) {
+            none.run(session);
+        }
+        sc = screen();
+        assertEquals(2, sc.split("No checks are set", -1).length - 1, sc);
+    }
+
     /** Spec 143, AC-05: /reviewer with the reviewer off says so and how to turn it on. */
     @Test
     void reviewerOffSaysHowToTurnItOn() throws Exception {
@@ -2114,5 +2159,43 @@ class TuiTest {
         assertTrue(Tui.terminalGone(new IllegalStateException("Terminal has been closed")));
         assertFalse(Tui.terminalGone(new java.io.IOError(new java.io.InterruptedIOException())), "an interrupted read");
         assertFalse(Tui.terminalGone(new IllegalStateException("something else")), "a real failure is still reported");
+    }
+
+    /**
+     * Spec 186 (release test round 3 F-04): slash commands' lines wrap at word boundaries for the window, colors and
+     * all, as notices do; at 80 columns none is cut inside a word.
+     */
+    @Test
+    void commandOutputWrapsAtWords() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws-wrap"));
+        Terminal t = xterm("/mode\r/reviewer\r/checks\r/network\r/exit\r");
+        t.setSize(org.jline.terminal.Size.of(80, 30));
+        Tui tui = new Tui(t, null);
+        try (Session session = replaySession(tmp.resolve("home-wrap"), ws, "{}", tui)) {
+            tui.run(session);
+        }
+        String plain = screen().replaceAll("\u001b\\[[0-9;?]*[a-zA-Z]", "").replace("\r", "");
+        String joined = plain.replaceAll("\n +", " ").replace("\n", " ");
+        assertTrue(joined.contains("Mode: ask (ask, accept-edits, plan or auto; Shift+Tab cycles ask, accept-edits and plan)"), plain);
+        assertTrue(joined.contains("such as \"reviewer\": {\"enabled\": true, \"model\": \"local\"}"), plain);
+        assertFalse(plain.contains("accept-edits a\nnd") || plain.contains("\"re\nviewer\"") || plain.contains("re\nviewer"), "cut inside a word: " + plain);
+        for (String line : plain.split("\n")) {
+            if (line.startsWith("Mode: ") || line.contains("action reviewer") || line.startsWith("Built-in denies")) {
+                assertTrue(line.length() <= 79, "wider than the window: " + line);
+            }
+        }
+    }
+
+    @Test
+    void aStyledLineWrapsWithItsColors() {
+        String red = "\u001b[31m";
+        String line = red + "one two three four five six seven" + "\u001b[0m";
+        String w = CommandWrap.wrap(line, 15, null);
+        assertEquals("one two three\nfour five six\nseven", w.replaceAll("\u001b\\[[0-9;]*m", ""));
+        assertTrue(w.split("\n")[1].contains("\u001b["), "each piece keeps its color: " + w);
+        assertEquals("  short", CommandWrap.wrap("  short", 15, null));
+        assertEquals("  aaaa bbbb\n  cccc", CommandWrap.wrap("  aaaa bbbb cccc", 12, null), "the indent stays");
+        String link = "\u001b]8;;http://x\u001b\\" + "a very long link text over the width" + "\u001b]8;;\u001b\\";
+        assertEquals(link, CommandWrap.wrap(link, 10, null), "other escapes are left alone");
     }
 }

@@ -31,6 +31,9 @@
   <properties>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Spec 178, D-214: a fixed time in every jar entry, so two builds of one commit give the same bytes
+         (scripts/reproducible-check.py). -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <graalvm.polyglot.version>25.0.5.1</graalvm.polyglot.version>
     <native.maven.plugin.version>1.1.21</native.maven.plugin.version>
     <jackson.version>2.23.0</jackson.version>
@@ -173,6 +176,19 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-install-plugin</artifactId>
           <version>3.2.0</version>
+        </plugin>
+        <!-- Spec 170: build.yml's native job writes the CLI's class path with dependency:build-classpath; a fixed version,
+             so a new release on Maven Central doesn't need pins before the build can run. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-dependency-plugin</artifactId>
+          <version>3.11.0</version>
+        </plugin>
+        <!-- Spec 178, D-214: pinned so Maven 3.9 and 3.10 run the same clean plugin, which the checksum pins cover. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-clean-plugin</artifactId>
+          <version>3.5.0</version>
         </plugin>
         <plugin>
           <groupId>org.graalvm.buildtools</groupId>

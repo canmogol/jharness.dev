@@ -18,13 +18,49 @@ function jharnessEventsChoice(stored, oldDetails) {
   return oldDetails === "on" ? "details" : "steps";
 }
 
+// Spec 196: an agent as the page names it everywhere, by the terminal's rule (Talking.nameOf): its custom agent's name,
+// without control, format or space characters and cut to 20 with "…", then sub-N, "tester (sub-1)"; else its own name,
+// "sub-1" or "main". A custom agent named default, main, all or sub-N has no name of its own there either.
+function jharnessAgentLabel(a) {
+  const own = String(a && a.name || "");
+  const n = typeof (a && a.customAgent) === "string" ? a.customAgent.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\t\n\v\f\r ]+/gu, "") : "";
+  if (!n || n === "default" || n === "main" || n === "all" || /^sub-\d+$/.test(n)) return own;
+  const cut = n.length <= 20 ? n : n.slice(0, /[\uD800-\uDBFF]/.test(n.charAt(18)) ? 18 : 19) + "\u2026";
+  return cut + " (" + own + ")";
+}
+
+// Spec 196: the message box's target select: main, then each open subagent but the one the terminal talks to, named as
+// the Agent select names them. The values stay the agents' names, which is what the host takes.
+function jharnessTargetChoices(agents, talking) {
+  return [{ value: "main", label: "main" }].concat((Array.isArray(agents) ? agents : [])
+    .filter(a => a && a.open && typeof a.name === "string" && a.name !== talking)
+    .map(a => ({ value: a.name, label: jharnessAgentLabel(a) })));
+}
+
+// Spec 196: the message box's placeholder for the chosen target: "Message the main agent (Ctrl+Enter sends)", or the
+// subagent by its label, "Message tester (sub-1) (⌘+Enter sends)".
+function jharnessMessageHint(choices, to, keys) {
+  const c = (Array.isArray(choices) ? choices : []).find(x => x && x.value === to);
+  return "Message " + (!to || to === "main" ? "the main agent" : c ? c.label : to) + " (" + keys + " sends)";
+}
+
 // Spec 176: the Agent select's choices, as /follow's: main, each subagent (by its custom agent's name and sub-N when it
 // runs as one), then all (value ""). Only subagents' names: plugins and dictation aren't agents there.
 function jharnessAgentChoices(subagents) {
   const seen = new Set();
   const subs = (Array.isArray(subagents) ? subagents : []).filter(a => a && /^sub-\d+$/.test(a.name) && !seen.has(a.name) && seen.add(a.name))
-    .map(a => ({ value: a.name, label: a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : a.name }));
+    .map(a => ({ value: a.name, label: jharnessAgentLabel(a) }));
   return [{ value: "main", label: "main" }].concat(subs, [{ value: "", label: "all" }]);
+}
+
+// Spec 164: a check's result as the TUI writes it: "check maven test: failed (exit 1, 2.1 s) — the first failing line".
+function jharnessCheckLine(ev) {
+  const secs = ((Number(ev.durationMs) || 0) / 1000).toFixed(1) + " s";
+  const what = ev.outcome === "passed" ? "passed (" + secs + ")"
+    : ev.outcome === "failed" ? "failed (" + (ev.timedOut ? "timed out" : "exit " + ev.exitCode) + ", " + secs + ")"
+    : "could not run";
+  const summary = String(ev.summary || "");
+  return "check " + ev.check + ": " + what + (summary ? " \u2014 " + (summary.length > 300 ? summary.slice(0, 300) + "\u2026" : summary) : "");
 }
 
 // Spec 166: one language server's diagnostics after a step, as the TUI writes it: "lsp go: 1 error, 0 warnings in 1 file (0.4 s)".
@@ -117,10 +153,9 @@ function jharnessTodoRows(items) {
 function jharnessTodoGroups(agents, todos, only) {
   const lists = todos && typeof todos === "object" ? todos : {};
   const items = name => Object.prototype.hasOwnProperty.call(lists, name) && Array.isArray(lists[name]) ? lists[name] : [];
-  const label = a => a.customAgent && a.customAgent !== "default" ? a.customAgent + " (" + a.name + ")" : a.name;
   const who = [{ name: "main", label: "main" }].concat((Array.isArray(agents) ? agents : [])
     .filter(a => a && typeof a.name === "string" && a.name !== "main" && (jharnessAgentLive(a) || items(a.name).length || a.name === only))
-    .map(a => ({ name: a.name, label: label(a) })));
+    .map(a => ({ name: a.name, label: jharnessAgentLabel(a) })));
   return who.filter(w => !only || w.name === only).map(w => {
     const t = jharnessTodoRows(items(w.name));
     const done = t.rows.filter(r => r.cls === "done").length;
@@ -261,6 +296,15 @@ function jharnessWhere(w) {
     .filter(Boolean).join(" · ");
 }
 
+// Spec 169: whether an event is new to this page. A stream that fell behind is cut by the server, and the browser's
+// reconnect gets the whole backlog again; events already shown are skipped by their id.
+function jharnessFresh(seen, ev) {
+  if (!ev || typeof ev.id !== "string" || !ev.id) return true;
+  if (seen.has(ev.id)) return false;
+  seen.add(ev.id);
+  return true;
+}
+
 // Spec 167 (D-203): the step line for one of /hook-from-rule's events, as text and its class ("", "ask" or "bad").
 function jharnessHookStep(ev) {
   const cut = (s, n) => { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -367,6 +411,12 @@ function jharnessPluginApply(plugins, ev) {
   }
 }
 
+// Spec 179 (D-215): whether the plugins pane exists: with a plugin, or on the control link while plugins may load, so
+// Reload plugins can load the first one; never on the watch link with none, nor with plugins off (--no-plugins).
+function jharnessPluginsShown(count, control, pluginsOn) {
+  return count > 0 || (control && pluginsOn === true);
+}
+
 // Spec 128: a row's tone as its class; anything else is "normal". The page never takes markup or styles from a plugin.
 function jharnessPluginTone(tone) {
   return ["normal", "dim", "accent", "ok", "warn", "error"].includes(tone) ? "tone-" + tone : "tone-normal";
@@ -387,6 +437,21 @@ function jharnessFollowing(following, y, lastY, gap) {
   // The token the server put in this script's address: the one in the page's address, or, for a paired browser (spec 100),
   // the control token, as its address has none.
   const token = new URL(document.getElementById("js").src).searchParams.get("t") || "";
+  // Spec 186 (D-222): the token leaves the address bar once the page has it, so it isn't in the history, a copied address
+  // or over a shoulder. This tab keeps it in sessionStorage; a reload gets reopen.js, which opens the page with it again.
+  // A paired browser's address has none, and its cookie still opens the page.
+  (function dropTokenFromAddress() {
+    const here = new URL(location.href);
+    const fromAddress = here.searchParams.get("t");
+    if (!fromAddress) return;
+    try {
+      sessionStorage.setItem("jharness.t:" + here.pathname, fromAddress);
+    } catch (e) {
+      // No storage (a private window that refuses it): a reload then needs the link again.
+    }
+    here.searchParams.delete("t");
+    history.replaceState(history.state, "", here.pathname + here.search + here.hash);
+  })();
   const log = document.getElementById("log");
   const where = document.getElementById("where");
   const statusLine = document.getElementById("statusLine");
@@ -738,16 +803,18 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
   resizable(document.getElementById("menu"), "right", "jharness.menuWidth", { width: 280, min: 160, label: "Menu width" });
   // Spec 128: the plugins pane on the right, built from events with textContent only. The watch link shows the rows;
-  // the control link adds the actions and the off and on buttons. It shows only when a plugin is loaded.
+  // the control link adds the actions and the off and on buttons. It shows when a plugin is loaded, and on the control link
+  // while plugins may load (spec 179), with Reload plugins under a line that says none is loaded.
   const pluginPane = document.getElementById("plugins");
   const pluginList = document.getElementById("pluginList");
   const pluginsBtn = document.getElementById("pluginsBtn");
   const pluginData = {};
   let pluginActs = null;
+  let pluginsOn = false;
   resizable(pluginPane, "left", "jharness.pluginsWidth", { width: 280, min: 160, label: "Plugins width" });
   const pluginsHidden = () => stored("jharness.pluginsHidden") === "1";
   function syncPlugins() {
-    const any = Object.keys(pluginData).length > 0;
+    const any = jharnessPluginsShown(Object.keys(pluginData).length, pluginActs !== null, pluginsOn);
     pluginsBtn.classList.toggle("hidden", !any);
     pluginPane.classList.toggle("hidden", !any || pluginsHidden());
     pluginPane.previousElementSibling.classList.toggle("hidden", !any || pluginsHidden());
@@ -795,6 +862,10 @@ function jharnessFollowing(following, y, lastY, gap) {
       }
       return sec;
     });
+    if (pluginActs && !sections.length) {
+      // Spec 179: no plugin loaded yet; the pane exists only while plugins may load (syncPlugins).
+      sections.push(el("div", "none", "No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload."));
+    }
     if (pluginActs) {
       // Spec 175: reads both plugin folders again, as /plugins reload; only the user's click does it.
       const r = el("button", "reload", "Reload plugins");
@@ -1100,6 +1171,19 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "hook.ran":
         if (ev.outcome !== "ok") step(ev, "hook " + ev.hook + ": " + ev.outcome + (ev.reason ? " — " + ev.reason : ""), ev.outcome === "block" ? "bad" : "ask");
         break;
+      case "check.started":
+        step(ev, "check " + ev.check + ": running");
+        break;
+      case "check.finished":
+        step(ev, jharnessCheckLine(ev), ev.outcome === "passed" ? "" : "bad");
+        break;
+      case "checks.still_failing":
+        onMain(step(ev, "checks still fail" + (ev.tries > 0 ? " after " + ev.tries + (ev.tries === 1 ? " try" : " tries") : "") + ": "
+          + (ev.checks || []).join(", "), "bad"));
+        break;
+      case "checks.toggled":
+        step(ev, "checks " + (ev.on ? "on" : "off for this session"));
+        break;
       // Spec 167 (D-203): /hook-from-rule's steps.
       case "hook.proposed":
       case "hook.tested":
@@ -1156,6 +1240,10 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "context.compact_failed":
         step(ev, "compaction failed: " + ev.error, "bad");
         break;
+      case "secrets.short":
+        step(ev, "secrets too short to hide in output (under " + ev.minLength + " characters): " + (ev.names || []).join(", ")
+          + "; use longer ones", "bad");
+        break;
       case "session.log_notice":
         step(ev, ev.notice, "bad");
         break;
@@ -1199,7 +1287,8 @@ function jharnessFollowing(following, y, lastY, gap) {
     // Spec 115: the shortcut the page names is this computer's: ⌘+Enter on a Mac, Ctrl+Enter elsewhere (both work).
     const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || "") || (navigator.userAgentData && navigator.userAgentData.platform === "macOS");
     const keys = mac ? "⌘+Enter" : "Ctrl+Enter";
-    const hint = () => { message.placeholder = "Message " + (toSel.value === "main" || !toSel.value ? "the main agent" : toSel.value) + " (" + keys + " sends)"; };
+    let targets = jharnessTargetChoices([], null);
+    const hint = () => { message.placeholder = jharnessMessageHint(targets, toSel.value, keys); };
     sendBtn.title = "Send (" + keys + ")";
     sendBtn.ariaLabel = "Send (" + keys + ")";
     stopBtn.title = "Stop the turn (Esc in the terminal)";
@@ -1279,10 +1368,12 @@ function jharnessFollowing(following, y, lastY, gap) {
     };
     drawPlugins();
     const button = (text, onclick, cls) => { const b = el("button", cls || "", text); b.type = "button"; b.onclick = onclick; return b; };
+    // Each choice is a name, or a { value, label } (spec 196) whose label the option shows.
     function options(sel, values, current) {
       const keep = current === undefined ? sel.value : current;
-      sel.replaceChildren(...values.map(v => { const o = el("option", "", v); o.value = v; return o; }));
-      if (values.includes(keep)) sel.value = keep;
+      const items = values.map(v => typeof v === "string" ? { value: v, label: v } : v);
+      sel.replaceChildren(...items.map(v => { const o = el("option", "", v.label); o.value = v.value; return o; }));
+      if (items.some(v => v.value === keep)) sel.value = keep;
     }
     const opened = new Set();
 
@@ -1371,10 +1462,15 @@ function jharnessFollowing(following, y, lastY, gap) {
 
     function panels(st) {
       last.mode = st.mode;
-      if (changed("to", [st.agents.filter(a => a.open).map(a => a.name), st.talking])) {
-        const names = st.agents.filter(a => a.open && a.name !== st.talking).map(a => a.name);
-        options(toSel, ["main"].concat(names));
-        document.getElementById("toLabel").classList.toggle("hidden", !names.length);
+      // Spec 179: plugins may load in this session, so the pane exists with none, for Reload plugins.
+      if ((st.pluginsOn === true) !== pluginsOn) {
+        pluginsOn = st.pluginsOn === true;
+        drawPlugins();
+      }
+      if (changed("to", [st.agents.filter(a => a.open).map(jharnessAgentLabel), st.talking])) {
+        targets = jharnessTargetChoices(st.agents, st.talking);
+        options(toSel, targets);
+        document.getElementById("toLabel").classList.toggle("hidden", targets.length < 2);
         hint();
       }
       if (changed("cmds", st.commands)) {
@@ -1874,11 +1970,17 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
 
   const source = new EventSource("events?t=" + encodeURIComponent(token));
-  source.onopen = () => { status.textContent = "live"; status.className = "status live"; };
-  source.onerror = () => { status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
+  const shownIds = new Set();
+  let dropped = false;
+  source.onopen = () => {
+    status.textContent = dropped ? "live (reconnected; caught up from the backlog)" : "live";
+    status.className = "status live";
+  };
+  source.onerror = () => { dropped = true; status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
   source.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch (e) { return; }
+    if (!jharnessFresh(shownIds, ev)) return;
     show(ev);
     if (refreshSoon) refreshSoon();
   };

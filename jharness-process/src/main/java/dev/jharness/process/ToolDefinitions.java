@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -23,6 +22,7 @@ import java.util.TreeMap;
 import dev.jharness.events.Json;
 import dev.jharness.process.ToolDefinition.DefinitionException;
 import dev.jharness.process.ToolDefinition.Source;
+import dev.jharness.security.UserFiles;
 
 /**
  * The tools of a session (spec 028, D-066): {@code ~/.jharness/tools/*.json}, then, when the project is
@@ -238,8 +238,13 @@ public final class ToolDefinitions {
                 if (Files.size(f) > MAX_FILE_BYTES) {
                     throw new DefinitionException(display + ": is larger than 64 KB");
                 }
-                if (source == Source.USER && (othersCanWrite(f) || othersCanWrite(dir))) {
-                    throw new DefinitionException(display + ": others can write it or its folder; run chmod o-w on them");
+                if (source == Source.USER) {
+                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder writable by others.
+                    try {
+                        UserFiles.check(dir, f);
+                    } catch (IOException e) {
+                        throw new DefinitionException(display + ": " + e.getMessage());
+                    }
                 }
                 byte[] bytes = Files.readAllBytes(f);
                 out.put(name, ToolDefinition.parse(name, new String(bytes, StandardCharsets.UTF_8), source, display, sha256(bytes)));
@@ -260,15 +265,6 @@ public final class ToolDefinitions {
             return s.filter(p -> p.getFileName().toString().endsWith(".json") && p.getFileName().toString().length() > 5).sorted().toList();
         } catch (IOException e) {
             return List.of();
-        }
-    }
-
-    private static boolean othersCanWrite(Path p) {
-        try {
-            var perms = Files.getPosixFilePermissions(p, LinkOption.NOFOLLOW_LINKS);
-            return perms.contains(PosixFilePermission.OTHERS_WRITE);
-        } catch (IOException | UnsupportedOperationException e) {
-            return false;
         }
     }
 
@@ -323,8 +319,9 @@ public final class ToolDefinitions {
                             + (ops.size() == 1 ? "it" : "them") + " (jharness tools reset " + n + " writes the shipped file instead)");
                     continue;
                 }
-                out.add("Your ~/.jharness/tools/" + n + ".json differs from the one this JHarness ships (jharness tools show " + n
-                        + "); jharness tools reset " + n + " writes the shipped one in its place");
+                // Spec 186 (release test round 3 F-06): such a file is often the user's own reads line; reset would drop it.
+                out.add("Your ~/.jharness/tools/" + n + ".json has your changes, so it was kept; it has every shipped operation, so"
+                        + " there is nothing to update (jharness tools reset " + n + " writes the shipped file instead, without your changes)");
             }
             return out;
         }

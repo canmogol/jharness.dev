@@ -12,6 +12,10 @@ on:
         description: "Soak test: minutes of turns (the nightly sends 5; 30 to 60 for a long run)"
         type: number
         default: 5
+      load-rounds:
+        description: "Load test: burst rounds without and then with viewers (the nightly runs 3 each; 10 to 20 for a long run)"
+        type: number
+        default: 3
 
 permissions:
   contents: read
@@ -38,23 +42,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+      # GraalVM, the Maven cache and mirror, and a first read of the build (spec 187: the host setup, as CI's jobs).
+      - uses: ./.github/actions/host-setup
         with:
-          java-version: "25"
-          distribution: graalvm
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
-      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
-      - name: Maven cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Read the build
-        run: scripts/maven-resolve.sh
+          tools: "false"
+          go: "false"
 
       - name: Build
         run: mvn -B -ntp install -DskipTests -pl ${{ matrix.module }} -am
@@ -86,23 +78,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+      # GraalVM, the Maven cache and mirror, and a first read of the build (spec 187: the host setup, as CI's jobs).
+      - uses: ./.github/actions/host-setup
         with:
-          java-version: "25"
-          distribution: graalvm
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
-      # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
-      - name: Maven cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Read the build
-        run: scripts/maven-resolve.sh
+          tools: "false"
+          go: "false"
 
       - name: Install bubblewrap
         run: |
@@ -250,6 +230,7 @@ jobs:
           scripts/runner-memory.sh
 
       - name: Native jharness binary
+        id: native
         run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
 
       - name: Soak
@@ -276,5 +257,118 @@ jobs:
             ${{ runner.temp }}/soak/result.json
             ${{ runner.temp }}/soak/summary.md
             ${{ runner.temp }}/soak/transcript.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
+      # Spec 170, D-206: this binary's normalised event stream of the differential sessions, for differential-os below.
+      - name: Differential stream
+        if: always() && steps.native.outcome == 'success'
+        run: python3 -I scripts/differential.py run --binary jharness-cli/target/jharness --out "$RUNNER_TEMP/differential"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: differential-stream-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/differential/stream.jsonl
+            ${{ runner.temp }}/differential/run.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Spec 170, D-206: the native binary's normalised event streams on Linux and macOS must match, apart from the
+  # differences scripts/differential-allow.json lists for the pair "os", each with its reason.
+  differential-os:
+    name: differential (linux-amd64 vs macos-aarch64)
+    needs: soak
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: differential-stream-*
+          path: ${{ runner.temp }}/streams
+
+      - name: Compare
+        run: |
+          dir="$RUNNER_TEMP/streams"
+          for t in linux-amd64 macos-aarch64; do
+            if [ ! -s "$dir/differential-stream-$t/stream.jsonl" ]; then
+              echo "## Differential test (os): no stream from $t (its build or run failed)" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::no differential stream from $t"
+              exit 1
+            fi
+          done
+          python3 -I scripts/differential.py compare --pair os "$dir/differential-stream-linux-amd64/stream.jsonl" \
+            "$dir/differential-stream-macos-aarch64/stream.jsonl" --names linux,macos --summary "$GITHUB_STEP_SUMMARY"
+
+  # Spec 169, D-205: one native TUI session under load (scripts/load.py): 16 background subagents at once and 2 the
+  # limit refuses, keys typed during each burst, large outputs (rg, git diff, a 20 MB file, 10 MB printed, a 2 MB
+  # reply), 8 viewers on the event stream and a ninth refused, an MCP server with 500 tools and 5 plugins. It fails on a
+  # measurement over its bound or a failed check. Three rounds each way a night; a manual run takes load-rounds.
+  load:
+    name: load (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: macos-aarch64
+            runner: macos-26
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # GraalVM, the Maven cache, rg (api.grep) and bubblewrap (the sandbox of git, rg and the MCP servers on Linux).
+      - uses: ./.github/actions/host-setup
+        with:
+          go: "false"
+
+      # Spec 138: on macOS, free the file cache before Native Image sizes its heap.
+      - name: Memory
+        if: runner.os == 'macOS'
+        run: |
+          scripts/runner-memory.sh
+          sudo mdutil -a -i off > /dev/null || true
+          sudo purge
+          scripts/runner-memory.sh
+
+      - name: Native jharness binary
+        run: mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests
+
+      - name: Load
+        env:
+          ROUNDS: ${{ inputs.load-rounds || 3 }}
+        run: python3 -I scripts/load.py run jharness-cli/target/jharness --rounds "$ROUNDS" --out "$RUNNER_TEMP/load"
+
+      - name: Load summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/load/summary.md" ]; then
+            cat "$RUNNER_TEMP/load/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Load test (${{ matrix.target }}): no result (the binary didn't build or the run was stopped)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Load results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/load/samples.jsonl
+            ${{ runner.temp }}/load/result.json
+            ${{ runner.temp }}/load/summary.md
+            ${{ runner.temp }}/load/transcript.txt
           retention-days: 30
           if-no-files-found: ignore

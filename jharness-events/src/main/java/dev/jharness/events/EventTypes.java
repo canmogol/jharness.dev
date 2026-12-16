@@ -27,6 +27,8 @@ public final class EventTypes {
         HOST.put("conversation.cleared", List.of("messages", "clearedThrough"));
         HOST.put("checkpoints.pruned", List.of("sessions", "bytes", "days"));
         HOST.put("settings.ignored", List.of("keys"));
+        // Spec 193 (review F4): secrets too short to redact, by name only, once at start.
+        HOST.put("secrets.short", List.of("names", "minLength"));
         // Spec 144: the project's instruction files in the system prompt, at start and when a profile switch changes them.
         HOST.put("instructions.loaded", List.of("listed", "files", "missing", "refused"));
         HOST.put("instructions.changed", List.of("profile", "before", "listed", "files", "missing", "refused"));
@@ -117,6 +119,11 @@ public final class EventTypes {
         HOST.put("command.ran", List.of("name", "from", "kind", "outcome"));
         HOST.put("hooks.loaded", List.of("hooks"));
         HOST.put("hook.ran", List.of("hook", "event", "outcome"));
+        // Spec 164: checks after edits and before done.
+        HOST.put("check.started", List.of("check", "when", "tool"));
+        HOST.put("check.finished", List.of("check", "when", "tool", "outcome", "exitCode", "timedOut", "durationMs", "summary"));
+        HOST.put("checks.still_failing", List.of("checks", "tries"));
+        HOST.put("checks.toggled", List.of("on", "by"));
         // Spec 167 (D-203): /hook-from-rule's steps: the model's draft, its test, then saved or not.
         HOST.put("hook.proposed", List.of("rule", "scope", "hookable"));
         HOST.put("hook.tested", List.of("name", "passed", "failed", "cases"));
@@ -137,6 +144,9 @@ public final class EventTypes {
         HOST.put("network.allowed", List.of("host", "port", "reason"));
         HOST.put("network.blocked", List.of("host", "port", "reason"));
         HOST.put("network.asked", List.of("host", "port", "reason"));
+        // Spec 185 (D-221): requests the proxy turned away before its rules, and allowed ones that failed upstream.
+        HOST.put("network.refused", List.of("status", "reason"));
+        HOST.put("network.failed", List.of("host", "port", "reason"));
         HOST.put("sandbox.os", List.of("mechanism", "available"));
         // Spec 128 (D-167): plugins.
         HOST.put("plugins.loaded", List.of("plugins", "errors"));
@@ -155,6 +165,11 @@ public final class EventTypes {
     }
 
     private EventTypes() {}
+
+    /** Spec 168: every host type and its required fields, in order, for the event contract's tests. */
+    static Map<String, List<String>> hostTypes() {
+        return java.util.Collections.unmodifiableMap(HOST);
+    }
 
     public static boolean isHostType(String type) {
         return HOST.containsKey(type);

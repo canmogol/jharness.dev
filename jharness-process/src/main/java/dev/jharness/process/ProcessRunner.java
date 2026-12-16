@@ -85,7 +85,7 @@ public final class ProcessRunner {
             Process p = pb.start();
             byte[] out = p.getInputStream().readNBytes(4096);
             if (!p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                killTree(p);
+                killTree(p, argv.getFirst().equals(ChildSandbox.BWRAP.toString()), ProcessRunner::nothing);
                 return new Probe(-1, "timed out");
             }
             return new Probe(p.exitValue(), new String(out, java.nio.charset.StandardCharsets.UTF_8));
@@ -177,11 +177,11 @@ public final class ProcessRunner {
         try {
             if (!p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 timedOut = true;
-                killTree(p);
+                kill(p);
             }
             reader.join(Duration.ofSeconds(5));
         } catch (InterruptedException ie) {
-            killTree(p);
+            kill(p);
             // Spec 103, AC-10: a process stopped by Esc is logged as stopped, with what it printed, like every other end.
             long ms = (System.nanoTime() - t0) / 1_000_000;
             ProcessResult stopped = capture.result(-1, false, ms);
@@ -210,27 +210,45 @@ public final class ProcessRunner {
         private final StringBuilder err = new StringBuilder();
         private final long t0 = System.nanoTime();
         private final Thread errReader;
+        private final boolean wrapped;
         private boolean closed;
 
         Live(Process process, String name) {
+            this(process, name, false, List.of());
+        }
+
+        /**
+         * {@code wrapped}: the process is the bubblewrap that runs the program, as every {@link #start} on Linux gives.
+         * {@code secrets} never show in {@link #stderr()}, which start errors quote (spec 193): the proxy password above all,
+         * since MCP and language servers get it in their proxy URL.
+         */
+        Live(Process process, String name, boolean wrapped, List<String> secrets) {
             this.process = process;
             this.name = name;
+            this.wrapped = wrapped;
+            StreamRedactor redactor = new StreamRedactor(secrets);
             errReader = Thread.ofPlatform().daemon().name("stderr-" + name).start(() -> {
-                try (var in = process.getErrorStream()) {
-                    byte[] b = new byte[1024];
+                char[] b = new char[1024];
+                try (Reader in = new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8)) {
                     int n;
                     while ((n = in.read(b)) > 0) {
-                        synchronized (err) {
-                            err.append(new String(b, 0, n, StandardCharsets.UTF_8));
-                            if (err.length() > 4096) {
-                                err.delete(0, err.length() - 4096);
-                            }
-                        }
+                        keepErr(redactor.feed(java.nio.CharBuffer.wrap(b, 0, n)));
                     }
                 } catch (IOException e) {
                     // The process ended.
                 }
+                keepErr(redactor.finish());
             });
+        }
+
+        /** The last 4 KB, cut only after secrets were replaced. */
+        private void keepErr(String s) {
+            synchronized (err) {
+                err.append(s);
+                if (err.length() > 4096) {
+                    err.delete(0, err.length() - 4096);
+                }
+            }
         }
 
         public java.io.OutputStream stdin() {
@@ -286,7 +304,7 @@ public final class ProcessRunner {
                 closed = true;
             }
             if (process.isAlive()) {
-                killTree(process);
+                killTree(process, wrapped, ProcessRunner::nothing);
             }
             bus.publish(origin.get(), "process.completed", Json.object().put("executable", name)
                     .put("exitCode", process.isAlive() ? -1 : process.exitValue()).put("durationMs", (System.nanoTime() - t0) / 1_000_000)
@@ -296,6 +314,15 @@ public final class ProcessRunner {
 
     /** Starts {@code exe} in the OS sandbox with pipes, for a process that keeps running (spec 037). */
     public Live start(Executable exe, List<String> args, Path cwd, Map<String, String> env, ChildSandbox.Grants grants) {
+        return start(exe, args, cwd, env, grants, List.of());
+    }
+
+    /**
+     * @param secrets values passed in {@code env} that must never show in the process's stderr, such as an MCP server's
+     *     secret variables (review R4, spec 193); the proxy password always is
+     */
+    public Live start(Executable exe, List<String> args, Path cwd, Map<String, String> env, ChildSandbox.Grants grants,
+            List<String> secrets) {
         if (!sandbox.available()) {
             throw new OperationException("cannot run " + exe.name() + ": no OS sandbox (" + sandbox.reason() + ")");
         }
@@ -326,8 +353,13 @@ public final class ProcessRunner {
         var argsJson = started.putArray("args");
         args.forEach(argsJson::add);
         bus.publish(origin.get(), "process.started", started);
+        ChildSandbox.ProxyRoute route = sandbox.route();
         try {
-            return new Live(pb.start(), exe.name());
+            List<String> hidden = new ArrayList<>(secrets);
+            if (route != null) {
+                hidden.add(route.password());
+            }
+            return new Live(pb.start(), exe.name(), wrapsInBubblewrap(), hidden);
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -343,10 +375,8 @@ public final class ProcessRunner {
         private final String id;
         private final String name;
         private final int keepChars;
-        private final List<String> secrets;
-        private final int hold;
+        private final StreamRedactor redactor;
         private final StringBuilder out = new StringBuilder();
-        private final StringBuilder pending = new StringBuilder();
         private final long t0 = System.nanoTime();
         private long dropped;
         private volatile boolean stopped;
@@ -362,10 +392,8 @@ public final class ProcessRunner {
             this.id = id;
             this.name = name;
             this.keepChars = keepChars;
-            this.secrets = secrets.stream().filter(x -> x != null && !x.isEmpty()).distinct()
-                    .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
-            // A secret split across two reads is replaced once whole: at most this many characters wait for the next read.
-            this.hold = this.secrets.isEmpty() ? 0 : this.secrets.getFirst().length() - 1;
+            // A secret split across two reads is replaced once whole, before the buffer drops its oldest characters (spec 193).
+            this.redactor = new StreamRedactor(secrets);
             this.reader = Thread.ofPlatform().daemon().name("process-" + id).start(this::drain);
             this.ended = process.onExit().thenRun(() -> {
                 try {
@@ -401,33 +429,12 @@ public final class ProcessRunner {
         }
 
         private synchronized void append(String text, boolean end) {
-            pending.append(text);
-            String p = pending.toString();
-            for (String x : secrets) {
-                p = p.replace(x, "***");
-            }
-            int keep = end ? 0 : heldBack(p);
-            out.append(p, 0, p.length() - keep);
-            pending.setLength(0);
-            pending.append(p, p.length() - keep, p.length());
+            out.append(end ? redactor.finish() : redactor.feed(text));
             if (out.length() > keepChars + keepChars / 2) {
                 int cut = out.length() - keepChars;
                 out.delete(0, cut);
                 dropped += cut;
             }
-        }
-
-        /** The longest end of {@code p} that a secret starts with: it waits for the next read, in case the secret goes on there. */
-        private int heldBack(String p) {
-            for (int k = Math.min(hold, p.length()); k > 0; k--) {
-                String end = p.substring(p.length() - k);
-                for (String x : secrets) {
-                    if (x.startsWith(end)) {
-                        return k;
-                    }
-                }
-            }
-            return 0;
         }
 
         public String id() {
@@ -487,7 +494,7 @@ public final class ProcessRunner {
         public void stop() {
             if (process.isAlive()) {
                 stopped = true;
-                killTree(process);
+                kill(process);
             }
             ended.join();
         }
@@ -736,39 +743,75 @@ public final class ProcessRunner {
         return new UncheckedIOException(why, ex);
     }
 
-    /** Kills every descendant first (they would be re-parented once the parent dies), then the process. */
-    static void killTree(Process p) {
+    /** How long a kill waits for bubblewrap to start its sandbox child before it kills what there is. */
+    static final Duration WRAPPER_START = Duration.ofSeconds(2);
+
+    /** What a kill runs between its snapshot and its signals, outside tests. */
+    private static void nothing() {
+    }
+
+    private boolean wrapsInBubblewrap() {
+        return sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP;
+    }
+
+    /** Kills {@code p}, started through this runner's sandbox, and everything it started. */
+    private void kill(Process p) {
+        killTree(p, wrapsInBubblewrap(), ProcessRunner::nothing);
+    }
+
+    /**
+     * Kills every descendant first (they would be re-parented once the parent dies), then the process.
+     *
+     * <p>A bubblewrap root ({@code wrapper}) clones its sandbox child once, shortly after it starts, and that child sets
+     * no parent-death signal until its setup is done. A kill whose snapshot (a walk of /proc that takes milliseconds) missed
+     * the fresh child left it running with nothing to stop it, and the sandboxed program ran to its end. So the
+     * kill first waits, up to {@link #WRAPPER_START}, for the root to have its child or to end. That child is the pid
+     * namespace's first process: killing it kills every process in the sandbox, and the root clones no other.
+     *
+     * @param afterLook runs between the snapshot of the tree and the kill; tests use it to widen that window
+     */
+    static void killTree(Process p, boolean wrapper, Runnable afterLook) {
+        boolean interrupted = false;
+        if (wrapper) {
+            long end = System.nanoTime() + WRAPPER_START.toNanos();
+            while (p.isAlive() && p.children().findAny().isEmpty() && System.nanoTime() < end) {
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
         List<ProcessHandle> tree = p.descendants().toList();
+        afterLook.run();
         tree.forEach(ProcessHandle::destroyForcibly);
         p.destroyForcibly();
         try {
             p.waitFor(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
+            interrupted = true;
+        }
+        if (interrupted) {
             Thread.currentThread().interrupt();
         }
     }
 
-    /** Keeps the first {@link #FULL_OUTPUT_CHARS} characters and a sliding tail of {@code tailChars}. */
+    /**
+     * Keeps the first {@link #FULL_OUTPUT_CHARS} characters and a sliding tail of {@code tailChars}. Secrets are replaced as the
+     * output arrives, before either cut (spec 193, D-225): a secret across a cut leaves no prefix at the end of the full output
+     * and no suffix at the start of the tail. Sizes and the truncated flags count the redacted output.
+     */
     private static final class Capture {
         private final int tailChars;
         private final StringBuilder full = new StringBuilder();
         private final StringBuilder tail = new StringBuilder();
-        private final List<String> secrets;
+        /** Secrets reach children through the environment, and JVMs echo them ("Picked up ..."). */
+        private final StreamRedactor redactor;
         private long total;
 
         Capture(int tailChars, List<String> secrets) {
             this.tailChars = tailChars;
-            // Longest first, so a secret that contains another is replaced whole.
-            this.secrets = secrets.stream().filter(x -> x != null && !x.isEmpty()).distinct()
-                    .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
-        }
-
-        /** Secrets reach children through the environment, and JVMs echo them ("Picked up ..."). */
-        private String redact(String s) {
-            for (String x : secrets) {
-                s = s.replace(x, "***");
-            }
-            return s;
+            this.redactor = new StreamRedactor(secrets);
         }
 
         void drain(Process p) {
@@ -777,26 +820,35 @@ public final class ProcessRunner {
                 int n;
                 while ((n = r.read(buf)) > 0) {
                     synchronized (this) {
-                        total += n;
-                        int room = FULL_OUTPUT_CHARS - full.length();
-                        if (room > 0) {
-                            full.append(buf, 0, Math.min(room, n));
-                        }
-                        tail.append(buf, 0, n);
-                        if (tail.length() > 2 * tailChars) {
-                            tail.delete(0, tail.length() - tailChars);
-                        }
+                        keep(redactor.feed(java.nio.CharBuffer.wrap(buf, 0, n)));
                     }
                 }
             } catch (IOException ignored) {
                 // The stream closes when the process is killed.
+            }
+            synchronized (this) {
+                keep(redactor.finish());
+            }
+        }
+
+        /** Redacted text only. What still waits in the redactor when a result is taken early is left out: it may be a secret's start. */
+        private void keep(String s) {
+            int n = s.length();
+            total += n;
+            int room = FULL_OUTPUT_CHARS - full.length();
+            if (room > 0) {
+                full.append(s, 0, Math.min(room, n));
+            }
+            tail.append(s);
+            if (tail.length() > 2 * tailChars) {
+                tail.delete(0, tail.length() - tailChars);
             }
         }
 
         synchronized ProcessResult result(int code, boolean timedOut, long ms) {
             boolean cut = total > tailChars;
             String t = cut ? tail.substring(tail.length() - tailChars) : tail.toString();
-            return new ProcessResult(code, redact(t), cut, redact(full.toString()), total > FULL_OUTPUT_CHARS, timedOut, ms);
+            return new ProcessResult(code, t, cut, full.toString(), total > FULL_OUTPUT_CHARS, timedOut, ms);
         }
     }
 }

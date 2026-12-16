@@ -46,7 +46,7 @@ public final class EventLevel {
             case "model.delta", "model.thinking_delta", "model.completed", "model.error", "model.retry", "turn.started", "question.waiting",
                     "permission.asked", "subagent.waiting", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
                     "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check",
-                    "context.compact_failed", "session.log_notice", "session.state_failed", "session.crashed", "result" -> "none";
+                    "context.compact_failed", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "result" -> "none";
             case "subagent.wait_ended" -> b.path("outcome").asText().equals("timeout") ? "none" : "all";
             case "question.wait_ended" -> b.path("outcome").asText().equals("stopped") ? "none" : "all";
             case "hook.ran" -> b.path("outcome").asText().equals("ok") ? "all" : "none";
@@ -61,6 +61,9 @@ public final class EventLevel {
             case "instructions.loaded" -> b.hasNonNull("folder") ? "steps" : "all";
             case "lsp.diagnostics", "lsp.started" -> "steps";
             case "hook.proposed", "hook.tested", "hook.saved", "hook.declined" -> "steps";
+            // Spec 164: the checks' lines are steps; checks still failing when the turn ends need you.
+            case "check.started", "check.finished", "checks.toggled" -> "steps";
+            case "checks.still_failing" -> "none";
             case "lsp.stopped" -> switch (b.path("reason").asText()) {
                 case "crashed", "limit", "start_failed" -> "none";
                 case "idle" -> "steps";

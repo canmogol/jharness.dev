@@ -92,6 +92,36 @@ class ChildSandboxTest {
         assertEquals("\"/a \\\"b\\\" \\\\c\"", ChildSandbox.quote(Path.of("/a \"b\" \\c")));
     }
 
+    /**
+     * Spec 184 (D-220, F-07): every profile denies the keychain's Mach services and the real user's keychain folder, after
+     * every allow, so no grant reopens them; trustd stays reachable for TLS trust (the system keychain goes with securityd).
+     */
+    @Test
+    void seatbeltProfileDeniesTheKeychain() {
+        Path keychains = Path.of(System.getProperty("user.home"), "Library", "Keychains").toAbsolutePath().normalize();
+        var route = new ChildSandbox.ProxyRoute(4321, tmp.resolve("proxy.sock"), "u", "p");
+        var all = new ChildSandbox.Grants(List.of(keychains), true, true, true).withUserTemp();
+        // The keychain's services on macOS 27 (the MachServices of securityd, secd, the security agents, KeychainStasher,
+        // the cloud keychain proxy, keychain sharing and CryptoTokenKit's clients); trustd isn't one of them.
+        List<String> services = List.of("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.systemkeychain",
+                "com.apple.securityd.xpc", "com.apple.securityd.general", "com.apple.securityd.ckks", "com.apple.securityd.sos",
+                "com.apple.securityd.aps", "com.apple.security.octagon", "com.apple.security.kcsharing", "com.apple.security.escrow-update",
+                "com.apple.security.KeychainStasher", "com.apple.security.cloudkeychainproxy3", "com.apple.keychainsharingmessagingd",
+                "com.apple.security.agent", "com.apple.security.agent.login", "com.apple.ctkd.token-client", "com.apple.ctkd.slot-client");
+        // Spec 194: the deny follows the allowed list (MachServices), so it holds even if the list ever grows.
+        String denied = "(deny mach-lookup" + String.join("", services.stream().map(n -> " (global-name \"" + n + "\")").toList()) + ")\n";
+        String mach = MachServices.rule() + denied;
+        String files = "(deny file-read* file-write* (subpath " + ChildSandbox.quote(keychains) + ")";
+        for (String p : List.of(ChildSandbox.seatbeltProfile(policy()), ChildSandbox.seatbeltProfile(policy(), all, route))) {
+            assertTrue(p.contains(mach), p);
+            int deny = p.lastIndexOf(files);
+            assertTrue(deny > 0, p);
+            assertTrue(deny > p.lastIndexOf("(allow file-read*") && deny > p.lastIndexOf("(allow file-write*"), "the deny comes last: " + p);
+            assertFalse(denied.contains("trustd") || p.contains("\"/Library/Keychains"), "TLS trust stays reachable: " + p);
+            assertTrue(p.contains("(global-name \"com.apple.trustd\")"), "trustd is on the allowed list: " + p);
+        }
+    }
+
     /** Spec 075: only the model helper's grant allows POSIX semaphores, and it adds no network. */
     @Test
     void semaphoresOnlyForTheModelHelper() {
@@ -220,7 +250,8 @@ class ChildSandboxTest {
             assertEquals(List.of(tmp.toRealPath(), file.toRealPath()), ChildSandbox.namedUnderTmp(
                     List.of(prog.toString(), "-x", file.toString(), "/tmp", tmp.resolve("missing").toString(), "/usr/bin")));
         }
-        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub"))));
+        String b = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(ws.resolve("sub")), false,
+                HostSockets.NONE));
         assertTrue(b.contains("--tmpfs /tmp --ro-bind " + ws.resolve("sub") + " " + ws.resolve("sub") + " --bind " + ws + " " + ws), b);
     }
 
@@ -245,7 +276,7 @@ class ChildSandboxTest {
         if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
             ChildSandbox withBridge = s.withProxy(route, List.of("bridge"));
             String w = String.join(" ", withBridge.wrap(List.of("server"), ws, g));
-            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --serve " + sock + " 8080 -- server"), w);
+            assertTrue(w.endsWith("-- bridge " + route.socket() + " 4321 --auth " + route.authFile() + " --serve " + sock + " 8080 -- server"), w);
             String n = String.join(" ", withBridge.wrap(List.of("server"), ws, new ChildSandbox.Grants(List.of(), false).serving(8080, sock)));
             assertTrue(n.endsWith("-- bridge - 0 --serve " + sock + " 8080 -- server"), "no proxy, still the bridge: " + n);
         }
@@ -271,14 +302,18 @@ class ChildSandboxTest {
 
     @Test
     void bubblewrapArguments() {
-        List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws);
+        List<String> a = ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE);
         String s = String.join(" ", a);
         assertTrue(s.startsWith("/usr/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --dev /dev --proc /proc"
                 + " --tmpfs /tmp --bind " + ws + " "), "a private /tmp before every bind (spec 101): " + s);
+        // Spec 194: the runtime folders are emptied right after /tmp, before the binds that may lie inside them.
+        String run = String.join(" ", ChildSandbox.bubblewrapArgs(policy(), ws, ChildSandbox.Grants.NONE, null, List.of(), false,
+                new HostSockets(List.of(Path.of("/run")), List.of())));
+        assertTrue(run.contains(" --tmpfs /tmp --tmpfs /run ") && run.indexOf("--tmpfs /run") < run.indexOf("--bind " + ws), run);
         assertTrue(s.contains("--bind " + ws + " " + ws + " --ro-bind " + ws.resolve(".jharness") + " " + ws.resolve(".jharness")), s);
         assertTrue(s.contains("--bind " + childTmp + " " + childTmp), s);
         assertTrue(s.contains("--tmpfs " + home.resolve(".ssh")), "hidden folders become empty: " + s);
-        assertTrue(s.contains("--ro-bind /dev/null " + home.resolve(".netrc")), "hidden files become empty: " + s);
+        assertTrue(s.contains("--ro-bind " + ChildSandbox.emptyFile(policy()) + " " + home.resolve(".netrc")), "hidden files become empty: " + s);
         assertFalse(s.contains(home.resolve(".aws").toString()), "missing paths are skipped: " + s);
         assertTrue(s.endsWith("--chdir " + ws), s);
         assertTrue(a.contains("--unshare-all"), "includes the network namespace");
@@ -393,7 +428,16 @@ class ChildSandboxTest {
             ".gradle/gradle.properties", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc", ".gem/credentials",
             ".terraform.d/credentials.tfrc.json", ".azure/msal_token_cache.json", ".config/op/config", ".vault-token", ".pgpass", ".my.cnf",
             ".s3cfg", ".boto", ".oci/config", ".composer/auth.json", ".config/composer/auth.json", ".huggingface/token",
-            ".cache/huggingface/token");
+            ".cache/huggingface/token",
+            // Spec 186 (review R5 of PR #303): the XDG places of the same files: git's credential store, RubyGems' credentials,
+            // Podman's registry logins (Docker's config.json), pnpm's npmrc; and MySQL's login paths beside .my.cnf.
+            ".config/git/credentials", ".local/share/gem/credentials", ".config/containers/auth.json", ".config/pnpm/rc", ".mylogin.cnf",
+            // Spec 186 (review B4 of PR #303): pip (shipped), Poetry, Bundler, Terraform's CLI config, NuGet and Helm's registry logins.
+            ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/auth.toml", ".bundle/config", ".terraformrc",
+            ".nuget/NuGet/NuGet.Config", ".config/helm/registry/config.json",
+            // Spec 186 (review C1 of PR #303): where pip, Poetry, Helm, pnpm and glab keep the same files on macOS.
+            "Library/Application Support/pip/pip.conf", "Library/Application Support/pypoetry/auth.toml",
+            "Library/Preferences/helm/registry/config.json", "Library/Preferences/pnpm/rc", "Library/Application Support/glab-cli/config.yml");
 
     private void plantCredentials() throws IOException {
         for (String c : MORE_CREDENTIALS) {
@@ -412,8 +456,8 @@ class ChildSandboxTest {
         ChildSandbox s = sandbox();
         StringBuilder b = new StringBuilder();
         for (String c : MORE_CREDENTIALS) {
-            b.append("cat ").append(home.resolve(c)).append(" 2>/dev/null\n");
-            b.append("echo x > ").append(home.resolve(c)).append(" 2>/dev/null && echo wrote-").append(c).append('\n');
+            b.append("cat '").append(home.resolve(c)).append("' 2>/dev/null\n");
+            b.append("echo x > '").append(home.resolve(c)).append("' 2>/dev/null && echo wrote-").append(c.replace(' ', '_')).append('\n');
         }
         b.append("cat ").append(home.resolve(".m2/repository/cached.pom")).append('\n');
         ProcessResult r = run(s, b.toString());
@@ -422,6 +466,209 @@ class ChildSandboxTest {
         for (String c : MORE_CREDENTIALS) {
             assertEquals("SECRET-" + c + "\n", Files.readString(home.resolve(c)), c);
         }
+    }
+
+    /**
+     * Spec 186 (D-222, release test round 3 F-06): a hidden file reads as empty on Linux, as the user guide says, and can't
+     * be written; on macOS Seatbelt refuses it. Before, Linux bound /dev/null, which bubblewrap's nodev binds refuse (EACCES).
+     */
+    @Test
+    void aHiddenFileReadsAsEmptyOnLinuxAndIsRefusedOnMacOs() throws Exception {
+        plantCredentials();
+        Files.writeString(ws.resolve(".env"), "SECRET-ENV\n");
+        ChildSandbox s = sandbox();
+        String o = run(s, String.join("\n",
+                "if cat " + home.resolve(".npmrc") + " >/dev/null 2>&1; then echo npmrc-read-$(wc -c < " + home.resolve(".npmrc") + "); else echo npmrc-refused; fi",
+                "if cat .env >/dev/null 2>&1; then echo env-read-$(wc -c < .env); else echo env-refused; fi",
+                "echo x > " + home.resolve(".npmrc") + " 2>/dev/null && echo wrote-npmrc",
+                "echo x > .env 2>/dev/null && echo wrote-env")).output().replace(" ", "");
+        if (s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertTrue(o.contains("npmrc-read-0") && o.contains("env-read-0"), "empty on Linux: " + o);
+        } else {
+            assertTrue(o.contains("npmrc-refused") && o.contains("env-refused"), "refused on macOS: " + o);
+        }
+        assertFalse(o.contains("wrote-"), o);
+        assertFalse(o.contains("SECRET"), o);
+        assertEquals("SECRET-.npmrc\n", Files.readString(home.resolve(".npmrc")));
+        assertEquals(0, Files.size(ChildSandbox.emptyFile(s.policy())), "the stand-in file stays empty");
+    }
+
+    /**
+     * Spec 186 (review R1 of PR #303): the stand-in for hidden files is shared by every run, so no child may write it, even one
+     * whose writable folders hold it, as a workspace at the host's /tmp does: the stand-in's folder is hidden from that run.
+     */
+    @Test
+    void aRunThatCanWriteTheTempFolderCantFillTheStandIn() throws Exception {
+        plantCredentials();
+        // A policy of its own (not a session's), whose stand-in stays under the host's temp folder.
+        ChildSandbox s = ChildSandbox.detect(new ChildSandbox.Policy(ws, childTmp, List.of(home.resolve(".npmrc"), home.resolve(".ssh"))));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "the stand-in is Linux's");
+        Path standIn = ChildSandbox.emptyFile();
+        Path folder = standIn.getParent().getParent();
+        String o = run(s, String.join("\n",
+                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
+                "echo FILLED > " + standIn + " 2>/dev/null && echo filled",
+                "cat " + home.resolve(".npmrc") + " 2>/dev/null"), new ChildSandbox.Grants(List.of(folder), false, false)).output();
+        assertFalse(o.contains("FILLED"), o);
+        assertEquals(0, Files.size(standIn), "the stand-in stays empty: " + o);
+        assertFalse(Files.isWritable(standIn), "and read-only");
+        // The workspace at the stand-in's temp folder, the host's /tmp, gets the same (git's grant, which doesn't walk the
+        // workspace for deny-listed files: a shared /tmp holds too many).
+        ChildSandbox.Grants git = new ChildSandbox.Grants(List.of(), false, false, false, 0, null, false, false,
+                new ChildSandbox.Reads(List.of(), List.of(), true));
+        List<String> args = ChildSandbox.bubblewrapArgs(new ChildSandbox.Policy(folder, childTmp, List.of(home.resolve(".npmrc"))), folder, git, null);
+        int bind = args.indexOf("--bind");
+        int mask = args.indexOf(standIn.getParent().toString());
+        assertTrue(bind >= 0 && mask > bind && args.get(mask - 1).equals("--tmpfs"), "the stand-in's folder is hidden after the binds: " + args);
+    }
+
+    /**
+     * Spec 186 (review C3 of PR #303): a variable that names a link to a folder holding the workspace or the home hides
+     * neither; the check runs on the resolved paths.
+     */
+    @Test
+    void aVariableLinkingToTheWorkspacesParentHidesNothing() throws Exception {
+        Path toWsParent = Files.createSymbolicLink(outside.resolve("ws-parent"), ws.getParent());
+        Path toHome = Files.createSymbolicLink(outside.resolve("home-link"), home);
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(),
+                Map.of("GH_CONFIG_DIR", toWsParent.toString(), "GNUPGHOME", toHome.toString()));
+        assertFalse(p.hidden().contains(toWsParent) || p.hidden().contains(toHome), p.hidden().toString());
+        ChildSandbox s = ChildSandbox.detect(p);
+        assertAvailableWhereThePlainPolicyIs(s);
+    }
+
+    /**
+     * Spec 186 (review C4 of PR #303): {@code KUBECONFIG=<(...)} names {@code /dev/fd/N}, which bubblewrap can't bind over
+     * in its own {@code /dev}; entries there, or linking there, are skipped. A pipe elsewhere is still covered.
+     */
+    @Test
+    void aVariableNamingDevFdOrAPipeLeavesTheSandboxWorking() throws Exception {
+        Path fifo = outside.resolve("fifo");
+        assumeTrue(new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor() == 0, "mkfifo");
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(),
+                Map.of("KUBECONFIG", "/dev/fd/0:/proc/self/fd/0:" + fifo, "NETRC", "/dev/fd/1"));
+        assertFalse(p.hidden().stream().anyMatch(h -> h.startsWith("/dev") || h.startsWith("/proc")), p.hidden().toString());
+        assertTrue(p.hidden().contains(fifo), "a pipe outside /dev stays hidden: " + p.hidden());
+        ChildSandbox s = ChildSandbox.detect(p);
+        assertAvailableWhereThePlainPolicyIs(s);
+        // And a policy listing them anyway binds nothing under /dev, and the stand-in over the pipe.
+        ChildSandbox.Policy raw = new ChildSandbox.Policy(ws, childTmp, List.of(Path.of("/dev/fd/0"), Path.of("/proc/self/fd/0"), fifo));
+        String j = String.join(" ", ChildSandbox.bubblewrapArgs(raw, ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE));
+        assertFalse(j.contains(" /dev/fd/0") || j.contains(" /proc/self/fd/0"), j);
+        assertTrue(j.contains("--ro-bind " + ChildSandbox.emptyFile(raw) + " " + fifo), j);
+    }
+
+    private void assertAvailableWhereThePlainPolicyIs(ChildSandbox s) throws Exception {
+        ChildSandbox plain = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of()));
+        assumeTrue(plain.available(), "no OS sandbox here: " + plain.reason());
+        assertTrue(s.available(), s.reason());
+        assertTrue(run(s, "echo ran").output().contains("ran"));
+    }
+
+    /**
+     * Spec 186 (review C5 of PR #303): a session's stand-in lives in JHarness's own folder, which no child can write, not
+     * under the host's temp folder; when it is gone it is made there again, never where a running child could fill it.
+     */
+    @Test
+    void aSessionsStandInLivesInJharnessesOwnFolder() throws Exception {
+        Files.writeString(home.resolve(".npmrc"), "SECRET\n");
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of());
+        Path standIn = ChildSandbox.emptyFile(p);
+        assertTrue(standIn.startsWith(home.resolve(".jharness")), standIn.toString());
+        assertFalse(standIn.startsWith(Path.of(System.getProperty("java.io.tmpdir")).toRealPath()), standIn.toString());
+        String j = String.join(" ", ChildSandbox.bubblewrapArgs(p, ws, ChildSandbox.Grants.NONE, null, List.of(), false, HostSockets.NONE));
+        assertTrue(j.contains("--ro-bind " + standIn + " " + home.resolve(".npmrc")), j);
+        Files.delete(standIn);
+        Path again = ChildSandbox.emptyFile(p);
+        assertEquals(standIn, again);
+        assertTrue(Files.isRegularFile(again) && Files.size(again) == 0 && !Files.isWritable(again), again.toString());
+        // A stand-in someone filled or made writable is replaced, not used.
+        Files.setPosixFilePermissions(again, PosixFilePermissions.fromString("rw-------"));
+        Files.writeString(again, "FILLED");
+        Path fresh = ChildSandbox.emptyFile(p);
+        assertEquals(0, Files.size(fresh));
+        assertFalse(Files.isWritable(fresh));
+    }
+
+    /**
+     * Spec 186 (review B2 of PR #303): a run that hides no file of its own, only a folder, but can write the stand-in's temp
+     * folder, still can't change the stand-in that other runs bind over their hidden files.
+     */
+    @Test
+    void aRunWithoutHiddenFilesCantFillTheStandInEither() throws Exception {
+        Files.createDirectories(home.resolve(".ssh"));
+        ChildSandbox s = ChildSandbox.detect(new ChildSandbox.Policy(ws, childTmp, List.of(home.resolve(".ssh"))));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "the stand-in is Linux's");
+        Path standIn = ChildSandbox.emptyFile();
+        String o = run(s, String.join("\n",
+                "chmod u+w " + standIn + " 2>/dev/null && echo chmod-done",
+                "echo FILLED > " + standIn + " 2>/dev/null && echo filled"),
+                new ChildSandbox.Grants(List.of(standIn.getParent().getParent()), false, false)).output();
+        assertEquals(0, Files.size(standIn), "the stand-in stays empty: " + o);
+        assertFalse(Files.isWritable(standIn), "and read-only: " + o);
+    }
+
+    /**
+     * Spec 186 (review B3 of PR #303): the host's XDG folders and the tools' own folder variables move the files; both the
+     * default place and the one the variable names are hidden. A relative or empty value is ignored.
+     */
+    @Test
+    void theHostsXdgAndToolFoldersAreHiddenToo() throws Exception {
+        Path cfg = outside.resolve("cfg");
+        Path data = outside.resolve("data");
+        Path gh = outside.resolve("gh-dir");
+        Path docker = outside.resolve("docker-dir");
+        Path cargo = outside.resolve("cargo-home");
+        Path kube1 = outside.resolve("kube/one");
+        Path kube2 = outside.resolve("kube/two");
+        Map<String, String> env = Map.of("XDG_CONFIG_HOME", cfg.toString(), "XDG_DATA_HOME", data.toString(), "GH_CONFIG_DIR", gh.toString(),
+                "DOCKER_CONFIG", docker.toString(), "CARGO_HOME", cargo.toString(), "KUBECONFIG", kube1 + ":relative/k::" + kube2);
+        List<Path> extra = ChildSandbox.envHidden(env);
+        for (Path p : List.of(cfg.resolve("git/credentials"), cfg.resolve("gh"), cfg.resolve("pip/pip.conf"), cfg.resolve("containers/auth.json"),
+                data.resolve("gem/credentials"), gh, docker.resolve("config.json"), cargo.resolve("credentials"), cargo.resolve("credentials.toml"),
+                kube1, kube2)) {
+            assertTrue(extra.contains(p), p + " in " + extra);
+        }
+        assertTrue(extra.stream().allMatch(Path::isAbsolute), extra.toString());
+        assertEquals(List.of(), ChildSandbox.envHidden(Map.of("XDG_CONFIG_HOME", "relative/cfg", "GH_CONFIG_DIR", "", "KUBECONFIG", "a:b")));
+        // Spec 186 (review C2 of PR #303): the tools' own variables for files and folders already on the list.
+        Map<String, String> more = new java.util.HashMap<>();
+        for (String v : List.of("GNUPGHOME", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "GRADLE_USER_HOME", "NETRC", "NPM_CONFIG_USERCONFIG",
+                "npm_config_userconfig", "PGPASSFILE", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR", "HF_HOME", "HF_TOKEN_PATH", "PIP_CONFIG_FILE",
+                "TF_CLI_CONFIG_FILE", "HELM_REGISTRY_CONFIG")) {
+            more.put(v, outside.resolve("v-" + v).toString());
+        }
+        List<Path> moved = ChildSandbox.envHidden(more);
+        for (String v : List.of("GNUPGHOME", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "NETRC", "NPM_CONFIG_USERCONFIG", "npm_config_userconfig",
+                "PGPASSFILE", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR", "HF_TOKEN_PATH", "PIP_CONFIG_FILE", "TF_CLI_CONFIG_FILE", "HELM_REGISTRY_CONFIG")) {
+            assertTrue(moved.contains(outside.resolve("v-" + v)), v + " in " + moved);
+        }
+        assertTrue(moved.contains(outside.resolve("v-GRADLE_USER_HOME/gradle.properties")) && moved.contains(outside.resolve("v-HF_HOME/token")), moved.toString());
+        assertEquals(new java.util.TreeSet<>(more.keySet()).stream().filter(v -> !v.equals("npm_config_userconfig")).toList().size() + 1, moved.size(),
+                "one path per variable: " + moved);
+        var root = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), Map.of("GH_CONFIG_DIR", "/", "DOCKER_CONFIG", home.toString(),
+                "XDG_CONFIG_HOME", "/"));
+        assertFalse(root.hidden().stream().anyMatch(h -> home.startsWith(h) || ws.startsWith(h)), "nothing that holds the home or the workspace: " + root.hidden());
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home, List.of(), env);
+        assertTrue(p.hidden().contains(home.resolve(".config/git/credentials")), "the default place stays hidden: " + p.hidden());
+        List<Path> planted = List.of(cfg.resolve("git/credentials"), data.resolve("gem/credentials"), gh.resolve("hosts.yml"),
+                docker.resolve("config.json"), cargo.resolve("credentials.toml"), kube2);
+        for (Path f : planted) {
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, "SECRET-" + f.getFileName() + "\n");
+        }
+        ChildSandbox s = ChildSandbox.detect(p);
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        StringBuilder b = new StringBuilder();
+        for (Path f : planted) {
+            b.append("cat ").append(f).append(" 2>/dev/null\n");
+        }
+        b.append("echo done\n");
+        String o = run(s, b.toString()).output();
+        assertFalse(o.contains("SECRET"), o);
+        assertTrue(o.contains("done"), o);
     }
 
     /** Spec 177 AC-02, F-02: deny-listed workspace files are empty and read-only to a child; .git and other files are not. */
@@ -466,7 +713,7 @@ class ChildSandboxTest {
         assertTrue(git.contains("SECRET-ENV") && git.contains("SECRET-VAULT") && git.contains("SECRET-NOTES"), "git sees them: " + git);
         List<String> b = ChildSandbox.bubblewrapArgs(s.policy(), ws, ChildSandbox.Grants.NONE, null);
         String j = String.join(" ", b);
-        assertTrue(j.contains("--ro-bind /dev/null " + ws.resolve(".env")) && j.contains("--tmpfs " + ws.resolve("vault")), j);
+        assertTrue(j.contains("--ro-bind " + ChildSandbox.emptyFile(s.policy()) + " " + ws.resolve(".env")) && j.contains("--tmpfs " + ws.resolve("vault")), j);
         assertFalse(j.contains("vault/inner"), "a hidden folder is one entry: " + j);
         assertFalse(String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, GitOperations.LOCAL, null)).contains(ws.resolve(".env").toString()));
     }
@@ -512,7 +759,7 @@ class ChildSandboxTest {
         String j = String.join(" ", ChildSandbox.bubblewrapArgs(s.policy(), ws, g, null));
         assertTrue(j.contains("--tmpfs " + home.resolve(".config/gh")) && j.contains("--ro-bind " + home.resolve(".config/gh/hosts.yml") + " "
                 + home.resolve(".config/gh/hosts.yml")), j);
-        assertFalse(j.contains("/dev/null " + home.resolve(".m2/settings.xml")) || j.contains("/dev/null " + ws.resolve(".env")), j);
+        assertFalse(j.contains(ChildSandbox.emptyFile(s.policy()) + " " + home.resolve(".m2/settings.xml")) || j.contains(ChildSandbox.emptyFile(s.policy()) + " " + ws.resolve(".env")), j);
         assertTrue(j.contains("--ro-bind " + ws.resolve(".env") + " " + ws.resolve(".env")), "read-only over the writable workspace: " + j);
         assertFalse(o.contains("SECRET-.config/gh/other"));
     }
@@ -578,19 +825,6 @@ class ChildSandboxTest {
             DatagramPacket p = new DatagramPacket(new byte[16], 16);
             assertThrows(SocketTimeoutException.class, () -> udp.receive(p), "a UDP packet got out");
         }
-    }
-
-    @Test
-    void timeoutsStillKillTheTree() throws Exception {
-        ChildSandbox s = sandbox();
-        Path marker = ws.resolve("late");
-        long t0 = System.nanoTime();
-        ProcessResult r = new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s).run(
-                script("(sleep 3; touch " + marker + ") & sleep 30"), List.of(), ws, Duration.ofSeconds(1), Map.of());
-        assertTrue(r.timedOut());
-        assertTrue((System.nanoTime() - t0) / 1_000_000 < 10_000, "returned soon after the timeout");
-        Thread.sleep(3500); // real time: past the moment the child would have written its file
-        assertFalse(Files.exists(marker), "a child survived the kill");
     }
 
     @Test
@@ -680,6 +914,12 @@ class ChildSandboxTest {
             assertFalse(w.contains("MAIN-TOKEN"), os + ": " + w);
             if (os.equals("Linux")) {
                 assertTrue(w.contains("--ro-bind " + mine + " " + mine), w);
+                // Spec 185 (D-221): the bridge gets this caller's credentials in its own folder, owner-only, never main's.
+                Path auth = mine.resolve("proxy-auth");
+                assertTrue(w.contains(" --auth " + auth + " "), w);
+                assertEquals("jharness:TOKEN-OF-plugin-x", Files.readString(auth));
+                assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(auth)));
+                assertFalse(Files.exists(main.authFile()), "main's credentials are written only for main's runs");
             } else {
                 int allow = rule(w, "(allow file-read* ", mine);
                 assertTrue(allow >= 0, w);

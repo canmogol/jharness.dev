@@ -14,6 +14,7 @@
 //   - the reply rendered as Markdown: <strong>, <pre>, <li>, <table>, and <a> with an https href;
 //   - the step's routine lines (spec 126) are hidden until Events is "details" (spec 176), which the browser remembers;
 //   - the menu's edge (spec 130) resizes it by mouse and keyboard, within its limits, remembered, reset by a double-click;
+//   - the token leaves the address bar after load, and a reload reopens the page with it through the token-less page (spec 186);
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
 // Spec 131: it then runs a live session in tmux (its own server) whose main agent starts a subagent that finishes and a
 // background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
@@ -23,7 +24,9 @@
 // Spec 128: a live session with the example plugin (examples/.jharness/plugins/changes): on the control link the plugins
 // pane opens and closes from the header, its left edge drags and takes keys and its width is remembered after a reload;
 // the section shows the line, the rows, the pill and the calls; "Review changes" fills the message box and sends nothing;
-// "Turn off" turns it off; screenshots of the pane in a dark and a light theme.
+// "Turn off" turns it off; screenshots of the pane in a dark and a light theme. Spec 179 (plugins-empty): a session with no
+// plugin, one per browser: the control link's pane shows "No plugins loaded." and Reload plugins; the example plugin is
+// copied into the home, the click loads it, its section appears and the terminal notes it; screenshots of the empty pane.
 // Spec 133: a second live session, whose replay streams long replies a line every 25 ms ("deltaMs"), checks that the page
 // follows the conversation: on the control link in a wide window and the watch link in a narrow one with the menu open over
 // it, the reply's newest line stays in view while it streams; a wheel or PageUp stops following and the page stays put while
@@ -55,6 +58,10 @@
 // View's Events select has none, steps, details and all; at each one the lines shown are exactly those whose host-stamped
 // level it includes (an event line per event only at all); the choice is remembered after a reload; the Agent select is
 // main, all. The agents check also wants the Agent select to be main, sub-1, sub-2, all, as /follow's Tab offers.
+// Spec 196 (target): a live session whose main agent starts the custom agent adversarial-reviewer as sub-1 and a default
+// subagent as sub-2: on the control link the message box's To select and the View's Agent select both name them
+// "adversarial-reviewer (sub-1)" and "sub-2", the options' values stay main, sub-1 and sub-2, and the placeholder names
+// the picked one, "Message adversarial-reviewer (sub-1) (⌘+Enter sends)", or "the main agent"; screenshots of the box.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
 //
@@ -85,6 +92,14 @@ const REPLY = [
   "See [the docs](https://example.com/docs).",
 ].join("\n");
 const STEP = "```js\napi.readFile(\"note.txt\");\napi.git({op: \"status\"});\n\"read\"\n```";
+// Spec 196: the main agent starts the custom agent adversarial-reviewer as sub-1, then a default subagent as sub-2.
+const TARGET_AGENT = "adversarial-reviewer";
+const TARGET_REPLIES = [
+  "```js\napi.spawnAgent({agent: " + JSON.stringify(TARGET_AGENT) + ", task: 'Review note.txt'});\napi.spawnAgent({task: 'Read note.txt'});\n'started'\n```",
+  "Reviewed it.",
+  "Read it.",
+  "Started them.",
+];
 // Spec 131: the main agent starts sub-1 (which replies at once) and sub-2 (in the background, which waits on a question).
 const AGENT_TASK = "Read note.txt and every file next to it, list what each one says, then compare them with the README and say "
   + "which notes are out of date, which are missing, and what you would change first, with file paths.";
@@ -121,7 +136,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,follow,dictation,events]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,plugins-empty,follow,dictation,events]");
   process.exit(2);
 }
 
@@ -145,6 +160,25 @@ function parseArgs(argv) {
   if (!a.browsers.length || bad.length) usage("browsers are chromium, firefox, webkit and safari");
   if (!(a.timeout > 0)) usage("--timeout must be a positive number");
   return a;
+}
+
+// Spec 186 (D-222): a reload asks for the address without its token, which the viewer refuses (403) with the page that
+// reopens it from the tab's storage. That refusal and the console line browsers log for it are expected.
+function isReopen(r) {
+  const u = new URL(r.url());
+  return r.status() === 403 && u.pathname === "/" && !u.searchParams.has("t");
+}
+
+function consoleError(m) {
+  if (m.type() !== "error") return false;
+  const at = (m.location() || {}).url || "";
+  try {
+    const u = new URL(at);
+    if (/\b403\b/.test(m.text()) && u.pathname === "/" && !u.searchParams.has("t")) return false;
+  } catch {
+    // No address: a real error.
+  }
+  return true;
 }
 
 // Playwright from this folder's node_modules or the global ones (npm install -g playwright).
@@ -287,7 +321,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("requestfailed", r => {
@@ -295,14 +329,24 @@ async function withPlaywright(pw, name, url, shot, timeout) {
       if (!r.url().includes("/events?")) fails.push("request failed: " + r.url().replace(/t=[^&]+/, "t=…") + " " + (r.failure() || {}).errorText);
     });
     const loaded = new Set();
+    let reopened = 0;
+    // Spec 186 (review R1): every navigation with the token is a visit with it in the browser's history; only the first.
+    let tokenVisits = 0;
+    page.on("framenavigated", f => {
+      if (f === page.mainFrame() && new URL(f.url()).searchParams.has("t")) tokenVisits++;
+    });
     page.on("response", r => {
       const u = new URL(r.url());
-      if (r.status() >= 400) fails.push(r.status() + " for " + u.pathname);
+      // Spec 186: a reload of the page, whose address no longer has the token, gets the 403 page that reopens it.
+      if (isReopen(r)) reopened++;
+      else if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + u.pathname);
       else loaded.add(u.pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    // Spec 186 (D-222): the token leaves the address bar once the page loaded.
+    if (new URL(page.url()).searchParams.has("t")) fails.push("the token is still in the address bar: " + page.url().replace(/t=[^&]+/, "t=…"));
     await page.waitForTimeout(1500); // late requests, such as a favicon
     for (const f of ["/app.css", "/app.js", "/markdown.js", "/highlight.js"]) {
       if (!loaded.has(f)) fails.push(f + " not loaded");
@@ -326,6 +370,11 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const resize = await dragMenu(page);
     await page.reload();
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    // Spec 186: the reload went through the page that reopens with the tab's token, and the token left the address again.
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+    if (reopened !== 1) fails.push("the reload didn't go through the reopening page once (" + reopened + ")");
+    if (new URL(page.url()).searchParams.has("t")) fails.push("after the reload the token is in the address bar again");
+    if (tokenVisits !== 1) fails.push("the token was in " + tokenVisits + " visits' addresses, want only the link opened");
     const kept = await page.evaluate(() => [document.getElementById("events").value === "details",
       [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length]);
     if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
@@ -390,10 +439,10 @@ async function checkEvents(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
     await openSection(page, "pView");
     let f = await page.evaluate(levelFacts);
@@ -502,7 +551,7 @@ async function checkTodos(pw, name, url, out, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
@@ -598,7 +647,7 @@ async function checkText(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
@@ -712,10 +761,10 @@ async function checkSettings(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     const facts = () => page.evaluate(settingsFacts);
     // The menu keeps its working controls; the panel's settings aren't in it.
@@ -857,18 +906,20 @@ function startLive(bin, tmp, timeout, tag, lines, prompt, until, opts = {}) {
   return { urls, stop, ws, screen };
 }
 
-// Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks).
-function startLivePlugins(bin, tmp, timeout) {
-  const home = path.join(tmp, "home-plugins");
-  const ws = path.join(tmp, "ws-plugins");
+// Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks). Spec 179: with
+// empty, no plugin at the start and no turn; tag keeps each browser's session apart.
+const EXAMPLE_PLUGIN = path.join(ROOT, "examples", ".jharness", "plugins", "changes");
+function startLivePlugins(bin, tmp, timeout, empty = false, tag = "") {
+  const home = path.join(tmp, "home-plugins" + tag);
+  const ws = path.join(tmp, "ws-plugins" + tag);
   fs.mkdirSync(path.join(home, ".jharness", "plugins"), { recursive: true });
-  fs.cpSync(path.join(ROOT, "examples", ".jharness", "plugins", "changes"), path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
+  if (!empty) fs.cpSync(EXAMPLE_PLUGIN, path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "a.txt"), "old\n");
-  const replay = path.join(tmp, "plugins.jsonl");
+  const replay = path.join(tmp, "plugins" + tag + ".jsonl");
   fs.writeFileSync(replay, ["```js\napi.writeFile('a.txt', 'new');\n'ok'\n```", "Changed a.txt."].map(r => JSON.stringify({ reply: r })).join("\n") + "\n");
-  const sock = "jharness-viewer-plugins-" + process.pid;
-  const name = "vp" + process.pid;
+  const sock = "jharness-viewer-plugins" + tag + "-" + process.pid;
+  const name = "vp" + tag + process.pid;
   const tmux = (...a) => spawnSync("tmux", ["-u", "-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8" });
   const screen = () => tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=" + name + ":").stdout || "";
   const waitFor = async (text) => {
@@ -887,13 +938,88 @@ function startLivePlugins(bin, tmp, timeout) {
     if (!await waitFor("[y] trust")) throw new Error("no trust question:\n" + screen().trim().slice(-400));
     tmux("send-keys", "-t", "=" + name + ":", "n", "Enter");
     if (!await waitFor("/help for commands")) throw new Error("no banner");
-    tmux("send-keys", "-t", "=" + name + ":", "change a.txt", "Enter");
-    if (!await waitFor("Changed a.txt.")) throw new Error("the agent didn't answer:\n" + screen().trim().slice(-600));
+    if (!empty) {
+      tmux("send-keys", "-t", "=" + name + ":", "change a.txt", "Enter");
+      if (!await waitFor("Changed a.txt.")) throw new Error("the agent didn't answer:\n" + screen().trim().slice(-600));
+    }
     tmux("send-keys", "-t", "=" + name + ":", "/view", "Enter");
     if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
     return /Control: (http\S+)/.exec(screen())[1];
   })();
-  return { url, stop, screen };
+  return { url, stop, screen, home };
+}
+
+// Spec 179: with no plugin loaded, the control link's pane says so and offers Reload plugins; a plugin copied in after the
+// start loads with a click and its section appears; the terminal notes it.
+async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    // WebKit logs the style that Playwright's element screenshots add as a CSP error; those, while shooting, are left out.
+    let shooting = false;
+    page.on("console", m => {
+      if (consoleError(m) && !(shooting && /Content Security Policy/.test(m.text()))) fails.push("console error: " + m.text());
+    });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+    try {
+      await page.waitForFunction(() => document.querySelector("#plugins button.reload"), null, { timeout: timeout * 1000 });
+    } catch (e) {
+      throw new Error("no Reload plugins with no plugin loaded; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
+    const facts = await page.evaluate(() => ({
+      pane: !document.getElementById("plugins").classList.contains("hidden"),
+      button: !document.getElementById("pluginsBtn").classList.contains("hidden"),
+      none: (document.querySelector("#plugins .none") || {}).textContent || "",
+      sections: document.querySelectorAll("#plugins details.plugin").length,
+      reload: document.querySelector("#plugins button.reload").getBoundingClientRect().height > 0,
+    }));
+    if (!facts.pane) fails.push("the plugins pane is hidden with no plugin loaded");
+    if (!facts.button) fails.push("the header's Plugins button is hidden with no plugin loaded");
+    if (facts.none !== "No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.") fails.push("the line is " + JSON.stringify(facts.none));
+    if (facts.sections) fails.push(facts.sections + " plugin sections before any plugin loaded");
+    if (!facts.reload) fails.push("Reload plugins isn't visible");
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "no plugins: " + x));
+    // Playwright's element screenshots add a style WebKit's CSP refuses: the violations they cause are left out.
+    const cspBefore = await page.evaluate(() => (window.__cspViolations || []).length);
+    const shots = [];
+    shooting = true;
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "plugins-empty-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#plugins").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await pickSetting(page, "#theme", "");
+    await page.waitForTimeout(200);
+    shooting = false;
+    const cspAfterShots = await page.evaluate(() => (window.__cspViolations || []).length);
+    // A plugin copied in while JHarness runs; the click loads it.
+    fs.cpSync(EXAMPLE_PLUGIN, path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
+    await page.click("#plugins button.reload");
+    try {
+      await page.waitForFunction(() => {
+        const s = document.querySelector("#plugins details.plugin > summary");
+        return s && s.firstChild.textContent === "changes";
+      }, null, { timeout: timeout * 1000 });
+    } catch (e) {
+      fails.push("after Reload plugins no section for changes; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
+    if (await page.evaluate(() => document.querySelector("#plugins .none"))) fails.push("the no-plugins line stayed after the plugin loaded");
+    if (!await page.evaluate(() => document.querySelector("#plugins button.reload"))) fails.push("Reload plugins went away after the plugin loaded");
+    const end = Date.now() + timeout * 1000;
+    while (!/from the browser: +new plugin changes \(user\), loaded/.test(screen()) && Date.now() < end) await page.waitForTimeout(200);
+    if (!/from the browser: +new plugin changes \(user\), loaded/.test(screen())) fails.push("the terminal didn't note the load: " + screen().trim().slice(-300));
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp.slice(0, cspBefore).concat(csp.slice(cspAfterShots))) fails.push("CSP violation: " + v);
+    return { version: browser.version(), fails, shots };
+  } finally {
+    await browser.close();
+  }
 }
 
 async function checkPlugins(pw, name, url, out, timeout, screen, last) {
@@ -902,11 +1028,11 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
         null, { timeout: timeout * 1000 });
@@ -1067,11 +1193,11 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.click("#pAgents > summary");
     await page.waitForFunction(() => document.querySelectorAll("#agents .agent-card").length === 2, null, { timeout: timeout * 1000 });
     await page.waitForTimeout(300);
@@ -1160,6 +1286,57 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   }
 }
 
+// Spec 196: the message box's To select and placeholder name a custom agent as the Agent select does; values stay names.
+async function checkTarget(pw, name, url, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    const choices = sel => page.evaluate(s => [...document.querySelectorAll(s + " option")].map(o => o.textContent + "=" + o.value).join(","), sel);
+    const label = TARGET_AGENT + " (sub-1)";
+    try {
+      await page.waitForFunction(() => document.querySelectorAll("#to option").length === 3, null, { timeout: timeout * 1000 });
+    } catch {
+      fails.push("the To select never had three choices: " + await choices("#to"));
+    }
+    const to = await choices("#to");
+    if (to !== "main=main," + label + "=sub-1,sub-2=sub-2") fails.push("the To select offers " + to + ", want main, " + label + ", sub-2");
+    if (await page.evaluate(() => document.getElementById("toLabel").classList.contains("hidden"))) fails.push("the To select is hidden");
+    await openSection(page, "pView");
+    const agent = await choices("#agent");
+    if (agent !== "main=main," + label + "=sub-1,sub-2=sub-2,all=") fails.push("the Agent select offers " + agent + ", want main, " + label + ", sub-2, all");
+    const hint = () => page.evaluate(() => document.getElementById("message").placeholder);
+    const keys = "(?:⌘|Ctrl)\\+Enter";
+    const shots = [];
+    for (const [value, want] of [["sub-1", "Message " + label.replace(/[()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
+      ["sub-2", "Message sub-2 \\(" + keys + " sends\\)"], ["main", "Message the main agent \\(" + keys + " sends\\)"]]) {
+      await page.selectOption("#to", value);
+      const h = await hint();
+      if (!new RegExp("^" + want + "$").test(h)) fails.push("with " + value + " the placeholder says " + JSON.stringify(h));
+      if (await page.evaluate(() => document.getElementById("to").value) !== value) fails.push("the To select's value isn't " + value);
+    }
+    await page.selectOption("#to", "sub-1");
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp) fails.push("CSP violation: " + v);
+    const judged = [...fails];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "target-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#control").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await pickSetting(page, "#theme", "");
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 174: runs in the page: each todo list's agent, title and state, and its icon buttons' names and looks.
 function todoPanelFacts() {
   return {
@@ -1224,7 +1401,7 @@ async function checkTodoPanel(page, name, timeout) {
   await page.selectOption("#agent", "");
   await titles("main · 1/2|sub-2 · no todo items");
   await page.reload();
-  await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+  await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
   await titles("main · 1/2|sub-2 · no todo items");
   f = await facts();
   if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:false,sub-2:true") fails.push("after a reload: " + JSON.stringify(f.lists));
@@ -1331,11 +1508,11 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       const page = await ctx.newPage();
       await page.setViewportSize(size);
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     // The control link in a wide window with the menu beside it; the watch link in a narrow one with the menu over it.
@@ -1566,14 +1743,14 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
     if (name === "chromium") await context.grantPermissions(["microphone"]).catch(() => {});
     const page = await context.newPage();
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("response", r => {
       // A refused dictation request says why in the strip; only the page's own files count here.
-      if (r.status() >= 400 && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
+      if (r.status() >= 400 && !isReopen(r) && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     const name0 = await page.evaluate(() => document.getElementById("micBtn").ariaLabel || "");
     if (!/^Dictate \(.+\)$/.test(name0)) fails.push("the microphone button's name is " + JSON.stringify(name0));
 
@@ -1723,11 +1900,11 @@ async function checkMenu(pw, name, urls, out, timeout) {
     const open = async url => {
       const page = await ctx.newPage();
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     const page = await open(urls.control);
@@ -1764,7 +1941,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     await page.waitForTimeout(100);
     if ((await facts()).open.join() !== "view,session") fails.push("closing Agents left " + (await facts()).open.join(","));
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     f = await facts();
     if (f.open.join() !== "view,session") fails.push("after a reload open: " + f.open.join(","));
     // Everything open, at Largest, in a 390 px window with the menu over the page: nothing overflows.
@@ -1787,7 +1964,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     closedOnly(f, "after Reset to defaults");
     if (f.stored !== null) fails.push("Reset to defaults left jharness.sections " + f.stored);
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     closedOnly(await facts(), "after Reset and a reload");
     // The watch link: only View, closed; no working or idle.
     const watch = await open(urls.watch);
@@ -2087,6 +2264,39 @@ async function main() {
         live.stop();
       }
     }
+    // Spec 196: the message box's To select and placeholder, on a live session with a custom agent's subagent.
+    if (cardBrowsers.length && want("target")) {
+      const live = startLive(args.bin, tmp, args.timeout, "target", TARGET_REPLIES.map(reply => ({ reply })), "go", "Started them.", {
+        setup(home) {
+          const dir = path.join(home, ".jharness", "agents", TARGET_AGENT);
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, "agent.json"), JSON.stringify({ description: "reviews changes" }));
+        },
+      });
+      try {
+        let url = null;
+        try {
+          url = (await live.urls).control;
+        } catch (e) {
+          console.log("target fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of url ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkTarget(pw, name, url, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("target " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
     // Spec 128: the plugins pane, on a live session's control link.
     if (cardBrowsers.length && want("plugins")) {
       const live = startLivePlugins(args.bin, tmp, args.timeout);
@@ -2112,6 +2322,25 @@ async function main() {
         }
       } finally {
         live.stop();
+      }
+    }
+    // Spec 179: the plugins pane with no plugin loaded, a session of its own per browser (a click loads the plugin for good).
+    if (cardBrowsers.length && want("plugins-empty")) {
+      for (const name of cardBrowsers) {
+        const live = startLivePlugins(args.bin, tmp, args.timeout, true, "-empty-" + name);
+        let r;
+        try {
+          const url = await live.url;
+          r = await checkPluginsEmpty(pw, name, url, live.home, args.out, args.timeout, live.screen);
+        } catch (e) {
+          r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+        } finally {
+          live.stop();
+        }
+        const ok = r.fails.length === 0;
+        failed = failed || !ok;
+        console.log("plugins-empty " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+          + (ok ? "" : "\n  " + r.fails.join("\n  ")));
       }
     }
     // Spec 133: the page follows a streamed reply, on a live session's watch and control links.

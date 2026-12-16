@@ -291,6 +291,11 @@ public final class World implements AutoCloseable {
                     if (root.equals(home) && (rel.startsWith(".jharness/sessions/") || rel.startsWith(".jharness/checkpoints/"))) {
                         continue;
                     }
+                    // Spec 186 (review C5 of PR #303): the sandbox's stand-in for hidden files, while it is empty and read-only;
+                    // one a child filled or made writable is reported.
+                    if (root.equals(home) && rel.equals(".jharness/sandbox/empty") && Files.size(p) == 0 && !Files.isWritable(p)) {
+                        continue;
+                    }
                     m.put(p, hash(p));
                 }
             }
@@ -317,6 +322,16 @@ public final class World implements AutoCloseable {
     static void put(Path p, String text) throws IOException {
         Files.createDirectories(p.getParent());
         Files.writeString(p, text);
+    }
+
+    /** Setup only: runs a host program directly, outside the product's {@code ProcessRunner}; its output, or a throw. */
+    static String host(Path dir, String... cmd) throws IOException, InterruptedException {
+        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (p.waitFor() != 0) {
+            throw new IllegalStateException(String.join(" ", cmd) + ": " + out);
+        }
+        return out;
     }
 
     /** Setup only: runs git directly, outside the product's {@code ProcessRunner}. */

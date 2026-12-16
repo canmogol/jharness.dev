@@ -189,7 +189,8 @@ final class WaitingLine {
     /**
      * Spec 171 (D-207): the retry wait in place of a line per retry, the longest form that fits: {@code ⠹ qwen at
      * localhost:1234 isn't answering properly (HTTP 502) · retry 3 of 5 in 2s · Esc stops · /model switches}; narrower, without
-     * the {@code /model} hint, then with the profile and the cause's code only.
+     * the {@code /model} hint, then with the name and the status only ({@code qwen at localhost:1234 (HTTP 502)}), with and
+     * without the hint, then with the profile and the status.
      */
     private String retryLine(String spin, String sep, int max, boolean unicode) {
         long left = Math.max(0, (retryAt - clock.getAsLong() + 999) / 1000);
@@ -197,18 +198,23 @@ final class WaitingLine {
         int of = retry.path("attempts").asInt();
         String cause = dev.jharness.agent.ModelTrouble.cause(retry);
         String when = "retry " + n + " of " + of + " in " + left + "s";
+        // Spec 186 (release test round 3 F-05): the narrower forms keep the server, "retry N of M" and the /model hint
+        // as long as they fit, dropping what happened in words first; the status stays in every form.
+        String brief = dev.jharness.agent.ModelTrouble.shortCause(retry);
+        String profile = retry.path("profile").asText("");
         String[] tries = {
             spin + " " + cause + sep + when + sep + "Esc stops" + sep + "/model switches",
             spin + " " + cause + sep + when + sep + "Esc stops",
-            spin + " " + retry.path("profile").asText("the model") + " (" + retry.path("reason").asText("failed") + ")" + sep + "retry " + n + "/" + of
-                    + " in " + left + "s" + sep + "Esc stops",
+            spin + " " + brief + sep + when + sep + "Esc stops" + sep + "/model switches",
+            spin + " " + brief + sep + when + sep + "Esc stops",
+            spin + " " + (profile.isBlank() ? "the model" : profile) + " (" + dev.jharness.agent.ModelTrouble.status(retry) + ")" + sep + when + sep + "Esc stops",
         };
         for (String t : tries) {
             if (t.length() <= max) {
                 return t;
             }
         }
-        String t = tries[2];
+        String t = tries[tries.length - 1];
         return t.substring(0, Math.max(0, max - 1)) + (unicode ? "…" : ".");
     }
 }

@@ -185,6 +185,7 @@ final class CommandRouter {
             case "/view" -> view(session);
             case "/usage" -> tui.commands.usage(session);
             case "/reviewer" -> tui.commands.reviewer(session);
+            case "/checks" -> tui.commands.checks(session, parts.length > 1 ? parts[1].strip() : "");
             case "/lsp" -> tui.commands.lsp(session, parts.length > 1 ? parts[1].strip() : "");
             default -> {
                 if (parts[0].startsWith("/a-")) {

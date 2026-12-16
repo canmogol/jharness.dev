@@ -19,11 +19,12 @@ Rules that hold for all of them:
 - **They only narrow.** None can approve an action. Whatever they let through still asks as usual.
 - **Agent code is sandboxed.** JavaScript in agents, commands, functions, skills' helpers, hooks, plugins and the status line runs in its own GraalJS isolate with limits, and reaches the world only through `api`. Each `api` call there goes through the same permission checks.
 - **Projects need trust.** A project's files load only after you trust it, and the trust question lists its tools, hooks, skills and plugins. A project can't add MCP servers or a status line.
+- **Your files stay yours.** In `~/.jharness`, a file or its folder that others can write, or that someone other than you or root owns, doesn't load, whatever its kind (D-215; MCP servers live in `settings.json`); JHarness says why: `others can write it or its folder; run chmod o-w on them` or `NAME belongs to OWNER, not you; only files you or root own load: run chown on it`. Group write is allowed, so a team can share folders through a group.
 - **Names.** File and folder names are the extension's name: `review.md` is `/review`, `agents/reviewer/` is `--agent reviewer`.
 
 ## Custom agents
 
-A custom agent is a folder with up to three files. In `~/.jharness/agents/`, an agent whose files or folders others can write, or that another user owns, isn't used: starting it says why (`chmod o-w` fixes it). Start one with `jharness --agent NAME`, or in the background on a task with `/a-NAME TASK` (its reply goes to you, not the main agent); `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
+A custom agent is a folder with up to three files. In `~/.jharness/agents/`, an agent whose files or folders others can write, or that someone other than you or root owns, isn't used: starting it says why (`chmod o-w` or `chown` fixes it). Start one with `jharness --agent NAME`, or in the background on a task with `/a-NAME TASK` (its reply goes to you, not the main agent); `/extensions agents` lists them, and the main agent can run one as a subagent with `api.spawnAgent({task, agent: "NAME"})`.
 
 | File | Holds |
 | --- | --- |
@@ -101,7 +102,7 @@ function run(args) {
 
 Functions are code the agent writes once and reuses. Commands are yours; functions are the agent's. It saves one with `api.saveFunction({name, description, code, scope})` (`api.functions()` lists them as `{functions, errors}`, and `api.deleteFunction(name)` finds one in the project or your folder), and from the next block on, every block of the main agent and of every subagent can call it as `fn.NAME(...)`, in this session and later ones. The system prompt lists them, so the agent knows what it already has. `/extensions functions` lists them for you.
 
-- **A file per function.** `NAME.js`: the first line is a `//` comment that says what it does, the rest declares `function NAME(...)`. Names are a lower-case letter, then letters and digits. At most 16 KB a file and 50 functions; `/extensions functions` lists files that don't load, with the reason. In `~/.jharness/functions/`, a file that others can write, in a folder others can write, or that another user owns doesn't load; after `chmod o-w` it loads at the next block.
+- **A file per function.** `NAME.js`: the first line is a `//` comment that says what it does, the rest declares `function NAME(...)`. Names are a lower-case letter, then letters and digits. At most 16 KB a file and 50 functions; `/extensions functions` lists files that don't load, with the reason. In `~/.jharness/functions/`, a file that others can write, in a folder others can write, or that someone other than you or root owns doesn't load; after `chmod o-w` it loads at the next block.
 - **Who decides.** A project function (`.jharness/functions/`, the default, only in a trusted project) is decided like a file write: `accept-edits` and `auto` allow it, `ask` shows you the diff. A user function (`scope: "user"`, `~/.jharness/functions/`) works in every project, so it always asks, as commands do. Before you're asked, the code runs once with every change refused, to check that it loads.
 - **The same sandbox.** A function runs inside the block that calls it, with the same gate, hooks and limits, so it can do nothing the block couldn't. Its file runs the first time a block uses it; one that fails to load throws `fn.NAME failed to load: …` when used, and a name that isn't saved throws `there is no fn.NAME`. A project function hides a user one of the same name.
 - **They chain.** The `api` returns JSON strings; functions return plain values, so they chain like a shell pipe. With the three examples in `examples/.jharness/functions/`, `ls | grep TODO | wc -l` over Java files is `fn.matches("TODO", fn.files("*.java")).length`, and `head` is `.slice(0, 10)`.
@@ -137,7 +138,7 @@ A skill is a folder of instructions for one kind of task, with optional helpers 
 | `helpers.js` | Functions defined before each of the agent's blocks once it has loaded the skill, from its next block on. At most 32 KB |
 | Anything else | References and templates the instructions point to; the agent reads them with `api.skill("NAME", {file: "template.md"})` |
 
-- **Your skills are yours.** In `~/.jharness/skills/`, a skill whose `SKILL.md`, `helpers.js` or folder others can write, or that another user owns, doesn't load; `/extensions skills` says why, and after `chmod o-w` it loads again.
+- **Your skills are yours.** In `~/.jharness/skills/`, a skill whose `SKILL.md`, `helpers.js` or folder others can write, or that someone other than you or root owns, doesn't load; `/extensions skills` says why, and after `chmod o-w` it loads again.
 - **The listing.** The system prompt lists at most 20 skills, by name, each description cut at 120 characters; past that it says how many more there are, and `api.skills()` lists them all. At most 100 skills load; `/extensions skills` lists folders that don't, with the reason.
 - **Reading.** `api.skill("NAME")` returns `{name, scope, description, path, body, files, helpers}`; `files` are the paths inside the folder. A file is read only from inside the skill's folder: no `..`, no hidden names, no links, and up to 1 MB of UTF-8 text, as `api.readFile`; the result is cut at `timeouts.outputChars` like any other. Each load is a `skill.loaded` event, and each call goes through the gate and hooks as a read.
 - **Only instructions.** A skill approves nothing. Its text tells the model what to do, and every call that follows is decided as usual; its helpers run in the block's own sandbox. A project skill hides a user one of the same name.
@@ -182,16 +183,16 @@ A hook file defines any of three functions. Hooks run for every agent, main and 
 | Function | Runs | Gets | May return |
 | --- | --- | --- | --- |
 | `preTool(call)` | Before each `api` call | `agent`, `api`, `kind`, `summary`, `detail` (the call's arguments) | `{block: "reason"}` to refuse the call |
-| `postTool(call)` | After each `api` call | The same, with `status`, and `result` (up to 10,000 characters) or `error` | Nothing; for logging and checks |
+| `postTool(call)` | After each `api` call | `agent`, `api`, `kind`, `summary`, `status`, and `result` (up to 10,000 characters) or `error` | `{message: "text"}` to tell the agent something: it reads it with the step's result, under `Hook notes:` as `[hook] text` (at most 2,000 characters a message, 8,000 a step); or nothing |
 | `stop(turn)` | When an agent would finish | `agent`, `turn`, `steps`, `continued`, `reply`, `calls` (`api`, `kind`, `summary`, `status`) | `{continue: "message"}` to make it go on, at most 3 times a turn |
 
-A pre-tool hook that throws or hits a limit blocks the call. `/extensions hooks` lists the hooks; `/hook-from-rule` drafts one from a rule in your instruction files ([below](#hooks-from-rules)). Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
+A pre-tool hook that throws or hits a limit blocks the call. To run lint, a type check or the tests after edits and before the agent finishes, without a hook, use [checks](user-guide.md#checks): JHarness runs those calls itself and hands their failures to the agent. Hooks see the checks' calls too. `/extensions hooks` lists the hooks; `/hook-from-rule` drafts one from a rule in your instruction files ([below](#hooks-from-rules)). Copy the example to `~/.jharness/hooks/` or a project's `.jharness/hooks/`:
 
 <!-- file: examples/.jharness/hooks/guard.js -->
 ```js
 // An example hook (spec 034). Copy it to ~/.jharness/hooks/ (yours) or a project's .jharness/hooks/.
 // A hook file defines any of preTool(call), postTool(call) and stop(turn). It runs in its own sandbox
-// before or after every api call of every agent; it can block a call, never approve one.
+// before or after every api call of every agent; it can block a call, never approve one, and tell the agent things.
 
 // Before a call: return {block: "reason"} to refuse it. call has agent, api, kind, summary and detail.
 function preTool(call) {
@@ -205,8 +206,18 @@ function preTool(call) {
   return null;
 }
 
+// After a call: return {message: "..."} to tell the agent something with its step's result.
+// call has agent, api, kind, summary and status, and result or error.
+function postTool(call) {
+  if ((call.api === "writeFile" || call.api === "editFile") && call.status === "ok" && /^(write|edit) (\S*\/)?package\.json\b/.test(call.summary)) {
+    return {message: "package.json was edited by hand; add and remove packages with api.tool(\"npm\", {op: \"add\", package}) so the lockfile follows"};
+  }
+  return null;
+}
+
 // When an agent would finish: return {continue: "message"} to make it go on (at most 3 times a turn).
 // turn has agent, turn, steps, continued, reply and calls ([{api, kind, summary, status}]).
+// With checks.beforeDone in the settings, JHarness runs the tests itself (user guide: Checks).
 function stop(turn) {
   const changed = turn.calls.some(c => (c.api === "writeFile" || c.api === "editFile") && c.status === "ok");
   const tested = turn.calls.some(c => c.api === "tool" && / test\b/.test(c.summary));
@@ -305,7 +316,10 @@ Copy the example to `~/.jharness/plugins/changes/` or a project's `.jharness/plu
 function branch() {
   try {
     const r = JSON.parse(api.git({op: "status"}));
-    return r.exitCode === 0 ? (/On branch (\S+)/.exec(r.output) || [, "detached"])[1] : "no git";
+    if (r.exitCode !== 0) return "no git";
+    // Porcelain status: "## main...origin/main [ahead 1]", "## No commits yet on main", "## HEAD (no branch)".
+    const m = /^## (?:No commits yet on )?(\S+?)(?:\.\.\.|\s|$)/m.exec(r.output);
+    return !m || m[1] === "HEAD" ? "detached" : m[1];
   } catch (e) {
     return "no git"; // refused, or plan mode
   }
@@ -476,7 +490,7 @@ Some kinds pick up a change by themselves; the rest load at start, and a reload 
 | Status line script | `/extensions reload` |
 | Hooks | Only at start: restart JHarness. They guard every call, so none appears or goes mid-session |
 
-- **`/plugins reload`.** Reads both plugin folders again. A new plugin starts (its `init` runs), a changed one (`plugin.json` or `plugin.js`) starts again with fresh state, and a removed or broken one stops; the others keep running with their state. It prints a line for each: `new plugin changes (project), loaded`. The browser's plugins pane has **Reload plugins** for the same.
+- **`/plugins reload`.** Reads both plugin folders again. A new plugin starts (its `init` runs), a changed one (`plugin.json` or `plugin.js`) starts again with fresh state, and a removed or broken one stops; the others keep running with their state. It prints a line for each: `new plugin changes (project), loaded`. The browser's plugins pane has **Reload plugins** for the same; on the control link it shows even with no plugin loaded (`No plugins loaded. …`), so the first plugin loads from the browser too (spec 179).
 - **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. MCP servers, tool definitions and instruction files reload after the main agent's turn when one runs (`… reload when this turn ends`); the prompt stays live, and a line says what changed when it's done.
 - **Not loaded yet.** `/plugins NAME`, `/plugins`, `/extensions KIND` and `/extensions` say what differs from the files and what picks it up:
 

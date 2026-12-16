@@ -23,6 +23,7 @@ Both take a native binary and write what they saw under `target/`.
 | Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with Events at steps; Events at details (spec 176) doesn't show them all, or a reload forgets it (Playwright browsers only) |
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
+| Token (spec 186) | `t=` still in the address bar once the page is live; the reload not going through the token-less page (one 403 for `/` without `t`, then the page again with its token from the tab), not reaching "live", or leaving `t=` in the address bar (Playwright browsers only) |
 
 Then (spec 176) it opens a copy of the first session's log with every `level` taken out, as a log from before levels, with its own `jharness view`:
 
@@ -63,11 +64,23 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 | Todos panel (spec 174) | Lists other than `main · no todo items` (open) and `sub-2 · no todo items` (closed); two items added to main with the **Add the item** button not giving `main · 0/2`; **Mark item 1 done** not giving `1/2`; icon buttons other than Remove item 1, Mark item 2 done, Remove item 2, a title unlike the name, a button not 1.4–2.2 times the text's height, or Remove in the same color as Mark; closing main and opening sub-2 not stored as `-todo:main` and `todo:sub-2`, or lost after a reload; the Agent filter on `sub-2` showing more than its list, or `all` not showing both; Remove item 2 and 1 not giving `main · no todo items` (after the screenshots `todo-panel-BROWSER-THEME-OS.png` in Dracula and Solarized Light) |
 | Main filter (spec 141) | With the agent filter on `main`: no `[sub-1] started: …` line with `(Agent: sub-1 shows its steps)`, no `[sub-2] is waiting for you: …` line, or any other subagent line (its reply, steps, end); with `sub-1`, fewer than two of its lines |
 
+Then (spec 196, `target`) it starts a live session whose main agent starts the custom agent `adversarial-reviewer` (from the home's `.jharness/agents/`) as `sub-1` and a default subagent as `sub-2`, and checks the control link's message box:
+
+| Check | Fails on |
+| --- | --- |
+| Message target (spec 196) | The To select hidden or not `main`, `adversarial-reviewer (sub-1)`, `sub-2` with the values `main`, `sub-1`, `sub-2`; the View's Agent select not naming them the same, with `all` last; with each picked, a placeholder other than `Message adversarial-reviewer (sub-1) (⌘+Enter sends)`, `Message sub-2 (…)` or `Message the main agent (…)` (Ctrl+Enter off a Mac); a console error or CSP violation. It saves the box in Dracula and Solarized Light (`target-BROWSER-THEME-OS.png`) (Playwright browsers only) |
+
 Then (spec 128) it starts a live session with the example plugin (`examples/.jharness/plugins/changes`), whose agent changes `a.txt` in `auto` mode, and checks the control link's plugins pane:
 
 | Check | Fails on |
 | --- | --- |
 | Plugins pane (spec 128) | The pane hidden; the section open at first, or closed again by a reload after it was opened (spec 174); the section's name, `on` pill, `… · 1 file changed` line, `a.txt` row in the accent tone or `git` call missing; buttons other than Review changes, Refresh and Turn off; a plugin step in the conversation; **Review changes** not filling the message box, or sending it, or the terminal not noting it; the header button not closing and opening the pane; **Reload plugins** not reaching the terminal (`from the browser: /plugins reload: nothing changed`) or losing the section (spec 175); a 120 px drag of its left edge not giving 400 px, ArrowLeft not 416 px, or a reload forgetting it; **Turn off** not giving the `off` pill (in the last browser, as the browsers share the session); a console error or CSP violation (Playwright browsers only) |
+
+Then (spec 179, `plugins-empty`) it starts a session with no plugin for each browser and checks the control link:
+
+| Check | Fails on |
+| --- | --- |
+| Plugins pane with no plugin (spec 179) | No **Reload plugins**, the pane or the header's Plugins button hidden, a line other than `No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.`, a plugin section, or the page not fitting; after the example plugin is copied into the home and Reload plugins is clicked: no `changes` section, the line still there, Reload gone, or the terminal not showing `from the browser:   new plugin changes (user), loaded`; a console error or CSP violation (the style Playwright's element screenshots add is left out). It saves the empty pane in Dracula and Solarized Light (`plugins-empty-BROWSER-THEME-OS.png`) |
 
 Then (spec 133) it starts another live session whose replay streams long replies a line every 25 ms (`"deltaMs": 25`), opens `/view`'s control link in a 1100 px window (menu beside the page) and its watch link in an 800 px one (menu open over the page), sends three messages from the control link and checks:
 
@@ -106,7 +119,7 @@ For the real Safari (macOS): Safari > Settings > Advanced > "Show features for w
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
-node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, plugins, follow, dictation, events)
+node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, target, plugins, plugins-empty, follow, dictation, events)
 ```
 
 ### Dictation with a real microphone (spec 145)
@@ -164,6 +177,8 @@ At each size it checks model errors (spec 171), against `jharness-cli/src/test/r
 3. During a turn on the slow profile, `/model down` prints `/model down will apply when this turn ends; Esc stops the turn now.`; Esc prints `Stopped while waiting for slow to answer. Now using down.` and `Your message is kept: ↑ brings it back, Enter sends it again.`, and never `[interrupted]`.
 4. On the down profile the retries run out: `✗ down at 127.0.0.1:PORT isn't answering properly (HTTP 502), after 3 attempts. Check the server, or switch with /model NAME.`; ↑ brings `Fail now.` back into the prompt.
 
+It also checks the checks (spec 164, `--only checks`): with a slow `afterEdit` check (a 4 s `sleep` tool) and a failing `beforeDone` one in a temporary home, a write shows `▸ check slow check: running`; meanwhile `/checks` answers at once (`slow check (*.txt) · not run yet`) and the prompt takes typing; then `▸ check slow check: passed (…)`, `▸ check bad ref: failed (exit …)` and `▸ checks still fail: bad ref`; `/checks off` says `Checks are off for this session`.
+
 At each size it checks event levels and `/follow all` (spec 176), with a replay whose main agent starts a background `sub-1` and works 8 s:
 
 1. `/events` prints `Events: steps (none, steps, details, all).`; Tab after `/events ` offers the four; Tab after `/follow ` offers `main` and `all`.
@@ -187,6 +202,16 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --only events
 ```
 
 `--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`, `hook-from-rule`, `events`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
+
+## Ubuntu's npm through the proxy
+
+Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. CI's npm comes from nodejs.org and sends them, so CI's Linux JVM tests run the npm build tool tests again with Ubuntu 24.04's npm 9.2.0 (the `Ubuntu npm 9 cases` step). To run the same by hand on Linux x86-64 or arm64:
+
+```
+scripts/npm9-proxy-check.sh ~/jh-npm9
+```
+
+It downloads Node 18.19.1 and Ubuntu's npm packages (pinned by SHA-256) into the folder, which must be outside `/tmp`, puts that npm first on `PATH` and runs `BuildToolsTest`'s npm tests, `ProxyNetworkTest` and `ProxyBridgeTest`. Without the bridge's credentials, `npmAddsAndRemovesPackagesWithoutRunningTheirScripts` (http registry) and `npmInstallsFromAnHttpsRegistryThroughTheProxy` (https, by `CONNECT`, as release test 3 hit it) fail with `npm ERR! 407 Proxy Authentication Required`.
 
 ## Results
 
@@ -246,6 +271,8 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-12 | 0.1.0-SNAPSHOT (spec 154) | Linux x86-64 | Not run (the viewer didn't change) | 80x24, 120x40 and 50x16 pass, plugin rows included, with the machine at a load of about 10 to 25 from other builds. `TuiLiveTest.aMainQuestionShowsAtOnceAndTheTypingComesBack` passed 200 runs in a row and 50 more with four busy loops; the three new tests passed 20 runs each, and 10 each with the busy loops. After typed-ahead Enter stopped sending: the old test 100 runs and 30 with four busy loops, the four typed-ahead live tests 20 runs each and 8 each with the busy loops; tmux checks pass again, the named-agent check included |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 171) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass | 80x24, 120x40 and 50x16 pass, the model errors check included: the 502 retry line in place, the Retry-After wait, the out-of-retries message with the kept message, `/model` during a retry wait switching at once, and the Esc notices |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 171) | macOS arm64 | Chromium 159 and WebKit 27.2 pass (17 checks); Safari didn't start: safaridriver timed out creating a session | 80x24, 120x40 and 50x16 pass, the model errors check included |
+| 2026-12-13 | 0.1.0-SNAPSHOT (spec 164) | Linux x86-64 | Not run in browsers (`ViewerDetailsTest` checks the new check lines) | `--only tui,subagent,checks`: 80x24, 120x40 and 50x16 pass; the checks check passes: `/checks` answers and the prompt takes typing while a 4 s check runs, then the passed, failed and `checks still fail` lines, and `/checks off`. A first run showed a beforeDone check's line on the reply's last line; it now starts on its own line |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 164) | macOS arm64 | Not run (the browser only gains step lines) | `checks` passes at 80x24 |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 175) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass the plugins check, Reload plugins included (`from the browser: /plugins reload: nothing changed`, the section kept) | `plugin-reload` passes at 80x24, 120x40 and 50x16: the hint after copying the example in, `/plugins reload`, its row right above the status line; `plugins` passes at all four sizes. The first run found the waiting line showing `the model is running git` for the reloaded plugin's `git status` (its process events carry `main`); the waiting line now shows a process only inside the agent's code run |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 174) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, every check, the menu check included: titles only at first with `idle` in the header, Tab from title to title, Enter, Space and a click opening and storing View, Session and Agents, a reload keeping them, everything open fitting 390 px at Largest, Reset to defaults closing all (after a reload too), the watch link showing only View; the dictation key field in Settings (refusals, Esc keeping the panel open, Reset to defaults restoring the default); the plugin section closed at first and kept open after a reload; the Todos panel (main's list open and sub-2's empty one closed, items added, marked done and removed by the icon buttons' names, lists remembered after a reload, the Agent filter); the text width (760, 980, 1280 px and none on the conversation and the message box at 1800 px, Wide kept after a reload, nothing overflowing at Largest and Full); looked at closed and open in Dracula and Solarized Light. In the last full run under a load of about 11, WebKit's follow check lost the watch link's PageUp once (as spec 133 noted); `--only follow` passed right after. The menu check runs a session per browser: three browsers opening four pages each passed a session's 8-viewer limit | Not run: no TUI change |
 | 2026-12-13 | 0.1.0-SNAPSHOT (spec 174) | macOS arm64 | Chromium 159 and WebKit 27.2 pass, all 19 checks, the menu, todos, text width, settings and dictation checks included. Safari not run: its remote automation timed out at spec 171 | Not run (no TUI change) |
@@ -254,6 +281,10 @@ Record notable runs here: date, version, machine, result.
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 167) | macOS arm64 | Not run (the browser only gains step lines) | `hook-from-rule` passes at 80x24, 120x40 and 50x16 |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass, every check, the events check included: on a log with its levels taken out, Events offers none, steps, details and all, starts at steps, shows at each exactly the lines whose level it includes (event lines only at all) and keeps the choice after a reload; the Agent select is `main, all` there and `main, sub-1, sub-2, all` in the agents check; looked at none and details. The first run's settings and menu checks still expected the old details box, and WebKit's events screenshot came before the judging; fixed in the script | 80x24, 120x40 and 50x16 pass, every check, the events check twice more: `/events` lists the four, Tab offers them and `/follow`'s main and all, `/follow all` during a turn shows `[sub-1]` steps and reply lines and main's reply once and untagged with the typed text kept in the prompt, Esc goes back, details adds `▸ api readFile`. A first run showed main's reply twice while following all (fixed, with a test) and, in the full run, missed the subagent's lines once (its step now takes 3 s) |
 | 2026-12-14 | 0.1.0-SNAPSHOT (spec 176) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `viewer`, `events`, `settings`, `menu` and `agents` | `events` passes at 80x24, 120x40 and 50x16 |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | Linux x86-64 | Chromium 159, Firefox 159 and WebKit 27.2 pass `plugins` and the new `plugins-empty`: with no plugin the control link's pane shows `No plugins loaded. …` and Reload plugins; the example plugin copied in loads with the click, its section appears and the terminal notes it. The first run failed in WebKit only on the CSP error Playwright's element screenshot causes; the check now leaves those out while it shoots | Not run: no TUI change |
+| 2026-12-14 | 0.1.0-SNAPSHOT (spec 179) | macOS arm64 | Chromium 159 and WebKit 27.2 pass `plugins` and `plugins-empty` | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 reached the keychain item and the login keychain file (F-07) |
+| 2026-12-15 | 0.1.0-SNAPSHOT (spec 184) | macOS arm64 | Not run (no viewer change) | Not run (no TUI change). SecuritySuiteTest: 44 run, 0 failures; ESC-08 passes with the keychain block, and git fetch over https, `npm ci`, `mvn -q -o validate`, an MCP server and `curl` over https from a child still work (spec 184 plan, Checks) |
+| 2026-12-15 | 0.1.0-SNAPSHOT (spec 185) | Linux x86-64 | Not run (no viewer change) | Not run (no TUI change). `npm9-proxy-check.sh` passes: Ubuntu's npm 9.2.0 adds and removes packages through the proxy; with the bridge's `--auth` taken out it fails with `E407` as in release test 3's F-01 |
 
 Notes:
 
