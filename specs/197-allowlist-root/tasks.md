@@ -50,6 +50,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T029 L1: a writable folder or `reads` entry that doesn't exist yet is compared where its nearest existing folder really is (a case in `ToolDefinitionTest#aReadsEntryInAFolderAChildMayWriteIsRefused`), seen failing first (AC-04)
 - [x] T030 L2: a reload counts the writable folders of background processes still running (`BackgroundProcessApiTest#aRunningProcesssWritableFolderRefusesANewReadsEntryThere`), seen failing first (AC-04)
 
+## Group 9 — Fifth deep review of PR #308 (at 76cf2789)
+- [x] T031 N1: links are followed one by one, dangling ones included; a looping or unreadable link on a `reads` entry or a writable folder refuses the entry (cases in `ToolDefinitionTest#aReadsEntryInAFolderAChildMayWriteIsRefused`), seen failing first (AC-04)
+- [x] T032 N2: every foreground and background child holds its writable folders from just before it starts until it ends, and a reload counts them (`BackgroundProcessesTest#aForegroundRunHoldsItsWritableFolderUntilItEnds`), seen failing first (AC-04)
+
 ## Traceability
 
 | AC | Tasks |
@@ -57,7 +61,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T002, T005, T006 |
 | AC-02 | T001, T003, T004, T006 |
 | AC-03 | T005 |
-| AC-04 | T007, T025, T026, T027, T028, T029, T030 |
+| AC-04 | T007, T025, T026, T027, T028, T029, T030, T031, T032 |
 | AC-05 | T006, T009, T025 |
 | AC-06 | T008 |
 | AC-07 | T003, T009, T013, T014, T015 |

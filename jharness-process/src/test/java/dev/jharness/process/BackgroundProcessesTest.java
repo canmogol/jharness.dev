@@ -118,6 +118,32 @@ class BackgroundProcessesTest {
         return Json.parse(ops.startBackground("ticker", Json.parseObject("{\"op\":\"" + op + "\"}"), "main", waitFor));
     }
 
+    /**
+     * Review N2 of PR #308: a foreground run counts its writable folder from before it starts until it ends, so a reload
+     * meanwhile refuses a new reads entry there.
+     */
+    @Test
+    void aForegroundRunHoldsItsWritableFolderUntilItEnds() throws Exception {
+        Path sleep = Executables.resolve("sleep", tmp).map(Executable::path).orElse(null);
+        assumeTrue(sleep != null, "sleep is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home3"));
+        Path held = Files.createDirectories(home.resolve(".cache/held"));
+        ToolDefinition d = ToolDefinition.parse("holder", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"],"
+                + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}", Source.USER, "holder.json", "h");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", d)),
+                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        try {
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            Await.until("the run's folder to be held", java.time.Duration.ofSeconds(10),
+                    () -> o.runningWrites().stream().anyMatch(w -> Path.of(w.folder()).endsWith(held.getParent().getFileName().resolve("held"))));
+            assertEquals(0, run.get().exitCode());
+            assertEquals(List.of(), o.runningWrites(), "released when it ends");
+        } finally {
+            o.close();
+        }
+    }
+
     /** Spec 150 AC-07: with folder, a foreground and a background run start in that folder, and process.started says so. */
     @Test
     void bothRunsStartInTheFolder() throws Exception {

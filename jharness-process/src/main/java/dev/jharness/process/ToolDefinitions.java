@@ -259,9 +259,19 @@ public final class ToolDefinitions {
                         + " will lead can't be checked; name where the link leads";
             }
             List<Path> read = forms(entry);
+            if (read == null) {
+                return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through a link that loops or can't be read, so where it"
+                        + " leads can't be checked; name where it should lead";
+            }
             for (Writes w : writes) {
                 Path folder = w.folder().startsWith("~/") ? home.resolve(w.folder().substring(2)) : Path.of(w.folder());
-                for (Path f : forms(folder)) {
+                List<Path> fs = forms(folder);
+                if (fs == null) {
+                    // Review N1 of PR #308: a writable folder whose place can't be found could be anywhere: refuse, not pass.
+                    return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " can't be checked against " + w.folder() + ", which " + w.who()
+                            + " may write: a link on its path loops or can't be read. Fix that link, or remove the entry";
+                }
+                for (Path f : fs) {
                     if (read.stream().anyMatch(x -> x.startsWith(f) || f.startsWith(x))) {
                         return "~/.jharness/tools/" + d.name() + ".json: reads " + r + (read.stream().anyMatch(x -> x.startsWith(f)) ? " lies in " : " holds ")
                                 + w.folder() + ", which " + w.who() + " may write; a process there could put a link in its place while this tool"
@@ -284,35 +294,90 @@ public final class ToolDefinitions {
             return false;
         }
         // A path that exists in full is checked where it leads (forms); one that doesn't yet can't be, past a link.
+        // Review N1 of PR #308: a link the walk reaches counts whether or not it leads anywhere (dangling, looping).
         Path cur = h;
         boolean linked = false;
         for (Path part : h.relativize(a)) {
             cur = cur.resolve(part);
-            if (!Files.exists(cur)) {
+            if (!Files.exists(cur, LinkOption.NOFOLLOW_LINKS)) {
                 return linked;
             }
-            linked |= Files.isSymbolicLink(cur);
+            if (Files.isSymbolicLink(cur)) {
+                linked = true;
+                if (!Files.exists(cur)) {
+                    return true;
+                }
+            }
         }
         return false;
     }
 
-    /** A path as written and, when it exists, where its links lead. */
+    /**
+     * A path as written and where its links lead; null when that can't be found (a link loops or can't be read), which
+     * the callers treat as a conflict.
+     */
     static List<Path> forms(Path p) {
         Path a = p.toAbsolutePath().normalize();
-        // Review L1 of PR #308: a path that doesn't exist yet is placed where its nearest existing folder really is, so a
-        // writable folder (or a reads entry) spelled through a link in the home is compared by where it will be.
-        Path existing = a;
-        while (existing != null && !Files.exists(existing)) {
+        // Reviews L1 and N1 of PR #308: a path is placed by following each link on it as the kernel would, dangling ones
+        // included, so a writable folder (or a reads entry) that doesn't exist yet is compared by where it will be.
+        Path real = place(a);
+        if (real == null) {
+            return null;
+        }
+        return real.equals(a) ? List.of(a) : List.of(a, real);
+    }
+
+    /** Where {@code a} leads, following every link on it even when its target doesn't exist; null on a loop or a read error. */
+    static Path place(Path a) {
+        java.util.Deque<Path> rest = new java.util.ArrayDeque<>();
+        a.forEach(rest::addLast);
+        Path root = a.getRoot();
+        Path cur = root;
+        int hops = 0;
+        while (!rest.isEmpty()) {
+            String part = rest.removeFirst().toString();
+            if (part.isEmpty() || part.equals(".")) {
+                continue;
+            }
+            if (part.equals("..")) {
+                cur = cur.getParent() == null ? cur : cur.getParent();
+                continue;
+            }
+            Path next = cur.resolve(part);
+            if (!Files.isSymbolicLink(next)) {
+                cur = next;
+                continue;
+            }
+            if (++hops > 40) {
+                return null;
+            }
+            Path target;
+            try {
+                target = Files.readSymbolicLink(next);
+            } catch (IOException | UnsupportedOperationException e) {
+                return null;
+            }
+            List<Path> parts = new ArrayList<>();
+            target.forEach(parts::add);
+            for (int i = parts.size() - 1; i >= 0; i--) {
+                rest.addFirst(parts.get(i));
+            }
+            if (target.isAbsolute()) {
+                cur = target.getRoot() == null ? root : target.getRoot();
+            }
+        }
+        // The part that exists, by its real name too (a case-insensitive disk spells it one way), then the rest.
+        Path existing = cur;
+        while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
             existing = existing.getParent();
         }
         if (existing == null) {
-            return List.of(a);
+            return cur;
         }
         try {
-            Path real = existing.toRealPath().resolve(existing.relativize(a)).normalize();
-            return real.equals(a) ? List.of(a) : List.of(a, real);
+            return existing.toRealPath().resolve(existing.relativize(cur)).normalize();
         } catch (IOException e) {
-            return List.of(a);
+            return null;
         }
     }
 

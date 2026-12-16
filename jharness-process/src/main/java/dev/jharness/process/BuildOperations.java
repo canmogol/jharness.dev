@@ -485,11 +485,16 @@ public final class BuildOperations {
 
     public ProcessResult run(String tool, ObjectNode req) {
         Prepared r = prepare(tool, req);
-        // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
-        // don't retry that themselves, so the whole approved run is repeated.
-        return runner.retryingProxyRefusals(r.exe().name(), CallTimeout.of(req, timeout, max),
-                x -> ProcessRunner.proxyRefused(x.full(), r.route().port()),
-                t -> runner.run(r.exe(), r.argv(), r.dir(), t, r.env(), r.grants()));
+        String held = hold(null, "a running " + tool + " child", r.grants().writable());
+        try {
+            // Seatbelt now and then refuses a connect to the proxy port with EPERM (spec 019). The tools
+            // don't retry that themselves, so the whole approved run is repeated.
+            return runner.retryingProxyRefusals(r.exe().name(), CallTimeout.of(req, timeout, max),
+                    x -> ProcessRunner.proxyRefused(x.full(), r.route().port()),
+                    t -> runner.run(r.exe(), r.argv(), r.dir(), t, r.env(), r.grants()));
+        } finally {
+            release(held);
+        }
     }
 
     private record Prepared(Executable exe, List<String> argv, Map<String, String> env, ChildSandbox.Grants grants, ChildSandbox.ProxyRoute route,
@@ -552,8 +557,24 @@ public final class BuildOperations {
     }
 
     private final Map<String, Started> processes = new java.util.LinkedHashMap<>();
-    /** Review L2 of PR #308: the folders each background process was started able to write. */
-    private final Map<String, List<Path>> processWritable = new java.util.HashMap<>();
+    /**
+     * Reviews L2 and N2 of PR #308: the folders every child of these tools may write, foreground or background, from just
+     * before it starts until it ends; {@code alive} says whether it still runs.
+     */
+    private record Hold(String who, List<Path> writable, java.util.function.BooleanSupplier alive) {}
+
+    private final Map<String, Hold> holds = new java.util.LinkedHashMap<>();
+    private long nextHold = 1;
+
+    private synchronized String hold(String key, String who, List<Path> writable) {
+        String k = key != null ? key : "run-" + nextHold++;
+        holds.put(k, new Hold(who, List.copyOf(writable), () -> true));
+        return k;
+    }
+
+    private synchronized void release(String key) {
+        holds.remove(key);
+    }
     private int nextProcess = 1;
     private volatile int maxProcesses = 4;
     private volatile int keepChars = 200_000;
@@ -605,17 +626,26 @@ public final class BuildOperations {
         Integer port = port(tool, req);
         ChildSandbox.Grants grants = port == null ? r.grants() : r.grants().serving(port, null);
         Started[] self = new Started[1];
-        ProcessRunner.Background b = runner.startBackground(id, r.exe(), r.argv(), r.dir(), r.env(), grants, keepChars, x -> {
-            java.util.function.Consumer<Started> c = onProcessExit;
-            if (c != null && self[0] != null && !x.stopped()) {
-                c.accept(self[0]);
-            }
-        });
+        String who = "the background process " + id + " (" + tool + ")";
+        // Review N2 of PR #308: held before the child starts, so a reload never misses one already running.
+        hold(id, who, grants.writable());
+        ProcessRunner.Background b;
+        try {
+            b = runner.startBackground(id, r.exe(), r.argv(), r.dir(), r.env(), grants, keepChars, x -> {
+                java.util.function.Consumer<Started> c = onProcessExit;
+                if (c != null && self[0] != null && !x.stopped()) {
+                    c.accept(self[0]);
+                }
+            });
+        } catch (RuntimeException e) {
+            release(id);
+            throw e;
+        }
         Started st = new Started(id, tool, op, agent, summary, b);
         self[0] = st;
         synchronized (this) {
             processes.put(id, st);
-            processWritable.put(id, List.copyOf(grants.writable()));
+            holds.put(id, new Hold(who, List.copyOf(grants.writable()), b::alive));
         }
         boolean matched = false;
         if (waitFor != null && !waitFor.isEmpty()) {
@@ -700,16 +730,15 @@ public final class BuildOperations {
     }
 
     /**
-     * Review L2 of PR #308: the folders still-running background processes may write, whatever tool file started them, so
-     * a reload refuses a {@code reads} entry there until they end.
+     * Reviews L2 and N2 of PR #308: the folders every child of these tools still running may write, foreground or
+     * background, whatever tool file started it, so a reload refuses a {@code reads} entry there until it ends.
      */
     public synchronized List<ToolDefinitions.Writes> runningWrites() {
+        holds.values().removeIf(h -> !h.alive().getAsBoolean());
         List<ToolDefinitions.Writes> out = new ArrayList<>();
-        for (Started st : processes.values()) {
-            if (st.process().alive()) {
-                for (Path w : processWritable.getOrDefault(st.id(), List.of())) {
-                    out.add(new ToolDefinitions.Writes("the background process " + st.id() + " (" + st.tool() + ")", w.toString()));
-                }
+        for (Hold h : holds.values()) {
+            for (Path w : h.writable()) {
+                out.add(new ToolDefinitions.Writes(h.who(), w.toString()));
             }
         }
         return out;

@@ -361,6 +361,21 @@ class ToolDefinitionTest {
         put.accept("spelled", "\"reads\": [\"~/data/srv/token\"],");
         ToolDefinitions l1 = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server srv", "~/wl/srv")));
         assertTrue(l1.errors().containsKey("spelled") && l1.errors().get("spelled").contains("which the MCP server srv may write"), l1.errors().toString());
+        // Review N1 of PR #308: a dangling link (to a folder a tool may write, not made yet) and a looping one are refused, and
+        // a writable folder behind a loop can't be checked, so a home reads entry is refused rather than passed.
+        Files.createSymbolicLink(home.resolve("dl"), home.resolve(".cache/held/sub"));
+        Files.createSymbolicLink(home.resolve("loop"), home.resolve("loop"));
+        put.accept("dangling", "\"reads\": [\"~/dl/token\"],");
+        put.accept("looping", "\"reads\": [\"~/loop/x\"],");
+        put.accept("plain", "\"reads\": [\"~/.plainrc\"],");
+        ToolDefinitions n1 = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server held", "~/.cache/held")));
+        assertTrue(n1.errors().containsKey("dangling"), n1.errors().toString());
+        assertTrue(n1.errors().containsKey("looping"), n1.errors().toString());
+        assertFalse(n1.errors().containsKey("plain"), n1.errors().toString());
+        assertEquals(home.toRealPath().resolve(".cache/held/sub/token"), ToolDefinitions.forms(home.resolve("dl/token")).getLast());
+        assertNull(ToolDefinitions.forms(home.resolve("loop/x")));
+        ToolDefinitions n1w = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server odd", "~/loop/w")));
+        assertTrue(n1w.errors().getOrDefault("plain", "").contains("can't be checked against ~/loop/w"), n1w.errors().toString());
         // The workspace too, when it is in the home.
         Path ws = Files.createDirectories(home.resolve("src/app"));
         put.accept("project", "\"reads\": [\"~/src/app/.env.local\"],");
