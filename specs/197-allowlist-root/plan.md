@@ -81,7 +81,7 @@ Measured on the VPS (8 cores, about 310 sockets in `/proc/net/unix`): `ProcessRu
 - [x] `mvn -B -ntp -pl jharness-process -am test`
 - [x] `mvn -B -ntp -pl jharness-testkit -am test` (and every module's tests)
 - [x] The gap tests fail on the old code, pass on the new
-- [ ] Sandbox and security suites on macOS
+- [x] Sandbox and security suites on macOS
 - [ ] CI green
 
 ## Risks

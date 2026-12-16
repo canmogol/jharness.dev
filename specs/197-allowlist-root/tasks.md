@@ -24,7 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 4 — Checks
 - [x] T013 Child start time before and after on the VPS; a native `--version` (AC-07). `ProcessRunner` running `/usr/bin/true` 100 times after a warm-up, two runs each: master 22.0 and 22.7 ms median (p90 28 ms), `wrap` 9.4 and 8.8 ms; this branch 18.9 and 16.3 ms (p90 23 and 21 ms), `wrap` 3.3 and 3.5 ms: fewer socket covers outweigh the extra binds. `--version` starts no child; the native start-up and replayed-turn numbers come from CI's perf gate
-- [ ] T014 `mvn test` on the changed modules on Linux; the sandbox and security suites on macOS (AC-07)
+- [x] T014 `mvn test` on the changed modules on Linux; the sandbox and security suites on macOS (AC-07)
 - [ ] T015 CI green
 
 ## Traceability
