@@ -36,7 +36,7 @@ class EventLevelTest {
     @Test
     void repliesAndQuestionsAreNone() {
         for (String t : List.of("model.delta", "model.completed", "turn.started", "permission.asked", "subagent.waiting", "file.changed",
-                "todo.updated", "plan.proposed", "git.credentials_needed", "session.log_notice", "model.error", "model.retry")) {
+                "todo.updated", "plan.proposed", "git.credentials_needed", "session.log_notice", "secrets.short", "model.error", "model.retry")) {
             assertEquals("none", level("main", t, "{}"), t);
         }
     }

@@ -1200,6 +1200,10 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "context.compact_failed":
         step(ev, "compaction failed: " + ev.error, "bad");
         break;
+      case "secrets.short":
+        step(ev, "secrets too short to hide in output (under " + ev.minLength + " characters): " + (ev.names || []).join(", ")
+          + "; use longer ones", "bad");
+        break;
       case "session.log_notice":
         step(ev, ev.notice, "bad");
         break;
