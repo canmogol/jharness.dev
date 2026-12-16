@@ -253,6 +253,11 @@ class EgressProxyTest {
         Event summary = refused.get(EgressProxy.REFUSALS_PER_MINUTE);
         assertEquals(100 - EgressProxy.REFUSALS_PER_MINUTE, summary.body().path("suppressed").asInt(), summary.body().toString());
         assertEquals(407, summary.body().path("status").asInt());
+        // Spec 186 (review R3 of PR #294): the summary names the first few hosts it left out, apart from its fixed reason.
+        assertEquals("[\"x20.test:443\",\"x21.test:443\",\"x22.test:443\"]", summary.body().path("hosts").toString(), summary.body().toString());
+        assertEquals(EgressProxy.SUMMARY_HOSTS, summary.body().path("hosts").size());
+        assertEquals((100 - EgressProxy.REFUSALS_PER_MINUTE) + " more in a minute weren't logged one by one: " + EgressProxy.NO_CREDENTIALS,
+                summary.body().path("reason").asText());
         assertEquals("CONNECT y.test:443", refused.getLast().body().path("request").asText());
         for (int i = 0; i < 30; i++) {
             Socket d = client();
@@ -262,6 +267,49 @@ class EgressProxyTest {
         proxy.close();
         Event last = events.stream().filter(e -> e.type().equals("network.refused")).reduce((a, b) -> b).orElseThrow();
         assertEquals(11, last.body().path("suppressed").asInt(), "closing logs what is still counted: " + last.body());
+    }
+
+    /**
+     * Spec 186 (D-222, review R3 of PR #294): the reasons a refusal is logged with are a fixed set of the proxy's own texts, so
+     * no reason text comes from a request; every refusal in the source names one of them, and the set is pinned here.
+     */
+    @Test
+    void refusalReasonsAreAFixedSet() throws Exception {
+        assertEquals(java.util.Set.of(
+                "the request came without proxy credentials",
+                "the request's proxy credentials are not this session's",
+                "the request head is over " + EgressProxy.MAX_HEAD + " bytes",
+                "the request line is not METHOD TARGET VERSION",
+                "only CONNECT and absolute http:// requests are proxied",
+                "the CONNECT target is not host:port",
+                "the request's URL is not valid",
+                "the request's URL has no host",
+                "a request body must have a Content-Length",
+                "the request's Content-Length is not 1 to 18 digits",
+                "the request has more than one Content-Length",
+                "a line of the request head has a control character",
+                "the request's method is not a token",
+                "the request's version is not HTTP/1.0 or HTTP/1.1",
+                "the request body stalled or broke off",
+                "the request body ended before its Content-Length",
+                "a header line is folded onto the one before it",
+                "a header line has no name or no colon",
+                "a header name has whitespace or a character a name can't have",
+                "the request has more than one Proxy-Authorization header",
+                "the request was refused"), EgressProxy.REFUSAL_REASONS);
+        String src = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/dev/jharness/net/EgressProxy.java"));
+        var calls = java.util.regex.Pattern.compile("(?:\\brefuse\\(out, \\w+, \\d+, \"[^\"]*\", |\\brefusedEvent\\(\\w+, \\d+, |new (?:BadHead|ClientSide)\\()([^,)]+)").matcher(src);
+        int seen = 0;
+        while (calls.find()) {
+            seen++;
+            assertTrue(calls.group(1).matches("[A-Z_]+|e\\.getMessage\\(|why|given|reason"), "a refusal reason that isn't one of the constants: " + calls.group());
+        }
+        assertTrue(seen >= 16, "found only " + seen + " refusals");
+        // A long host is cut in the summary; a target that isn't a URL names none.
+        String longHost = "h".repeat(200) + ".test";
+        assertEquals(EgressProxy.SUMMARY_HOST_LENGTH, EgressProxy.summaryHost("CONNECT " + longHost + ":443 HTTP/1.1").length());
+        assertEquals("a.test:80", EgressProxy.summaryHost("GET http://user:pw@a.test:80/secret?token=x HTTP/1.1"));
+        assertNull(EgressProxy.summaryHost("GET /relative HTTP/1.1"));
     }
 
     /**

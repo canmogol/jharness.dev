@@ -23,6 +23,7 @@ Both take a native binary and write what they saw under `target/`.
 | Details (spec 126) | A step that reads a file and runs `git status` shows its step lines but none of its routine lines (allowed decisions, git's exit 0 and its config check's silent exit 1, `ok` api calls), or any red line, with Events at steps; Events at details (spec 176) doesn't show them all, or a reload forgets it (Playwright browsers only) |
 | Syntax highlighting (spec 127) | `highlight.js` not loaded; the reply's `java` block has no keyword span in the user theme's `step` color (`#179299`, its fallback), or in Dracula's pink `#ff79c6` once picked |
 | Menu width (spec 130) | Dragging the menu's edge with the mouse doesn't change its width, selects text, goes below 160 px or past half the window; a reload forgets the width; Left, Right, Home and End on the focused edge don't move it; a smaller window doesn't narrow it, or it doesn't grow back; a double-click doesn't give 280 px and forget it (Playwright browsers only) |
+| Token (spec 186) | `t=` still in the address bar once the page is live; the reload not going through the token-less page (one 403 for `/` without `t`, then the page again with its token from the tab), not reaching "live", or leaving `t=` in the address bar (Playwright browsers only) |
 
 Then (spec 176) it opens a copy of the first session's log with every `level` taken out, as a log from before levels, with its own `jharness view`:
 

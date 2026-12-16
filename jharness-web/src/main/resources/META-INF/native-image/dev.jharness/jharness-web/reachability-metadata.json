@@ -5,6 +5,8 @@
     { "glob": "dev/jharness/web/markdown.js" },
     { "glob": "dev/jharness/web/highlight.js" },
     { "glob": "dev/jharness/web/app.css" },
-    { "glob": "dev/jharness/web/dictation-worklet.js" }
+    { "glob": "dev/jharness/web/dictation-worklet.js" },
+    { "glob": "dev/jharness/web/reopen.html" },
+    { "glob": "dev/jharness/web/reopen.js" }
   ]
 }

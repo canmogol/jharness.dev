@@ -46,13 +46,20 @@ public final class SessionViewer implements AutoCloseable {
     /** Spec 169: a write to a viewer stuck this long cuts it when the next line comes. */
     static final long WRITE_STALL_MS = 15_000;
 
+    /**
+     * Spec 186 (D-222): the script of the page an address without a token gets, which reopens the page with the token
+     * this tab kept (the page drops it from the address bar). It holds no token, so it needs none.
+     */
+    static final String REOPEN_JS = "/reopen.js";
+
     static final Map<String, String[]> FILES = Map.of(
             "/", new String[] {"index.html", "text/html; charset=utf-8"},
             "/app.js", new String[] {"app.js", "text/javascript; charset=utf-8"},
             "/markdown.js", new String[] {"markdown.js", "text/javascript; charset=utf-8"},
             "/highlight.js", new String[] {"highlight.js", "text/javascript; charset=utf-8"},
             "/app.css", new String[] {"app.css", "text/css; charset=utf-8"},
-            "/dictation-worklet.js", new String[] {"dictation-worklet.js", "text/javascript; charset=utf-8"});
+            "/dictation-worklet.js", new String[] {"dictation-worklet.js", "text/javascript; charset=utf-8"},
+            REOPEN_JS, new String[] {"reopen.js", "text/javascript; charset=utf-8"});
 
     /** Spec 097: what the control link may post. */
     static final java.util.Set<String> CONTROL_POSTS = java.util.Set.of("/control/send", "/control/stop", "/control/answer", "/control/mode",
@@ -351,6 +358,15 @@ public final class SessionViewer implements AutoCloseable {
             h.set("Cross-Origin-Resource-Policy", "same-origin");
             h.set("Cache-Control", "no-store");
             String refused = refused(x);
+            if (refused != null && refused.startsWith("403 missing") && x.getRequestURI().getPath().equals("/")
+                    && query(x.getRequestURI().getRawQuery(), "t") == null) {
+                // Spec 186: no token in the address, as after a reload of a page that dropped it; still a 403, with a page
+                // that reopens with the token this tab kept, or says which link to open.
+                try (InputStream in = SessionViewer.class.getResourceAsStream("reopen.html")) {
+                    send(x, 403, "text/html; charset=utf-8", in.readAllBytes());
+                }
+                return;
+            }
             if (refused != null) {
                 send(x, Integer.parseInt(refused.substring(0, 3)), "text/plain; charset=utf-8", refused.getBytes(StandardCharsets.UTF_8));
                 return;
@@ -444,6 +460,9 @@ public final class SessionViewer implements AutoCloseable {
         if (path.equals("/pair")) {
             // Spec 100: the pairing code is its own check, made in pair().
             return controlToken == null ? "404 not found" : null;
+        }
+        if (path.equals(REOPEN_JS)) {
+            return null;
         }
         String t = query(uri.getRawQuery(), "t");
         // Spec 100: a paired browser's cookie stands for the control token on GET; it never authorises a control request.

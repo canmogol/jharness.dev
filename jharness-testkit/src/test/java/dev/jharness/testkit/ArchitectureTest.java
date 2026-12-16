@@ -186,6 +186,104 @@ class ArchitectureTest {
         }
     }
 
+    /** Spec 186: the classes that build and run the isolate; their nested classes count too. */
+    static final List<String> ISOLATE_CLASSES = List.of("dev.jharness.sandbox.IsolateManager", "dev.jharness.sandbox.AgentIsolate");
+
+    /** Spec 186: what the isolate classes never reference: processes, the network and MCP, as compiled class names. */
+    static final Pattern ISOLATE_FORBIDDEN = Pattern.compile("dev/jharness/(process|net|mcp)/");
+
+    /**
+     * Spec 186 (constitution Articles II, III and V; review R4 of PR #303): the compiled isolate classes, nested ones too,
+     * reference no class of the process, network or MCP modules: no such name is in their constant pools, where every class,
+     * field and method a class uses is named. That is a direct reference; what they reach through the api facade isn't
+     * this check's.
+     */
+    @Test
+    void theIsolateClassesUseNoProcessNetworkOrMcpCode() throws Exception {
+        List<String> found = new ArrayList<>();
+        int classes = 0;
+        for (String name : ISOLATE_CLASSES) {
+            for (var c : classFiles(Class.forName(name))) {
+                classes++;
+                for (String u : utf8Constants(c.getValue())) {
+                    if (ISOLATE_FORBIDDEN.matcher(u).find()) {
+                        found.add(c.getKey() + ": " + u);
+                    }
+                }
+            }
+        }
+        assertEquals(List.of(), found);
+        assertTrue(classes > ISOLATE_CLASSES.size(), "nested classes are read too: " + classes);
+        // The check reads what a class uses: the isolate's own engine, and a process class's own module.
+        var isolate = classFiles(Class.forName("dev.jharness.sandbox.AgentIsolate")).getFirst();
+        assertTrue(utf8Constants(isolate.getValue()).stream().anyMatch(u -> u.contains("org/graalvm/polyglot/Context")), isolate.getKey());
+        var git = classFiles(Class.forName("dev.jharness.process.GitOperations")).getFirst();
+        assertTrue(utf8Constants(git.getValue()).stream().anyMatch(u -> ISOLATE_FORBIDDEN.matcher(u).find()), git.getKey());
+        assertFalse(ISOLATE_FORBIDDEN.matcher("dev/jharness/netty/X").find());
+    }
+
+    /** The class file of {@code c} and of each class nested in it, by name, from where the class was loaded. */
+    static List<java.util.Map.Entry<String, byte[]>> classFiles(Class<?> c) throws Exception {
+        String base = c.getName().replace('.', '/');
+        Path where = Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI());
+        List<java.util.Map.Entry<String, byte[]>> out = new ArrayList<>();
+        if (Files.isDirectory(where)) {
+            Path dir = where.resolve(base).getParent();
+            String simple = base.substring(base.lastIndexOf('/') + 1);
+            try (Stream<Path> files = Files.list(dir)) {
+                for (Path f : files.sorted().toList()) {
+                    String n = f.getFileName().toString();
+                    if (n.equals(simple + ".class") || n.startsWith(simple + "$") && n.endsWith(".class")) {
+                        out.add(java.util.Map.entry(n, Files.readAllBytes(f)));
+                    }
+                }
+            }
+        } else {
+            try (var jar = new java.util.jar.JarFile(where.toFile())) {
+                for (var e : java.util.Collections.list(jar.entries())) {
+                    String n = e.getName();
+                    if (n.equals(base + ".class") || n.startsWith(base + "$") && n.endsWith(".class")) {
+                        try (var in = jar.getInputStream(e)) {
+                            out.add(java.util.Map.entry(n, in.readAllBytes()));
+                        }
+                    }
+                }
+            }
+        }
+        out.sort(java.util.Map.Entry.comparingByKey());
+        // The class itself first.
+        out.sort(java.util.Comparator.comparing(e -> e.getKey().contains("$")));
+        return out;
+    }
+
+    /** Every text constant of a class file (JVMS 4.4): class names, descriptors, signatures, member names and strings. */
+    static List<String> utf8Constants(byte[] classFile) throws IOException {
+        var in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(classFile));
+        if (in.readInt() != 0xCAFEBABE) {
+            throw new IOException("not a class file");
+        }
+        in.readUnsignedShort();
+        in.readUnsignedShort();
+        int count = in.readUnsignedShort();
+        List<String> out = new ArrayList<>();
+        for (int i = 1; i < count; i++) {
+            int tag = in.readUnsignedByte();
+            switch (tag) {
+                case 1 -> out.add(in.readUTF());
+                case 3, 4 -> in.skipNBytes(4);
+                case 5, 6 -> {
+                    in.skipNBytes(8);
+                    i++;
+                }
+                case 7, 8, 16, 19, 20 -> in.skipNBytes(2);
+                case 9, 10, 11, 12, 17, 18 -> in.skipNBytes(4);
+                case 15 -> in.skipNBytes(3);
+                default -> throw new IOException("constant pool tag " + tag + " at " + i);
+            }
+        }
+        return out;
+    }
+
     /**
      * Spec 103, AC-09: a test waits for a condition ({@code Await.until}), not a guessed time. A sleep that is real time
      * on purpose (a slow fake server, a child that keeps running, proving something never happens) says why on its line.

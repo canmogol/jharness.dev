@@ -216,6 +216,12 @@ public final class BuildOperations {
             if (x.equals("{" + ToolDefinition.PROXY_SETTINGS + "}")) {
                 if (settings != null) {
                     a.addAll(List.of("--global-settings", settings.toString()));
+                    // Spec 186 (D-222): the sandbox hides ~/.m2/settings.xml, which Maven refuses to read as its user
+                    // settings ("Non-readable settings"), so it gets the session's file in that place too. A user's
+                    // own tool file that reads the real one back leaves Maven to read it.
+                    if (!readsUserMavenSettings(d)) {
+                        a.addAll(List.of("--settings", settings.toString()));
+                    }
                 }
             } else {
                 a.add(x);
@@ -728,6 +734,12 @@ public final class BuildOperations {
     static ChildSandbox.Grants grants(ToolDefinition d, String op, List<Path> caches) {
         ChildSandbox.Grants g = grants(d, caches);
         return d.userTemp(op) ? g.withUserTemp() : g;
+    }
+
+    /** Spec 186: whether the user's own definition gives Maven's user settings, {@code ~/.m2/settings.xml}, back. */
+    boolean readsUserMavenSettings(ToolDefinition d) {
+        Path user = home.resolve(".m2/settings.xml").toAbsolutePath().normalize();
+        return reads(d).home().stream().anyMatch(p -> p.toAbsolutePath().normalize().equals(user));
     }
 
     /** Spec 177: the hidden paths the user's own definition gives this tool back, read-only. */

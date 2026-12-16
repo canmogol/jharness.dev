@@ -154,9 +154,14 @@ final class BufferedTerminal {
             return real.input();
         }
 
+        /**
+         * Spec 186 (release test round 3 F-02): no {@code checkClosed} here. When the window closes, JLine's shutdown hook
+         * closes this terminal while the TUI is still ending; its last writes (the status rows' clearing in a second
+         * close, a line above the prompt) then reached a closed terminal and became crash reports. They go to the
+         * closed buffer, which drops them.
+         */
         @Override
         public PrintWriter writer() {
-            checkClosed();
             return writer;
         }
 
@@ -172,6 +177,10 @@ final class BufferedTerminal {
 
         @Override
         protected void doClose() throws IOException {
+            if (closed) {
+                // Spec 186: closed already (the shutdown hook, then Main): the status rows were cleared then.
+                return;
+            }
             try {
                 super.doClose();
             } finally {
