@@ -66,7 +66,7 @@ The `/theme` list's name column is 22 characters wide (was 18), for `gruvbox-mat
 - [x] `mvn -B -ntp -pl jharness-config,jharness-web,jharness-cli -am verify`
 - [x] `viewer-check.mjs` in Chromium, Firefox and WebKit on Linux, and on macOS
 - [x] `/theme` and Tab in tmux
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

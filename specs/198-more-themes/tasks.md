@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T008 User guide (table, syntax changes, contrast, credits, not affiliated), README if it lists themes, `docs/manual-checks.md`, roadmap (AC-07)
 - [x] T009 `mvn verify` on the touched modules; `/theme` and Tab in tmux (AC-04, AC-06)
 - [x] T010 `viewer-check.mjs` on Linux and macOS (AC-05, AC-06)
-- [ ] T011 CI green (AC-06)
+- [x] T011 CI green (AC-06)
 
 ## Traceability
 
