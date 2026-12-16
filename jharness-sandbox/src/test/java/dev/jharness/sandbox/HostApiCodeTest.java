@@ -433,6 +433,50 @@ class HostApiCodeTest {
         assertEquals("ok", of("code.command").getLast().body().get("outcome").asText());
     }
 
+    /**
+     * AC-01, AC-04: a rename that renames its file is one question with the rename in {@code moves}; the old name goes
+     * (file.changed with movedTo), the new one comes, a created file too, and /undo brings back both names.
+     */
+    @Test
+    void aFileRenameAndACreateAreAppliedAndUndone() throws Exception {
+        HostApi api = api("--rename-files");
+        Path w = write("Widget.fake", "def Widget\n");
+        extraCreate("made.fake");
+        JsonNode r = value(api.code("{\"op\": \"rename\", \"path\": \"Widget.fake\", \"symbol\": \"Widget\", \"newName\": \"Gadget\"}"));
+        Path g = fx.ws.root().resolve("Gadget.fake");
+        assertFalse(Files.exists(w));
+        assertEquals("def Gadget\n", Files.readString(g));
+        assertEquals("", Files.readString(fx.ws.root().resolve("made.fake")));
+        String files = r.get("files").toString();
+        assertTrue(files.contains("\"movedFrom\":\"Widget.fake\"") && files.contains("\"created\":true"), files);
+        Operation q = asked.stream().filter(o -> o.kind() == Operation.Kind.WRITE).findFirst().orElseThrow();
+        assertEquals("[{\"from\":\"Widget.fake\",\"to\":\"Gadget.fake\"}]", Json.write(q.detail().get("moves")));
+        assertTrue(q.detail().get("diff").asText().contains("renamed Widget.fake to Gadget.fake"), q.detail().toString());
+        Event gone = of("file.changed").stream().filter(e -> e.body().path("deleted").asBoolean(false)).findFirst().orElseThrow();
+        assertEquals("Widget.fake", gone.body().get("path").asText());
+        assertEquals("Gadget.fake", gone.body().get("movedTo").asText());
+        Checkpoints.Restore undo = checkpoints.restore(0, false);
+        assertTrue(undo.done(), undo.message());
+        assertEquals("def Widget\n", Files.readString(w));
+        assertFalse(Files.exists(g));
+        assertFalse(Files.exists(fx.ws.root().resolve("made.fake")));
+    }
+
+    /** AC-01, AC-06: organize imports with nothing to change asks nothing; a few more bad requests fail before the gate. */
+    @Test
+    void nothingToChangeAndMoreBadRequests() throws Exception {
+        HostApi api = api();
+        write("s.fake", "import a\n\nuse()\n");
+        JsonNode r = value(api.code("{\"op\": \"organizeImports\", \"path\": \"s.fake\"}"));
+        assertEquals("nothing to change", r.get("message").asText());
+        assertTrue(asked.stream().noneMatch(o -> o.kind() == Operation.Kind.WRITE));
+        assertTrue(error(api.code("{\"op\": \"rename\", \"path\": \"s.fake\", \"symbol\": \"a\", \"line\": 1, \"newName\": \"b\"}"))
+                .contains("not both"));
+        assertTrue(error(api.code("{\"op\": \"apply\"}")).contains("needs the id"));
+        assertTrue(error(api.code("{\"op\": \"organizeImports\"}")).contains("needs a path"));
+        assertTrue(error(api.code("{\"op\": \"actions\", \"path\": \"s.fake\"}")).contains("needs line"));
+    }
+
     /** AC-06: bad requests and a file no server checks fail before the gate, naming the cause. */
     @Test
     void badRequestsFail() throws Exception {

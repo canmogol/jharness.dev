@@ -25,13 +25,14 @@ import dev.jharness.security.Workspace;
  * language server proposed. The server's own process may change the workspace while the user decides, so the path is
  * checked again as it is written: every folder from the workspace root down must be a plain folder, and the file a plain
  * file or new. Where the platform has {@link SecureDirectoryStream}, each folder is opened relative to its parent, never
- * following a link, and the file is opened in the last one, so a folder swapped for a link at any moment is refused;
- * elsewhere each part is checked, the file is opened without following a link, and its folder's real path is checked
- * again after the write.
+ * following a link, and the file is opened in the last one, so a folder swapped for a link at any moment is refused.
+ * Linux and macOS have it; elsewhere the edit is refused rather than written by path.
  */
 final class PlainFiles {
 
     private PlainFiles() {}
+
+    static final String UNSUPPORTED = "this system can't write a file without following links (no SecureDirectoryStream), so api.code doesn't apply edits here";
 
     /** A path that isn't plain any more: a folder became a link or a file, or a new file appeared. */
     static final class NotPlain extends IOException {
@@ -74,18 +75,7 @@ final class PlainFiles {
                 return;
             }
         }
-        Path parent = checkedFolders(root, file, parts, true);
-        if (!create && (Files.isSymbolicLink(file) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))) {
-            throw new NotPlain(file + " isn't a plain file any more");
-        }
-        try (SeekableByteChannel ch = Files.newByteChannel(file, opts)) {
-            writeAll(ch, data);
-        } catch (FileAlreadyExistsException e) {
-            throw new NotPlain(file + " appeared while the edit waited");
-        }
-        if (!parent.toRealPath().equals(parent)) {
-            throw new NotPlain(parent + " became a link while the edit was written");
-        }
+        throw new NotPlain(UNSUPPORTED);
     }
 
     /** Deletes the plain file {@code file}; refused when a part of its path is a link or it isn't a plain file. */
@@ -107,11 +97,7 @@ final class PlainFiles {
                 return;
             }
         }
-        checkedFolders(root, file, parts, false);
-        if (Files.isSymbolicLink(file) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-            throw new NotPlain(file + " isn't a plain file any more");
-        }
-        Files.delete(file);
+        throw new NotPlain(UNSUPPORTED);
     }
 
     /** Whether the file exists as anything, a link included, without following one. */
@@ -183,29 +169,6 @@ final class PlainFiles {
         if (!a.isRegularFile()) {
             throw new NotPlain(file + " isn't a plain file any more");
         }
-    }
-
-    /** Checks (and makes, when asked) each folder from the root: a plain folder, no link. Returns the file's folder. */
-    private static Path checkedFolders(Path root, Path file, List<Path> parts, boolean create) throws IOException {
-        Path dir = root;
-        for (int i = 0; i < parts.size() - 1; i++) {
-            dir = dir.resolve(parts.get(i));
-            if (Files.isSymbolicLink(dir)) {
-                throw new NotPlain(dir + " is a link");
-            }
-            if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
-                if (!create) {
-                    throw new NoSuchFileException(dir.toString());
-                }
-                Files.createDirectory(dir);
-            } else if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
-                throw new NotPlain(dir + " isn't a folder");
-            }
-        }
-        if (!dir.toRealPath().equals(dir)) {
-            throw new NotPlain(file + " goes through a link");
-        }
-        return dir;
     }
 
     private static void writeAll(SeekableByteChannel ch, byte[] data) throws IOException {
