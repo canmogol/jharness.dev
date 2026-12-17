@@ -47,8 +47,10 @@ Some models charge more per token once a request's prompt passes a size: Claude 
 
 ## Open questions
 
-| ID | Question | Recommendation |
+None. Answered by the user on 2026-12-17 (D-233, Q244):
+
+| ID | Question | Answer |
 | --- | --- | --- |
-| Q-1 | Compact below the first tier by default when tiers are set, or only when asked? | By default: someone who writes the tier down wants to stay under it; `compactBelowTier: false` opts out. |
-| Q-2 | Margin under the tier: fixed 5% of `above`, or configurable? | Fixed 5%: the estimate errs high, and one more setting isn't needed yet. |
-| Q-3 | Spec order? | After the non-blocking file opens spec, before 200. |
+| Q-1 | Compact below the first tier by default when tiers are set, or only when asked? | By default, with `compactBelowTier: false` to opt out |
+| Q-2 | Margin under the tier: fixed 5% of `above`, or configurable? | Fixed 5% |
+| Q-3 | Spec order? | After the non-blocking file opens spec, before 200 |

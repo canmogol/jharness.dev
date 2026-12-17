@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ---
 
@@ -237,6 +237,7 @@ Last updated: 2026-12-16
 | D-227 | A child's root from an allowlist (spec 197): on Linux every bubblewrap child gets an empty, read-only root holding only the system folders (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt`, `/nix`, `/gnu`, `/sys`), its toolchain's folders (its program's, its `PATH`'s and its environment's, a `bin` folder with its parent, links kept as links), the paths among its arguments, `~/.gitconfig`, `~/.config/git`, `~/.rustup` and `~/.local/lib`, the workspace, its grants and temp folder, and the user's `processes.readable`; never `/`, `/tmp` or the home. Sockets outside it are out of reach (F-08 to F-11 fixed); D-226's covers stay inside it (F-12). A failed run naming a path outside it logs `process.unlisted`; a user tool's `reads` may name any home path. Amends D-226 | Accepted |
 | D-228 | Bitbucket pull requests (spec 173): two adapters on D-208's interface. `bitbucket` is Bitbucket Cloud, built in for bitbucket.org only (any other host named so stops start-up), API `api.bitbucket.org/2.0` with the `bitbucket.org` key's token; `bitbucket-datacenter` is named by the user in `git.hosts`, remotes `https://HOST/scm/PROJECT/REPO.git` and `ssh://git@HOST:7999/PROJECT/REPO.git`, keys `HOST/PROJECT/REPO` without `scm` for push and pull requests, API `HOST/rest/api/latest`. Both take the token as Bearer (Cloud API tokens without the email, access tokens; Data Center HTTP access tokens); git gets `Basic x-token-auth` on Cloud and Bearer on Data Center. App passwords aren't supported (Cloud removed them in 2026). Drafts on both, Data Center from 8.18. Extends D-208 | Accepted |
 | D-232 | Rootless containers (after the current queue; specs to come): Podman without root, started through `ProcessRunner`, egress only through the proxy. Linux: `podman unshare` runs outside the OS sandbox as a written Article IV exception (fixed argv, execs bubblewrap at once, security-tested); the single-threaded user-namespace step goes in the native helper of spec 201, not a third binary; refused inside LXC/Incus. Compose: JHarness parses Compose files itself, accepts an allow list of fields and runs typed Podman commands (no `podman-compose`). macOS: Podman machine installed once by the user, one VM per session started on first use and stopped at session end, `gvproxy` under Seatbelt. Memory, CPU and PID limits are required. Apple `container` later | Accepted |
+| D-233 | Compaction below a price tier (spec 204): a profile's `price` may list up to four input-size tiers; a request is priced at the highest tier its input (cache tokens included) passed; with tiers, compaction keeps requests and the compaction request under the first tier less a fixed 5% margin unless the profile sets `compactBelowTier: false`; a profile may set its own `compactAt` | Accepted |
 
 ---
 
@@ -4177,6 +4178,26 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-16, after the containers spike: agreed with the spike's recommendations for its open questions 2 to 7; the work goes after the current queue.
 
+## D-233 — Compaction below a price tier
+
+**Decision.** Extends D-077 and spec 049's `price` for models whose price rises with the prompt's size (Claude Haiku 5.5: five times the price past 100,000 input tokens).
+
+| Part | Choice |
+| --- | --- |
+| Tiers | A profile's `price` takes an optional `tiers` list, at most four, each with `above` (input tokens, strictly rising, below `contextWindow`) and the same price fields as the base price. JHarness still ships no prices |
+| Cost | The whole request is priced at the highest tier whose `above` its input passed, counting cache-read and cache-write tokens; request events carry `priceTier` |
+| Compaction | With tiers, the threshold is the lower of D-077's and the first tier's `above` less 5%; the compaction request's transcript is cut to stay under it too. On by default; `compactBelowTier: false` turns it off for a profile, and costs still use the tiers |
+| Margin | Fixed at 5% of `above`, not a setting |
+| Per profile | A profile may set `compactAt` (0.5 to 0.95), which wins over `agent.compactAt` |
+| Seen | `/context` says why compaction starts where it does; `context.compacted` gains `reason`; the first request in a session that still passes a tier gets a one-time notice |
+| Order | After the non-blocking file opens spec, before spec 200 |
+
+**Why.** With a 1,000,000-token window D-077 compacts at about 790,000 tokens, so most requests of a long Haiku 5.5 session cost five times the base price while the cost shown uses the base price. Someone who writes the tier down wants to stay under it; the opt-out covers anyone who'd rather keep the context. The estimate between the model's counts errs high, so a fixed margin is enough.
+
+**Rejected.** Shipping prices or tiers (they change, D-077). Reading prices from a provider's API. A configurable margin (one more setting with no need yet). Compacting below the tier only when asked.
+
+**Source.** User, 2026-12-17: asked whether compaction differs per model given Haiku's tier, asked for the spec, then accepted the three recommendations (below the first tier by default with an opt-out; a fixed 5% margin; after the non-blocking file opens spec, before 200).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4417,6 +4438,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q238 | Review found that the Linux socket rule misses sockets `/proc/net/unix` doesn't list when a child starts (bound later, in another network namespace, or listed under another mount's path; F-08 to F-11). What blocks connecting to path sockets whatever the listing says? | Measured on kernels 6.8 and 7.0: Landlock has no right for connecting to a path Unix socket (up to ABI 8); a seccomp filter on `socket(AF_UNIX)` blocks them all but breaks the proxy bridge and tools that use Unix sockets inside the sandbox (Python multiprocessing, servers on a socket path); a separate uid needs privilege. User, 2026-12-15: ship spec 194 with the listing-based rule and the gaps recorded; spec 197 builds the child's root from an allowlist as the Linux default, keeps the covers for sockets inside allowed folders and turns the three gap tests into hard failures; seccomp isn't chosen | An allowlist works on every kernel without privilege and keeps the tools working; what isn't bound in can't be reached, whenever or wherever it was bound | D-226, D-227 |
 | Q239 | How does the agent open pull requests on Bitbucket Cloud and Data Center, and which tokens work? | Two adapters: Cloud built in for bitbucket.org with its API on `api.bitbucket.org`, Data Center on a host named in `git.hosts` with `/scm/` and port 7999 remotes keyed by project and repository; Bearer for Cloud API and access tokens and Data Center HTTP access tokens; git gets `x-token-auth` on Cloud and Bearer on Data Center; drafts on both (Data Center from 8.18); no app passwords | Bitbucket was the next host after GitHub, GitLab and Gitea, and its push needed another git header and key | D-228 |
 | Q243 | Can the agent build and run containers and Compose projects without root, with egress only through the proxy, on Linux and macOS? | Yes, with Podman: on Linux `podman unshare` outside the sandbox as an Article IV exception, the user-namespace step in spec 201's helper, refused in LXC/Incus; JHarness parses Compose itself against an allow list and runs typed Podman commands; on macOS a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt; limits required; Apple `container` later | The rootless containers spike, after D-152 deferred Docker | D-232 |
+| Q244 | Should compaction keep requests under a model's price tier, such as Haiku 5.5's 5× price past 100,000 input tokens? | Yes, when the profile lists its tiers: compaction stays under the first tier less a fixed 5% by default, with a per-profile opt-out; costs use the tier reached; a profile may set its own `compactAt` | The user, 2026-12-17, after asking whether compaction differs per model | D-233 |
 
 ---
 
