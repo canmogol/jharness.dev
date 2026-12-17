@@ -60,8 +60,10 @@ The same pages confirm spec 204's assumption: a request over a tier pays the hig
 
 ## Open questions
 
-| ID | Question | Recommendation |
+None. Answered by the user on 2026-12-17 (D-234, Q245):
+
+| ID | Question | Answer |
 | --- | --- | --- |
-| Q-1 | Default TTL: keep `5m`, or switch Claude profiles to `1h`? | Keep `5m`: a session with prompts minutes apart pays 1.25 × per write instead of 2 ×; the user turns on `1h` when they work with long pauses. |
-| Q-2 | Fix the default cache-read price with a multiplier table (AC-03), or leave a flat tenth and only correct the docs? | The table: without it, cached tokens on Opus 5.5 and Sonnet 5.5 show at twice their price, and most of a long session's input is cache reads. |
-| Q-3 | Spec order? | After spec 204, since both touch the price code. |
+| Q-1 | Default TTL: keep `5m`, or switch Claude profiles to `1h`? | Keep `5m` |
+| Q-2 | Fix the default cache-read price with a multiplier table, or only correct the docs? | The table (AC-03) |
+| Q-3 | Spec order? | After spec 204 |
