@@ -68,7 +68,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 11 — Deep re-review at 876a3b8e
 - [x] T043 B1: at most 16 bounded opens in flight, past that refused at once with no thread or folder copy; a failed start closes the copy; one `/undo`, `/diff` or edit plan waits 5 s once, then 1 s; tech-stack row; `BoundedOpenTest#stuckOpensAreCappedAndTheRestRefusedAtOnce`, `BoundedOpenTest#aPassWaitsTheFullTimeOnlyOnce` (AC-02, AC-04)
-- [ ] T044 Module tests on Linux and macOS, CI green
+- [x] T044 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
