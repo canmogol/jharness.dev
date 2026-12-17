@@ -24,7 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T012 `CONTRIBUTING.md`, `README.md`, `docs/user-guide.md`, `docs/releasing.md`, `product/tech-stack.md`, D-230, Q241, roadmap (AC-07)
 - [x] T013 Lint tools, the script's tests, `install-check.sh`, `release-check.sh` with a stand-in binary
-- [ ] T014 CI green
+- [x] T014 CI green
 
 ## Traceability
 
