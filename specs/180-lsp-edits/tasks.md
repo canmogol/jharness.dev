@@ -74,7 +74,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T045 C1: a folder's type checked before it is opened; within a pass, every open after a stuck one refused at once; a timed-out open woken through the caller's folder; cap 32; `CheckpointsTest#aFifoAtAFolderNameCostsNothingAndOtherFilesStillWork`, `BoundedOpenTest#aFifoAtAFolderNameIsRefusedWithoutAnOpen`, `#aPassRefusesEveryOpenAfterOneGotStuck`, `#stuckOpensAreCappedRefusedAtOnceWhenFullAndWokenAfterTheWait` (AC-02, AC-04)
 - [x] T046 C2: tech-stack.md and D-229 name everything bounded opens gate
 - [x] T047 C3: `CheckpointsTest#diffAndUndoRunAsOnePass`, `WorkspaceEditsTest#planningRunsAsOnePass`, `BoundedOpenTest#aCallThatCantStartGivesItsSlotBack` (AC-02, AC-04)
-- [ ] T048 Module tests on Linux and macOS, CI green
+- [x] T048 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
