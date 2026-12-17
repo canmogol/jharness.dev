@@ -106,6 +106,13 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T067 Threat-model row T-69, D-229 known-risk line, user guide note and roadmap row for non-blocking FFM opens
 - [x] T068 CI green
 
+## Group 18 — Deep re-review at 7c4ba769: H1–H5
+- [x] T069 H1: undo is idempotent: a file holding the target text counts as restored, one holding what the agent left is restored, anything else is a conflict; the same command again finishes a partial undo; `--force` names what it overwrote; `CheckpointsTest#userEditsAfterAPartialUndoAreConflictsAndForceNamesThem`, `#aStuckOpenInUndoKeepsTheTurnAsItWas`, `#aPartialRewindIsKeptAsItWasAndNeverPutsBackWrongText` (AC-04)
+- [x] T070 H2: any file not restored keeps the turns; `CheckpointsTest#aFileSwappedBetweenCheckAndWriteKeepsTheTurn`, `#aFileLeftAsItIsKeepsItsEntry` (AC-04)
+- [x] T071 H3: an entry with no "after" is undone only while the file is as it was before; `CheckpointsTest#anEntryWithoutAnAfterIsAConflictOnceTheFileChanged` (AC-04)
+- [x] T072 H4, H5: the user guide says the rest of a stuck undo isn't tried, running it again finishes, and `--force` is terminal-only while the browser's undo can finish a partial one; D-229 and tech-stack.md match (AC-09)
+- [ ] T073 Module tests on Linux and macOS, CI green
+
 ## Traceability
 
 | AC | Tasks |

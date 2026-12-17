@@ -554,7 +554,7 @@ public final class AgentLoop {
             undoNote = "Note: the user's /undo of your turns " + r.turns() + " finished only in part. "
                     + (r.restored().isEmpty() ? "" : "Put back as they were before those turns: " + quoted(r.restored()) + ". ")
                     + "Not put back yet, still as you left them: " + quoted(r.again())
-                    + ". The undone turns are kept as they were; the user may finish with --force. Read a file before you rely on its contents.";
+                    + ". The undone turns are kept as they were; the user may run the same command again to finish. Read a file before you rely on its contents.";
         }
         return r;
     }

@@ -77,10 +77,9 @@ public final class Checkpoints {
                 return sb.toString();
             }
             if (!done && restored.isEmpty()) {
-                // Re-review G: nothing was written; the turns are as they were, so the same command can simply be tried again.
-                sb.append("Not undone: ").append(String.join(", ", again)).append(" couldn't be opened this time. Nothing was restored, and the turns are kept as they were.");
+                sb.append("Not undone: nothing was restored (").append(String.join(", ", again)).append("), and the turns are kept as they were.");
                 notes.forEach(n -> sb.append(' ').append(n));
-                return sb.append(" Try again.").toString();
+                return sb.append(" Run the same command again to finish.").toString();
             }
             if (done) {
                 sb.append(turns.size() == 1 ? "Undid turn " + turns.getFirst() + ". "
@@ -88,8 +87,8 @@ public final class Checkpoints {
             }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
             if (!again.isEmpty()) {
-                sb.append(" Not restored this time: ").append(String.join(", ", again)).append(". The undone turns are kept as they were;"
-                        + " a later undo will show the restored files as changed; run the same command with --force to finish.");
+                sb.append(" Not restored this time: ").append(String.join(", ", again))
+                        .append(". The undone turns are kept as they were; run the same command again to finish.");
             }
             if (!notRestorable.isEmpty()) {
                 sb.append(" Not restorable: ").append(String.join(", ", notRestorable)).append('.');
@@ -347,22 +346,23 @@ public final class Checkpoints {
     }
 
     /**
-     * Re-review G, the simple rule: every file is read and checked before anything is written. A file that can't be read
-     * this time ({@link PlainFiles.Busy}) or that changed since the agent wrote it (unless forced) stops the undo with
-     * nothing written. A file that then can't be written this time leaves the undone turns exactly as they were (D1:
-     * never dropped while a file wasn't restored); no state is kept for a follow-up.
+     * Re-reviews G and H: every file is read and checked before anything is written, and undo is idempotent. A file is
+     * fine when it holds what the agent left (the newest entry's "after", or that entry's "before" when its write never
+     * happened, H3), so it is restored, or already holds the target text (restored by an earlier, partial run), so it
+     * counts as restored without a write. Anything else changed since: a conflict, named, and nothing is written unless
+     * forced. A file that can't be read this time ({@link PlainFiles.Busy}) stops the undo with nothing written. A file
+     * that then isn't restored, for any reason, keeps the undone turns exactly as they were (D1, H2): running the same
+     * command again finishes it. Only a file over 10 MB, which was never saved, doesn't hold a turn back.
      */
     private Restore restoreInPass(int keepThrough, boolean force) {
         List<Integer> undone = turns().stream().filter(t -> t > keepThrough).toList();
-        // earliest entry per file (what to restore) and newest "after" hash (what we expect now)
+        // earliest entry per file (what to restore) and newest (what the agent left)
         Map<Path, Entry> firstOf = new LinkedHashMap<>();
-        Map<Path, String> expected = new LinkedHashMap<>();
+        Map<Path, Entry> lastOf = new LinkedHashMap<>();
         for (int t : undone) {
             for (Entry e : turns.getOrDefault(t, Map.of()).values()) {
                 firstOf.putIfAbsent(e.path(), e);
-                if (e.after() != null) {
-                    expected.put(e.path(), e.after());
-                }
+                lastOf.put(e.path(), e);
             }
         }
         List<String> gitOps = new ArrayList<>();
@@ -371,19 +371,27 @@ public final class Checkpoints {
                 gitOps.add(op);
             }
         }));
-        List<String> conflicts = new ArrayList<>();
         try {
-            for (Map.Entry<Path, String> x : expected.entrySet()) {
-                Entry e = firstOf.get(x.getKey());
+            List<String> conflicts = new ArrayList<>();
+            java.util.Set<Path> already = new java.util.HashSet<>();
+            for (Entry e : firstOf.values()) {
+                if (e.tooLarge()) {
+                    continue;
+                }
+                String target = before(e);
+                Entry last = lastOf.get(e.path());
+                String left = last.after() != null ? last.after() : last.tooLarge() ? null : before(last);
                 String now;
                 try {
-                    now = hashOrBusy(x.getKey());
+                    now = hashOrBusy(e.path());
                 } catch (PlainFiles.Busy b) {
                     // D1: it couldn't be read now, which says nothing about a change; nothing is restored, all is kept.
                     return new Restore(false, List.of(), List.of(), List.of(), gitOps, undone,
                             List.of(why(e, b) + "; nothing was restored."), List.of(e.display()));
                 }
-                if (!now.equals(x.getValue())) {
+                if (now.equals(target)) {
+                    already.add(e.path());
+                } else if (!now.equals(left)) {
                     conflicts.add(e.display());
                 }
             }
@@ -394,37 +402,44 @@ public final class Checkpoints {
             List<String> skipped = new ArrayList<>();
             List<String> notes = new ArrayList<>();
             List<String> again = new ArrayList<>();
+            List<String> overwrote = new ArrayList<>();
             for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
                     notes.add(e.display() + " was over 10 MB, so it wasn't saved.");
                     continue;
                 }
+                if (already.contains(e.path())) {
+                    restored.add(e.display());
+                    continue;
+                }
                 // Re-review S1: written or removed only as a plain file, through folders opened without following a
-                // link; a link or anything else at the name (only possible when forced) is left and named. A4: a file
-                // with a second name is replaced under this name only, which never writes the others.
+                // link. A4: a file with a second name is replaced under this name only, which never writes the others.
                 try {
                     boolean there = PlainFiles.exists(e.path());
                     if (!e.existed()) {
                         if (there) {
                             PlainFiles.delete(workspace, e.path(), true);
                         }
-                    } else {
-                        byte[] blob = Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
-                        if (PlainFiles.restore(workspace, e.path(), blob, !there)) {
-                            notes.add(e.display() + " had a second name (a hard link); only " + e.display()
-                                    + " was restored, and the other name keeps the text it had.");
-                        }
+                    } else if (PlainFiles.restore(workspace, e.path(), blob(e), !there)) {
+                        notes.add(e.display() + " had a second name (a hard link); only " + e.display()
+                                + " was restored, and the other name keeps the text it had.");
                     }
                     restored.add(e.display());
+                    if (conflicts.contains(e.display())) {
+                        overwrote.add(e.display());
+                    }
                 } catch (PlainFiles.Busy x) {
-                    // D1: an open didn't finish or wasn't tried; the turns stay exactly as they were.
                     again.add(e.display());
                     notes.add(why(e, x) + "; not restored this time.");
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
-                    skipped.add(e.display());
+                    // H2: left as it is, for whatever reason (forced or a swap after its check): the turns stay too.
+                    again.add(e.display());
                     notes.add(why(e, x) + "; it was left as it is.");
                 }
+            }
+            if (!overwrote.isEmpty()) {
+                notes.addFirst("Overwrote your changes to: " + String.join(", ", overwrote) + ".");
             }
             if (again.isEmpty()) {
                 undone.forEach(t -> {
@@ -450,6 +465,16 @@ public final class Checkpoints {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
         }
+    }
+
+    /** The saved text of the file as it was before this entry's turn. */
+    private byte[] blob(Entry e) throws IOException {
+        return Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
+    }
+
+    /** The hash of the file as it was before this entry's turn ({@code absent} when it didn't exist). */
+    private String before(Entry e) throws IOException {
+        return e.existed() ? sha(blob(e)) : "absent";
     }
 
     /** Why a file wasn't restored, from the refusal, naming it and its folders as the user sees them. */

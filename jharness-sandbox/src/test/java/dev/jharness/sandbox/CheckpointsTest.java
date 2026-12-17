@@ -137,7 +137,8 @@ class CheckpointsTest {
         assertEquals("v1", Files.readString(outside), "never written through the link");
         assertTrue(Files.isSymbolicLink(ws.resolve("a.txt")));
         assertFalse(r.restored().contains("a.txt"), r.message());
-        assertTrue(r.notRestorable().contains("a.txt"), r.message());
+        assertTrue(r.again().contains("a.txt"), "H2: not restored, so the turn is kept: " + r.message());
+        assertEquals(List.of(1), cp.turns());
         assertTrue(r.message().contains("a.txt isn't a plain file") && !r.message().contains("over 10 MB"), r.message());
     }
 
@@ -156,7 +157,7 @@ class CheckpointsTest {
         assertEquals("keep", Files.readString(outside));
         assertTrue(Files.isSymbolicLink(ws.resolve("new.txt")), "the link is left: " + r.message());
         assertFalse(r.restored().contains("new.txt"), r.message());
-        assertEquals(List.of("new.txt"), r.notRestorable());
+        assertEquals(List.of("new.txt"), r.again(), "H2: kept: " + r.message());
         assertTrue(r.message().contains("new.txt isn't a plain file") && !r.message().contains("over 10 MB"), r.message());
     }
 
@@ -275,8 +276,8 @@ class CheckpointsTest {
     /**
      * Spec 180 re-reviews D1 and G (the simple rule): a folder of the turn held by a race while /undo writes. /undo
      * restores the files before it, never drops the turn while a file wasn't restored, and keeps the turn exactly as it
-     * was; it names the file it couldn't open, not "not a plain folder", and says to use --force. A plain /undo then sees
-     * the restored files as changed and writes nothing; --force finishes it.
+     * was; it names the file it couldn't open, not "not a plain folder". The same /undo again, not forced, finishes it
+     * (H1: restored files count as restored).
      */
     @Test
     void aStuckOpenInUndoKeepsTheTurnAsItWas() throws Exception {
@@ -290,17 +291,15 @@ class CheckpointsTest {
         assertFalse(r.done(), "the turn is kept: " + r.message());
         assertEquals(List.of("src/a.txt", "src/b.txt"), r.restored(), r.message());
         assertEquals(List.of("src/c.txt", "src/d.txt", "src/e.txt"), r.again(), r.message());
-        assertTrue(r.message().contains("--force") && r.message().contains("kept as they were"), r.message());
+        assertTrue(r.message().contains("run the same command again") && r.message().contains("kept as they were"), r.message());
+        assertFalse(r.message().contains("--force"), r.message());
         assertTrue(r.message().contains("src/d.txt wasn't opened this time"), r.message());
         assertFalse(r.message().contains("isn't a plain folder"), r.message());
         assertEquals(List.of(1), cp.turns());
         release();
 
+        // H1: the same command again, not forced, finishes it: the restored files count as restored.
         r = cp.restore(0, false);
-        assertFalse(r.done(), r.message());
-        assertEquals(List.of("src/a.txt", "src/b.txt"), r.conflicts(), "the restored files show as changed: " + r.message());
-        assertEquals("v1", Files.readString(ws.resolve("src/c.txt")), "nothing written");
-        r = cp.restore(0, true);
         assertTrue(r.done(), r.message());
         for (String n : names) {
             assertEquals("v0", Files.readString(ws.resolve("src/" + n)), n + ": " + r.message());
@@ -310,8 +309,8 @@ class CheckpointsTest {
 
     /**
      * E1 under the simple rule: a /rewind over two turns that ends in part keeps both turns as they were. The next /undo
-     * (turn 2 only) sees a.txt as changed and writes nothing, so it never puts back turn 1's text; /rewind with --force
-     * finishes it.
+     * (turn 2 only) sees a.txt as changed and writes nothing, so it never puts back turn 1's text; the same rewind
+     * again finishes it.
      */
     @Test
     void aPartialRewindIsKeptAsItWasAndNeverPutsBackWrongText() throws Exception {
@@ -334,8 +333,8 @@ class CheckpointsTest {
         assertEquals("v0", Files.readString(ws.resolve("src/a.txt")), "never turn 1's text");
         assertEquals("z2", Files.readString(ws.resolve("src/z.txt")));
 
-        r = cp.restore(0, true);
-        assertTrue(r.done(), r.message());
+        r = cp.restore(0, false);
+        assertTrue(r.done(), "the same rewind again finishes it: " + r.message());
         assertEquals(List.of(1, 2), r.turns());
         assertTrue(r.message().contains("Undid turns 1, 2"), r.message());
         assertEquals("v0", Files.readString(ws.resolve("src/a.txt")));
@@ -352,16 +351,21 @@ class CheckpointsTest {
         }
         Files.setAttribute(ws.resolve("src/s.txt"), "unix:mode", 04644);
         Checkpoints.Restore r = restoreHeld(0, false, "a.txt");
-        assertEquals(List.of("src/z.txt"), r.again(), r.message());
-        assertEquals(List.of("src/s.txt"), r.notRestorable(), r.message());
+        assertEquals(List.of("src/s.txt", "src/z.txt"), r.again(), r.message());
         release();
+        // H2: s.txt still can't be restored (setuid), so the turn stays; its entry is unchanged, so no false conflict.
         r = cp.restore(0, false);
-        assertEquals(List.of("src/a.txt"), r.conflicts(), "only the restored file: " + r.message());
-        r = cp.restore(0, true);
-        assertTrue(r.done(), r.message());
-        assertEquals(List.of("src/s.txt"), r.notRestorable(), r.message());
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of(), r.conflicts(), r.message());
+        assertEquals(List.of("src/s.txt"), r.again(), r.message());
+        assertTrue(r.message().contains("setuid"), r.message());
         assertEquals("v1", Files.readString(ws.resolve("src/s.txt")), "still left as it is");
         assertEquals("v0", Files.readString(ws.resolve("src/z.txt")));
+        assertEquals(List.of(1), cp.turns());
+        Files.setAttribute(ws.resolve("src/s.txt"), "unix:mode", 0644);
+        r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals("v0", Files.readString(ws.resolve("src/s.txt")));
     }
 
     /**
@@ -389,5 +393,91 @@ class CheckpointsTest {
         assertTrue(r.conflicts().contains("src/l.txt"), r.message());
         assertEquals("mine", Files.readString(ws.resolve("src/l.txt")), "never overwritten");
         assertEquals("elsewhere", Files.readString(outside));
+    }
+
+    /**
+     * Spec 180 re-review H1: after a partial undo the user edits a restored file and one not restored yet. A plain /undo
+     * names both as changed and writes nothing; --force restores them and names the edits it overwrote.
+     */
+    @Test
+    void userEditsAfterAPartialUndoAreConflictsAndForceNamesThem() throws Exception {
+        Files.createDirectories(ws.resolve("src"));
+        for (String n : List.of("a.txt", "b.txt", "c.txt")) {
+            Files.writeString(ws.resolve("src/" + n), "v0");
+            agentWrites(1, "src/" + n, "v1");
+        }
+        Checkpoints.Restore r = restoreHeld(0, false, "a.txt");
+        assertEquals(List.of("src/b.txt", "src/c.txt"), r.again(), r.message());
+        release();
+        Files.writeString(ws.resolve("src/a.txt"), "USER a");
+        Files.writeString(ws.resolve("src/c.txt"), "USER c");
+        r = cp.restore(0, false);
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of("src/a.txt", "src/c.txt"), r.conflicts(), r.message());
+        assertEquals("USER a", Files.readString(ws.resolve("src/a.txt")));
+        assertEquals("v1", Files.readString(ws.resolve("src/b.txt")), "nothing written");
+        r = cp.restore(0, true);
+        assertTrue(r.done(), r.message());
+        assertTrue(r.message().contains("Overwrote your changes to: src/a.txt, src/c.txt"), r.message());
+        assertEquals("v0", Files.readString(ws.resolve("src/b.txt")));
+    }
+
+    /**
+     * H2: a.txt swapped for a link after its check and before its write, unforced: it isn't restored, so the turn is
+     * kept (its saved text stays reachable); once a.txt is the agent's text again, the same /undo finishes.
+     */
+    @Test
+    void aFileSwappedBetweenCheckAndWriteKeepsTheTurn() throws Exception {
+        Path outside = Files.writeString(Files.createDirectories(tmp.resolve("outside")).resolve("o"), "elsewhere");
+        for (String n : List.of("a.txt", "b.txt")) {
+            Files.writeString(ws.resolve(n), "v0");
+            agentWrites(1, n, "v1");
+        }
+        Thread me = Thread.currentThread();
+        int[] calls = {0};
+        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+            try {
+                if (Thread.currentThread() == me && ++calls[0] == 2) {
+                    Files.delete(ws.resolve("a.txt"));
+                    Files.createSymbolicLink(ws.resolve("a.txt"), outside);
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Checkpoints.Restore r;
+        try {
+            r = cp.restore(0, false);
+        } finally {
+            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+        }
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of("a.txt"), r.again(), r.message());
+        assertEquals(List.of(1), cp.turns(), "kept");
+        assertEquals("elsewhere", Files.readString(outside));
+        Files.delete(ws.resolve("a.txt"));
+        Files.writeString(ws.resolve("a.txt"), "v1");
+        r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals("v0", Files.readString(ws.resolve("a.txt")));
+        assertEquals("v0", Files.readString(ws.resolve("b.txt")));
+    }
+
+    /** H3: an entry with no "after" (the write failed) is undone only while the file is still as it was before. */
+    @Test
+    void anEntryWithoutAnAfterIsAConflictOnceTheFileChanged() throws Exception {
+        Path f = ws.resolve("ro.txt");
+        Files.writeString(f, "v0");
+        cp.beforeChange(1, f, "ro.txt");
+        Files.writeString(f, "USER EDIT");
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of("ro.txt"), r.conflicts(), r.message());
+        assertEquals("USER EDIT", Files.readString(f));
+
+        Files.writeString(f, "v0");
+        r = cp.restore(0, false);
+        assertTrue(r.done(), "nothing to do: " + r.message());
+        assertEquals("v0", Files.readString(f));
     }
 }

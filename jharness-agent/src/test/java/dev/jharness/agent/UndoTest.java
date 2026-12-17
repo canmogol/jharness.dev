@@ -136,7 +136,7 @@ class UndoTest {
         }
         assertFalse(r.done(), r.message());
         assertEquals(List.of("src/" + z), r.again(), r.message());
-        assertTrue(r.message().contains("--force"), r.message());
+        assertTrue(r.message().contains("run the same command again"), r.message());
         assertEquals(List.of(1, 2), s.loop().turns(), "the conversation is kept");
         Files.delete(real.resolve("src"));
         Files.move(real.resolve("src.held"), real.resolve("src"));
@@ -145,8 +145,8 @@ class UndoTest {
 
     /**
      * Spec 180 re-review G2 (and E1 under the simple rule): after a partial rewind and a new prompt, repeated /undo
-     * never puts back wrong text and never overwrites silently: the restored file shows as changed, and /rewind with
-     * --force finishes the rewind.
+     * never puts back wrong text and never overwrites silently: /undo of turn 2 alone sees the restored file as changed,
+     * and the same /rewind again, not forced, finishes the rewind (H1, H5: what the browser's plain undo can do too).
      */
     @Test
     void aPartialRewindThenAPromptNeverPutsBackWrongText() throws Exception {
@@ -161,7 +161,7 @@ class UndoTest {
             assertEquals(List.of("src/a.txt"), u.conflicts(), u.message());
             assertEquals("v0", Files.readString(ws.resolve("src/a.txt")), "never turn 1's text");
             assertEquals("z2", Files.readString(ws.resolve("src/z.txt")));
-            u = s.loop().rewind(0, true);
+            u = s.loop().rewind(0, false);
             assertTrue(u.done(), u.message());
             assertEquals("v0", Files.readString(ws.resolve("src/a.txt")));
             assertEquals("z0", Files.readString(ws.resolve("src/z.txt")));
