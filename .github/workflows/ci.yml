@@ -5,7 +5,8 @@ name: ci
 # Spec 084: a feature branch runs once, through its pull request; a push to it alone would queue a second macOS job
 # for the same commit, and GitHub's macOS arm64 runners are scarce (jobs it can't place are cancelled after 15 minutes).
 # Spec 199: Markdown alone skips CI, except THIRD-PARTY-NOTICES.md and third-party-licenses/, which the Maven pins job checks
-# (`paths` rather than `paths-ignore`, so a later pattern can take a file back in).
+# (`paths` rather than `paths-ignore`, so a later pattern can take a file back in). Spec 207: website/ is under "**", so a
+# change to the site runs the lint job's website check.
 on:
   push:
     branches: [master]
@@ -125,6 +126,13 @@ jobs:
       # Spec 199: the third-party notices script's parsing and license checks; the Maven side runs in the Maven pins job.
       - name: Third-party notices script check
         run: python3 -I scripts/third-party-notices-test.py
+
+      # Spec 207, D-236: the jharness.dev page in website/ keeps the README's install command, the theme files' names
+      # and colors and its own anchors; loads nothing from another host; its CSP hash and size budget hold.
+      - name: website check
+        run: |
+          python3 -I scripts/website-check-test.py
+          python3 -I scripts/website-check.py .
 
       # Spec 162, D-198: docs/testing/README.md names every CI job, scripts/*-check* script and test doc, and
       # nothing that is gone; the checker's own cases run first.

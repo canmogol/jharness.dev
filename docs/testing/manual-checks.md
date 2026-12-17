@@ -212,6 +212,16 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --only events
 
 `--only` runs just the named checks (comma-separated: `tui`, `waiting`, `subagent`, `waiting-line`, `dictation`, `dictation-key`, `plugins`, `plugin-reload`, `branch`, `reviewer`, `instructions`, `named-agent`, `model-errors`, `hook-from-rule`, `events`); `--repeat N` runs them N times and ends with `K of N runs failed`. For a timing problem, run it with the CPU busy (spec 151: four `while :; do :; done` loops, or `stress-ng --cpu 4`), and stop the load afterwards.
 
+## The website in browsers
+
+Spec 207, D-236. The jharness.dev page in `website/` has no build: open `website/index.html` from disk. CI's `website check` keeps its facts, links, CSP and size in step; it can't see the layout. Check the page by hand after any change under `website/` and before each release, never in CI:
+
+1. Open it in Chrome, Firefox and Safari (or Playwright's Chromium, Firefox and WebKit), with the system set to light and then to dark.
+2. At 360, 768 and 1440 px wide: nothing runs off the side but the "How a step runs" row, which stays on one line and scrolls sideways; the menu wraps on a phone and stays at the top.
+3. The first paint is in the system's theme; the sun or moon button switches it, its label says which way, and a reload keeps the choice. Each menu link scrolls to its section (instantly with reduced motion on). Copy says "Copied" and the clipboard holds the README's install command.
+4. Tab through the page: every link and button shows its focus.
+5. The browser's console has no error, and its network panel shows no request to another host.
+
 ## Ubuntu's npm through the proxy
 
 Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. CI's npm comes from nodejs.org and sends them, so CI's Linux JVM tests run the npm build tool tests again with Ubuntu 24.04's npm 9.2.0 (the `Ubuntu npm 9 cases` step). To run the same by hand on Linux x86-64 or arm64:
