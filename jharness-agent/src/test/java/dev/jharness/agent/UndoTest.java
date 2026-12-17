@@ -94,4 +94,59 @@ class UndoTest {
             assertEquals("v0", Files.readString(ws.resolve("a.txt")));
         }
     }
+
+    /**
+     * Spec 180 re-review E1, E3: a /rewind over two turns that couldn't restore one file this time keeps the conversation,
+     * tells the model on its next turn which files went back and which didn't, and the next /undo finishes the rewind.
+     */
+    @Test
+    void aPartialRewindTellsTheModelAndTheNextUndoFinishesIt() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        Files.writeString(ws.resolve("z.txt"), "z0");
+        List<String> replies = List.of(
+                "```js\napi.writeFile('a.txt', 'v1')\n```", "turn 1 done",
+                "```js\napi.writeFile('a.txt', 'v2'); api.writeFile('z.txt', 'z2')\n```", "turn 2 done",
+                "turn 3, nothing written");
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> ReplayProvider.ofReplies(replies, bus, turns))) {
+            s.loop().turn("one", d -> {});
+            s.loop().turn("two", d -> {});
+            Path real = ws.toRealPath();
+            Thread me = Thread.currentThread();
+            boolean[] swapped = {false};
+            dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+                try {
+                    if (Thread.currentThread() == me && !swapped[0] && Files.readString(real.resolve("a.txt")).equals("v0")) {
+                        swapped[0] = true;
+                        Files.delete(real.resolve("z.txt"));
+                        assertEquals(0, new ProcessBuilder("mkfifo", real.resolve("z.txt").toString()).start().waitFor());
+                    }
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            Checkpoints.Restore r;
+            try {
+                r = s.loop().rewind(0, false);
+            } finally {
+                dev.jharness.lsp.BoundedOpen.watchCalls(null);
+            }
+            assertFalse(r.done(), r.message());
+            assertEquals(List.of("z.txt"), r.again(), r.message());
+            assertEquals(List.of(1, 2), s.loop().turns(), "the conversation is kept");
+            Files.delete(ws.resolve("z.txt"));
+            Files.writeString(ws.resolve("z.txt"), "z2");
+
+            s.loop().turn("three", d -> {});
+            String asked = s.loop().conversation().get(s.loop().conversation().size() - 2).content();
+            assertTrue(asked.contains("a.txt") && asked.contains("z.txt") && asked.contains("/undo"), asked);
+
+            Checkpoints.Restore u = s.loop().undo(false);
+            assertTrue(u.done(), u.message());
+            assertEquals("v0", Files.readString(ws.resolve("a.txt")));
+            assertEquals("z0", Files.readString(ws.resolve("z.txt")));
+            assertTrue(s.loop().conversation().isEmpty(), "the whole rewind is done: " + s.loop().conversation());
+        }
+    }
 }

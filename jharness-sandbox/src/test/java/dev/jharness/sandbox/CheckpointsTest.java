@@ -289,4 +289,87 @@ class CheckpointsTest {
         }
         assertEquals(List.of(), cp.turns());
     }
+
+    /** Swaps {@code victim} for a FIFO at the first bounded open after a.txt is back to {@code v0} (a race won there). */
+    private void fifoOnceAIsBack(String victim) {
+        Thread me = Thread.currentThread();
+        boolean[] done = {false};
+        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+            try {
+                if (Thread.currentThread() == me && !done[0] && Files.readString(ws.resolve("a.txt")).equals("v0")) {
+                    done[0] = true;
+                    Path f = ws.resolve(victim);
+                    Files.delete(f);
+                    assertEquals(0, new ProcessBuilder("mkfifo", f.toString()).start().waitFor());
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    /**
+     * Spec 180 re-review E1: a /rewind over two turns that couldn't restore one file keeps its target, so the next
+     * /undo (which asks for the newest turn only) finishes that rewind instead of putting back turn 1's text.
+     */
+    @Test
+    void aPartialRewindIsFinishedByTheNextUndo() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        Files.writeString(ws.resolve("z.txt"), "z0");
+        agentWrites(1, "a.txt", "v1");
+        agentWrites(2, "a.txt", "v2");
+        agentWrites(2, "z.txt", "z2");
+        fifoOnceAIsBack("z.txt");
+        Checkpoints.Restore r;
+        try {
+            r = cp.restore(0, false);
+        } finally {
+            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+        }
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of("z.txt"), r.again(), r.message());
+        assertEquals("v0", Files.readString(ws.resolve("a.txt")));
+        assertEquals(0, cp.pendingRewind(), "the rewind's target is kept");
+        assertTrue(r.message().contains("run /undo again"), r.message());
+
+        Files.delete(ws.resolve("z.txt"));
+        Files.writeString(ws.resolve("z.txt"), "z2");
+        r = cp.restore(1, false);
+        assertTrue(r.done(), r.message());
+        assertEquals(List.of(1, 2), r.turns(), "the pending rewind is finished");
+        assertEquals("v0", Files.readString(ws.resolve("a.txt")));
+        assertEquals("z0", Files.readString(ws.resolve("z.txt")));
+        assertEquals(List.of(), cp.turns());
+        assertNull(cp.pendingRewind());
+    }
+
+    /**
+     * Re-review E2: a file left as it is (setuid) next to one not restored this time keeps its entry as it was, so the
+     * next /undo sees no conflict.
+     */
+    @Test
+    void aFileLeftAsItIsKeepsItsEntryForTheNextUndo() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        Files.writeString(ws.resolve("s.txt"), "s0");
+        Files.writeString(ws.resolve("z.txt"), "z0");
+        agentWrites(1, "a.txt", "v1");
+        agentWrites(1, "s.txt", "s1");
+        agentWrites(1, "z.txt", "z1");
+        Files.setAttribute(ws.resolve("s.txt"), "unix:mode", 04644);
+        fifoOnceAIsBack("z.txt");
+        Checkpoints.Restore r;
+        try {
+            r = cp.restore(0, false);
+        } finally {
+            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+        }
+        assertEquals(List.of("z.txt"), r.again(), r.message());
+        assertEquals(List.of("s.txt"), r.notRestorable(), r.message());
+        Files.delete(ws.resolve("z.txt"));
+        Files.writeString(ws.resolve("z.txt"), "z1");
+        r = cp.restore(0, false);
+        assertTrue(r.done(), "no false conflict: " + r.message());
+        assertEquals("z0", Files.readString(ws.resolve("z.txt")));
+        assertEquals("s1", Files.readString(ws.resolve("s.txt")), "still left as it is");
+    }
 }

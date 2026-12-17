@@ -372,6 +372,9 @@ public final class AgentLoop {
             return null;
         }
         conversation.clear();
+        if (checkpoints != null) {
+            checkpoints.dropPendingRewind();
+        }
         conversation.add(ChatMessage.user(SUMMARY_PREFIX + summary));
         conversation.add(ChatMessage.assistant(SUMMARY_ACK));
         conversation.addAll(tail);
@@ -504,6 +507,10 @@ public final class AgentLoop {
         int n = conversation.size();
         conversation.clear();
         liveTurns.clear();
+        undoNote = null;
+        if (checkpoints != null) {
+            checkpoints.dropPendingRewind();
+        }
         turnsChanged();
         clearedThrough = Math.max(clearedThrough, turns.current());
         firstPrompt = null;
@@ -528,7 +535,10 @@ public final class AgentLoop {
             throw new IllegalArgumentException("turns up to " + compactedThrough + " were compacted into a summary; /rewind can go back to turn "
                     + compactedThrough + " at the earliest");
         }
-        var after = liveTurns.tailMap(n, false);
+        // Spec 180 re-review E1: a partial undo or rewind not yet finished is finished first, back to its own target.
+        Integer pending = checkpoints != null ? checkpoints.pendingRewind() : null;
+        int to = pending == null ? n : Math.min(n, pending);
+        var after = liveTurns.tailMap(to, false);
         if (after.isEmpty()) {
             return new Checkpoints.Restore(true, List.of(), List.of(), List.of(), List.of(), List.of());
         }
@@ -541,12 +551,23 @@ public final class AgentLoop {
                 conversation.removeLast();
             }
             after.clear();
+            undoNote = null;
             turnsChanged();
             saveState();
             return new Checkpoints.Restore(true, r.restored(), r.conflicts(), r.notRestorable(), r.gitOps(), undone, r.notes());
         }
+        if (!r.again().isEmpty()) {
+            // E3: the turns stay in the conversation, so the model hears which of its files went back and which didn't.
+            undoNote = "Note: the user's /undo of your turns " + r.turns() + " finished only in part. "
+                    + (r.restored().isEmpty() ? "" : "Put back as they were before those turns: " + String.join(", ", r.restored()) + ". ")
+                    + "Not put back yet, still as you left them: " + String.join(", ", r.again())
+                    + ". The user may run /undo again to finish; read a file before you rely on its contents.";
+        }
         return r;
     }
+
+    /** Spec 180 re-review E3: told to the model with the next prompt after a partial undo; null when there is none. */
+    private String undoNote;
 
     public AgentLoop(ModelProvider provider, AgentIsolate isolate, ApiServices services, EventBus bus, TurnCounter turns,
             String system, int maxSteps, int resultChars) {
@@ -678,6 +699,10 @@ public final class AgentLoop {
         liveTurns.put(turns.current(), conversation.size());
         turnsChanged();
         String before = notes.get();
+        if (undoNote != null) {
+            before = before.isEmpty() ? undoNote : undoNote + "\n\n" + before;
+            undoNote = null;
+        }
         String text = prompt + attached.text();
         ChatMessage asked = ChatMessage.user(before.isEmpty() ? text : before + "\n\n" + text);
         conversation.add(asked);
