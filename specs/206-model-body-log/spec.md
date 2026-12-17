@@ -46,8 +46,10 @@ The session log records each model call's provider, model, status, time, tokens 
 
 ## Open questions
 
-| ID | Question | Recommendation |
+None. Answered by the user on 2026-12-17 (D-235, Q246):
+
+| ID | Question | Answer |
 | --- | --- | --- |
-| Q-1 | Turn it on per profile and with a flag, or only with a flag? | Both: the flag for one run, the profile setting when debugging one local server over several sessions. |
-| Q-2 | Log the response as the raw stream, or as the assembled reply? | The raw stream: it is what came back, SSE events and usage blocks included, which is what cache and cost debugging needs. |
-| Q-3 | Spec order? | After spec 205. |
+| Q-1 | Turn it on per profile and with a flag, or only with a flag? | Both |
+| Q-2 | Log the response as the raw stream, or as the assembled reply? | The raw stream |
+| Q-3 | Spec order? | After spec 205 |

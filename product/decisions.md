@@ -239,6 +239,7 @@ Last updated: 2026-12-17
 | D-232 | Rootless containers (after the current queue; specs to come): Podman without root, started through `ProcessRunner`, egress only through the proxy. Linux: `podman unshare` runs outside the OS sandbox as a written Article IV exception (fixed argv, execs bubblewrap at once, security-tested); the single-threaded user-namespace step goes in the native helper of spec 201, not a third binary; refused inside LXC/Incus. Compose: JHarness parses Compose files itself, accepts an allow list of fields and runs typed Podman commands (no `podman-compose`). macOS: Podman machine installed once by the user, one VM per session started on first use and stopped at session end, `gvproxy` under Seatbelt. Memory, CPU and PID limits are required. Apple `container` later | Accepted |
 | D-233 | Compaction below a price tier (spec 204): a profile's `price` may list up to four input-size tiers; a request is priced at the highest tier its input (cache tokens included) passed; with tiers, compaction keeps requests and the compaction request under the first tier less a fixed 5% margin unless the profile sets `compactBelowTier: false`; a profile may set its own `compactAt` | Accepted |
 | D-234 | One-hour prompt cache (spec 205): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
+| D-235 | Logging model-call bodies (spec 206): off by default; a profile's `logBodies` in the user's own settings or `--log-model-bodies` writes each model request and its raw response stream to `<session>.bodies.jsonl` (mode 0600) beside the session log, secret headers and the key redacted, 8 MiB per body and 256 MiB per file; the agent can't read it; the proxy still never decrypts HTTPS | Accepted |
 
 ---
 
@@ -4216,6 +4217,27 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-17: asked whether JHarness uses ephemeral cache control, asked for the spec after the pricing check, then accepted the three recommendations (5 minutes stays the default; the multiplier table; after spec 204).
 
+## D-235 — Logging model-call bodies
+
+**Decision.** Adds an opt-in log of what model calls send and receive, beside the session log.
+
+| Part | Choice |
+| --- | --- |
+| Switch | Off by default. A profile's `"logBodies": true` in the user's own settings, or `--log-model-bodies` for one run. A project's settings can't turn it on |
+| What | Every HTTP exchange a model provider makes: chat requests of every agent, compaction, and the provider's own lookups |
+| Form | One JSON line per request (method, URL, headers, the body as sent) and per response (status, headers, time, the raw stream as received, how it ended) |
+| File | `<session>.bodies.jsonl` in the session log's folder, mode 0600, resumed with the session |
+| Secrets | Auth, cookie and any key, token or secret header values, and the profile's key anywhere in a body or stream, are `[redacted]`; no setting turns that off |
+| Caps | 8 MiB per body or stream (cut, marked), 256 MiB per file (then stops, says so once) |
+| Reading | `jharness log SESSION --bodies`; events carry `bodyId`; one line at start names the file |
+| Order | After spec 205 |
+
+**Why.** Cache misses, compaction and costs that don't match the bill can't be debugged from token counts alone. The proxy can't see inside HTTPS (D-025), but JHarness builds every model request itself, so it has the plaintext. The raw stream is what came back, usage and cache blocks included. The flag suits one run; the profile setting suits debugging one server across sessions.
+
+**Rejected.** Decrypting HTTPS at the proxy (a CA in every sandboxed tool, against D-025). Logging the assembled reply only. Turning it on from a project's settings. Logging bodies of builds, MCP servers or other tools.
+
+**Source.** User, 2026-12-17: asked for the proxy's full HTTP logs, asked for this spec, then accepted the three recommendations (per profile and by flag; the raw stream; after spec 205).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4458,6 +4480,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q243 | Can the agent build and run containers and Compose projects without root, with egress only through the proxy, on Linux and macOS? | Yes, with Podman: on Linux `podman unshare` outside the sandbox as an Article IV exception, the user-namespace step in spec 201's helper, refused in LXC/Incus; JHarness parses Compose itself against an allow list and runs typed Podman commands; on macOS a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt; limits required; Apple `container` later | The rootless containers spike, after D-152 deferred Docker | D-232 |
 | Q244 | Should compaction keep requests under a model's price tier, such as Haiku 5.5's 5× price past 100,000 input tokens? | Yes, when the profile lists its tiers: compaction stays under the first tier less a fixed 5% by default, with a per-profile opt-out; costs use the tier reached; a profile may set its own `compactAt` | The user, 2026-12-17, after asking whether compaction differs per model | D-233 |
 | Q245 | Should Claude profiles be able to use the 1-hour prompt cache, and are the default cache prices right? | Yes: `promptCacheTtl` `5m` (default) or `1h`, the write price following it; the read price from a per-family multiplier table, since Opus and Sonnet 5.5 charge 0.05 × and Fable and Mythos 5.x 0.025 × | The user, 2026-12-17, after asking whether JHarness uses ephemeral cache control | D-234 |
+| Q246 | Can I get the full HTTP requests and responses of model calls? | Yes, opt-in: a profile's `logBodies` or `--log-model-bodies` writes each request and its raw response stream, secrets redacted, to a 0600 body log beside the session log; the proxy still tunnels HTTPS without decrypting it | The user, 2026-12-17, after asking for the proxy's full HTTP logs | D-235 |
 
 ---
 
