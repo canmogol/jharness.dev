@@ -237,11 +237,14 @@ class OutputTest(unittest.TestCase):
         self.assertEqual({"allowed", "names"}, set(data) - {"comment"})
 
 
+MAIN_FILES = {"third-party-licenses/org.example/lib/LICENSE": "lib license\n",
+              "third-party-licenses/org.example/lib/licenses_b.txt": "bundled\n"}
+
+
 class MainTest(unittest.TestCase):
     """`check` and `update` against a stand-in checkout and a fixed build result."""
     GENERATED = tpn.BEGIN + "\nlibraries\n" + tpn.END
-    FILES = {"third-party-licenses/org.example/lib/LICENSE": "lib license\n",
-             "third-party-licenses/org.example/lib/licenses_b.txt": "bundled\n"}
+    FILES = MAIN_FILES
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
