@@ -243,6 +243,7 @@ Last updated: 2026-12-17
 | D-234 | One-hour prompt cache (spec 205): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
 | D-235 | Logging model-call bodies (spec 206): off by default; a profile's `logBodies` in the user's own settings or `--log-model-bodies` writes each model request and its raw response stream to `<session>.bodies.jsonl` (mode 0600) beside the session log, secret headers and the key redacted, 8 MiB per body and 256 MiB per file; the agent can't read it; the proxy still never decrypts HTTPS | Accepted |
 | D-236 | The jharness.dev website (spec 207): one static page in `website/` (HTML, CSS, a little JavaScript, no build); Inter and JetBrains Mono shipped as its own WOFF2 files under the SIL Open Font License, nothing loaded from another host; the light/dark switch remembered in `localStorage`; publishing left to a later spec | Accepted |
+| D-237 | The site's demo video (spec 208): the same task recorded on its own in the terminal UI and in the Web UI, with Claude (`claude-sonnet-5-5` by default), by scripts in `scripts/demo/` run on request, never in CI; shown side by side on a wide screen and as two tabs on a narrow one | Accepted |
 
 ---
 
@@ -4311,6 +4312,24 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-17: asked for the site and its design, accepted the design, then accepted the three recommendations (fonts, remembering the switch, publishing later).
 
+## D-237 — The site's demo video
+
+**Decision.** jharness.dev shows the same short task done in the terminal UI and in the Web UI.
+
+| Part | Choice |
+| --- | --- |
+| Takes | Two, each recorded on its own and driven from its own UI, with the same prompt on a fresh copy of a tiny JavaScript project |
+| Model | Claude, `claude-sonnet-5-5` by default; the key from `ANTHROPIC_API_KEY`, never on screen |
+| Scripts | `scripts/demo/`: a VHS tape for the terminal, Playwright for the Web UI, ffmpeg for WebM and MP4; VHS pinned by SHA-256 |
+| When | On request and before a release whose UI changed; never in CI, since it needs a key and costs money |
+| On the page | Side by side on a wide screen, two tabs (Terminal, Web UI) on a narrow one; plays only in view, never by itself under reduced motion |
+
+**Why.** Recording each UI on its own is simpler and shows how each is used. Side by side lets a visitor compare; tabs keep each readable on a phone. Scripts in the repository make a remake one command.
+
+**Rejected.** One video joined side by side (unreadable on a phone); one session driven from the terminal with the Web UI only watching; a GIF (several times larger); a replay model (production code, a spec of its own).
+
+**Source.** User, 2026-12-17: asked for a video comparing the two UIs, then chose takes recorded separately, shown side by side or in tabs, Claude as the model and the scripts in the repository.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4557,6 +4576,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q245 | Should Claude profiles be able to use the 1-hour prompt cache, and are the default cache prices right? | Yes: `promptCacheTtl` `5m` (default) or `1h`, the write price following it; the read price from a per-family multiplier table, since Opus and Sonnet 5.5 charge 0.05 × and Fable and Mythos 5.x 0.025 × | The user, 2026-12-17, after asking whether JHarness uses ephemeral cache control | D-234 |
 | Q246 | Can I get the full HTTP requests and responses of model calls? | Yes, opt-in: a profile's `logBodies` or `--log-model-bodies` writes each request and its raw response stream, secrets redacted, to a 0600 body log beside the session log; the proxy still tunnels HTTPS without decrypting it | The user, 2026-12-17, after asking for the proxy's full HTTP logs | D-235 |
 | Q247 | How is the jharness.dev website built, which fonts does it use, does the theme switch remember, and does the spec publish it? | One static page in `website/`, no build; Inter and JetBrains Mono self-hosted as WOFF2 (OFL); the choice kept in `localStorage`; publishing in a later spec | The user, 2026-12-17, asked for the site | D-236 |
+| Q248 | How is the site's comparison video of the terminal UI and the Web UI made and shown? | Two takes recorded on their own with Claude by scripts in `scripts/demo/`, on request; side by side on a wide screen, two tabs on a narrow one | The user, 2026-12-17 | D-237 |
 
 ---
 
