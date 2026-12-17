@@ -26,14 +26,21 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T013 Lint tools, the script's tests, `install-check.sh`, `release-check.sh` with a stand-in binary
 - [x] T014 CI green
 
+## Group 5 — Review of eca8ff18
+- [x] T015 `install.sh`: a doc folder that can't be written warns, naming it, and the install carries on; both cases in `install-check.sh` (AC-05)
+- [x] T016 The list parser accepts ` (optional)` and fails on a line it can't read under "resolved:" (AC-01)
+- [x] T017 Tests that drive `main`: `check` on a changed, missing and no longer shipped file, `update` removing stale files (AC-03)
+- [x] T018 Copied file names that collide, case included, fail (AC-02)
+- [x] T019 `ci.yml` runs on a change to `THIRD-PARTY-NOTICES.md` alone; `release.yml` runs `check` before building (AC-04)
+
 ## Traceability
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T005 |
-| AC-02 | T001, T002, T005 |
-| AC-03 | T002, T003, T004 |
-| AC-04 | T006, T014 |
-| AC-05 | T007, T008, T009 |
+| AC-01 | T001, T005, T016 |
+| AC-02 | T001, T002, T005, T018 |
+| AC-03 | T002, T003, T004, T017 |
+| AC-04 | T006, T014, T019 |
+| AC-05 | T007, T008, T009, T015 |
 | AC-06 | T010, T011 |
 | AC-07 | T012 |

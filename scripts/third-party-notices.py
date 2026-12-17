@@ -36,7 +36,8 @@ CLI = "jharness"
 HELPER = "jharness-model-helper"
 
 LINE = re.compile(r"^\s+([^:\s]+):([^:\s]+):([^:\s]+)(?::([^:\s]+))?:([^:\s]+):(compile|runtime|system):(\S+?)"
-                  r"(?: -- module .*)?\s*$")
+                  r"(?: \(optional\))?(?: -- module .*)?\s*$")
+RESOLVED = "The following files have been resolved:"
 # The artifact's own license and notice files; any other license file in the jar is a bundled work's.
 OWN = re.compile(r"^META-INF/(?:[^/]+/)?(LICENSE|NOTICE)(?:\.txt|\.md)?$", re.IGNORECASE)
 NOTICE = re.compile(r"^META-INF/(?:[^/]+/)?NOTICE(?:\.txt|\.md)?$", re.IGNORECASE)
@@ -65,10 +66,20 @@ def parse_list(text):
     """Artifacts in the dependency plugin's list output (-DoutputAbsoluteArtifactFilename=true): (group, artifact,
     type, version, path), without this project's own modules and pom-only artifacts."""
     found = []
+    inside = False
     for line in text.splitlines():
+        if line.strip() == RESOLVED:
+            inside = True
+            continue
+        # A block is the indented lines under its header; anything else ends it.
+        if not inside or not line.startswith(" ") or not line.strip():
+            inside = False
+            continue
+        if line.strip() == "none":
+            continue
         m = LINE.match(line)
         if not m:
-            continue
+            raise NoticeError(f"can't read this line of the dependency list: {line.strip()!r}")
         group, artifact, kind, _classifier, version, _scope, path = m.groups()
         if group == "dev.jharness" or kind == "pom":
             continue
@@ -265,6 +276,11 @@ def build(deps, allowed, names, repo_files):
                 notices.append(f"### `{coord}` {version}: `{name}`\n\n{f}text\n{text.rstrip()}\n{f}\n")
             else:
                 rel = f"{FILES_DIR}/{group}/{artifact}/{safe_name(name[len('META-INF/'):])}"
+                # Case too: macOS's file system would keep only one of two names that differ in case.
+                clash = next((p for p in out_files if p.casefold() == rel.casefold()), None)
+                if clash:
+                    raise NoticeError(f"{coord}'s {name} would be copied to {rel}, which another of its files "
+                                      f"already takes ({clash}); change safe_name so they differ")
                 out_files[rel] = text if text.endswith("\n") else text + "\n"
                 bundled.append(f"| `{coord}` | `{name}` | [{rel}]({rel}) |")
     for spdx in sorted(used):
@@ -349,20 +365,21 @@ def generate(mvn, offline):
     return md, files, len(deps)
 
 
-def main(argv):
+def main(argv, root=ROOT, gen=generate):
     if len(argv) < 2 or argv[1] not in ("update", "check") or any(a != "--offline" for a in argv[2:]):
         print(__doc__, file=sys.stderr)
         return 2
     offline = "--offline" in argv[2:]
+    notices_path = os.path.join(root, os.path.basename(NOTICES))
     try:
-        md, files, count = generate(os.environ.get("MVN", "mvn"), offline)
-        with open(NOTICES, encoding="utf-8") as f:
+        md, files, count = gen(os.environ.get("MVN", "mvn"), offline)
+        with open(notices_path, encoding="utf-8") as f:
             current = f.read()
         wanted = splice(current, md)
     except NoticeError as e:
         print(f"third-party-notices: {e}", file=sys.stderr)
         return 1
-    have = existing_files(ROOT)
+    have = existing_files(root)
     if argv[1] == "check":
         problems = []
         if wanted != current:
@@ -376,16 +393,16 @@ def main(argv):
         print(f"third-party-notices: up to date ({count} libraries)")
         return 0
     for rel in set(have) - set(files):
-        os.remove(os.path.join(ROOT, rel))
-    for dirpath, _dirs, _names in os.walk(os.path.join(ROOT, FILES_DIR), topdown=False):
-        if dirpath != os.path.join(ROOT, FILES_DIR) and not os.listdir(dirpath):
+        os.remove(os.path.join(root, rel))
+    for dirpath, _dirs, _names in os.walk(os.path.join(root, FILES_DIR), topdown=False):
+        if dirpath != os.path.join(root, FILES_DIR) and not os.listdir(dirpath):
             os.rmdir(dirpath)
     for rel, text in files.items():
-        full = os.path.join(ROOT, rel)
+        full = os.path.join(root, rel)
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8") as f:
             f.write(text)
-    with open(NOTICES, "w", encoding="utf-8") as f:
+    with open(notices_path, "w", encoding="utf-8") as f:
         f.write(wanted)
     print(f"third-party-notices: wrote THIRD-PARTY-NOTICES.md and {len(files)} files in {FILES_DIR}/")
     return 0

@@ -126,16 +126,30 @@ if [ -f "$tmp/jharness-$target/jharness-model-helper" ]; then
 fi
 
 # Spec 199: the license and the third-party notices go with the binaries; the libraries' licenses ask for them.
+# The binaries are already in place, so a doc folder that can't be written warns and the install carries on.
 pkg="$tmp/jharness-$target"
+install_docs() {
+  mkdir -p "$doc" &&
+    cp "$pkg/THIRD-PARTY-NOTICES.md" "$doc/" &&
+    { [ ! -f "$pkg/LICENSE" ] || cp "$pkg/LICENSE" "$doc/"; } &&
+    { [ ! -d "$pkg/third-party-licenses" ] || cp -R "$pkg/third-party-licenses" "$doc/"; }
+}
+docs=none
 if [ -f "$pkg/THIRD-PARTY-NOTICES.md" ]; then
-  mkdir -p "$doc"
-  cp "$pkg/THIRD-PARTY-NOTICES.md" "$doc/"
-  if [ -f "$pkg/LICENSE" ]; then cp "$pkg/LICENSE" "$doc/"; fi
-  if [ -d "$pkg/third-party-licenses" ]; then cp -R "$pkg/third-party-licenses" "$doc/"; fi
+  if install_docs; then
+    docs=installed
+  else
+    docs=failed
+  fi
 fi
 
 echo "Installed $("$dir/jharness" --version 2>/dev/null || echo jharness) to $dir/jharness"
-if [ -f "$pkg/THIRD-PARTY-NOTICES.md" ]; then echo "The license and third-party notices are in $doc"; fi
+case "$docs" in
+  installed) echo "The license and third-party notices are in $doc" ;;
+  failed)
+    echo "install.sh: warning: couldn't put the license and third-party notices in $doc;" \
+      "they are in the release archive, or set JHARNESS_DOC_DIR to a folder you can write and install again" >&2 ;;
+esac
 case ":$PATH:" in
   *":$dir:"*) ;;
   *)

@@ -28,6 +28,17 @@ jobs:
           version=$(scripts/release-version.sh "$GITHUB_REF_NAME")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # Spec 199, D-230: the notices the archives carry match the libraries in this tag's binaries, before any build.
+      # Resolved as CI's Maven pins job does (the mirror, the pinned checksums), since the cache may lack a target.
+      - uses: ./.github/actions/host-setup
+        with:
+          read-build: "false"
+          tools: "false"
+          go: "false"
+
+      - name: Third-party notices
+        run: python3 -I scripts/third-party-notices.py check
+
   build:
     name: build (${{ matrix.target }})
     needs: check

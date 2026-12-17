@@ -81,6 +81,33 @@ unset JHARNESS_DOC_DIR
 [ -f "$work/docs/THIRD-PARTY-NOTICES.md" ] && [ -f "$work/docs/third-party-licenses/MIT.txt" ] \
   || fail "JHARNESS_DOC_DIR didn't get the notices"
 
+# A doc folder that can't be written (a file in its place, a read-only parent) doesn't stop the install:
+# the binaries are in place and reported, and a warning names the folder.
+# doc_refused WHAT: the last install put the binary in, said so and warned about $docdir.
+doc_refused() {
+  installed || fail "$1 failed the install: $err"
+  echo "$out" | grep -q "^Installed .* to $bin/jharness" || fail "$1: no Installed line: $out"
+  echo "$err" | grep -q "couldn't put the license and third-party notices in $docdir" \
+    || fail "$1: no warning naming the doc folder: $err"
+  case "$out" in *"notices are in"*) fail "$1: said the notices were installed: $out" ;; esac
+}
+docdir="$work/docfile"
+echo "not a folder" > "$docdir"
+export JHARNESS_DOC_DIR="$docdir"
+install pass "$work/gh"
+unset JHARNESS_DOC_DIR
+doc_refused "a doc folder that is a file"
+if [ "$(id -u)" != 0 ]; then
+  mkdir "$work/readonly"
+  chmod 555 "$work/readonly"
+  docdir="$work/readonly/share/doc/jharness"
+  export JHARNESS_DOC_DIR="$docdir"
+  install pass "$work/gh"
+  unset JHARNESS_DOC_DIR
+  chmod 755 "$work/readonly"
+  doc_refused "a read-only doc parent"
+fi
+
 install pass "$work/gh" --require-attestation
 installed || fail "--require-attestation with a passing attestation didn't install: $err"
 

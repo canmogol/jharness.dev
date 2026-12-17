@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Checks scripts/third-party-notices.py's parsing, license checks and output (spec 199). Run by the lint job:
 `python3 -I scripts/third-party-notices-test.py`. The Maven side runs in CI's Maven pins job (`check`)."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import tempfile
@@ -76,6 +78,26 @@ class ParseTest(unittest.TestCase):
         self.assertEqual("jharness, jharness-model-helper", tpn.binaries_text(deps[("org.example", "lib", "1.0")]["in"]))
         self.assertEqual("jharness (linux-amd64)",
                          tpn.binaries_text(deps[("org.example", "iso-linux-amd64", "1.0")]["in"]))
+
+
+    def test_an_optional_dependency_is_listed(self):
+        # The dependency plugin's own shape for an optional runtime dependency.
+        text = ("The following files have been resolved:\n"
+                "   com.fasterxml.jackson.core:jackson-annotations:jar:2.23:compile:"
+                "/r/jackson-annotations-2.23.jar (optional) -- module com.fasterxml.jackson.annotation\n")
+        self.assertEqual([("com.fasterxml.jackson.core", "jackson-annotations", "jar", "2.23",
+                           "/r/jackson-annotations-2.23.jar")], tpn.parse_list(text))
+
+    def test_a_resolved_line_that_does_not_parse_fails(self):
+        text = listing(("org.example", "lib", "jar", "1.0", "compile", "/r/lib.jar"))
+        text += "   org.example:odd:jar:1.0:compile:/r/odd.jar [something new]\n"
+        with self.assertRaisesRegex(tpn.NoticeError, "odd"):
+            tpn.parse_list(text)
+
+    def test_lines_outside_a_resolved_block_are_ignored(self):
+        text = "\n[INFO] something\n" + listing(("org.example", "lib", "jar", "1.0", "compile", "/r/lib.jar"))
+        text += "\n   not part of a block\n"
+        self.assertEqual([("org.example", "lib", "jar", "1.0", "/r/lib.jar")], tpn.parse_list(text))
 
 
 class LicenseTest(unittest.TestCase):
@@ -181,6 +203,27 @@ class OutputTest(unittest.TestCase):
             self.assertNotEqual(before, after)
             self.assertIn("| `org.example:new` | 2.0 | jharness-model-helper | MIT | New (named in the POM) |", after)
 
+    def test_license_file_names_that_collide_fail(self):
+        with tempfile.TemporaryDirectory() as repo:
+            write_pom(repo, "org.example", "lib", "1.0", licenses=[APACHE])
+            jar = write_jar(repo, "org.example", "lib", "1.0", {
+                "META-INF/licenses/a.txt": "one\n", "META-INF/licenses_a.txt": "two\n"})
+            deps = tpn.collect([("jharness-model-helper", None,
+                                 listing(("org.example", "lib", "jar", "1.0", "compile", jar)))])
+            with self.assertRaisesRegex(tpn.NoticeError, "licenses_a.txt"):
+                tpn.build(deps, ALLOWED, NAMES, tpn.repo_of)
+
+    def test_license_file_names_that_differ_only_in_case_fail(self):
+        # macOS's file system would keep one of them.
+        with tempfile.TemporaryDirectory() as repo:
+            write_pom(repo, "org.example", "lib", "1.0", licenses=[APACHE])
+            jar = write_jar(repo, "org.example", "lib", "1.0", {
+                "META-INF/licenses/A.txt": "one\n", "META-INF/licenses/a.txt": "two\n"})
+            deps = tpn.collect([("jharness-model-helper", None,
+                                 listing(("org.example", "lib", "jar", "1.0", "compile", jar)))])
+            with self.assertRaisesRegex(tpn.NoticeError, "licenses_a.txt"):
+                tpn.build(deps, ALLOWED, NAMES, tpn.repo_of)
+
     def test_the_checked_in_file_has_the_generated_part(self):
         with open(tpn.NOTICES, encoding="utf-8") as f:
             text = f.read()
@@ -192,6 +235,81 @@ class OutputTest(unittest.TestCase):
         with open(tpn.ALLOWLIST, encoding="utf-8") as f:
             data = json.load(f)
         self.assertEqual({"allowed", "names"}, set(data) - {"comment"})
+
+
+class MainTest(unittest.TestCase):
+    """`check` and `update` against a stand-in checkout and a fixed build result."""
+    GENERATED = tpn.BEGIN + "\nlibraries\n" + tpn.END
+    FILES = {"third-party-licenses/org.example/lib/LICENSE": "lib license\n",
+             "third-party-licenses/org.example/lib/licenses_b.txt": "bundled\n"}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.write("THIRD-PARTY-NOTICES.md", "# Notices\n\n" + self.GENERATED + "\n\n## Color themes\n")
+        self.write("third-party-licenses/MIT.txt", "MIT text\n")
+        for rel, text in self.FILES.items():
+            self.write(rel, text)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel, text):
+        full = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def read(self, rel):
+        with open(os.path.join(self.root, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def run_main(self, command, files=None):
+        result = (self.GENERATED, dict(self.FILES if files is None else files), 1)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = tpn.main(["third-party-notices.py", command], root=self.root, gen=lambda _mvn, _off: result)
+        return code, err.getvalue()
+
+    def test_check_passes_when_everything_matches(self):
+        self.assertEqual((0, ""), self.run_main("check"))
+
+    def test_check_fails_on_a_changed_file(self):
+        self.write("third-party-licenses/org.example/lib/LICENSE", "edited\n")
+        code, err = self.run_main("check")
+        self.assertEqual(1, code)
+        self.assertIn("third-party-licenses/org.example/lib/LICENSE (missing or changed)", err)
+        self.assertIn(tpn.REFRESH, err)
+
+    def test_check_fails_on_a_missing_file(self):
+        os.remove(os.path.join(self.root, "third-party-licenses/org.example/lib/licenses_b.txt"))
+        code, err = self.run_main("check")
+        self.assertEqual(1, code)
+        self.assertIn("third-party-licenses/org.example/lib/licenses_b.txt (missing or changed)", err)
+
+    def test_check_fails_on_a_file_no_longer_shipped(self):
+        self.write("third-party-licenses/org.example/old/LICENSE", "old\n")
+        code, err = self.run_main("check")
+        self.assertEqual(1, code)
+        self.assertIn("third-party-licenses/org.example/old/LICENSE (no longer shipped)", err)
+
+    def test_check_fails_on_a_changed_notices_file(self):
+        self.write("THIRD-PARTY-NOTICES.md", "# Notices\n\n" + tpn.BEGIN + "\nedited\n" + tpn.END + "\n")
+        code, err = self.run_main("check")
+        self.assertEqual(1, code)
+        self.assertIn("THIRD-PARTY-NOTICES.md", err)
+
+    def test_update_writes_the_build_and_removes_stale_files(self):
+        self.write("third-party-licenses/org.example/old/LICENSE", "old\n")
+        self.write("THIRD-PARTY-NOTICES.md", "# Notices\n\n" + tpn.BEGIN + "\nstale\n" + tpn.END + "\n\n## Themes\n")
+        files = {"third-party-licenses/org.example/lib/LICENSE": "new text\n"}
+        self.assertEqual(0, self.run_main("update", files)[0])
+        self.assertFalse(os.path.exists(os.path.join(self.root, "third-party-licenses/org.example/old")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "third-party-licenses/org.example/lib/licenses_b.txt")))
+        self.assertEqual("new text\n", self.read("third-party-licenses/org.example/lib/LICENSE"))
+        self.assertEqual("MIT text\n", self.read("third-party-licenses/MIT.txt"))
+        self.assertEqual("# Notices\n\n" + self.GENERATED + "\n\n## Themes\n", self.read("THIRD-PARTY-NOTICES.md"))
+        self.assertEqual(0, self.run_main("check", files)[0])
 
 
 if __name__ == "__main__":
