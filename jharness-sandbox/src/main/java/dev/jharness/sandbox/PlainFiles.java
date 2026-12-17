@@ -199,6 +199,8 @@ final class PlainFiles {
                 try {
                     // Re-review A3: bounded, since a FIFO swapped in at the name would block it.
                     dev.jharness.lsp.BoundedOpen.setPermissions(dir, tmp, perms);
+                } catch (dev.jharness.lsp.BoundedOpen.Full e) {
+                    throw new NotPlain(e.getMessage() + "; nothing was replaced");
                 } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
                     throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
                 }
@@ -285,6 +287,8 @@ final class PlainFiles {
         SeekableByteChannel opened;
         try {
             opened = dev.jharness.lsp.BoundedOpen.forReading(dir, name);
+        } catch (dev.jharness.lsp.BoundedOpen.Full e) {
+            throw new NotPlain(e.getMessage());
         } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
             throw new NotPlain(file + " isn't a plain file (opening it didn't finish)");
         } catch (NoSuchFileException gone) {

@@ -29,6 +29,12 @@ import java.util.concurrent.TimeoutException;
  * caller waits at most {@link #WAIT} and then gives up ({@link Stuck}); the streams it holds were never used by the
  * blocked call, so closing them can't wait. A result that arrives later is closed at once. A blocked thread stays parked
  * until the FIFO gets a writer or the process exits.
+ *
+ * <p>Re-review B1: such parked threads are capped. At most {@link #MAX_STUCK} calls are in flight at once, a parked one
+ * included; past that, a call is refused at once ({@link Full}), with no thread and no copy of the folder. A slot comes
+ * back when its call returns. And in one {@link #inOnePass pass} (one {@code /undo} or {@code /diff}, one edit's
+ * planning), once a call got stuck, later ones wait only {@link #AFTER_STUCK}, so N swapped files can't cost N times
+ * {@link #WAIT}.
  */
 public final class BoundedOpen {
 
@@ -37,13 +43,65 @@ public final class BoundedOpen {
     /** How long a call may take before it is refused (only something like a FIFO swapped in waits that long). */
     public static final Duration WAIT = Duration.ofSeconds(5);
 
+    /** Re-review B1: how many calls may be in flight at once, stuck ones included (a host bound, not a setting). */
+    public static final int MAX_STUCK = 16;
+
+    /** How long a call waits, within a pass, once another call in it got stuck. */
+    public static final Duration AFTER_STUCK = Duration.ofSeconds(1);
+
     /** The call didn't finish within {@link #WAIT}: what has the name blocks when opened, as a FIFO does. */
-    public static final class Stuck extends IOException {
+    public static sealed class Stuck extends IOException permits Full {
         private static final long serialVersionUID = 1L;
 
         Stuck(Path name) {
             super(name + " isn't a plain file or folder (opening it didn't finish)");
         }
+
+        Stuck(String message) {
+            super(message);
+        }
+    }
+
+    /** Re-review B1: refused without trying, since {@link #MAX_STUCK} calls are already in flight. */
+    public static final class Full extends Stuck {
+        private static final long serialVersionUID = 1L;
+
+        Full(Path name) {
+            super(name + " wasn't opened: too many opens (" + MAX_STUCK
+                    + ") are already stuck on files that block, such as FIFOs swapped in; refused without waiting");
+        }
+    }
+
+    /** Calls in flight; a parked call keeps its slot until it returns. */
+    private static final java.util.concurrent.Semaphore SLOTS = new java.util.concurrent.Semaphore(MAX_STUCK);
+
+    /** The current thread's pass: whether a call in it got stuck; null outside a pass. */
+    private static final ThreadLocal<boolean[]> PASS = new ThreadLocal<>();
+
+    /** Work run as one pass. */
+    public interface Pass<T, X extends Exception> {
+        T run() throws X;
+    }
+
+    /**
+     * Runs {@code p} as one pass: after the first call in it that gets stuck, later calls on this thread wait only
+     * {@link #AFTER_STUCK}. A pass inside a pass is part of the outer one.
+     */
+    public static <T, X extends Exception> T inOnePass(Pass<T, X> p) throws X {
+        if (PASS.get() != null) {
+            return p.run();
+        }
+        PASS.set(new boolean[1]);
+        try {
+            return p.run();
+        } finally {
+            PASS.remove();
+        }
+    }
+
+    /** For tests: calls in flight now. */
+    static int inFlight() {
+        return MAX_STUCK - SLOTS.availablePermits();
     }
 
     /** One call on the folder's copy; may block. */
@@ -80,7 +138,16 @@ public final class BoundedOpen {
      * @throws Stuck when it didn't finish in time (or the caller was interrupted)
      */
     public static <T extends Closeable> T run(SecureDirectoryStream<Path> dir, Path name, Call<T> call) throws IOException {
-        SecureDirectoryStream<Path> copy = dir.newDirectoryStream(SELF, LinkOption.NOFOLLOW_LINKS);
+        if (!SLOTS.tryAcquire()) {
+            throw new Full(name);
+        }
+        SecureDirectoryStream<Path> copy;
+        try {
+            copy = dir.newDirectoryStream(SELF, LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | RuntimeException | Error e) {
+            SLOTS.release();
+            throw e;
+        }
         var done = new CompletableFuture<T>();
         boolean[] abandoned = {false};
         try {
@@ -93,6 +160,7 @@ public final class BoundedOpen {
                     return;
                 } finally {
                     closeQuietly(copy);
+                    SLOTS.release();
                 }
                 // Handed over only while the caller still waits; otherwise closed here, so a late result never leaks.
                 synchronized (abandoned) {
@@ -103,15 +171,22 @@ public final class BoundedOpen {
                 }
                 closeQuietly(r);
             });
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
+            // Not started (no thread to be had, say): nothing else will close the copy or give the slot back.
             closeQuietly(copy);
+            SLOTS.release();
             throw e;
         }
+        boolean[] pass = PASS.get();
+        Duration wait = pass != null && pass[0] ? AFTER_STUCK : WAIT;
         try {
-            return done.get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
+            return done.get(wait.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException | InterruptedException e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
+            }
+            if (pass != null) {
+                pass[0] = true;
             }
             synchronized (abandoned) {
                 abandoned[0] = true;

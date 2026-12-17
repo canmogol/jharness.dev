@@ -307,6 +307,11 @@ public final class Checkpoints {
      * unless {@code force}.
      */
     public synchronized Restore restore(int keepThrough, boolean force) {
+        // Re-review B1: one pass, so files swapped for FIFOs cost one full wait, not one each, while this holds the lock.
+        return dev.jharness.lsp.BoundedOpen.inOnePass(() -> restoreInPass(keepThrough, force));
+    }
+
+    private Restore restoreInPass(int keepThrough, boolean force) {
         List<Integer> undone = turns().stream().filter(t -> t > keepThrough).toList();
         // earliest entry per file (what to restore) and newest "after" hash (what we expect now)
         Map<Path, Entry> first = new LinkedHashMap<>();
@@ -405,6 +410,10 @@ public final class Checkpoints {
 
     /** The changes made in a turn, as unified diffs of saved versus current content. */
     public synchronized String diff(int turn) {
+        return dev.jharness.lsp.BoundedOpen.inOnePass(() -> diffInPass(turn));
+    }
+
+    private String diffInPass(int turn) {
         Map<Path, Entry> t = turns.get(turn);
         if (t == null) {
             return "";

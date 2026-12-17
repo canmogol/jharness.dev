@@ -107,6 +107,12 @@ public final class WorkspaceEdits {
      */
     static Plan plan(JsonNode edit, Path workspace, Function<Path, LspServer.Sent> sent, LanguageServerSettings.Edits limits, long deadlineNanos)
             throws Refused {
+        // Re-review B1: one pass, so files swapped for FIFOs cost one full wait, not one each.
+        return BoundedOpen.inOnePass(() -> planInPass(edit, workspace, sent, limits, deadlineNanos));
+    }
+
+    private static Plan planInPass(JsonNode edit, Path workspace, Function<Path, LspServer.Sent> sent, LanguageServerSettings.Edits limits,
+            long deadlineNanos) throws Refused {
         if (edit == null || edit.isNull() || edit.isMissingNode()) {
             return Plan.NONE;
         }
@@ -296,6 +302,8 @@ public final class WorkspaceEdits {
                     dir = BoundedOpen.folder(dir, rel.getName(i));
                 } catch (java.nio.file.NoSuchFileException e) {
                     return null;
+                } catch (BoundedOpen.Full e) {
+                    throw new Refused(e.getMessage());
                 } catch (IOException e) {
                     throw new Refused(workspace.resolve(rel.subpath(0, i + 1)) + " isn't a plain folder (a link?); api.code edits only plain files");
                 }
@@ -317,6 +325,8 @@ public final class WorkspaceEdits {
             beforeOpen.run();
             try {
                 return BoundedOpen.forReading(dir, name);
+            } catch (BoundedOpen.Full e) {
+                throw new Refused(e.getMessage());
             } catch (BoundedOpen.Stuck e) {
                 throw new Refused(p + " isn't a plain file (opening it didn't finish); api.code edits only files");
             }
