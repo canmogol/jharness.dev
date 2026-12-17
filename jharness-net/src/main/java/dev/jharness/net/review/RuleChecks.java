@@ -91,6 +91,27 @@ public final class RuleChecks {
                 Optional<Match> m = from.isEmpty() ? Optional.empty() : files(from, false, true, text, words);
                 return m.isPresent() || to.isEmpty() ? m : files(to, false, false, text, words);
             }
+            case "code" -> {
+                // Spec 180 review F3: a language server's edit, each file as writeFile checks it; a rename's old name as a
+                // moveFile's source, a delete. Its command (a build) names no path.
+                Set<String> from = new java.util.HashSet<>();
+                d.path("moves").forEach(m -> from.add(m.path("from").asText("")));
+                List<String> paths = new ArrayList<>();
+                if (d.hasNonNull("path")) {
+                    paths.add(d.get("path").asText(""));
+                }
+                d.path("paths").forEach(p -> paths.add(p.asText("")));
+                for (String p : paths) {
+                    if (p.isEmpty()) {
+                        continue;
+                    }
+                    Optional<Match> m = files(p, false, from.contains(p), text, words);
+                    if (m.isPresent()) {
+                        return m;
+                    }
+                }
+                return Optional.empty();
+            }
             case "git" -> {
                 if (d.path("op").asText().equals("pr")) {
                     // Spec 114: opening a pull request publishes; the request must ask for one.

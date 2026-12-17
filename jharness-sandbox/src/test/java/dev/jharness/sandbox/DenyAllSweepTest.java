@@ -85,6 +85,7 @@ class DenyAllSweepTest {
         m.put("stopAgent", List.<Object[]>of(new Object[] {"sub-1"}));
         m.put("messageAgent", List.<Object[]>of(new Object[] {"{\"agent\":\"sub-1\",\"message\":\"hi\"}"}));
         m.put("mcp", List.<Object[]>of(new Object[] {"{\"list\":true}"}, new Object[] {"{\"server\":\"fs\",\"tool\":\"read\",\"input\":{}}"}));
+        m.put("code", List.<Object[]>of(new Object[] {"{\"op\":\"actions\",\"path\":\"src/App.java\",\"line\":1}"}));
         m.put("todos", List.<Object[]>of(new Object[] {null}, new Object[] {"[{\"text\":\"a\",\"status\":\"pending\"}]"}));
         m.put("mode", List.<Object[]>of(new Object[] {}));
         m.put("commands", List.<Object[]>of(new Object[] {}));
@@ -289,8 +290,11 @@ class DenyAllSweepTest {
             }
         };
         HttpOperations http = new HttpOperations(fx.bus, () -> Origin.main(1), HttpSettings.defaults(), Timeouts.defaults());
+        // Spec 180: language servers that never start, since every call is refused before a server is asked.
+        var lsp = new dev.jharness.lsp.LanguageServers(dev.jharness.config.LanguageServerSettings.defaults(), fx.runner, fx.ws.root(),
+                Files.createDirectories(tmp.resolve("lsp-home")), true, fx.bus, () -> Origin.main(1));
         ApiServices services = new ApiServices(FilePolicy.workspaceOnly(fx.ws), denyAll, fx.bus, () -> Origin.main(1), fx.search, fx.git,
-                null, builds(fx), http, subagents(), null, planning(), mcp(fx));
+                null, builds(fx), http, subagents(), null, planning(), mcp(fx), lsp.code());
         HostApi api = new HostApi(services, new RunClock());
 
         Map<String, List<Object[]>> calls = calls();
@@ -329,5 +333,6 @@ class DenyAllSweepTest {
         assertEquals(List.of(), failures);
         assertEquals(List.of(), ran, "a service body ran");
         assertEquals(before, snapshot(fx.root), "the workspace changed");
+        lsp.close();
     }
 }

@@ -352,6 +352,13 @@ public final class LanguageServers implements AutoCloseable {
             public void ended(LspServer srv, String why, String reason) {
                 crashed(key, srv, why, reason);
             }
+
+            @Override
+            public void applyEditRefused(LspServer srv, String why) {
+                // Spec 180: a server asked to edit files by itself; nothing changed.
+                bus.publish(origin.get(), "code.refused", Json.object().put("op", "applyEdit").put("server", srv.name()).put("via", "applyEdit")
+                        .put("reason", why));
+            }
         });
         running.put(key, s);
         if (!reopen.isEmpty()) {
@@ -584,6 +591,83 @@ public final class LanguageServers implements AutoCloseable {
 
     static String seconds(long ms) {
         return String.format(java.util.Locale.ROOT, "%.1f s", ms / 1000.0);
+    }
+
+    // --- Spec 180: api.code ---------------------------------------------------------------------
+
+    private CodeEdits code;
+
+    /** Spec 180 (D-229): rename, organize imports and code actions through these servers, for {@code api.code}. */
+    public synchronized CodeEdits code() {
+        if (code == null) {
+            code = new CodeEdits(this, workspace);
+        }
+        return code;
+    }
+
+    /** The server for a file, ready, and what the settings say about it. */
+    record Located(LspServer server, LanguageServerSettings.Server config, String rel) {}
+
+    /**
+     * The ready server that checks {@code file} (a real path in the workspace), started now if it isn't running, waiting for
+     * its start at most its {@code request}. Fails saying why there is none.
+     */
+    Located locate(Path file) throws CodeEdits.Failed {
+        if (!trusted) {
+            throw new CodeEdits.Failed("language servers don't start in an untrusted project (they may run its code), and api.code needs one; "
+                    + "the user can trust the project");
+        }
+        if (closed) {
+            throw new CodeEdits.Failed("the session is ending");
+        }
+        if (!on) {
+            throw new CodeEdits.Failed("language servers are off for this session (the user turned them off with /lsp off; /lsp on turns them on)");
+        }
+        if (!file.startsWith(workspace) || file.equals(workspace)) {
+            throw new CodeEdits.Failed(file + " is outside the workspace");
+        }
+        String rel = shown(file);
+        LanguageServerSettings.Server s = serverFor(rel);
+        if (s == null) {
+            throw new CodeEdits.Failed("no language server checks " + rel + " (languageServers in settings: " + String.join(", ", configs.values().stream()
+                    .map(c -> c.server().name() + " " + String.join(" ", c.server().files())).toList()) + ")");
+        }
+        Config c = configs.get(s.name());
+        if (c.unavailable() != null) {
+            throw new CodeEdits.Failed(label(s) + " checks " + rel + " but can't run here: " + c.unavailable());
+        }
+        LspServer srv;
+        synchronized (this) {
+            if (disabled.containsKey(s.name())) {
+                throw new CodeEdits.Failed(label(s) + " is off for this session: " + disabled.get(s.name()));
+            }
+            srv = obtain(new Key(s.name(), rootFor(s, file)));
+        }
+        if (srv == null) {
+            throw new CodeEdits.Failed(label(s) + " is off for this session");
+        }
+        long deadline = System.nanoTime() + s.edits().request().toNanos();
+        LspServer.State state = srv.awaitReady(deadline);
+        if (state != LspServer.State.READY) {
+            if (state == LspServer.State.STOPPED) {
+                throw new CodeEdits.Failed(label(s) + " stopped" + (srv.endedFor() == null ? "" : ": " + srv.endedFor()));
+            }
+            throw new CodeEdits.Failed(label(s) + " is still starting after " + LanguageServerSettings.text(s.edits().request())
+                    + " (languageServers." + s.name() + ".request); try again later");
+        }
+        return new Located(srv, s, rel);
+    }
+
+    /** Whether a server is still the running, ready one for its root. */
+    synchronized boolean current(LspServer s) {
+        return running.containsValue(s) && s.state() == LspServer.State.READY;
+    }
+
+    /** Whether a workspace-relative path is one of {@code server}'s files. */
+    boolean checks(LanguageServerSettings.Server server, String rel) {
+        Config c = configs.get(server.name());
+        Path p = Path.of(rel);
+        return c != null && c.files().stream().anyMatch(m -> m.matches(p));
     }
 
     // --- Watching -------------------------------------------------------------------------------

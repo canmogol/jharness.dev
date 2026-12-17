@@ -40,24 +40,60 @@ public final class Checkpoints {
     /** One file in one turn's checkpoint. */
     record Entry(String display, Path path, boolean existed, String blob, String after, boolean tooLarge) {}
 
-    /** The outcome of {@link #restore}. */
+    /**
+     * The outcome of {@link #restore}. {@code notes} say, one sentence each, why a file wasn't restored or what to know
+     * about one that was (spec 180 re-review A4).
+     */
     public record Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable,
-            List<String> gitOps, List<Integer> turns) {
+            List<String> gitOps, List<Integer> turns, List<String> notes, List<String> again) {
+
+        /**
+         * @param again re-review D1: files not restored this time because an open didn't finish or wasn't tried; the
+         *     undone turns are then kept exactly as they were ({@code done} false)
+         */
+        public Restore {
+            notes = List.copyOf(notes);
+            again = List.copyOf(again);
+        }
+
+        public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
+                List<Integer> turns, List<String> notes) {
+            this(done, restored, conflicts, notRestorable, gitOps, turns, notes, List.of());
+        }
+
+        public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
+                List<Integer> turns) {
+            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of(), List.of());
+        }
 
         public String message() {
             if (turns.isEmpty()) {
                 return "Nothing to undo.";
             }
             StringBuilder sb = new StringBuilder();
-            if (!done) {
+            if (!done && again.isEmpty()) {
                 sb.append("Not undone: these files changed since the agent wrote them: ").append(String.join(", ", conflicts))
                         .append(". Use --force to restore them anyway.");
                 return sb.toString();
             }
-            sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
-            if (!notRestorable.isEmpty()) {
-                sb.append(" Not restorable (over 10 MB): ").append(String.join(", ", notRestorable)).append('.');
+            if (!done && restored.isEmpty()) {
+                sb.append("Not undone: nothing was restored (").append(String.join(", ", again)).append("), and the turns are kept as they were.");
+                notes.forEach(n -> sb.append(' ').append(n));
+                return sb.append(" Run the same command again to finish.").toString();
             }
+            if (done) {
+                sb.append(turns.size() == 1 ? "Undid turn " + turns.getFirst() + ". "
+                        : "Undid turns " + String.join(", ", turns.stream().map(String::valueOf).toList()) + ". ");
+            }
+            sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
+            if (!again.isEmpty()) {
+                sb.append(" Not restored this time: ").append(String.join(", ", again))
+                        .append(". The undone turns are kept as they were; run the same command again to finish.");
+            }
+            if (!notRestorable.isEmpty()) {
+                sb.append(" Not restorable: ").append(String.join(", ", notRestorable)).append('.');
+            }
+            notes.forEach(n -> sb.append(' ').append(n));
             if (!gitOps.isEmpty()) {
                 sb.append(" Git state was not undone (the undone turns ran git ").append(String.join(", ", gitOps)).append(").");
             }
@@ -66,6 +102,8 @@ public final class Checkpoints {
     }
 
     private final Path root;
+    /** The workspace the files are in: every read and write of them goes through {@link PlainFiles} from here (S1). */
+    private final Path workspace;
     private final EventBus bus;
     private final Supplier<Origin> origin;
     /** turn -> path -> entry, in the order files were first changed. */
@@ -73,8 +111,9 @@ public final class Checkpoints {
     private final TreeMap<Integer, Set<String>> git = new TreeMap<>();
     private int blobs;
 
-    public Checkpoints(Path root, EventBus bus, Supplier<Origin> origin) {
+    public Checkpoints(Path root, Path workspace, EventBus bus, Supplier<Origin> origin) {
         this.root = root;
+        this.workspace = workspace;
         this.bus = bus;
         this.origin = origin;
     }
@@ -159,8 +198,28 @@ public final class Checkpoints {
         }
     }
 
-    private static String hashOf(Path p) throws IOException {
-        return Files.exists(p, LinkOption.NOFOLLOW_LINKS) ? sha(Files.readAllBytes(p)) : "absent";
+    /**
+     * The file's state for the undo conflict check: its hash, {@code absent}, or {@code not a plain file} for a link or
+     * anything else, read without following a link (re-review S1), so a link never matches a saved hash.
+     */
+    private String hashOf(Path p) throws IOException {
+        try {
+            return hashOrBusy(p);
+        } catch (PlainFiles.Busy e) {
+            return "not a plain file";
+        }
+    }
+
+    /** As {@link #hashOf}, but an open that didn't finish or wasn't tried is thrown (D1), not taken for a change. */
+    private String hashOrBusy(Path p) throws IOException {
+        try {
+            byte[] b = PlainFiles.read(workspace, p);
+            return b == null ? "absent" : sha(b);
+        } catch (PlainFiles.Busy e) {
+            throw e;
+        } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException e) {
+            return "not a plain file";
+        }
     }
 
     private Path privateDir(Path dir) throws IOException {
@@ -171,11 +230,15 @@ public final class Checkpoints {
         return dir;
     }
 
-    /** Saves the file's current content the first time it is changed in this turn. */
-    public synchronized void beforeChange(int turn, Path file, String display) {
+    /**
+     * Saves the file's current content the first time it is changed in this turn.
+     *
+     * @return whether this call saved it (false when the turn already had it)
+     */
+    public synchronized boolean beforeChange(int turn, Path file, String display) {
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
         if (t.containsKey(file)) {
-            return;
+            return false;
         }
         try {
             boolean existed = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
@@ -185,10 +248,15 @@ public final class Checkpoints {
                 if (Files.size(file) > MAX_BYTES) {
                     large = true;
                 } else {
+                    // Read without following a link (S1): a file swapped for one since the check is refused.
+                    byte[] saved = PlainFiles.read(workspace, file);
+                    if (saved == null) {
+                        throw new IOException(display + " is gone");
+                    }
                     Path dir = privateDir(root.resolve(Integer.toString(turn)).resolve("blobs"));
                     blob = Integer.toString(++blobs);
                     Path b = dir.resolve(blob);
-                    Files.write(b, Files.readAllBytes(file));
+                    Files.write(b, saved);
                     Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-------"));
                 }
             }
@@ -196,8 +264,30 @@ public final class Checkpoints {
             writeManifest(turn);
             bus.publish(origin.get(), "checkpoint.saved", Json.object().put("path", display).put("checkpointTurn", turn)
                     .put("existed", existed).put("tooLarge", large));
+            return true;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot save checkpoint for " + display, e);
+        }
+    }
+
+    /**
+     * Spec 180 re-review N2: drops what {@link #beforeChange} just saved for a change that then didn't happen, so
+     * {@code /undo} never "restores" a file the agent didn't touch (such as deleting one someone else created meanwhile).
+     */
+    public synchronized void forget(int turn, Path file) {
+        Map<Path, Entry> t = turns.get(turn);
+        if (t == null || t.remove(file) == null) {
+            return;
+        }
+        try {
+            if (t.isEmpty()) {
+                turns.remove(turn);
+                Files.deleteIfExists(root.resolve(Integer.toString(turn)).resolve("manifest.json"));
+            } else {
+                writeManifest(turn);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -251,16 +341,28 @@ public final class Checkpoints {
      * unless {@code force}.
      */
     public synchronized Restore restore(int keepThrough, boolean force) {
+        // Re-review B1: one pass, so files swapped for FIFOs cost one full wait, not one each, while this holds the lock.
+        return dev.jharness.lsp.BoundedOpen.inOnePass(() -> restoreInPass(keepThrough, force));
+    }
+
+    /**
+     * Re-reviews G and H: every file is read and checked before anything is written, and undo is idempotent. A file is
+     * fine when it holds what the agent left (the newest entry's "after", or that entry's "before" when its write never
+     * happened, H3), so it is restored, or already holds the target text (restored by an earlier, partial run), so it
+     * counts as restored without a write. Anything else changed since: a conflict, named, and nothing is written unless
+     * forced. A file that can't be read this time ({@link PlainFiles.Busy}) stops the undo with nothing written. A file
+     * that then isn't restored, for any reason, keeps the undone turns exactly as they were (D1, H2): running the same
+     * command again finishes it. Only a file over 10 MB, which was never saved, doesn't hold a turn back.
+     */
+    private Restore restoreInPass(int keepThrough, boolean force) {
         List<Integer> undone = turns().stream().filter(t -> t > keepThrough).toList();
-        // earliest entry per file (what to restore) and newest "after" hash (what we expect now)
-        Map<Path, Entry> first = new LinkedHashMap<>();
-        Map<Path, String> expected = new LinkedHashMap<>();
+        // earliest entry per file (what to restore) and newest (what the agent left)
+        Map<Path, Entry> firstOf = new LinkedHashMap<>();
+        Map<Path, Entry> lastOf = new LinkedHashMap<>();
         for (int t : undone) {
             for (Entry e : turns.getOrDefault(t, Map.of()).values()) {
-                first.putIfAbsent(e.path(), e);
-                if (e.after() != null) {
-                    expected.put(e.path(), e.after());
-                }
+                firstOf.putIfAbsent(e.path(), e);
+                lastOf.put(e.path(), e);
             }
         }
         List<String> gitOps = new ArrayList<>();
@@ -269,11 +371,28 @@ public final class Checkpoints {
                 gitOps.add(op);
             }
         }));
-        List<String> conflicts = new ArrayList<>();
         try {
-            for (Map.Entry<Path, String> x : expected.entrySet()) {
-                if (!hashOf(x.getKey()).equals(x.getValue())) {
-                    conflicts.add(first.get(x.getKey()).display());
+            List<String> conflicts = new ArrayList<>();
+            java.util.Set<Path> already = new java.util.HashSet<>();
+            for (Entry e : firstOf.values()) {
+                if (e.tooLarge()) {
+                    continue;
+                }
+                String target = before(e);
+                Entry last = lastOf.get(e.path());
+                String left = last.after() != null ? last.after() : last.tooLarge() ? null : before(last);
+                String now;
+                try {
+                    now = hashOrBusy(e.path());
+                } catch (PlainFiles.Busy b) {
+                    // D1: it couldn't be read now, which says nothing about a change; nothing is restored, all is kept.
+                    return new Restore(false, List.of(), List.of(), List.of(), gitOps, undone,
+                            List.of(why(e, b) + "; nothing was restored."), List.of(e.display()));
+                }
+                if (now.equals(target)) {
+                    already.add(e.path());
+                } else if (!now.equals(left)) {
+                    conflicts.add(e.display());
                 }
             }
             if (!conflicts.isEmpty() && !force) {
@@ -281,22 +400,53 @@ public final class Checkpoints {
             }
             List<String> restored = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
-            for (Entry e : first.values()) {
+            List<String> notes = new ArrayList<>();
+            List<String> again = new ArrayList<>();
+            List<String> overwrote = new ArrayList<>();
+            for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
-                } else if (!e.existed()) {
-                    Files.deleteIfExists(e.path());
+                    notes.add(e.display() + " was over 10 MB, so it wasn't saved.");
+                    continue;
+                }
+                if (already.contains(e.path())) {
                     restored.add(e.display());
-                } else {
-                    Files.createDirectories(e.path().getParent());
-                    Files.write(e.path(), Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob())));
+                    continue;
+                }
+                // Re-review S1: written or removed only as a plain file, through folders opened without following a
+                // link. A4: a file with a second name is replaced under this name only, which never writes the others.
+                try {
+                    boolean there = PlainFiles.exists(e.path());
+                    if (!e.existed()) {
+                        if (there) {
+                            PlainFiles.delete(workspace, e.path(), true);
+                        }
+                    } else if (PlainFiles.restore(workspace, e.path(), blob(e), !there)) {
+                        notes.add(e.display() + " had a second name (a hard link); only " + e.display()
+                                + " was restored, and the other name keeps the text it had.");
+                    }
                     restored.add(e.display());
+                    if (conflicts.contains(e.display())) {
+                        overwrote.add(e.display());
+                    }
+                } catch (PlainFiles.Busy x) {
+                    again.add(e.display());
+                    notes.add(why(e, x) + "; not restored this time.");
+                } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
+                    // H2: left as it is, for whatever reason (forced or a swap after its check): the turns stay too.
+                    again.add(e.display());
+                    notes.add(why(e, x) + "; it was left as it is.");
                 }
             }
-            undone.forEach(t -> {
-                turns.remove(t);
-                git.remove(t);
-            });
+            if (!overwrote.isEmpty()) {
+                notes.addFirst("Overwrote your changes to: " + String.join(", ", overwrote) + ".");
+            }
+            if (again.isEmpty()) {
+                undone.forEach(t -> {
+                    turns.remove(t);
+                    git.remove(t);
+                });
+            }
             var files = Json.array();
             restored.forEach(files::add);
             var turnsJson = Json.array();
@@ -305,11 +455,33 @@ public final class Checkpoints {
             ev.set("files", files);
             ev.set("turns", turnsJson);
             ev.put("forced", force && !conflicts.isEmpty());
+            if (!again.isEmpty()) {
+                var kept = Json.array();
+                again.forEach(kept::add);
+                ev.set("again", kept);
+            }
             bus.publish(origin.get(), "checkpoint.restored", ev);
-            return new Restore(true, restored, conflicts, skipped, gitOps, undone);
+            return new Restore(again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
         }
+    }
+
+    /** The saved text of the file as it was before this entry's turn. */
+    private byte[] blob(Entry e) throws IOException {
+        return Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
+    }
+
+    /** The hash of the file as it was before this entry's turn ({@code absent} when it didn't exist). */
+    private String before(Entry e) throws IOException {
+        return e.existed() ? sha(blob(e)) : "absent";
+    }
+
+    /** Why a file wasn't restored, from the refusal, naming it and its folders as the user sees them. */
+    private String why(Entry e, Exception x) {
+        String m = String.valueOf(x.getMessage()).replace(e.path().toString(), e.display());
+        m = m.replace(workspace + java.io.File.separator, "");
+        return m.startsWith(e.display()) ? m : e.display() + ": " + m;
     }
 
     // The turn that holds this very entry, not an equal one.
@@ -325,6 +497,10 @@ public final class Checkpoints {
 
     /** The changes made in a turn, as unified diffs of saved versus current content. */
     public synchronized String diff(int turn) {
+        return dev.jharness.lsp.BoundedOpen.inOnePass(() -> diffInPass(turn));
+    }
+
+    private String diffInPass(int turn) {
         Map<Path, Entry> t = turns.get(turn);
         if (t == null) {
             return "";
@@ -338,7 +514,14 @@ public final class Checkpoints {
                     sb.append(e.display()).append(": over 10 MB, no diff\n");
                     continue;
                 }
-                String after = Files.exists(e.path()) ? Files.readString(e.path(), StandardCharsets.UTF_8) : null;
+                String after;
+                try {
+                    byte[] now = PlainFiles.read(workspace, e.path());
+                    after = now == null ? null : new String(now, StandardCharsets.UTF_8);
+                } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
+                    sb.append(e.display()).append(": not a plain file any more, no diff\n");
+                    continue;
+                }
                 sb.append(Diffs.unified(e.display(), before, after));
             }
         } catch (IOException ex) {

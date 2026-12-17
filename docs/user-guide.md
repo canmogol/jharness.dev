@@ -325,6 +325,12 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
   - paths outside the workspace and files on the deny list;
   - folders holding a denied file, a link, a file over 10 MB or more than 1,000 files.
 - **Undo.** Every changed or deleted file is saved first. `/diff` shows the last turn's changes, `/undo` restores them and removes the turn from the conversation, and `/rewind N` undoes every turn after turn N. Subagents' changes are included. Empty folders inside a deleted folder don't come back.
+  - **How a file comes back.** A restore writes the saved text to a new file and renames it over the current one, never following a link. The file keeps its permission bits, but not extended attributes, ACLs or a security label; it gets your owner and group and a new inode.
+  - **Hard links.** A file with a second name (a hard link) is restored under this name only; the other name keeps the text it has now, and `/undo` says so.
+  - **Not restorable.** A file over 10 MB isn't saved, so it can't come back; `/undo` names it and the turn is still undone. A file that is now a link, a folder or another non-file, or has a setuid or setgid bit, is left as it is and named with the reason; the turn is kept until it can be restored.
+  - **Not restored this time.** `/undo` and `/rewind N` read and check every file before writing any; a file you changed since the agent wrote it is named, and nothing is written unless you add `--force`. If a file can't be opened in 5 s (a FIFO swapped in, a stuck network drive), the rest of that undo isn't tried: whatever was restored stays restored, the turns are kept exactly as they were, and the message lists what was and wasn't restored. Run the same command again to finish: files already restored count as restored, and a file you edited in between is named and not overwritten. The agent is told on its next turn which files went back and which didn't.
+  - **`--force`.** It restores files you changed too, and names each one it overwrote: `Overwrote your changes to: …`. It's in the terminal only; the browser's **Undo turn** never forces, but it can finish an undo that stopped part way.
+  - **Stuck opens.** Each open that doesn't finish holds one of 32 slots until the file that blocked it clears. A local process that keeps swapping FIFOs in can fill them; writes, `/undo` and `/diff` then refuse until JHarness restarts. This is a known risk, to be removed by non-blocking opens.
 - **Clear.** `/clear` empties the conversation so the model starts fresh and leaves your files as they are, unlike `/rewind 0`. The session, its log, plan mode and subagents go on; the todo list goes with the conversation. Undo can't go back past a clear or a compaction.
 - **Where it's kept.** Saved files live in `~/.jharness/checkpoints/`, only for the session that saved them. When a session opens, this project's checkpoints of other sessions untouched for 30 days are removed (`"files": {"checkpointDays": N}`, 0 to 3650; 0 keeps them for ever).
 
@@ -512,6 +518,27 @@ Change a shipped server or add one in `~/.jharness/settings.json`; an entry for 
 | `settle`, `wait`, `start` | Quiet time before diagnostics count, longest wait in a step, longest wait for `initialize` | `500ms` (100ms–10s), `5s` (1s–1m), `60s` (5s–10m) |
 | `idle`, `memory`, `cpu` | Stop when unused this long; resident memory and CPU time limits | `15m` (1m–24h), `2GB` (64MB–32GB), `1h` (10s–24h) |
 | `maxDiagnostics` | Lines the model gets per server and step | 20 (1–200) |
+| `editFiles`, `editCount`, `editBytes`, `request` | Files one [`api.code`](#edits-through-the-language-servers) edit may touch; changes it may hold; bytes it may write; the longest wait for one request, the server's start included (not the time you take to answer) | 50 (1–1,000), 5,000 (1–100,000), `4MB` (64KB–64MB), `30s` (1s–10m) |
+
+### Edits through the language servers
+
+The same servers can change code from its syntax tree. The agent calls `api.code` ([api.md](api.md#code)):
+
+| `op` | What the server does |
+| --- | --- |
+| `rename` | Renames the symbol at `line` and `column` (or the one named `symbol`) to `newName` in every file that uses it |
+| `organizeImports` | Sorts and prunes a file's imports |
+| `actions` | Lists the quick-fixes and refactorings it offers for a line or range, with its diagnostics there, each with an id |
+| `apply` | Applies one of those by id |
+
+- **The host applies the edit, never the server.** The server answers with the changes; JHarness checks every file they name and applies them all or none.
+- **The same rules as the agent's own edits.** Every file must be one `api.editFile` could write: in the workspace, not through a link, not on the deny list, not under `.jharness/`, not in a mount. They are checked again as the edit is written, after you answer, and the write follows no link; a file or folder that changed meanwhile refuses the whole edit. Edits are written as a new file renamed over the old one: it keeps its permission bits, but not extended attributes, ACLs or a security label; it gets your owner and group and a new inode; its folder must be writable. A file with a second name (a hard link) or a setuid or setgid bit isn't edited. A server may create and rename files (each checked as `writeFile` and `moveFile`, never over an existing file), but not delete them or touch folders. One bad path refuses the whole edit, and a red `▸ code refused …` line says why.
+- **Not on old text.** The server gets the file's text before each request; an edit made for another version, or for text that changed since, is refused, as is an action id whose file changed after it was listed.
+- **One question.** An edit asks once, as a write, with the diff of every file. A one-file edit follows your saved rules and accept-edits mode like `editFile`; a multi-file edit is allowed by saved rules only when each of its files has one, and "always" saves none.
+- **After it.** Each file gets a checkpoint (`/undo` brings them back) and a `file.changed` event, so the step's diagnostics and your [checks](#checks) follow, as after any edit. The terminal shows `▸ code rename (go): 3 files, 7 edits — rename total to sum`.
+- **Commands.** Some fixes are a command the server runs, such as typescript-language-server's organize imports. A command asks like a tool (`lsp SERVER COMMAND`; "always" saves a rule for that one command). Only commands the server offered in `actions` run. While it runs, each edit it sends back (`workspace/applyEdit`) is checked as above and asked on its own; at most 10. An edit a server sends at any other time is refused.
+- **When it can't.** No server for the file, its program missing, an untrusted project, `/lsp off`, or a server without the operation: the call fails saying which, and the agent edits the text itself.
+- **Limits.** `editFiles`, `editCount`, `editBytes` and `request` in the server's entry. Events: `code.applied`, `code.command`, `code.refused`.
 
 ## The network
 
@@ -802,7 +829,7 @@ Settings live in `~/.jharness/settings.json`. A trusted project's `.jharness/set
 | `plugins` | `enabled`, `disabled` (names), `minInterval`, `apiCallsPerRun`, `apiCallsPerMinute`, `eventsPerMinute`, `failuresToDisable` ([plugins](extensions.md#plugins)). Your settings only | true, none, `500ms` (100ms–60s), 20 (0–100), 60 (0–600), 120 (0–600), 3 (1–10) |
 | `git` | `credentials`: `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO` to secret name; the most specific match wins. `hosts`: a self-hosted host (with a port if not 443) to `github`, `gitlab`, `gitea`, `forgejo` or `bitbucket-datacenter`, for pull requests. Your settings only; read at start | none |
 | `offline` | true denies every connection no rule allows | false |
-| `languageServers` | Server name to `{command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, enabled, settle, wait, start, idle, memory, cpu, maxDiagnostics}` ([language servers](#language-servers)). A trusted project may set only `enabled` | `java`, `typescript`, `go`, `python` when on `PATH`; `500ms`, `5s`, `60s`, `15m`, `2GB`, `1h`, 20 |
+| `languageServers` | Server name to `{command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, enabled, settle, wait, start, idle, memory, cpu, maxDiagnostics, editFiles, editCount, editBytes, request}` ([language servers](#language-servers)). A trusted project may set only `enabled` | `java`, `typescript`, `go`, `python` when on `PATH`; `500ms`, `5s`, `60s`, `15m`, `2GB`, `1h`, 20, 50, 5,000, `4MB`, `30s` |
 | `mcp` | `servers`: name to `{command, args, env, secretEnv, writable, timeout}` or `{url, tokenSecret, timeout}`. Your settings only | none; `timeout` 60s |
 | `reviewer` | `enabled`, `url`, `model` (`local` for Laya on this machine), `apiKeyEnv`, `askBelow`, `askBelowByKind`, `denyBelow`, `timeoutMs` (500–60000), `onError` (`ask`, `deny`), `checks`. Your settings only | off; 0.90, none, 0.20, 3000 (0.60, 0.15 for `write` and `build`, 0.02, 10000 for `local`), `ask`, `true` |
 
