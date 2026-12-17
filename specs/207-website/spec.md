@@ -1,6 +1,6 @@
 # Spec 207 — The jharness.dev website
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-17
+Status: Ready · Phase: After v0.1 · Created: 2026-12-17
 
 ## Summary
 
@@ -25,10 +25,10 @@ command, themes, links) in step with the repository.
 
 | Part | Choice |
 | --- | --- |
-| Files | `website/index.html`, `website/style.css`, `website/site.js`, `website/favicon.svg`; fonts under `website/fonts/` (see Q-1) |
+| Files | `website/index.html`, `website/style.css`, `website/site.js`, `website/favicon.svg`; Inter and JetBrains Mono as WOFF2 in `website/fonts/` with the SIL Open Font License text (D-236) |
 | Sections | Header (name, menu, GitHub, theme icon); hero (one line, one sentence, the install command with Copy, Get started); What you get (9 tiles); How a step runs (one row: model → isolate → api → permission → reviewer → OS sandbox or egress proxy) with the four security notes and a `network.rules` example; Reviewer (Laya, Jev); Models; Make it yours (8 tiles, agent-written functions, the 17 themes in their colors); Install; footer |
 | Menu | Features, Security, Reviewer, Models, Extend, Install: `href="#id"` links; smooth scrolling unless the visitor asks for reduced motion; it stays at the top and wraps on a phone |
-| Light and dark | CSS custom properties for the black-and-white palette; `prefers-color-scheme` picks the first one; the icon (sun or moon, a real `<button>` with `aria-label`) sets `data-theme` on `<html>`; a small inline script in `<head>` applies a stored choice before the first paint, so the page never flashes the other theme (see Q-2) |
+| Light and dark | CSS custom properties for the black-and-white palette; `prefers-color-scheme` picks the first one; the icon (sun or moon, a real `<button>` with `aria-label`) sets `data-theme` on `<html>`; a small inline script in `<head>` applies a stored choice before the first paint, so the page never flashes the other theme; the choice is kept in `localStorage` for the next visit (D-236) |
 | Copy | The install command's button copies it with the Clipboard API and says "Copied"; without the API the command stays selectable |
 | Facts | Taken from `README.md`, `docs/user-guide.md` and `examples/`: the install URL is the raw GitHub `scripts/install.sh`; the themes and their colors come from `jharness-config/.../themes/*.json` |
 | Links | GraalVM Native Image, GraalVM sandboxing, bubblewrap, Laya on Hugging Face, the user guide's reviewer section for Jev, and the repository's examples, user guide, changelog, threat model and license |
@@ -54,7 +54,7 @@ command, themes, links) in step with the repository.
 
 ## Out of scope
 
-- Publishing the site: where jharness.dev is served from and how `website/` gets there (see Q-3).
+- Publishing the site: where jharness.dev is served from and how `website/` gets there, in a later spec (D-236).
 - More than one page, a blog, docs pages, search or a version switcher: the docs stay in the repository.
 - Analytics, cookies, forms or anything that sends the visitor's data anywhere.
 - A terminal screenshot or recording: a later spec if wanted.
@@ -67,6 +67,4 @@ command, themes, links) in step with the repository.
 
 ## Open questions
 
-- Q-1: Fonts. The design uses Inter and JetBrains Mono. Recommended: ship both as WOFF2 files in `website/fonts/` (both under the SIL Open Font License, its text beside them), so the page loads nothing from Google. Other options: the system's own fonts (smallest, looks a little different per OS), or Google Fonts (a request to Google on every visit).
-- Q-2: Remembering the switch. Recommended: keep the visitor's choice in `localStorage`, so it holds on their next visit; nothing leaves the browser. Other option: only for the open page, back to the computer's setting next time.
-- Q-3: Publishing. Recommended: out of this spec; it only adds the files. Say where jharness.dev is served from (GitHub Pages, Cloudflare Pages, another host) and a later spec adds the deploy workflow. Other option: include a GitHub Pages workflow that publishes `website/` on every merge to master.
+- None left open: the user accepted the three recommendations on 2026-12-17 (D-236, Q247).

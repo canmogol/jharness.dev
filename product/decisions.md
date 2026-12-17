@@ -242,6 +242,7 @@ Last updated: 2026-12-17
 | D-233 | Compaction below a price tier (spec 204): a profile's `price` may list up to four input-size tiers; a request is priced at the highest tier its input (cache tokens included) passed; with tiers, compaction keeps requests and the compaction request under the first tier less a fixed 5% margin unless the profile sets `compactBelowTier: false`; a profile may set its own `compactAt` | Accepted |
 | D-234 | One-hour prompt cache (spec 205): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
 | D-235 | Logging model-call bodies (spec 206): off by default; a profile's `logBodies` in the user's own settings or `--log-model-bodies` writes each model request and its raw response stream to `<session>.bodies.jsonl` (mode 0600) beside the session log, secret headers and the key redacted, 8 MiB per body and 256 MiB per file; the agent can't read it; the proxy still never decrypts HTTPS | Accepted |
+| D-236 | The jharness.dev website (spec 207): one static page in `website/` (HTML, CSS, a little JavaScript, no build); Inter and JetBrains Mono shipped as its own WOFF2 files under the SIL Open Font License, nothing loaded from another host; the light/dark switch remembered in `localStorage`; publishing left to a later spec | Accepted |
 
 ---
 
@@ -4292,6 +4293,24 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-17: asked for the proxy's full HTTP logs, asked for this spec, then accepted the three recommendations (per profile and by flag; the raw stream; after spec 205).
 
+## D-236 — The jharness.dev website
+
+**Decision.** jharness.dev gets one static page in `website/`, from the design agreed on 2026-12-17.
+
+| Part | Choice |
+| --- | --- |
+| Files | `index.html`, `style.css`, `site.js`, `favicon.svg`, `fonts/`; no build step, no server-side code |
+| Fonts | Inter and JetBrains Mono as WOFF2 files in `website/fonts/`, with the SIL Open Font License text beside them; nothing from Google or any other host |
+| Light and dark | The visitor's setting first; the icon switches; the choice is kept in `localStorage` for the next visit and never leaves the browser |
+| Publishing | Not in this spec: it only adds the files. Where jharness.dev is served from and the deploy step come in a later spec |
+| Facts | From the README, the user guide, `examples/` and the theme files; `scripts/website-check.py` in CI keeps them in step |
+
+**Why.** Self-hosted fonts keep the "loads nothing from another host" rule and the CSP simple, and the page looks the same on every OS. A remembered choice is what visitors expect from a switch. Keeping publishing out lets the files land before the hosting is chosen.
+
+**Rejected.** System fonts (look different per OS); Google Fonts (a request to Google on every visit); a switch that forgets on the next visit; a GitHub Pages workflow in this spec.
+
+**Source.** User, 2026-12-17: asked for the site and its design, accepted the design, then accepted the three recommendations (fonts, remembering the switch, publishing later).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4537,6 +4556,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q244 | Should compaction keep requests under a model's price tier, such as Haiku 5.5's 5× price past 100,000 input tokens? | Yes, when the profile lists its tiers: compaction stays under the first tier less a fixed 5% by default, with a per-profile opt-out; costs use the tier reached; a profile may set its own `compactAt` | The user, 2026-12-17, after asking whether compaction differs per model | D-233 |
 | Q245 | Should Claude profiles be able to use the 1-hour prompt cache, and are the default cache prices right? | Yes: `promptCacheTtl` `5m` (default) or `1h`, the write price following it; the read price from a per-family multiplier table, since Opus and Sonnet 5.5 charge 0.05 × and Fable and Mythos 5.x 0.025 × | The user, 2026-12-17, after asking whether JHarness uses ephemeral cache control | D-234 |
 | Q246 | Can I get the full HTTP requests and responses of model calls? | Yes, opt-in: a profile's `logBodies` or `--log-model-bodies` writes each request and its raw response stream, secrets redacted, to a 0600 body log beside the session log; the proxy still tunnels HTTPS without decrypting it | The user, 2026-12-17, after asking for the proxy's full HTTP logs | D-235 |
+| Q247 | How is the jharness.dev website built, which fonts does it use, does the theme switch remember, and does the spec publish it? | One static page in `website/`, no build; Inter and JetBrains Mono self-hosted as WOFF2 (OFL); the choice kept in `localStorage`; publishing in a later spec | The user, 2026-12-17, asked for the site | D-236 |
 
 ---
 
