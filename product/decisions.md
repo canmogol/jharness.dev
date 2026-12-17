@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ---
 
@@ -238,6 +238,9 @@ Last updated: 2026-12-16
 | D-228 | Bitbucket pull requests (spec 173): two adapters on D-208's interface. `bitbucket` is Bitbucket Cloud, built in for bitbucket.org only (any other host named so stops start-up), API `api.bitbucket.org/2.0` with the `bitbucket.org` key's token; `bitbucket-datacenter` is named by the user in `git.hosts`, remotes `https://HOST/scm/PROJECT/REPO.git` and `ssh://git@HOST:7999/PROJECT/REPO.git`, keys `HOST/PROJECT/REPO` without `scm` for push and pull requests, API `HOST/rest/api/latest`. Both take the token as Bearer (Cloud API tokens without the email, access tokens; Data Center HTTP access tokens); git gets `Basic x-token-auth` on Cloud and Bearer on Data Center. App passwords aren't supported (Cloud removed them in 2026). Drafts on both, Data Center from 8.18. Extends D-208 | Accepted |
 | D-229 | Syntax-tree edits through the language servers (spec 180): `api.code` `rename` (position or symbol), `organizeImports`, `actions` (with ids and the range's diagnostics) and `apply`. The server answers with a WorkspaceEdit the host applies, never the server: every path a `file:` URI in the workspace that `api.editFile` could write (no links, deny list, `.jharness/`, mounts); file creates and renames only, never over a file, no deletes or folders; versions and sent text must match; one write question for the whole edit, written all or none through checkpoints and `file.changed`. A server command asks as a build (`lsp SERVER COMMAND`), only one the server offered; each `workspace/applyEdit` during it is checked and asked, any other refused. Limits `editFiles` (50), `editCount` (5,000), `editBytes` (4MB), `request` (30s) per server | Accepted |
 | D-232 | Rootless containers (after the current queue; specs to come): Podman without root, started through `ProcessRunner`, egress only through the proxy. Linux: `podman unshare` runs outside the OS sandbox as a written Article IV exception (fixed argv, execs bubblewrap at once, security-tested); the single-threaded user-namespace step goes in the native helper of spec 201, not a third binary; refused inside LXC/Incus. Compose: JHarness parses Compose files itself, accepts an allow list of fields and runs typed Podman commands (no `podman-compose`). macOS: Podman machine installed once by the user, one VM per session started on first use and stopped at session end, `gvproxy` under Seatbelt. Memory, CPU and PID limits are required. Apple `container` later | Accepted |
+| D-233 | Compaction below a price tier (spec 204): a profile's `price` may list up to four input-size tiers; a request is priced at the highest tier its input (cache tokens included) passed; with tiers, compaction keeps requests and the compaction request under the first tier less a fixed 5% margin unless the profile sets `compactBelowTier: false`; a profile may set its own `compactAt` | Accepted |
+| D-234 | One-hour prompt cache (spec 205): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
+| D-235 | Logging model-call bodies (spec 206): off by default; a profile's `logBodies` in the user's own settings or `--log-model-bodies` writes each model request and its raw response stream to `<session>.bodies.jsonl` (mode 0600) beside the session log, secret headers and the key redacted, 8 MiB per body and 256 MiB per file; the agent can't read it; the proxy still never decrypts HTTPS | Accepted |
 
 ---
 
@@ -4207,6 +4210,64 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-16, after the containers spike: agreed with the spike's recommendations for its open questions 2 to 7; the work goes after the current queue.
 
+## D-233 — Compaction below a price tier
+
+**Decision.** Extends D-077 and spec 049's `price` for models whose price rises with the prompt's size (Claude Haiku 5.5: five times the price past 100,000 input tokens).
+
+| Part | Choice |
+| --- | --- |
+| Tiers | A profile's `price` takes an optional `tiers` list, at most four, each with `above` (input tokens, strictly rising, below `contextWindow`) and the same price fields as the base price. JHarness still ships no prices |
+| Cost | The whole request is priced at the highest tier whose `above` its input passed, counting cache-read and cache-write tokens; request events carry `priceTier` |
+| Compaction | With tiers, the threshold is the lower of D-077's and the first tier's `above` less 5%; the compaction request's transcript is cut to stay under it too. On by default; `compactBelowTier: false` turns it off for a profile, and costs still use the tiers |
+| Margin | Fixed at 5% of `above`, not a setting |
+| Per profile | A profile may set `compactAt` (0.5 to 0.95), which wins over `agent.compactAt` |
+| Seen | `/context` says why compaction starts where it does; `context.compacted` gains `reason`; the first request in a session that still passes a tier gets a one-time notice |
+| Order | After the non-blocking file opens spec, before spec 200 |
+
+**Why.** With a 1,000,000-token window D-077 compacts at about 790,000 tokens, so most requests of a long Haiku 5.5 session cost five times the base price while the cost shown uses the base price. Someone who writes the tier down wants to stay under it; the opt-out covers anyone who'd rather keep the context. The estimate between the model's counts errs high, so a fixed margin is enough.
+
+**Rejected.** Shipping prices or tiers (they change, D-077). Reading prices from a provider's API. A configurable margin (one more setting with no need yet). Compacting below the tier only when asked.
+
+**Source.** User, 2026-12-17: asked whether compaction differs per model given Haiku's tier, asked for the spec, then accepted the three recommendations (below the first tier by default with an opt-out; a fixed 5% margin; after the non-blocking file opens spec, before 200).
+
+## D-234 — One-hour prompt cache
+
+**Decision.** Extends D-078 (the two cache breakpoints) and D-084 (prices).
+
+| Part | Choice |
+| --- | --- |
+| Setting | A Claude profile's `promptCacheTtl`: `"5m"` (default) or `"1h"`; both breakpoints share it, so a longer TTL never follows a shorter one. With `"5m"` requests are unchanged (no `ttl` key) |
+| Write price | Without a set `cacheWrite`: 1.25 × input with `5m`, 2 × input with `1h`; reported per-TTL write tokens are each priced at their own multiplier |
+| Read price | Without a set `cacheRead`: a multiplier by model family (Opus 5.5 and Sonnet 5.5: 0.05; Fable and Mythos 5.x: 0.025; any other Claude model: 0.1). Multipliers only; JHarness still ships no prices |
+| Order | After spec 204 |
+
+**Why.** A pause of over five minutes lets the 5-minute cache expire, and the next request writes the whole conversation again; the 1-hour cache costs 2 × input per write against 1.25 ×, so it pays off only with long pauses, which is why 5 minutes stays the default. The flat tenth for cache reads showed cached tokens on Opus 5.5 and Sonnet 5.5 at twice their price (Anthropic's pricing and prompt-caching pages, read 2026-12-17).
+
+**Rejected.** `1h` by default. Separate TTLs for the system prompt and the conversation. Correcting only the docs and keeping the flat tenth.
+
+**Source.** User, 2026-12-17: asked whether JHarness uses ephemeral cache control, asked for the spec after the pricing check, then accepted the three recommendations (5 minutes stays the default; the multiplier table; after spec 204).
+
+## D-235 — Logging model-call bodies
+
+**Decision.** Adds an opt-in log of what model calls send and receive, beside the session log.
+
+| Part | Choice |
+| --- | --- |
+| Switch | Off by default. A profile's `"logBodies": true` in the user's own settings, or `--log-model-bodies` for one run. A project's settings can't turn it on |
+| What | Every HTTP exchange a model provider makes: chat requests of every agent, compaction, and the provider's own lookups |
+| Form | One JSON line per request (method, URL, headers, the body as sent) and per response (status, headers, time, the raw stream as received, how it ended) |
+| File | `<session>.bodies.jsonl` in the session log's folder, mode 0600, resumed with the session |
+| Secrets | Auth, cookie and any key, token or secret header values, and the profile's key anywhere in a body or stream, are `[redacted]`; no setting turns that off |
+| Caps | 8 MiB per body or stream (cut, marked), 256 MiB per file (then stops, says so once) |
+| Reading | `jharness log SESSION --bodies`; events carry `bodyId`; one line at start names the file |
+| Order | After spec 205 |
+
+**Why.** Cache misses, compaction and costs that don't match the bill can't be debugged from token counts alone. The proxy can't see inside HTTPS (D-025), but JHarness builds every model request itself, so it has the plaintext. The raw stream is what came back, usage and cache blocks included. The flag suits one run; the profile setting suits debugging one server across sessions.
+
+**Rejected.** Decrypting HTTPS at the proxy (a CA in every sandboxed tool, against D-025). Logging the assembled reply only. Turning it on from a project's settings. Logging bodies of builds, MCP servers or other tools.
+
+**Source.** User, 2026-12-17: asked for the proxy's full HTTP logs, asked for this spec, then accepted the three recommendations (per profile and by flag; the raw stream; after spec 205).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4448,6 +4509,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q239 | How does the agent open pull requests on Bitbucket Cloud and Data Center, and which tokens work? | Two adapters: Cloud built in for bitbucket.org with its API on `api.bitbucket.org`, Data Center on a host named in `git.hosts` with `/scm/` and port 7999 remotes keyed by project and repository; Bearer for Cloud API and access tokens and Data Center HTTP access tokens; git gets `x-token-auth` on Cloud and Bearer on Data Center; drafts on both (Data Center from 8.18); no app passwords | Bitbucket was the next host after GitHub, GitLab and Gitea, and its push needed another git header and key | D-228 |
 | Q240 | How should the agent rename symbols, organize imports and apply quick-fixes through the language servers, and what may a server's edit do? | `api.code` with `rename`, `organizeImports`, `actions` and `apply`; the host applies the server's WorkspaceEdit after the same checks and question as the agent's own edits, whole or not at all; file creates and renames only; stale versions refused; a command asks as a build and its `applyEdit`s are checked and asked, any other refused; per-server `editFiles`, `editBytes`, `request` | Spec 166's servers only reported diagnostics and refused every edit request | D-229 |
 | Q243 | Can the agent build and run containers and Compose projects without root, with egress only through the proxy, on Linux and macOS? | Yes, with Podman: on Linux `podman unshare` outside the sandbox as an Article IV exception, the user-namespace step in spec 201's helper, refused in LXC/Incus; JHarness parses Compose itself against an allow list and runs typed Podman commands; on macOS a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt; limits required; Apple `container` later | The rootless containers spike, after D-152 deferred Docker | D-232 |
+| Q244 | Should compaction keep requests under a model's price tier, such as Haiku 5.5's 5× price past 100,000 input tokens? | Yes, when the profile lists its tiers: compaction stays under the first tier less a fixed 5% by default, with a per-profile opt-out; costs use the tier reached; a profile may set its own `compactAt` | The user, 2026-12-17, after asking whether compaction differs per model | D-233 |
+| Q245 | Should Claude profiles be able to use the 1-hour prompt cache, and are the default cache prices right? | Yes: `promptCacheTtl` `5m` (default) or `1h`, the write price following it; the read price from a per-family multiplier table, since Opus and Sonnet 5.5 charge 0.05 × and Fable and Mythos 5.x 0.025 × | The user, 2026-12-17, after asking whether JHarness uses ephemeral cache control | D-234 |
+| Q246 | Can I get the full HTTP requests and responses of model calls? | Yes, opt-in: a profile's `logBodies` or `--log-model-bodies` writes each request and its raw response stream, secrets redacted, to a 0600 body log beside the session log; the proxy still tunnels HTTPS without decrypting it | The user, 2026-12-17, after asking for the proxy's full HTTP logs | D-235 |
 
 ---
 
