@@ -100,7 +100,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T063 G2: a partial rewind, a prompt, then repeated `/undo` never puts back wrong text; `UndoTest#aPartialRewindThenAPromptNeverPutsBackWrongText` (AC-04)
 - [x] T064 G3: names in the model note escape non-ASCII and DEL; `UndoTest#namesInTheUndoNoteAreEscaped` (AC-04)
 - [x] T065 User guide Undo section and D-229 for the simple rule
-- [ ] T066 Module tests on Linux and macOS, CI green
+- [x] T066 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
