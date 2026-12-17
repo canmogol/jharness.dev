@@ -234,7 +234,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [x] Soak test: a long native TUI session with recorded replies, sampled for memory, file descriptors, threads, child processes, session log and temporary files; fails on growth after warm-up or leftovers at exit; nightly on Linux and macOS (D-195, spec 159)
 - [x] SpotBugs and FindSecBugs as a gate on every pull request: each finding fixed or excluded with its reason; the requirements check and the code-line check bounded (D-196, spec 160)
 - [x] A written threat model with the test behind each mitigation, its gaps as follow-ups, and a test that keeps it current (D-197, spec 161)
-- [ ] Testing docs in one place: `docs/testing/` with an index of every test type, CI job and check script, what isn't done and why, kept current by a lint check; the macOS watchdog reports an API failure as unknown (D-198, spec 162)
+- [x] Testing docs in one place: `docs/testing/` with an index of every test type, CI job and check script, what isn't done and why, kept current by a lint check; the macOS watchdog reports an API failure as unknown (D-198, spec 162)
 - [x] Chaos tests: model, MCP, proxy, process, file system and subagent faults, in every build and in the native binary, with the bugs they found fixed (D-199, spec 163)
 - [x] Checks after edits and before done: `checks.afterEdit` and `checks.beforeDone` run tool calls and hand their failures to the agent; `postTool` hooks return a message; `/checks` (D-200, spec 164)
 - [x] Instruction files in subfolders: read once per agent when it first works in a folder, as a labelled message with that step's result; the root files' checks and caps; `/context` lists them; `folderInstructions` turns it off (D-201, spec 165)

@@ -9,7 +9,7 @@
 # seconds apart, default 5); then the count is "unknown". An unknown start ends the watchdog without cancelling (it
 # can't tell a stuck runner from a GitHub error; GitHub cancels a job it can't place after 15 minutes, and
 # ci-macos-rerun starts that run again); an unknown
-# count of other runs' jobs counts as not busy.
+# count of other runs' jobs counts as not busy, and so does a failed list of other runs, which isn't retried.
 set -eu
 wait=${WAIT:-300}
 step=${STEP:-10}

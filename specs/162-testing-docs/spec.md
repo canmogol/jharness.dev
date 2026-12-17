@@ -1,6 +1,6 @@
 # Spec 162 — Testing docs in one place
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-14
+Status: Done · Phase: After v0.1 · Created: 2026-12-14
 
 ## Summary
 
