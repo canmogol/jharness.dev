@@ -43,7 +43,7 @@ Some models charge more per token once a request's prompt passes a size: Claude 
 ## Dependencies and assumptions
 
 - D-077 (token counting and compaction), D-099 (summary size), spec 049 (`price` and `costUsd`).
-- Assumption: a provider with input-size tiers prices the whole request at the tier its input reached, counting cached input. To be checked against Anthropic's pricing page when the plan is written; if a provider prices only the tokens past the line, AC-02 gains a `"marginal": true` tier option.
+- Checked on Anthropic's pricing page, 2026-12-17: a request over the threshold pays the higher prices for the whole request, even where part of its prompt is a cache hit, and its prompt length counts cache reads and writes. Only Claude Haiku 5.5 has a tier (100,000 input tokens). If another provider prices only the tokens past the line, AC-02 gains a `"marginal": true` tier option.
 
 ## Open questions
 
