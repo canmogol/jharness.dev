@@ -9,7 +9,7 @@ JHarness is a terminal coding agent in one native executable. The model acts onl
 
 - **Safe changes.** Edits, deletes, commits, builds and network writes ask first: `ask`, `accept-edits`, `plan` or `auto` mode, with saved "always" rules. A deny list keeps secrets out, and `/undo` and `/rewind` restore files.
 - **Build tools.** Maven, Gradle, npm, pnpm, Yarn, Go, gofmt, uv, pip, pytest and Cargo run in an OS sandbox from JSON definitions in `~/.jharness/tools/`, each in the project folder it's given, online only through JHarness's egress proxy and its rules: `~/.jharness/network.rules` and the project's `.jharness/network.rules` (only its `deny` lines while the project is untrusted).
-- **Language servers.** In a trusted project, after a step that edits files a language server checks (jdtls, typescript-language-server, gopls, pyright or one in `languageServers`), its errors and warnings for them follow the step's result; it starts on the first such edit and runs in the OS sandbox without network.
+- **Language servers.** In a trusted project, after a step that edits files a language server checks (jdtls, typescript-language-server, gopls, pyright or one in `languageServers`), its errors and warnings for them follow the step's result; it starts on the first such edit and runs in the OS sandbox without network. Through `api.code` the agent also renames symbols across files, organizes imports and applies the server's fixes; JHarness checks and asks for every edit as for the agent's own.
 - **Subagents.** The agent can start helpers, in the foreground or in the background; the user follows, talks to and answers them.
 - **Extensions.** Custom agents (`.jharness/agents/`), JS hooks (`.jharness/hooks/`), slash commands (`.jharness/commands/`), plugins that show rows under the input (`.jharness/plugins/`), MCP servers and an optional action reviewer, on your machine (Laya) or hosted (Jev).
 - **Sessions.** Every event goes to a session log. Context is counted, compacted and cached, and sessions can be resumed or forked.
@@ -21,17 +21,19 @@ Commands in the terminal UI (the user types them; the agent can't):
 | --- | --- |
 | `/agents [NAME]` | List this session's subagents, or show one's last 20 events |
 | `/answer [NAME]` | Answer a held question (the main agent's or a background subagent's) and stay in the main chat |
+| `/checks [on\|off]` | Show the checks the settings run after edits and before done, with their last results, or turn them off or on for the session |
 | `/clear` | Empty the conversation so the model starts fresh; files stay as they are |
 | `/close NAME\|idle` | Close an idle subagent, or all idle ones but the one you talk to, to free its memory |
 | `/compact` | Summarize the conversation now to free context |
 | `/context` | Show how full the model's context is |
 | `/copy [N\|code]` | Copy the last reply, code block N or the last code block to the clipboard |
 | `/diff` | Show the last turn's file changes |
-| `/events [LEVEL]` | Show or set the event level (none: replies only; steps; all) and the session log file |
+| `/events [LEVEL]` | Show or set the event level (none: replies and questions; steps; details: also api calls, permissions, processes; all) and the session log file |
 | `/extensions [KIND]` | List custom agents, slash commands, skills, hooks, plugins, MCP servers and git tokens (keys only), or one kind; `/extensions reload` picks up extensions changed since start |
 | `/exit` | Quit (also `/quit`, `/q` or Ctrl-D) |
-| `/follow [NAME]` | Watch a background subagent live |
+| `/follow [NAME\|all\|main]` | Watch a background subagent live; `all` shows main and every subagent in one stream, the prompt still yours; `main` goes back |
 | `/help` | Show the commands |
+| `/hook-from-rule [N\|TEXT]` | Turn a rule from the instruction files into a hook: lists the rules, the model drafts the hook, JHarness tests it in the hook sandbox and saves it only after your yes (`--project` for the project's hooks) |
 | `/lsp [on\|off]` | Show the language servers, their state and last diagnostics, or turn them off or on for the session |
 | `/mode [NAME]` | Show or switch the permission mode: ask, accept-edits, plan or auto |
 | `/model [NAME]` | List model profiles, or switch to one |
@@ -88,8 +90,10 @@ Pull requests (`api.git({op: "pr"})`) open on the remote's host:
 | GitHub Enterprise Server | `"git": {"hosts": {"ghe.example.com": "github"}}` | The same, on that server |
 | gitlab.com, self-managed GitLab | none for gitlab.com; `"gitlab"` for another host | The api scope and the Developer role |
 | Gitea, Forgejo (codeberg.org) | none for codeberg.org; `"gitea"` or `"forgejo"` for another host | The write:repository scope |
+| Bitbucket Cloud (bitbucket.org) | none | An API token with write:pullrequest:bitbucket (and write:repository:bitbucket to push), or an access token with pullrequest:write |
+| Bitbucket Data Center | `"bitbucket-datacenter"` for its host | An HTTP access token with Repository write |
 
-`git.hosts` lives only in `~/.jharness/settings.json`. The token for the remote's host goes only to that host's API. GitLab drafts get a `Draft:` title; Gitea and Forgejo have no drafts.
+`git.hosts` lives only in `~/.jharness/settings.json`. The token for the remote's host goes only to that host's API. GitLab drafts get a `Draft:` title; Gitea and Forgejo have no drafts; Bitbucket Data Center has them from 8.18.
 <!-- /guide -->
 
 This repository is planned with spec-driven development: product docs first, then one spec per feature, then code.
@@ -169,7 +173,7 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
 ```
 
-or `brew install canmogol/jharness/jharness`. JHarness needs bubblewrap on Linux to run processes. The [user guide](docs/user-guide.md#install) has the details, and [docs/releasing.md](docs/releasing.md) says how releases are made.
+or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256 and, when the GitHub CLI is installed and logged in, the build attestation; add `sh -s -- --require-attestation` to install nothing without it. JHarness needs bubblewrap on Linux to run processes. The [user guide](docs/user-guide.md#install) has the details, and [docs/releasing.md](docs/releasing.md) says how releases are made.
 
 ## Documentation
 
@@ -209,5 +213,7 @@ Every other kind of test and check, with where it runs and the command to run it
 ## License
 
 The source code is under the [MIT License](LICENSE).
+
+The libraries in the release binaries, their licenses and copyrights, and their NOTICE files are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with the license texts in [third-party-licenses/](third-party-licenses/). The release archives carry both next to the binaries; `install.sh` puts them in `~/.local/share/doc/jharness` and Homebrew in the formula's `doc` folder.
 
 Release binaries will be built with Oracle GraalVM, which is distributed under the GraalVM Free Terms and Conditions (GFTC). GFTC allows free redistribution but not for a fee, so anyone who wants to sell binaries should build with GraalVM Community Edition 25.1 or later instead.

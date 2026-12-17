@@ -7,6 +7,9 @@ inputs:
   maven:
     description: GraalVM, the Maven cache and a first read of the build
     default: "true"
+  read-build:
+    description: read the build once (scripts/maven-resolve.sh); the Maven pins job reads it itself (spec 178)
+    default: "true"
   tools:
     description: ripgrep, bubblewrap (Linux), npm and the Maven and Gradle installs made owner-writable (Linux)
     default: "true"
@@ -16,6 +19,14 @@ inputs:
   build-tools:
     description: pnpm 10 and 12, Yarn, uv, pytest (and node and Rust on macOS) for the real-tool JVM test cases (spec 118)
     default: "false"
+  save-maven-cache:
+    description: save the Maven cache at the end of the job when its key missed; one job per OS and architecture does (spec 187)
+    default: "false"
+
+outputs:
+  maven-cache-hit:
+    description: "true when the Maven cache was restored from its exact key"
+    value: ${{ steps.maven-cache.outputs.cache-hit || steps.maven-cache-restore.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -27,18 +38,56 @@ runs:
         distribution: graalvm
         github-token: ${{ github.token }}
 
-    # Spec 108, D-143: the Maven cache with a fallback, so a pom change starts from the last cache instead of an empty
-    # one (setup-graalvm's own cache keys on the poms only); then read the build, retrying Maven Central's 429s.
+    # Spec 108, D-143: the Maven cache with a fallback, then read the build, retrying Maven Central's 429s. Spec 187,
+    # D-223: one cache per OS and architecture, keyed on what decides the downloads (the pins, .mvn/maven.config, the CI
+    # settings), not the poms, so it stays until the pinned set changes. Only the job that resolves the union saves it
+    # (save-maven-cache: the Maven pins job on Linux x64, the JVM tests job elsewhere); every other job only restores,
+    # so a pull request that changes no pin writes no cache. A miss restores the last cache of the OS and architecture.
+    # The `s2` names what the savers load beyond the pins (s2: the reachability metadata zip); raise it when that
+    # changes, so the next run saves a new cache.
     - name: Maven cache
-      if: inputs.maven == 'true'
+      id: maven-cache
+      if: inputs.maven == 'true' && inputs.save-maven-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml') }}
+        key: maven-${{ runner.os }}-${{ runner.arch }}-s2-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
         restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
 
-    - name: Read the build
+    - name: Maven cache (restore only)
+      id: maven-cache-restore
+      if: inputs.maven == 'true' && inputs.save-maven-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ runner.os }}-${{ runner.arch }}-s2-${{ hashFiles('.mvn/checksums/checksums.sha256', '.mvn/maven.config', '.github/maven-settings.xml') }}
+        restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-
+
+    # Spec 187, D-223: Maven's metadata (maven-metadata.xml) isn't pinned, so no build may read it from a repository: a
+    # changed file could map a goal's prefix to another pinned plugin. This drops any the cache brought, and at the end
+    # of the job fails it if a build downloaded one (a goal by prefix, a version range).
+    - name: Maven metadata guard
       if: inputs.maven == 'true'
+      uses: ./.github/actions/maven-metadata-guard
+
+    # Spec 187, D-223: Maven reads from Google's copy of Maven Central (as `central`) first and from Maven Central
+    # (`central-fallback`) when that fails; the SHA-256 pins make either safe. Installed as the runner's Maven global settings, so every mvn the job runs
+    # (scripts included) reads them. Not ~/.m2/settings.xml: JHarness's sandbox hides that file from the Maven its tests
+    # run (D-213), and Maven fails on the empty file it sees; those runs pass their own --global-settings instead.
+    - name: Maven mirror
+      if: inputs.maven == 'true'
+      shell: bash
+      run: |
+        conf="$(mvn -v | sed -n 's/^Maven home: //p')/conf"
+        if [ -w "$conf" ]; then
+          cp .github/maven-settings.xml "$conf/settings.xml"
+        else
+          sudo cp .github/maven-settings.xml "$conf/settings.xml"
+        fi
+        echo "Maven global settings: $conf/settings.xml"
+
+    - name: Read the build
+      if: inputs.maven == 'true' && inputs.read-build == 'true'
       shell: bash
       run: scripts/maven-resolve.sh
 

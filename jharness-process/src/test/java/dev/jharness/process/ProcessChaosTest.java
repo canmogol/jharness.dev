@@ -69,16 +69,44 @@ class ProcessChaosTest {
         assertEquals(137, events.getLast().body().get("exitCode").asInt());
     }
 
+    /**
+     * Spec 193: the timeout kills the whole tree, whatever its shape; once for the four tests that each slept 2.5 to 4.5 s
+     * (spec 015's tree and grandchild, D-048's sandboxed tree, spec 163's child that ignores SIGTERM). They run at once, so
+     * the wait past the moment a survivor would write its file is paid once. Each child marks that it started, so the kill
+     * found it running.
+     */
     @Test
-    void aChildThatIgnoresSigtermIsStillKilledAtTheTimeout() throws Exception {
-        Path marker = tmp.resolve("survived");
-        ProcessResult r = run(runner(10_000), fixture("trap '' TERM INT HUP; echo ready; sleep 3; touch " + marker),
-                Duration.ofSeconds(1), Duration.ofSeconds(8));
-        assertTrue(r.timedOut());
-        assertEquals(-1, r.exitCode());
-        assertEquals("ready\n", r.output());
-        Thread.sleep(3500); // real time: past the moment it would have written its file
-        assertFalse(Files.exists(marker), "the child outlived the kill");
+    void theTimeoutKillsEveryShapeOfTree() throws Exception {
+        Map<String, String> shapes = Map.of(
+                "tree", "(touch STARTED; sleep 2; touch LATE) & wait",
+                "grandchild", "(sh -c 'touch STARTED; sleep 2; touch LATE') & wait",
+                "detached", "(touch STARTED; sleep 2; touch LATE) & sleep 30",
+                "ignores-term", "trap '' TERM INT HUP; touch STARTED; echo ready; sleep 2; touch LATE");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 10_000, TestSandboxes.in(tmp));
+        long t0 = System.nanoTime();
+        Map<String, java.util.concurrent.Future<ProcessResult>> runs = new java.util.TreeMap<>();
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            for (var e : shapes.entrySet()) {
+                Path started = tmp.resolve(e.getKey() + ".started");
+                Path late = tmp.resolve(e.getKey() + ".late");
+                Executable exe = fixture(e.getValue().replace("STARTED", started.toString()).replace("LATE", late.toString()));
+                runs.put(e.getKey(), pool.submit(() -> runner.run(exe, List.of(), tmp, Duration.ofSeconds(1), Map.of())));
+            }
+            for (var e : runs.entrySet()) {
+                ProcessResult r = e.getValue().get(15, TimeUnit.SECONDS);
+                assertTrue(r.timedOut(), e.getKey());
+                assertEquals(-1, r.exitCode(), e.getKey());
+            }
+        }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0) < 10_000, "every run returned soon after its timeout");
+        assertEquals("ready\n", runs.get("ignores-term").get().output());
+        long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        Thread.sleep(Math.max(0, 3_500 - waited)); // real time: past the moment each child, started before its timeout, would have written its file
+        for (String shape : shapes.keySet()) {
+            assertTrue(Files.exists(tmp.resolve(shape + ".started")), shape + ": the child never started, so the kill proved nothing");
+            assertFalse(Files.exists(tmp.resolve(shape + ".late")), shape + ": a child outlived the kill");
+        }
+        assertEquals(4, events.stream().filter(e -> e.type().equals("process.completed") && e.body().get("timedOut").asBoolean()).count());
     }
 
     @Test
@@ -195,5 +223,54 @@ class ProcessChaosTest {
         assertFalse(live.alive());
         Thread.sleep(3500); // real time: past the moment it would have written its file
         assertFalse(Files.exists(marker), "the child outlived close");
+    }
+
+    /**
+     * The race behind the linux-aarch64 failure of the test above. Bubblewrap clones its sandbox child shortly after it
+     * starts, and that child sets no parent-death signal until its setup is done; the tree's snapshot takes milliseconds.
+     * A kill whose snapshot missed the fresh child, landing during that setup, left it running the program to its end.
+     * Here the window is wide every time: bubblewrap reads its arguments from stdin ({@code --args 0}), so it clones only
+     * once they arrive, 200 ms in; 1,000 extra mounts make the child's setup slow; and the kill sends its signals as soon as
+     * the child exists. Without waiting for the child before the snapshot, every run's snapshot misses it.
+     */
+    @Test
+    void aKillWhileBubblewrapIsStillStartingStopsTheSandboxedProgram() throws Exception {
+        ChildSandbox sandbox = TestSandboxes.in(tmp);
+        org.junit.jupiter.api.Assumptions.assumeTrue(sandbox.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "bubblewrap only");
+        List<Path> markers = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            Path marker = tmp.resolve("killed-early-" + i);
+            markers.add(marker);
+            Executable exe = fixture("trap '' TERM INT HUP; sleep 1; touch " + marker);
+            List<String> argv = new java.util.ArrayList<>(sandbox.wrap(List.of(exe.launchPath().toString()), tmp));
+            for (int m = 0; m < 1000; m++) {
+                argv.addAll(argv.indexOf("--"), List.of("--tmpfs", "/tmp/slow-" + m));
+            }
+            StringBuilder rest = new StringBuilder();
+            int split = argv.indexOf("--");
+            argv.subList(1, split).forEach(a -> rest.append(a).append('\0'));
+            List<String> command = new java.util.ArrayList<>(List.of(argv.getFirst(), "--args", "0"));
+            command.addAll(argv.subList(split, argv.size()));
+            Process p = new ProcessBuilder(command).directory(tmp.toFile()).start();
+            Thread feeder = Thread.ofPlatform().start(() -> {
+                try (var in = p.getOutputStream()) {
+                    Thread.sleep(200); // real time: bwrap must still be starting when the kill comes
+                    in.write(rest.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (Exception e) {
+                    // The kill ended it first.
+                }
+            });
+            ProcessRunner.killTree(p, true, () -> {
+                while (p.isAlive() && p.children().findAny().isEmpty()) {
+                    Thread.onSpinWait();
+                }
+            });
+            feeder.join();
+            assertFalse(p.isAlive());
+        }
+        Thread.sleep(1500); // real time: past the moment the last one would have written its file
+        for (Path m : markers) {
+            assertFalse(Files.exists(m), "the sandboxed program outlived the kill: " + m.getFileName());
+        }
     }
 }

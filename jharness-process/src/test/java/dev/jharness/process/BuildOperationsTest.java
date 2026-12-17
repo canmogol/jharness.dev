@@ -62,9 +62,31 @@ class BuildOperationsTest {
     void mavenArgv() throws Exception {
         Files.createDirectories(root.resolve("core"));
         assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "test"), ops().args("maven", req("{\"op\":\"test\"}")));
-        assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "--global-settings", "/s.xml", "-pl", "core", "-am",
+        assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "--global-settings", "/s.xml", "--settings", "/s.xml", "-pl", "core", "-am",
                 "-Dtest=AppTest#adds", "-Dsurefire.failIfNoSpecifiedTests=false", "test"),
                 ops().args("maven", req("{\"op\":\"test\",\"module\":\"core\",\"tests\":\"AppTest#adds\"}"), Path.of("/s.xml")));
+    }
+
+    /**
+     * Spec 186 (D-222): the session's settings stand in for the hidden ~/.m2/settings.xml, unless the user's own tool file
+     * reads it back; then Maven reads the real one.
+     */
+    @Test
+    void mavenUsesTheSessionSettingsUnlessTheUsersAreReadBack() throws Exception {
+        var onPath = Map.of("maven", new Executable("mvn", Path.of("/opt/maven/bin/mvn")));
+        for (String entry : List.of("~/.m2/settings.xml")) {
+            var d = (com.fasterxml.jackson.databind.node.ObjectNode) dev.jharness.events.Json.parse(ToolDefinitions.defaultText("maven"));
+            d.putArray("reads").add(entry);
+            ToolDefinition user = ToolDefinition.parse("maven", dev.jharness.events.Json.write(d), ToolDefinition.Source.USER, "maven.json", null);
+            BuildOperations o = new BuildOperations(runner, ws, Timeouts.defaults(), true, ToolDefinitions.of(Map.of("maven", user)), onPath, home, null, false);
+            assertEquals(List.of("-B", "-ntp", "-Dstyle.color=never", "--global-settings", "/s.xml", "compile"),
+                    o.args("maven", req("{\"op\":\"compile\"}"), Path.of("/s.xml")), entry);
+        }
+        var d = (com.fasterxml.jackson.databind.node.ObjectNode) dev.jharness.events.Json.parse(ToolDefinitions.defaultText("maven"));
+        d.putArray("reads").add("~/.m2/settings-security.xml");
+        ToolDefinition other = ToolDefinition.parse("maven", dev.jharness.events.Json.write(d), ToolDefinition.Source.USER, "maven.json", null);
+        BuildOperations o = new BuildOperations(runner, ws, Timeouts.defaults(), true, ToolDefinitions.of(Map.of("maven", other)), onPath, home, null, false);
+        assertTrue(o.args("maven", req("{\"op\":\"compile\"}"), Path.of("/s.xml")).contains("--settings"), "another file read back changes nothing");
     }
 
     @Test
@@ -241,6 +263,43 @@ class BuildOperationsTest {
                 "never a reads entry for ~/.jharness");
     }
 
+    /**
+     * Spec 184 AC-04: on macOS a failed run whose output mentions the keychain, even loosely, gets a conditional hint naming
+     * env and reads. The outputs are what real libraries print in the sandbox.
+     */
+    @Test
+    void aKeychainMentionGetsAConditionalHintOnMacOs() {
+        List<String> real = List.of("security: SecKeychainSearchCreateFromAttributes: One or more parameters passed to a function were not valid.",
+                "keyring.errors.KeyringError: Can't get password from keychain: (-50, 'Unknown Error')",
+                "Error: Platform failure: A default keychain could not be found.", "fatal: failed to get: -50", "Error: An unknown error occurred.",
+                "secret not found in keyring", "SecItemCopyMatching failed: -25291", "errSecNotAvailable", "OSStatus error -25308");
+        for (String out : real) {
+            String hint = BuildOperations.keychainHint("npm", new ProcessResult(1, out + "\n", false, "", false, false, 5), ChildSandbox.Mechanism.SEATBELT);
+            assertNotNull(hint, out);
+            assertTrue(hint.startsWith("If npm reads a token from the macOS keychain: the OS sandbox keeps the keychain out of reach"), hint);
+            assertTrue(hint.contains("\"env\" in ~/.jharness/tools/npm.json") && hint.contains("\"reads\""), hint);
+            assertNull(BuildOperations.keychainHint("npm", new ProcessResult(1, out + "\n", false, "", false, false, 5), ChildSandbox.Mechanism.BUBBLEWRAP),
+                    "Linux: " + out);
+        }
+        assertNull(BuildOperations.keychainHint("npm", new ProcessResult(0, "keychain test passed\n", false, "", false, false, 5),
+                ChildSandbox.Mechanism.SEATBELT), "success");
+        assertNull(BuildOperations.keychainHint("npm", new ProcessResult(1, "x.go:3: undefined: y\n", false, "", false, false, 5),
+                ChildSandbox.Mechanism.SEATBELT), "other failures");
+    }
+
+    /** Spec 184: a refused write keeps its hint, first; the keychain's follows when the output mentions it. */
+    @Test
+    void aRefusedWriteKeepsItsHintBeforeTheKeychains() {
+        var napi = new ProcessResult(1, "npm ERR! EPERM: operation not permitted, open '/Users/u/x/node_modules/@napi-rs/keyring/package.json'\n",
+                false, "", false, false, 5);
+        String hint = ops().hint("npm", napi, ChildSandbox.Mechanism.SEATBELT);
+        assertTrue(hint.startsWith("If this failed on a refused write"), hint);
+        assertTrue(hint.indexOf("If npm reads a token from the macOS keychain") > hint.indexOf("refused write"), hint);
+        assertFalse(ops().hint("npm", napi, ChildSandbox.Mechanism.BUBBLEWRAP).contains("keychain"), "Linux: the write hint alone");
+        assertTrue(ops().hint("npm", new ProcessResult(1, "fatal: failed to get: -50\n", false, "", false, false, 5), ChildSandbox.Mechanism.SEATBELT)
+                .startsWith("If npm reads a token"), "the keychain hint alone");
+    }
+
     /** Spec 060: a failed run whose output reads like a refused write gets a hint with the folders it may write. */
     @Test
     void aRefusedWriteGetsAHint() {
@@ -364,7 +423,7 @@ class BuildOperationsTest {
 
     @Test
     void noProxyNoBuild() throws Exception {
-        assumeTrue(runner.sandbox().available());
+        assumeTrue(runner.sandbox().available(), "no OS sandbox here: " + runner.sandbox().reason());
         Files.writeString(root.resolve("package.json"), "{\"scripts\":{\"test\":\"node -e 1\"}}");
         var e = assertThrows(OperationException.class, () -> ops().run("npm", req("{\"op\":\"test\"}")));
         assertTrue(e.getMessage().contains("egress proxy"), e.getMessage());

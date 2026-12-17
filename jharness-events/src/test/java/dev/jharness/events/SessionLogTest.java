@@ -41,6 +41,28 @@ class SessionLogTest {
         }
     }
 
+    /**
+     * Spec 185: an event published after the log closed (a proxy connection that ends as the session closes) writes nothing:
+     * the failed write used to open the file again, which put it back while the session's folder was being deleted.
+     */
+    @Test
+    void anEventAfterCloseWritesNothing() throws Exception {
+        Path home = tmp.resolve("home-late");
+        Path ws = Files.createDirectories(tmp.resolve("ws-late"));
+        EventBus bus = new EventBus("s-late");
+        List<String> notices = new ArrayList<>();
+        SessionLog log = SessionLog.open(home, ws, bus.session());
+        log.onNotice(notices::add);
+        bus.subscribe(log);
+        bus.publish(Origin.main(0), "session.started", Json.object().put("workspace", ws.toString()));
+        log.close();
+        Path file = log.path();
+        Files.delete(file);
+        bus.publish(Origin.main(1), "loop.nudged", Json.object().put("reason", "late"));
+        assertFalse(Files.exists(file), "the closed log's file was made again, in a folder being deleted");
+        assertTrue(notices.isEmpty(), "a closed log isn't a failing one: " + notices);
+    }
+
     @Test
     void foldersAre0700AndFileIs0600() throws Exception {
         Path home = tmp.resolve("home");

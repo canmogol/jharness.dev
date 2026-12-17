@@ -711,8 +711,8 @@ public final class ToolDefinition {
     }
 
     /**
-     * One {@code reads} entry: {@code ~/PATH}, a path on {@link ChildSandbox#HOME_HIDDEN} or inside a folder on it (never
-     * {@code ~/.jharness}), or a deny glob of workspace files, such as {@code .env} or {@code config/*.pem}.
+     * One {@code reads} entry: {@code ~/PATH} (never {@code ~/.jharness}): a path on {@link ChildSandbox#HOME_HIDDEN}, one inside
+     * a folder on it, or since spec 197 any other path the tool reads; or a deny glob of workspace files, such as {@code .env}.
      */
     private static String read(JsonNode n, String where) throws DefinitionException {
         String at = where + ": reads";
@@ -744,13 +744,9 @@ public final class ToolDefinition {
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
             throw new DefinitionException(at + ": ~/.jharness holds JHarness's own settings and secrets; no tool reads it");
         }
-        for (String h : ChildSandbox.HOME_HIDDEN) {
-            if (rel.equals(h) || rel.startsWith(h + "/")) {
-                return v;
-            }
-        }
-        throw new DefinitionException(at + ": " + v + " isn't hidden from tools, so it needs no entry (hidden: ~/"
-                + String.join(", ~/", ChildSandbox.HOME_HIDDEN.subList(1, ChildSandbox.HOME_HIDDEN.size())) + ")");
+        // Spec 197 (D-227): any other path under the home too. On Linux a child's root holds only the system's and its
+        // toolchain's folders, so a file the tool reads by itself, such as its own config, is given here.
+        return v;
     }
 
     private static String writable(JsonNode n, String where) throws DefinitionException {

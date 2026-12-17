@@ -178,8 +178,8 @@ class ToolDefinitionTest {
         assertTrue(error(base.replace("R", "[\".env\"]"), Source.PROJECT).contains("a project's tool can't set \"reads\""));
         assertTrue(error(base.replace("R", "[\"~/.jharness/secrets\"]")).contains("~/.jharness holds JHarness's own settings and secrets"));
         assertTrue(error(base.replace("R", "[\"~/.jharness\"]")).contains("no tool reads it"));
-        assertTrue(error(base.replace("R", "[\"~/.bashrc\"]")).contains("~/.bashrc isn't hidden from tools, so it needs no entry"));
-        assertTrue(error(base.replace("R", "[\"~/.config\"]")).contains("isn't hidden"), "only a hidden path or one inside it");
+        // Spec 197: any other home path too, which a Linux child's root doesn't hold unless the tool reads it.
+        assertEquals(List.of("~/.bashrc", "~/.config"), parse(base.replace("R", "[\"~/.bashrc\", \"~/.config\"]"), Source.USER).reads());
         for (String bad : List.of("\"/etc/passwd\"", "\"~/.ssh/../.bashrc\"", "\"../x.env\"", "\"~\"", "\"~/.m2//settings.xml\"", "\".git/config\"",
                 "\"~root/.npmrc\"", "1", "\"\"", "\"[a\"")) {
             assertThrows(DefinitionException.class, () -> parse(base.replace("R", "[" + bad + "]"), Source.USER), bad);
@@ -314,6 +314,86 @@ class ToolDefinitionTest {
         assertEquals(List.of("go"), ToolDefinitions.changed(ToolDefinitions.projectHashes(root), hashes));
     }
 
+    /**
+     * Review R2 of PR #308: bubblewrap follows links when it binds a read-back path, so a child that may write a folder on
+     * the path could put a link there between the check and the bind. A user tool whose {@code reads} entry lies in, or
+     * holds, a folder any tool, MCP or language server, or the workspace makes writable is refused with an error.
+     */
+    @Test
+    void aReadsEntryInAFolderAChildMayWriteIsRefused() throws Exception {
+        Path dir = Files.createDirectories(ToolDefinitions.userFolder(home));
+        String tool = "{\"executable\": \"mytool\", \"proxy\": \"none\", EXTRA \"operations\": {\"x\": {\"args\": [\"x\"]}}}";
+        java.util.function.BiConsumer<String, String> put = (n, extra) -> {
+            try {
+                Path f = dir.resolve(n + ".json");
+                Files.writeString(f, tool.replace("EXTRA", extra));
+                Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-------"));
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        put.accept("cache", "\"writable\": [\"~/.npm\"],");
+        put.accept("inside", "\"reads\": [\"~/.npm/etc/npmrc\"],");
+        put.accept("around", "\"reads\": [\"~/.npm-x\", \"~/\"],".replace(", \"~/\"", ""));
+        put.accept("holds", "\"reads\": [\"~/.config\"],");
+        put.accept("server", "\"reads\": [\"~/.config/gh/hosts.yml\"],");
+        put.accept("fine", "\"reads\": [\"~/.m2/settings.xml\"],");
+        ToolDefinitions t = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server files", "~/.config/gh")));
+        assertTrue(t.errors().get("inside").contains("lies in ~/.npm, which the tool cache may write"), t.errors().toString());
+        assertTrue(t.errors().get("holds").contains("holds ~/.config/gh, which the MCP server files may write"), t.errors().toString());
+        assertTrue(t.errors().get("server").contains("lies in ~/.config/gh"), t.errors().toString());
+        assertTrue(t.tools().containsKey("fine") && t.tools().containsKey("around") && t.tools().containsKey("cache"), t.tools().keySet().toString());
+        // Review S4 of PR #308: the model helper's kernel cache, and a path reached through a link in the home.
+        put.accept("kernels", "\"reads\": [\"~/.cache/jharness/models/kernels/k.so\"],");
+        Files.createDirectories(home.resolve("real-conf"));
+        Files.createSymbolicLink(home.resolve(".conf-link"), home.resolve("real-conf"));
+        put.accept("linked", "\"reads\": [\"~/.conf-link/later/x.yml\"],");
+        Files.writeString(home.resolve("real-conf/s.xml"), "<s/>");
+        put.accept("stowed", "\"reads\": [\"~/.conf-link/s.xml\"],");
+        ToolDefinitions k = ToolDefinitions.load(home, root, false);
+        assertTrue(k.errors().get("kernels").contains("which the model helper may write"), k.errors().toString());
+        assertTrue(k.errors().get("linked").contains("passes through a link in your home")
+                && !k.errors().containsKey("stowed"), k.errors().toString());
+        // Review L1 of PR #308: a writable folder that doesn't exist yet, spelled through a link in the home, is compared where
+        // it will be: a server's ~/wl/srv with ~/wl -> ~/data, and a reads entry spelled ~/data/srv/token.
+        Files.createDirectories(home.resolve("data"));
+        Files.createSymbolicLink(home.resolve("wl"), home.resolve("data"));
+        put.accept("spelled", "\"reads\": [\"~/data/srv/token\"],");
+        ToolDefinitions l1 = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server srv", "~/wl/srv")));
+        assertTrue(l1.errors().containsKey("spelled") && l1.errors().get("spelled").contains("which the MCP server srv may write"), l1.errors().toString());
+        // Review N1 of PR #308: a dangling link (to a folder a tool may write, not made yet) and a looping one are refused, and
+        // a writable folder behind a loop can't be checked, so a home reads entry is refused rather than passed.
+        Files.createSymbolicLink(home.resolve("dl"), home.resolve(".cache/held/sub"));
+        Files.createSymbolicLink(home.resolve("loop"), home.resolve("loop"));
+        put.accept("dangling", "\"reads\": [\"~/dl/token\"],");
+        put.accept("looping", "\"reads\": [\"~/loop/x\"],");
+        put.accept("plain", "\"reads\": [\"~/.plainrc\"],");
+        ToolDefinitions n1 = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server held", "~/.cache/held")));
+        assertTrue(n1.errors().containsKey("dangling"), n1.errors().toString());
+        assertTrue(n1.errors().containsKey("looping"), n1.errors().toString());
+        assertFalse(n1.errors().containsKey("plain"), n1.errors().toString());
+        assertEquals(home.toRealPath().resolve(".cache/held/sub/token"), ToolDefinitions.forms(home.resolve("dl/token")).getLast());
+        assertNull(ToolDefinitions.forms(home.resolve("loop/x")));
+        ToolDefinitions n1w = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server odd", "~/loop/w")));
+        assertTrue(n1w.errors().getOrDefault("plain", "").contains("can't be checked against ~/loop/w"), n1w.errors().toString());
+        // Review P1 of PR #308: a path that passes through a link inside a writable folder on its way out is refused:
+        // ~/x -> ~/.cache/held/sub, held/sub -> ~/benign.
+        Files.createDirectories(home.resolve("benign"));
+        Files.writeString(home.resolve("benign/token"), "t");
+        Files.createDirectories(home.resolve(".cache/held"));
+        Files.createSymbolicLink(home.resolve(".cache/held/sub"), home.resolve("benign"));
+        Files.createSymbolicLink(home.resolve("x"), home.resolve(".cache/held/sub"));
+        put.accept("through", "\"reads\": [\"~/x/token\"],");
+        put.accept("benign", "\"reads\": [\"~/benign/token\"],");
+        ToolDefinitions p1 = ToolDefinitions.load(home, root, false, List.of(new ToolDefinitions.Writes("the MCP server held", "~/.cache/held")));
+        assertTrue(p1.errors().getOrDefault("through", "").contains("passes through the link"), p1.errors().toString());
+        assertFalse(p1.errors().containsKey("benign"), "named where it is, it reads back: " + p1.errors());
+        // The workspace too, when it is in the home.
+        Path ws = Files.createDirectories(home.resolve("src/app"));
+        put.accept("project", "\"reads\": [\"~/src/app/.env.local\"],");
+        assertTrue(ToolDefinitions.load(home, ws, false).errors().get("project").contains("the workspace may write"), "workspace");
+    }
+
     @Test
     void filesOthersCanWriteAreRefused() throws Exception {
         ToolDefinitions.seed(home);
@@ -322,6 +402,27 @@ class ToolDefinitionTest {
         ToolDefinitions t = ToolDefinitions.load(home, root, false);
         assertNull(t.get("maven"));
         assertTrue(t.errors().get("maven").contains("others can write it"), t.errors().toString());
+    }
+
+    /** Spec 179 (D-215): tool definitions get the shared check: a user file another user owns is refused; group write loads. */
+    @Test
+    void filesAnotherUserOwnsAreRefused() throws Exception {
+        ToolDefinitions.seed(home);
+        Path f = ToolDefinitions.userFolder(home).resolve("maven.json");
+        Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-rw----"));
+        assertNotNull(ToolDefinitions.load(home, root, false).get("maven"), "group write is allowed");
+        String me = Files.getOwner(f).getName();
+        String was = System.getProperty("user.name");
+        System.setProperty("user.name", "someone-else");
+        ToolDefinitions t;
+        try {
+            t = ToolDefinitions.load(home, root, false);
+        } finally {
+            System.setProperty("user.name", was);
+        }
+        assertNull(t.get("maven"));
+        String e = t.errors().get("maven");
+        assertTrue(e != null && e.contains("belongs to " + me + ", not you") && e.contains("chown"), t.errors().toString());
     }
 
     @Test
@@ -364,9 +465,10 @@ class ToolDefinitionTest {
         assertEquals(List.of("This JHarness ships tools you don't have in ~/.jharness/tools/: go, gofmt. Add one with: jharness tools reset NAME",
                 "Your ~/.jharness/tools/maven.json has your changes, so it was kept; it lacks the shipped operation clean: "
                         + "jharness tools update maven adds it (jharness tools reset maven writes the shipped file instead)"), u.lines());
-        assertEquals(List.of("Your ~/.jharness/tools/maven.json differs from the one this JHarness ships (jharness tools show maven); "
-                + "jharness tools reset maven writes the shipped one in its place"), new ToolDefinitions.Updates(List.of(), List.of("maven")).lines(),
-                "a changed file with every shipped operation");
+        // Spec 186 (release test round 3 F-06): such a file is often the user's reads line, which reset would drop.
+        assertEquals(List.of("Your ~/.jharness/tools/maven.json has your changes, so it was kept; it has every shipped operation, so there is"
+                + " nothing to update (jharness tools reset maven writes the shipped file instead, without your changes)"),
+                new ToolDefinitions.Updates(List.of(), List.of("maven")).lines(), "a changed file with every shipped operation");
         Path state = home.resolve(".jharness/tools-notified.json");
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(state)));
         assertTrue(ToolDefinitions.updates(home).isEmpty(), "reported once");

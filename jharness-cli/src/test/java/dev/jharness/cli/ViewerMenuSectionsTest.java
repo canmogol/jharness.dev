@@ -39,7 +39,7 @@ class ViewerMenuSectionsTest {
         engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
                 .err(OutputStream.nullOutputStream()).build();
         js = Context.newBuilder("js").engine(engine).build();
-        for (String fn : List.of("jharnessSections", "jharnessAgentLive", "jharnessTodoRows", "jharnessTodoGroups")) {
+        for (String fn : List.of("jharnessSections", "jharnessAgentLive", "jharnessAgentLabel", "jharnessTodoRows", "jharnessTodoGroups")) {
             Matcher m = Pattern.compile("(?s)\nfunction " + fn + "\\(.*?\n}\n").matcher(app);
             assertTrue(m.find(), "app.js defines " + fn + " at the top level");
             js.eval(Source.create("js", m.group()));

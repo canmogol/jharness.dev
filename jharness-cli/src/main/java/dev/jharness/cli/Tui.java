@@ -29,6 +29,7 @@ final class Tui {
               /agents         list this session's subagents
               /agents NAME    show a subagent's last 20 events
               /answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main chat
+              /checks [on|off]  show the checks the settings run after edits and before done, with their last results; or turn them off or on for this session
               /clear          empty the conversation so the model starts fresh (files stay as they are)
               /close NAME|idle  close an idle subagent, or all idle ones, to free its memory (the one you talk to stays)
               /compact        summarize the conversation now to free context
@@ -36,12 +37,14 @@ final class Tui {
               /copy [N|code]  copy the last reply, code block N or the last code block to the clipboard
               /diff           show the last turn's file changes
               /events         show the event level and the session log file
-              /events LEVEL   none (replies only), steps or all
+              /events LEVEL   none (replies and questions), steps, details (also api calls, permissions, processes) or all
               /exit           quit (also /quit, /q, or Ctrl-D)
               /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks, plugins, MCP servers and git tokens, one kind, or one whole
               /extensions reload  pick up extensions changed since start: plugins now; MCP servers, tools and instruction files when the turn ends
               /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
+              /follow all     watch main and every subagent in one stream, each subagent's lines tagged; the prompt stays (Esc or /follow main ends it)
               /help           show this help (or type / and press Tab)
+              /hook-from-rule [N|TEXT] [--project]  turn a rule into a hook: without one, list your instruction files' rules; the model drafts it, JHarness tests it and asks before saving it
               /lsp [on|off]   show the language servers, their state and last diagnostics; or turn them off or on for this session
               /mode [NAME]    show or switch the permission mode: ask, accept-edits, plan or auto (Shift+Tab cycles)
               /model          list model profiles
@@ -72,7 +75,7 @@ final class Tui {
             Keys:
               @PATH           attach a file or folder to the prompt (Tab completes the path)
               Shift+Enter, Alt+Enter, Ctrl-J  new line; Enter sends
-              Esc             stop the running turn (messages sent while it runs wait for it to end)
+              Esc             stop the running turn (messages sent while it runs wait for it to end); while following all, back to the main view
               Shift+Tab       cycle the permission mode: ask, accept-edits, plan
               Ctrl+G          dictate: start and stop recording; the text goes in at the cursor, Esc cancels (ui.dictationKey)
             """;
@@ -180,7 +183,7 @@ final class Tui {
 
     static java.util.SequencedMap<String, String> commands() {
         var m = new java.util.LinkedHashMap<String, String>();
-        var p = java.util.regex.Pattern.compile("^ {2}(/[a-z]+)\\S*(?: \\S+)*?\\s{2,}(\\S.*)$");
+        var p = java.util.regex.Pattern.compile("^ {2}(/[a-z][a-z-]*)\\S*(?: \\S+)*?\\s{2,}(\\S.*)$");
         for (String line : HELP.lines().toList()) {
             var x = p.matcher(line);
             if (x.matches()) {
@@ -206,6 +209,8 @@ final class Tui {
      */
     final PrintWriter out;
     final PrintWriter raw;
+    /** Spec 186: wraps a slash command's lines at word boundaries. */
+    final CommandWrap commandWrap;
     /** Under {@link #raw}: whole lines above the prompt while a turn runs in the background (spec 055). */
     private final AboveWriter above;
     /**
@@ -236,8 +241,10 @@ final class Tui {
     /** Background subagents, by name: only their start and end lines are shown (spec 027). */
     final java.util.Set<String> background = java.util.concurrent.ConcurrentHashMap.newKeySet();
     Path logPath;
-    /** The background subagent {@code /follow} shows, or null (spec 030). */
+    /** The background subagent {@code /follow} shows, {@link FollowAll#ALL} for every agent (spec 176), or null (spec 030). */
     volatile String following;
+    /** Spec 176: each subagent's reply lines while {@code /follow all} shows every agent. */
+    final FollowAll followAll = new FollowAll(this);
     /** The subagent the prompt talks to after {@code /switch}, or null for the main agent (spec 032). */
     volatile String talking;
     /** Spec 152: the name {@link #talking} goes by (its custom agent's, shortened), or null for a subagent with none. */
@@ -298,7 +305,8 @@ final class Tui {
         this.output = r.outputLock();
         this.direct = new PrintWriter(new LockedWriter(terminal.writer(), output), false);
         this.above = new AboveWriter(new LockedWriter(terminal.writer(), output), reader);
-        this.raw = new PrintWriter(above, false);
+        this.commandWrap = new CommandWrap(above, terminal::getColumns, terminal);
+        this.raw = new PrintWriter(commandWrap, false);
         this.out = new PrintWriter(new TerminalSafe.SafeWriter(raw), false);
         this.styler = Styler.forTerminal(terminal, env);
         this.styler.width(() -> terminal.getColumns() > 1 ? terminal.getColumns() : 80);
@@ -381,7 +389,10 @@ final class Tui {
         return prompter;
     }
 
-    /** Sets the event level ({@code none}, {@code steps}, {@code all}); {@code none} also hides the code the agent runs (spec 113). */
+    /**
+     * Sets the event level ({@code none}, {@code steps}, {@code details}, {@code all}; spec 176); {@code none} also hides the
+     * code the agent runs (spec 113).
+     */
     void events(String level) {
         events = level;
         styler.hideRunCode(level.equals("none"));
@@ -624,7 +635,8 @@ final class Tui {
                 above.ruleBeforeNext(rule());
             }
             if (t.startsWith("/")) {
-                boolean go = router.command(session, t);
+                // Spec 186 (release test round 3 F-04): its lines wrap at word boundaries for the window.
+                boolean go = commandWrap.during(() -> router.command(session, t));
                 // A command that printed nothing leaves no rule waiting for unrelated text.
                 above.dropRule();
                 if (!go) {
@@ -750,16 +762,23 @@ final class Tui {
      * {@code /exit} work as they do for a turn; then the queued messages run.
      */
     void startCompact(Session session) {
+        startJob(session, () -> {
+            out.println("Compacting…");
+            out.flush();
+            out.println(session.loop().compact());
+            out.flush();
+        });
+    }
+
+    /** Under {@link #turns}: runs {@code job} on the worker like a turn (spec 098, spec 167), then the queued messages. */
+    private void startJob(Session session, Runnable job) {
         busy = true;
         above.above(true);
         prompter().hold = true;
         worker = Thread.ofPlatform().daemon().name("main-turn").start(() -> {
             String next = null;
             try {
-                out.println("Compacting…");
-                out.flush();
-                out.println(session.loop().compact());
-                out.flush();
+                job.run();
             } catch (RuntimeException e) {
                 raw.println(styler.error(TerminalSafe.escape("[error: " + e + "]")));
             }
@@ -776,6 +795,85 @@ final class Tui {
             }
             work(session, next);
         });
+    }
+
+    /**
+     * Spec 167 (D-203): {@code /hook-from-rule}'s turn, test and question, on the worker as a turn runs, so the prompt
+     * stays live and messages sent meanwhile wait for it; without a live terminal, here.
+     */
+    void draftHook(Session session, String rule, String file, boolean project) {
+        if (!live) {
+            hookDraft(session, rule, file, project);
+            return;
+        }
+        synchronized (turns) {
+            if (stopping) {
+                return;
+            }
+            if (busy) {
+                out.println(notDuringTurn("/hook-from-rule", "Esc stops the turn now"));
+                out.flush();
+                return;
+            }
+            autoRun.set(0);
+            autoCapped = false;
+            startJob(session, () -> hookDraft(session, rule, file, project));
+        }
+    }
+
+    /** The model drafts the hook in a normal turn; the host tests it and shows how it went; a yes saves it. */
+    private void hookDraft(Session session, String rule, String file, boolean project) {
+        raw.println(styler.dim(TerminalSafe.escape("/hook-from-rule \u2192 " + cut(rule.replace('\n', ' '), 100)
+                + (project ? " (for this project)" : ""))));
+        out.flush();
+        TurnResult r = turn(session, dev.jharness.agent.HookFromRule.prompt(rule, file));
+        ended(session, r, null, true);
+        if (!r.stopReason().equals("done")) {
+            out.println("No hook: the turn didn't finish. Nothing was written.");
+            out.flush();
+            return;
+        }
+        dev.jharness.agent.HookFromRule.Draft d = session.draftHook(rule, file, r.reply(), project);
+        showDraft(d);
+        if (!d.ready()) {
+            return;
+        }
+        prompter().enter();
+        dev.jharness.security.Prompter.Answer a;
+        try {
+            a = prompter().ask(session.hookQuestion(d));
+        } finally {
+            prompter().leave();
+        }
+        out.println(wrap(session.saveHook(d, a == dev.jharness.security.Prompter.Answer.ONCE || a == dev.jharness.security.Prompter.Answer.ALWAYS)));
+        out.flush();
+    }
+
+    /** Spec 167: what the test found and where the hook would go, or why there is none. */
+    private void showDraft(dev.jharness.agent.HookFromRule.Draft d) {
+        if (d.cannot() != null) {
+            out.println(wrap("This rule can't become a hook: " + d.cannot() + (d.cannot().endsWith(".") ? "" : ".") + " Nothing was written."));
+            out.flush();
+            return;
+        }
+        if (d.name() == null) {
+            raw.println(styler.error(wrap(TerminalSafe.escape("No hook: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
+            out.flush();
+            return;
+        }
+        int n = d.results().size();
+        out.println(wrap("Hook " + d.name() + ": " + (n == 0 ? "not tested" : d.passed() + " of " + n + " cases passed") + " in the hook sandbox."));
+        for (dev.jharness.agent.HookFromRule.CaseResult c : d.results()) {
+            String l = wrap(TerminalSafe.escape("  " + dev.jharness.agent.HookFromRule.line(c)));
+            raw.println(c.passed() ? styler.step(l) : styler.error(l));
+        }
+        if (!d.ready()) {
+            raw.println(styler.error(wrap(TerminalSafe.escape("Not saved: " + d.problem() + ". Nothing was written; /hook-from-rule tries again."))));
+        } else {
+            out.println(wrap("It would be saved to " + d.shown() + (d.scope().equals("user") ? " (your hooks, for every project)" : " (this project's hooks)")
+                    + "; it loads at the next start."));
+        }
+        out.flush();
     }
 
     /**
@@ -879,7 +977,8 @@ final class Tui {
     void contextLine(Session session) {
         String n = session.contextNotice();
         if (n != null) {
-            raw.println(n.startsWith("Context window:") ? styler.dim(TerminalSafe.escape(n)) : styler.error(TerminalSafe.escape("▸ " + n)));
+            // Spec 186 (release test round 3 F-04): wrapped at word boundaries, as the other notices.
+            raw.println(n.startsWith("Context window:") ? styler.dim(wrap(TerminalSafe.escape(n))) : styler.error(wrap(TerminalSafe.escape("▸ " + n))));
         }
     }
 
@@ -911,7 +1010,9 @@ final class Tui {
     /** Commands that change the conversation or take the prompt, which wait while a main turn runs (spec 055 AC-05). */
     boolean waitsForTurn(String cmd, String arg) {
         boolean waits = switch (cmd) {
-            case "/clear", "/compact", "/diff", "/undo", "/rewind", "/follow" -> true;
+            case "/clear", "/compact", "/diff", "/undo", "/rewind" -> true;
+            // Spec 176: /follow all and /follow main don't take the prompt.
+            case "/follow" -> !arg.equals(FollowAll.ALL) && !arg.equals("main");
             case "/switch" -> !arg.isEmpty() && !arg.equals("main");
             default -> false;
         };

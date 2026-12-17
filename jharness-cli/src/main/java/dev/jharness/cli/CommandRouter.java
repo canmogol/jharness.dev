@@ -140,6 +140,7 @@ final class CommandRouter {
                 }
             }
             case "/extensions" -> tui.commands.extensions(session, parts.length > 1 ? parts[1].strip() : "");
+            case "/hook-from-rule" -> tui.commands.hookFromRule(session, parts.length > 1 ? parts[1].strip() : "");
             case "/mode" -> tui.commands.mode(session, parts.length > 1 ? parts[1].strip() : "");
             case "/agents", "/stop", "/follow", "/switch", "/answer", "/close" -> {
                 // Spec 072: a custom agent's name stands for the subagent running as it, such as /follow jack.
@@ -165,19 +166,26 @@ final class CommandRouter {
                 tui.out.println("Thinking: " + (tui.showThinking ? "shown" : "hidden"));
             }
             case "/events" -> {
+                // Spec 176 (D-212): the browser's Events select offers the same four.
                 if (parts.length == 1) {
-                    tui.out.println("Events: " + tui.events + " (none, steps or all). Session log: " + session.logPath());
+                    tui.out.println("Events: " + tui.events + " (" + String.join(", ", UiSettings.EVENT_LEVELS) + "). Session log: " + session.logPath());
                 } else if (UiSettings.EVENT_LEVELS.contains(parts[1].strip())) {
                     tui.events(parts[1].strip());
-                    tui.out.println("Events: " + tui.events + (tui.events.equals("none") ? " (replies only: no code blocks the agent runs, no steps)" : ""));
+                    tui.out.println("Events: " + tui.events + switch (tui.events) {
+                        case "none" -> " (replies and questions: no code blocks the agent runs, no steps)";
+                        case "details" -> " (steps, and each api call, permission decision and process)";
+                        case "all" -> " (every event)";
+                        default -> "";
+                    });
                 } else {
-                    tui.out.println("Usage: /events [none|steps|all]");
+                    tui.out.println("Usage: /events [" + String.join("|", UiSettings.EVENT_LEVELS) + "]");
                 }
             }
             case "/theme" -> tui.commands.theme(session, parts.length > 1 ? parts[1].strip() : "");
             case "/view" -> view(session);
             case "/usage" -> tui.commands.usage(session);
             case "/reviewer" -> tui.commands.reviewer(session);
+            case "/checks" -> tui.commands.checks(session, parts.length > 1 ? parts[1].strip() : "");
             case "/lsp" -> tui.commands.lsp(session, parts.length > 1 ? parts[1].strip() : "");
             default -> {
                 if (parts[0].startsWith("/a-")) {

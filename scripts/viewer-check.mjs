@@ -5,6 +5,7 @@
 // Usage:
 //   node scripts/viewer-check.mjs path/to/jharness                       # chromium, firefox, webkit
 //   node scripts/viewer-check.mjs path/to/jharness --browsers webkit,safari --out target/viewer-check
+//   node scripts/viewer-check.mjs path/to/jharness --browsers safari --safaridriver-url http://127.0.0.1:4444
 //
 // It records a session whose reply has Markdown (bold, a code block, a list, a table, a link), starts
 // `jharness view` on it and opens the address in each browser. For each one it waits for "live", then checks:
@@ -12,8 +13,9 @@
 //   - no console errors, page errors or CSP violations;
 //   - no response of 400 or more (the favicon included) and no failed request;
 //   - the reply rendered as Markdown: <strong>, <pre>, <li>, <table>, and <a> with an https href;
-//   - the step's routine lines (spec 126) are hidden until "details" is checked, which the browser remembers;
+//   - the step's routine lines (spec 126) are hidden until Events is "details" (spec 176), which the browser remembers;
 //   - the menu's edge (spec 130) resizes it by mouse and keyboard, within its limits, remembered, reset by a double-click;
+//   - the token leaves the address bar after load, and a reload reopens the page with it through the token-less page (spec 186);
 // and saves a screenshot. It also checks that `jharness view` printed the events in the terminal.
 // Spec 131: it then runs a live session in tmux (its own server) whose main agent starts a subagent that finishes and a
 // background one that waits on a question, opens `/view`'s control link and checks the menu's agent cards: the order, the
@@ -23,7 +25,9 @@
 // Spec 128: a live session with the example plugin (examples/.jharness/plugins/changes): on the control link the plugins
 // pane opens and closes from the header, its left edge drags and takes keys and its width is remembered after a reload;
 // the section shows the line, the rows, the pill and the calls; "Review changes" fills the message box and sends nothing;
-// "Turn off" turns it off; screenshots of the pane in a dark and a light theme.
+// "Turn off" turns it off; screenshots of the pane in a dark and a light theme. Spec 179 (plugins-empty): a session with no
+// plugin, one per browser: the control link's pane shows "No plugins loaded." and Reload plugins; the example plugin is
+// copied into the home, the click loads it, its section appears and the terminal notes it; screenshots of the empty pane.
 // Spec 133: a second live session, whose replay streams long replies a line every 25 ms ("deltaMs"), checks that the page
 // follows the conversation: on the control link in a wide window and the watch link in a narrow one with the menu open over
 // it, the reply's newest line stays in view while it streams; a wheel or PageUp stops following and the page stays put while
@@ -39,10 +43,12 @@
 // keeps the choice and a stored value that isn't an option gets the default; at the largest size nothing overflows a 390 px
 // window (the watch link with the menu open, and the plugins check's control link); screenshots at the smallest and largest
 // size in Dracula and Solarized Light.
+// Spec 198: every built-in theme in the Theme select paints the page in its file's background, text and keyword colors,
+// and its text is at least 4.5:1 on its card; screenshots of SynthWave '84, Poimandres, GitHub Light and Gruvbox Material Light.
 // Spec 146: theme, font, size and line spacing are in the Settings panel (the checks above open it from the gear to pick
 // them). On a view of its own of the first session: the menu keeps its working controls; the gear (named "Settings") opens
 // a modal dialog with focus on its first setting; Tab and Shift+Tab go round inside it; Esc, a backdrop click and Close
-// close it and focus returns to the gear; Reset to defaults gives back the defaults (only the panel's keys; details and the
+// close it and focus returns to the gear; Reset to defaults gives back the defaults (only the panel's keys; Events and the
 // menu width stay) and Reset widths the menu's 280 px, both after a reload; at Largest in a 390 px window the panel fits and
 // scrolls; screenshots of the panel in Dracula and Solarized Light and at the phone width.
 // Spec 174: every menu section (View and Session too) and each plugin's section is closed until opened, so the checks above
@@ -51,8 +57,20 @@
 // after a reload and Reset to defaults closes them; everything open fits a 390 px window at Largest; the watch link shows
 // only View; the dictation key is in Settings (the dictation check); screenshots of the menu closed and open in Dracula and
 // Solarized Light, the header's gear included.
+// Spec 176: on a view of its own of the first session's log with every "level" taken out (a log from before levels): the
+// View's Events select has none, steps, details and all; at each one the lines shown are exactly those whose host-stamped
+// level it includes (an event line per event only at all); the choice is remembered after a reload; the Agent select is
+// main, all. The agents check also wants the Agent select to be main, sub-1, sub-2, all, as /follow's Tab offers.
+// Spec 196 (target): a live session whose main agent starts the custom agent adversarial-reviewer as sub-1 and a default
+// subagent as sub-2: on the control link the message box's To select and the View's Agent select both name them
+// "adversarial-reviewer (sub-1)" and "sub-2", the options' values stay main, sub-1 and sub-2, and the placeholder names
+// the picked one, "Message adversarial-reviewer (sub-1) (⌘+Enter sends)", or "the main agent"; screenshots of the box.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
+// It starts its own safaridriver on a free port and stops it after. With --safaridriver-url (spec 199) it uses a
+// safaridriver that is already listening there instead (one started with `safaridriver -p PORT`, kept running in the
+// logged-in desktop session), and neither starts nor stops one; if nothing answers there, Safari's check fails with how
+// to start one.
 //
 // Exits 0 if every check passes, 1 if any fails, 2 for bad arguments or a missing tool (Playwright, safaridriver).
 import { spawn, spawnSync } from "node:child_process";
@@ -81,6 +99,14 @@ const REPLY = [
   "See [the docs](https://example.com/docs).",
 ].join("\n");
 const STEP = "```js\napi.readFile(\"note.txt\");\napi.git({op: \"status\"});\n\"read\"\n```";
+// Spec 196: the main agent starts the custom agent adversarial-reviewer as sub-1, then a default subagent as sub-2.
+const TARGET_AGENT = "adversarial-reviewer";
+const TARGET_REPLIES = [
+  "```js\napi.spawnAgent({agent: " + JSON.stringify(TARGET_AGENT) + ", task: 'Review note.txt'});\napi.spawnAgent({task: 'Read note.txt'});\n'started'\n```",
+  "Reviewed it.",
+  "Read it.",
+  "Started them.",
+];
 // Spec 131: the main agent starts sub-1 (which replies at once) and sub-2 (in the background, which waits on a question).
 const AGENT_TASK = "Read note.txt and every file next to it, list what each one says, then compare them with the README and say "
   + "which notes are out of date, which are missing, and what you would change first, with file paths.";
@@ -117,12 +143,14 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,follow,dictation]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,plugins-empty,follow,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
+  console.error("  --safaridriver-url URL  use the safaridriver already listening at URL for safari, instead of starting one");
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "target", "viewer-check"), timeout: 20, only: null };
+  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "target", "viewer-check"), timeout: 20, only: null,
+    safaridriverUrl: null };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
@@ -130,6 +158,7 @@ function parseArgs(argv) {
     else if (v === "--out") a.out = path.resolve(String(argv[++i] || ""));
     else if (v === "--timeout") a.timeout = Number(argv[++i]);
     else if (v === "--only") a.only = String(argv[++i] || "").split(",").filter(Boolean);
+    else if (v === "--safaridriver-url") a.safaridriverUrl = driverUrl(String(argv[++i] || ""));
     else if (v === "-h" || v === "--help") usage();
     else if (v.startsWith("-")) usage("unknown option " + v);
     else rest.push(v);
@@ -140,7 +169,41 @@ function parseArgs(argv) {
   const bad = a.browsers.filter(b => ![...PLAYWRIGHT_BROWSERS, "safari"].includes(b));
   if (!a.browsers.length || bad.length) usage("browsers are chromium, firefox, webkit and safari");
   if (!(a.timeout > 0)) usage("--timeout must be a positive number");
+  if (a.safaridriverUrl && !a.browsers.includes("safari")) usage("--safaridriver-url is for --browsers safari");
   return a;
+}
+
+// --safaridriver-url: an http address with no path, query or user part, such as http://127.0.0.1:4444.
+function driverUrl(v) {
+  let u;
+  try {
+    u = new URL(v);
+  } catch {
+    usage("--safaridriver-url needs an address such as http://127.0.0.1:4444, not \"" + v + "\"");
+  }
+  if (u.protocol !== "http:" || u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) {
+    usage("--safaridriver-url needs an address such as http://127.0.0.1:4444, not \"" + v + "\"");
+  }
+  return u.origin;
+}
+
+// Spec 186 (D-222): a reload asks for the address without its token, which the viewer refuses (403) with the page that
+// reopens it from the tab's storage. That refusal and the console line browsers log for it are expected.
+function isReopen(r) {
+  const u = new URL(r.url());
+  return r.status() === 403 && u.pathname === "/" && !u.searchParams.has("t");
+}
+
+function consoleError(m) {
+  if (m.type() !== "error") return false;
+  const at = (m.location() || {}).url || "";
+  try {
+    const u = new URL(at);
+    if (/\b403\b/.test(m.text()) && u.pathname === "/" && !u.searchParams.has("t")) return false;
+  } catch {
+    // No address: a real error.
+  }
+  return true;
 }
 
 // Playwright from this folder's node_modules or the global ones (npm install -g playwright).
@@ -221,11 +284,11 @@ function pageFacts() {
     link: a ? a.href : "",
     rawMarkdownLeft: md ? /\*\*|```/.test(md.textContent) : true,
     theme: document.body.dataset.theme || "",
-    // Spec 126: routine lines are there but hidden until "details" is on; the step lines show.
-    details: document.querySelectorAll(".step.detail").length,
-    detailsShown: [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length,
-    stepsShown: [...document.querySelectorAll(".step:not(.detail)")].filter(e => !e.classList.contains("hidden")).length,
-    detailsBox: !!(document.getElementById("details") || {}).checked,
+    // Spec 126: routine lines are there but hidden until Events is details (spec 176); the step lines show.
+    details: document.querySelectorAll(".step[data-level=details]").length,
+    detailsShown: [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length,
+    stepsShown: [...document.querySelectorAll(".step:not([data-level=details])")].filter(e => !e.classList.contains("hidden")).length,
+    detailsBox: (document.getElementById("events") || {}).value === "details",
     badShown: [...document.querySelectorAll(".step.bad")].filter(e => !e.classList.contains("hidden")).map(e => e.textContent),
     // Spec 127: the java block's "int" is a keyword span, in the user theme's step color (it gives no syntax colors).
     keyword: (() => { const k = md && md.querySelector("pre .tok-keyword"); return k ? k.textContent + " " + getComputedStyle(k).color : ""; })(),
@@ -276,6 +339,54 @@ async function pickSetting(page, sel, value) {
   await page.click("#settingsClose");
 }
 
+// Spec 198: the theme files the picker's entries must match, and the four themes photographed.
+const THEME_DIR = path.join(ROOT, "jharness-config/src/main/resources/dev/jharness/config/themes");
+const THEME_SHOTS = ["synthwave-84", "poimandres", "github-light", "gruvbox-material-light"];
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return "rgb(" + (n >> 16) + ", " + ((n >> 8) & 255) + ", " + (n & 255) + ")";
+}
+
+async function everyTheme(page) {
+  const fails = [];
+  const options = await page.evaluate(() => [...document.querySelectorAll("#theme option")].map(o => o.value).filter(v => v && v !== "default"));
+  const files = fs.readdirSync(THEME_DIR).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5)).sort();
+  if ([...options].sort().join() !== files.join()) fails.push("the picker's themes " + options.join() + " aren't the theme files " + files.join());
+  for (const theme of options) {
+    const c = JSON.parse(fs.readFileSync(path.join(THEME_DIR, theme + ".json"), "utf8")).colors;
+    await pickSetting(page, "#theme", theme);
+    const f = await page.evaluate(() => [document.body.dataset.theme, getComputedStyle(document.body).backgroundColor,
+      getComputedStyle(document.body).color, getComputedStyle(document.querySelector("pre .tok-keyword")).color]);
+    const want = [theme, rgb(c.background), rgb(c.text), rgb(c.keyword)];
+    if (f.join() !== want.join()) fails.push("theme " + theme + " gave " + f.join(", ") + ", not " + want.join(", "));
+    // Review R4: the page shows text on the card (code blocks, the message box, the menu's selects): 4.5:1 there too.
+    const card = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--card").trim());
+    const ratio = contrast(c.text, card);
+    if (!(ratio >= 4.5)) fails.push("theme " + theme + ": text " + c.text + " on the card " + card + " is " + ratio.toFixed(2) + ":1, under 4.5:1");
+  }
+  return fails;
+}
+
+// WCAG 2's contrast ratio of two #rrggbb colors.
+function contrast(a, b) {
+  const lum = h => {
+    const v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+// Taken after the page is judged, as WebKit's screenshot style is refused by the CSP (see withPlaywright).
+async function themeShots(page, name, out) {
+  for (const theme of THEME_SHOTS) {
+    await pickSetting(page, "#theme", theme);
+    await page.screenshot({ path: path.join(out, "theme-" + name + "-" + theme + "-" + os.platform() + ".png"), caret: "initial" });
+  }
+  await pickSetting(page, "#theme", "");
+}
+
 async function withPlaywright(pw, name, url, shot, timeout) {
   const fails = [];
   const browser = await pw[name].launch();
@@ -283,7 +394,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("requestfailed", r => {
@@ -291,14 +402,24 @@ async function withPlaywright(pw, name, url, shot, timeout) {
       if (!r.url().includes("/events?")) fails.push("request failed: " + r.url().replace(/t=[^&]+/, "t=…") + " " + (r.failure() || {}).errorText);
     });
     const loaded = new Set();
+    let reopened = 0;
+    // Spec 186 (review R1): every navigation with the token is a visit with it in the browser's history; only the first.
+    let tokenVisits = 0;
+    page.on("framenavigated", f => {
+      if (f === page.mainFrame() && new URL(f.url()).searchParams.has("t")) tokenVisits++;
+    });
     page.on("response", r => {
       const u = new URL(r.url());
-      if (r.status() >= 400) fails.push(r.status() + " for " + u.pathname);
+      // Spec 186: a reload of the page, whose address no longer has the token, gets the 403 page that reopens it.
+      if (isReopen(r)) reopened++;
+      else if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + u.pathname);
       else loaded.add(u.pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    // Spec 186 (D-222): the token leaves the address bar once the page loaded.
+    if (new URL(page.url()).searchParams.has("t")) fails.push("the token is still in the address bar: " + page.url().replace(/t=[^&]+/, "t=…"));
     await page.waitForTimeout(1500); // late requests, such as a favicon
     for (const f of ["/app.css", "/app.js", "/markdown.js", "/highlight.js"]) {
       if (!loaded.has(f)) fails.push(f + " not loaded");
@@ -311,26 +432,124 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     if (picked[0] !== "dracula" || picked[1] !== "rgb(40, 42, 54)" || picked[2] !== "rgb(255, 121, 198)") {
       fails.push("picking Dracula gave " + picked.join(", "));
     }
+    // Spec 198: every built-in theme in the picker paints the page in its file's colors; screenshots of two dark and two light.
+    fails.push(...await everyTheme(page));
     await pickSetting(page, "#theme", "");
     // Spec 126: "details" shows the routine lines at once, and the browser remembers it after a reload.
     await openSection(page, "pView");
-    await page.check("#details");
-    const on = await page.evaluate(() => [...document.querySelectorAll(".step.detail")].filter(e => e.classList.contains("hidden")).length);
+    await page.selectOption("#events", "details");
+    const on = await page.evaluate(() => [...document.querySelectorAll(".step[data-level=details]")].filter(e => e.classList.contains("hidden")).length);
     if (on) fails.push("details on left " + on + " routine lines hidden");
     // Spec 130: the menu's edge, dragged before this reload and checked after it. One reload for both: the server takes
     // 8 viewers, and the streams of a finished session's closed pages are only noticed when it writes again.
     const resize = await dragMenu(page);
     await page.reload();
     await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
-    const kept = await page.evaluate(() => [document.getElementById("details").checked,
-      [...document.querySelectorAll(".step.detail")].filter(e => !e.classList.contains("hidden")).length]);
+    // Spec 186: the reload went through the page that reopens with the tab's token, and the token left the address again.
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+    if (reopened !== 1) fails.push("the reload didn't go through the reopening page once (" + reopened + ")");
+    if (new URL(page.url()).searchParams.has("t")) fails.push("after the reload the token is in the address bar again");
+    if (tokenVisits !== 1) fails.push("the token was in " + tokenVisits + " visits' addresses, want only the link opened");
+    const kept = await page.evaluate(() => [document.getElementById("events").value === "details",
+      [...document.querySelectorAll(".step[data-level=details]")].filter(e => !e.classList.contains("hidden")).length]);
     if (!kept[0] || !kept[1]) fails.push("details wasn't remembered after a reload (" + kept.join(", ") + ")");
-    await page.uncheck("#details");
+    await page.selectOption("#events", "steps");
     fails.push(...await afterReload(page, resize));
     // Playwright's WebKit screenshot injects a <style> (to hide the caret) that the page's CSP refuses, which would show
     // as a console error; the page is judged before the screenshot.
     const judged = [...fails];
     await page.screenshot({ path: shot, fullPage: true, caret: "initial" });
+    await themeShots(page, name, path.dirname(shot));
+    return { version: browser.version(), fails: judged };
+  } finally {
+    await browser.close();
+  }
+}
+
+// Spec 176: a copy of a recorded session's home whose logs have no "level" field, as a log from before levels.
+function withoutLevels(s, tmp) {
+  const home = path.join(tmp, "home-old-levels");
+  fs.cpSync(s.home, home, { recursive: true });
+  let lines = 0;
+  const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).forEach(d => {
+    const p = path.join(dir, d.name);
+    if (d.isDirectory()) walk(p);
+    else if (d.name.endsWith(".jsonl")) {
+      fs.writeFileSync(p, fs.readFileSync(p, "utf8").split("\n").map(l => {
+        if (!l.trim()) return l;
+        const o = JSON.parse(l);
+        if ("level" in o) lines++;
+        delete o.level;
+        return JSON.stringify(o);
+      }).join("\n"));
+    }
+  });
+  walk(path.join(home, ".jharness", "sessions"));
+  if (!lines) throw new Error("the recorded log had no level fields to take out");
+  return { home, ws: s.ws };
+}
+
+// Runs in the page: for one Events choice, the lines that show and hide, by their level; event lines apart.
+function levelFacts() {
+  const rank = l => ["none", "steps", "details", "all"].indexOf(l);
+  const choice = document.getElementById("events").value;
+  const nodes = [...document.querySelectorAll("#log [data-agent]")].filter(n => !n.classList.contains("think"));
+  const shown = n => !n.classList.contains("hidden");
+  return {
+    choice,
+    options: [...document.querySelectorAll("#events option")].map(o => o.value).join(","),
+    agents: [...document.querySelectorAll("#agent option")].map(o => o.textContent).join(","),
+    unlevelled: nodes.filter(n => rank(n.dataset.level) < 0).length,
+    wrong: nodes.filter(n => shown(n) !== (rank(n.dataset.level) <= rank(choice))).map(n => n.dataset.level + ": " + n.textContent.slice(0, 60)),
+    counts: ["none", "steps", "details", "all"].map(l => nodes.filter(n => n.dataset.level === l && shown(n)).length),
+    raw: nodes.filter(n => n.classList.contains("raw") && shown(n)).length,
+    checkboxes: !!document.getElementById("details") || !!document.getElementById("raw"),
+    stored: localStorage.getItem("jharness.events"),
+    csp: window.__cspViolations || [],
+  };
+}
+
+async function checkEvents(pw, name, url, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    await openSection(page, "pView");
+    let f = await page.evaluate(levelFacts);
+    if (f.options !== "none,steps,details,all") fails.push("Events offers " + f.options);
+    if (f.choice !== "steps") fails.push("Events starts at " + f.choice + ", not steps");
+    if (f.checkboxes) fails.push("the details or every-event checkbox is still there");
+    if (f.agents !== "main,all") fails.push("the Agent select offers " + f.agents + ", want main, all");
+    if (f.unlevelled) fails.push(f.unlevelled + " lines have no level: the feed didn't stamp the old log");
+    const counts = {};
+    for (const level of ["none", "steps", "details", "all"]) {
+      await page.selectOption("#events", level);
+      f = await page.evaluate(levelFacts);
+      counts[level] = f.counts;
+      for (const w of f.wrong.slice(0, 5)) fails.push(level + ": shown wrongly: " + w);
+      if ((level === "all") !== (f.raw > 0)) fails.push(level + ": " + f.raw + " event lines shown");
+      if (f.stored !== level) fails.push(level + ": stored " + f.stored);
+    }
+    // Each level shows something more than the one before.
+    if (!(counts.steps[1] > 0 && counts.details[2] > 0 && counts.all[3] > 0 && counts.none[0] > 0)) fails.push("counts per level " + JSON.stringify(counts));
+    await page.selectOption("#events", "details");
+    await page.reload();
+    await page.waitForSelector(".reply .md table", { timeout: timeout * 1000 });
+    f = await page.evaluate(levelFacts);
+    if (f.choice !== "details" || f.wrong.length) fails.push("after a reload: " + f.choice + ", " + f.wrong.length + " shown wrongly");
+    for (const v of f.csp) fails.push("CSP violation: " + v);
+    // WebKit's screenshot adds a style the page's CSP refuses (a console error): the page is judged first.
+    const judged = [...new Set(fails)];
+    for (const level of ["none", "details"]) {
+      await page.selectOption("#events", level);
+      await page.screenshot({ path: path.join(out, "viewer-" + name + "-events-" + level + ".png"), fullPage: true, caret: "initial" });
+    }
     return { version: browser.version(), fails: judged };
   } finally {
     await browser.close();
@@ -408,7 +627,7 @@ async function checkTodos(pw, name, url, out, timeout) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
     page.on("console", m => {
-      if (m.type() === "error") fails.push("console error: " + m.text());
+      if (consoleError(m)) fails.push("console error: " + m.text());
     });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
@@ -504,7 +723,7 @@ async function checkText(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
@@ -594,7 +813,7 @@ function settingsFacts() {
   return {
     open: d.open, modal: d.matches(":modal"), active: a ? a.id || a.tagName : "", inside: d.contains(a),
     chosen: ["theme", "font", "size", "spacing", "width"].map(id => document.getElementById(id).value).join(","),
-    stored: ["theme", "font", "size", "spacing", "width", "menuWidth", "details"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
+    stored: ["theme", "font", "size", "spacing", "width", "menuWidth", "events"].map(k => String(localStorage.getItem("jharness." + k))).join(","),
     theme: document.body.dataset.theme || "", size: prose ? parseFloat(getComputedStyle(prose).fontSize) : 0,
     family: prose ? getComputedStyle(prose).fontFamily : "",
     menu: Math.round(document.getElementById("menu").getBoundingClientRect().width),
@@ -618,19 +837,19 @@ async function checkSettings(pw, name, url, out, timeout) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     const facts = () => page.evaluate(settingsFacts);
     // The menu keeps its working controls; the panel's settings aren't in it.
-    const inMenu = await page.evaluate(() => ["agent", "details", "theme", "font"].map(id => !!document.querySelector("#menu #" + id)).join());
-    if (inMenu !== "true,true,false,false") fails.push("menu holds agent, details, theme, font: " + inMenu);
+    const inMenu = await page.evaluate(() => ["agent", "events", "theme", "font"].map(id => !!document.querySelector("#menu #" + id)).join());
+    if (inMenu !== "true,true,false,false") fails.push("menu holds agent, events, theme, font: " + inMenu);
     if (await page.getByRole("button", { name: "Settings", exact: true }).count() !== 1) fails.push("no single button named Settings");
-    // A working setting (details) and a width the reset must and mustn't touch.
+    // A working setting (Events) and a width the reset must and mustn't touch.
     await openSection(page, "pView");
-    await page.check("#details");
+    await page.selectOption("#events", "details");
     await page.locator("#menu + .resizer").focus();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
@@ -672,22 +891,22 @@ async function checkSettings(pw, name, url, out, timeout) {
     await page.click("#settingsBtn");
     for (const [sel, v] of [["#theme", "dracula"], ["#font", "georgia"], ["#size", "large"], ["#spacing", "relaxed"], ["#width", "wide"]]) await page.selectOption(sel, v);
     f = await facts();
-    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,wide,312,on") fails.push("picked: " + JSON.stringify(f));
+    if (f.theme !== "dracula" || f.size !== 17 || f.stored !== "dracula,georgia,large,relaxed,wide,312,details") fails.push("picked: " + JSON.stringify(f));
     await page.click("#resetPrefs");
     f = await facts();
-    if (f.chosen !== ",system,medium,normal,normal" || f.stored !== "null,null,null,null,null,312,on" || f.theme !== "custom" || f.size !== 15
+    if (f.chosen !== ",system,medium,normal,normal" || f.stored !== "null,null,null,null,null,312,details" || f.theme !== "custom" || f.size !== 15
         || !f.family.includes("system-ui") || f.menu !== 312 || !f.open) {
       fails.push("Reset to defaults: " + JSON.stringify(f));
     }
     if (!/back to their defaults/.test(await page.textContent("#resetMsg"))) fails.push("no reset message");
     await page.click("#resetWidths");
     f = await facts();
-    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") fails.push("Reset widths: " + JSON.stringify(f));
+    if (f.menu !== 280 || f.stored !== "null,null,null,null,null,null,details") fails.push("Reset widths: " + JSON.stringify(f));
     await page.keyboard.press("Escape");
     await page.reload();
     await page.waitForSelector(".reply .md pre", { timeout: timeout * 1000 });
     f = await facts();
-    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,on") {
+    if (f.chosen !== ",system,medium,normal,normal" || f.theme !== "custom" || f.size !== 15 || f.menu !== 280 || f.stored !== "null,null,null,null,null,null,details") {
       fails.push("after a reload: " + JSON.stringify(f));
     }
     // A phone-width window at the largest size: the panel fits the screen and scrolls.
@@ -763,18 +982,20 @@ function startLive(bin, tmp, timeout, tag, lines, prompt, until, opts = {}) {
   return { urls, stop, ws, screen };
 }
 
-// Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks).
-function startLivePlugins(bin, tmp, timeout) {
-  const home = path.join(tmp, "home-plugins");
-  const ws = path.join(tmp, "ws-plugins");
+// Spec 128: a live session with the example plugin; the agent changes a.txt (auto mode, so nothing asks). Spec 179: with
+// empty, no plugin at the start and no turn; tag keeps each browser's session apart.
+const EXAMPLE_PLUGIN = path.join(ROOT, "examples", ".jharness", "plugins", "changes");
+function startLivePlugins(bin, tmp, timeout, empty = false, tag = "") {
+  const home = path.join(tmp, "home-plugins" + tag);
+  const ws = path.join(tmp, "ws-plugins" + tag);
   fs.mkdirSync(path.join(home, ".jharness", "plugins"), { recursive: true });
-  fs.cpSync(path.join(ROOT, "examples", ".jharness", "plugins", "changes"), path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
+  if (!empty) fs.cpSync(EXAMPLE_PLUGIN, path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
   fs.mkdirSync(ws);
   fs.writeFileSync(path.join(ws, "a.txt"), "old\n");
-  const replay = path.join(tmp, "plugins.jsonl");
+  const replay = path.join(tmp, "plugins" + tag + ".jsonl");
   fs.writeFileSync(replay, ["```js\napi.writeFile('a.txt', 'new');\n'ok'\n```", "Changed a.txt."].map(r => JSON.stringify({ reply: r })).join("\n") + "\n");
-  const sock = "jharness-viewer-plugins-" + process.pid;
-  const name = "vp" + process.pid;
+  const sock = "jharness-viewer-plugins" + tag + "-" + process.pid;
+  const name = "vp" + tag + process.pid;
   const tmux = (...a) => spawnSync("tmux", ["-u", "-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8" });
   const screen = () => tmux("capture-pane", "-p", "-J", "-S", "-", "-t", "=" + name + ":").stdout || "";
   const waitFor = async (text) => {
@@ -793,13 +1014,88 @@ function startLivePlugins(bin, tmp, timeout) {
     if (!await waitFor("[y] trust")) throw new Error("no trust question:\n" + screen().trim().slice(-400));
     tmux("send-keys", "-t", "=" + name + ":", "n", "Enter");
     if (!await waitFor("/help for commands")) throw new Error("no banner");
-    tmux("send-keys", "-t", "=" + name + ":", "change a.txt", "Enter");
-    if (!await waitFor("Changed a.txt.")) throw new Error("the agent didn't answer:\n" + screen().trim().slice(-600));
+    if (!empty) {
+      tmux("send-keys", "-t", "=" + name + ":", "change a.txt", "Enter");
+      if (!await waitFor("Changed a.txt.")) throw new Error("the agent didn't answer:\n" + screen().trim().slice(-600));
+    }
     tmux("send-keys", "-t", "=" + name + ":", "/view", "Enter");
     if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
     return /Control: (http\S+)/.exec(screen())[1];
   })();
-  return { url, stop, screen };
+  return { url, stop, screen, home };
+}
+
+// Spec 179: with no plugin loaded, the control link's pane says so and offers Reload plugins; a plugin copied in after the
+// start loads with a click and its section appears; the terminal notes it.
+async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    // WebKit logs the style that Playwright's element screenshots add as a CSP error; those, while shooting, are left out.
+    let shooting = false;
+    page.on("console", m => {
+      if (consoleError(m) && !(shooting && /Content Security Policy/.test(m.text()))) fails.push("console error: " + m.text());
+    });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+    try {
+      await page.waitForFunction(() => document.querySelector("#plugins button.reload"), null, { timeout: timeout * 1000 });
+    } catch (e) {
+      throw new Error("no Reload plugins with no plugin loaded; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
+    const facts = await page.evaluate(() => ({
+      pane: !document.getElementById("plugins").classList.contains("hidden"),
+      button: !document.getElementById("pluginsBtn").classList.contains("hidden"),
+      none: (document.querySelector("#plugins .none") || {}).textContent || "",
+      sections: document.querySelectorAll("#plugins details.plugin").length,
+      reload: document.querySelector("#plugins button.reload").getBoundingClientRect().height > 0,
+    }));
+    if (!facts.pane) fails.push("the plugins pane is hidden with no plugin loaded");
+    if (!facts.button) fails.push("the header's Plugins button is hidden with no plugin loaded");
+    if (facts.none !== "No plugins loaded. Add one to .jharness/plugins/ or ~/.jharness/plugins/, then reload.") fails.push("the line is " + JSON.stringify(facts.none));
+    if (facts.sections) fails.push(facts.sections + " plugin sections before any plugin loaded");
+    if (!facts.reload) fails.push("Reload plugins isn't visible");
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "no plugins: " + x));
+    // Playwright's element screenshots add a style WebKit's CSP refuses: the violations they cause are left out.
+    const cspBefore = await page.evaluate(() => (window.__cspViolations || []).length);
+    const shots = [];
+    shooting = true;
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "plugins-empty-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#plugins").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await pickSetting(page, "#theme", "");
+    await page.waitForTimeout(200);
+    shooting = false;
+    const cspAfterShots = await page.evaluate(() => (window.__cspViolations || []).length);
+    // A plugin copied in while JHarness runs; the click loads it.
+    fs.cpSync(EXAMPLE_PLUGIN, path.join(home, ".jharness", "plugins", "changes"), { recursive: true });
+    await page.click("#plugins button.reload");
+    try {
+      await page.waitForFunction(() => {
+        const s = document.querySelector("#plugins details.plugin > summary");
+        return s && s.firstChild.textContent === "changes";
+      }, null, { timeout: timeout * 1000 });
+    } catch (e) {
+      fails.push("after Reload plugins no section for changes; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
+    }
+    if (await page.evaluate(() => document.querySelector("#plugins .none"))) fails.push("the no-plugins line stayed after the plugin loaded");
+    if (!await page.evaluate(() => document.querySelector("#plugins button.reload"))) fails.push("Reload plugins went away after the plugin loaded");
+    const end = Date.now() + timeout * 1000;
+    while (!/from the browser: +new plugin changes \(user\), loaded/.test(screen()) && Date.now() < end) await page.waitForTimeout(200);
+    if (!/from the browser: +new plugin changes \(user\), loaded/.test(screen())) fails.push("the terminal didn't note the load: " + screen().trim().slice(-300));
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp.slice(0, cspBefore).concat(csp.slice(cspAfterShots))) fails.push("CSP violation: " + v);
+    return { version: browser.version(), fails, shots };
+  } finally {
+    await browser.close();
+  }
 }
 
 async function checkPlugins(pw, name, url, out, timeout, screen, last) {
@@ -808,11 +1104,11 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
         null, { timeout: timeout * 1000 });
@@ -973,15 +1269,18 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
-    page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+    page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     await page.click("#pAgents > summary");
     await page.waitForFunction(() => document.querySelectorAll("#agents .agent-card").length === 2, null, { timeout: timeout * 1000 });
     await page.waitForTimeout(300);
     fails.push(...judgeCards(await page.evaluate(cardFacts)));
+    // Spec 176: the Agent select offers what /follow's Tab does: main, each subagent, all.
+    const agentChoices = await page.evaluate(() => [...document.querySelectorAll("#agent option")].map(o => o.textContent + "=" + o.value).join(","));
+    if (agentChoices !== "main=main,sub-1=sub-1,sub-2=sub-2,all=") fails.push("the Agent select offers " + agentChoices + ", want main, sub-1, sub-2, all");
     // Spec 140: the log's started lines (the watch link's too) name the model from subagent.started.
     const started = await page.evaluate(() => document.getElementById("log") ? document.getElementById("log").textContent : document.body.textContent);
     if (!started.includes("started on replay: Read note.txt") || !started.includes("started in the background on replay: Save c.txt")) {
@@ -1063,6 +1362,57 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   }
 }
 
+// Spec 196: the message box's To select and placeholder name a custom agent as the Agent select does; values stay names.
+async function checkTarget(pw, name, url, out, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    const choices = sel => page.evaluate(s => [...document.querySelectorAll(s + " option")].map(o => o.textContent + "=" + o.value).join(","), sel);
+    const label = TARGET_AGENT + " (sub-1)";
+    try {
+      await page.waitForFunction(() => document.querySelectorAll("#to option").length === 3, null, { timeout: timeout * 1000 });
+    } catch {
+      fails.push("the To select never had three choices: " + await choices("#to"));
+    }
+    const to = await choices("#to");
+    if (to !== "main=main," + label + "=sub-1,sub-2=sub-2") fails.push("the To select offers " + to + ", want main, " + label + ", sub-2");
+    if (await page.evaluate(() => document.getElementById("toLabel").classList.contains("hidden"))) fails.push("the To select is hidden");
+    await openSection(page, "pView");
+    const agent = await choices("#agent");
+    if (agent !== "main=main," + label + "=sub-1,sub-2=sub-2,all=") fails.push("the Agent select offers " + agent + ", want main, " + label + ", sub-2, all");
+    const hint = () => page.evaluate(() => document.getElementById("message").placeholder);
+    const keys = "(?:⌘|Ctrl)\\+Enter";
+    const shots = [];
+    for (const [value, want] of [["sub-1", "Message " + label.replace(/[()]/g, "\\$&") + " \\(" + keys + " sends\\)"],
+      ["sub-2", "Message sub-2 \\(" + keys + " sends\\)"], ["main", "Message the main agent \\(" + keys + " sends\\)"]]) {
+      await page.selectOption("#to", value);
+      const h = await hint();
+      if (!new RegExp("^" + want + "$").test(h)) fails.push("with " + value + " the placeholder says " + JSON.stringify(h));
+      if (await page.evaluate(() => document.getElementById("to").value) !== value) fails.push("the To select's value isn't " + value);
+    }
+    await page.selectOption("#to", "sub-1");
+    const csp = await page.evaluate(() => window.__cspViolations || []);
+    for (const v of csp) fails.push("CSP violation: " + v);
+    const judged = [...fails];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      const shot = path.join(out, "target-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.locator("#control").screenshot({ path: shot });
+      shots.push(shot);
+    }
+    await pickSetting(page, "#theme", "");
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 174: runs in the page: each todo list's agent, title and state, and its icon buttons' names and looks.
 function todoPanelFacts() {
   return {
@@ -1127,7 +1477,7 @@ async function checkTodoPanel(page, name, timeout) {
   await page.selectOption("#agent", "");
   await titles("main · 1/2|sub-2 · no todo items");
   await page.reload();
-  await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+  await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
   await titles("main · 1/2|sub-2 · no todo items");
   f = await facts();
   if (f.lists.map(l => l.agent + ":" + l.open).join() !== "main:false,sub-2:true") fails.push("after a reload: " + JSON.stringify(f.lists));
@@ -1234,11 +1584,11 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       const page = await ctx.newPage();
       await page.setViewportSize(size);
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     // The control link in a wide window with the menu beside it; the watch link in a narrow one with the menu over it.
@@ -1469,14 +1819,14 @@ async function checkDictation(pw, name, url, out, timeout, wavPath, screen) {
     if (name === "chromium") await context.grantPermissions(["microphone"]).catch(() => {});
     const page = await context.newPage();
     await page.addInitScript(CSP_WATCH);
-    page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
     page.on("pageerror", e => fails.push("page error: " + e.message));
     page.on("response", r => {
       // A refused dictation request says why in the strip; only the page's own files count here.
-      if (r.status() >= 400 && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
+      if (r.status() >= 400 && !isReopen(r) && !new URL(r.url()).pathname.startsWith("/control/dictation")) fails.push(r.status() + " for " + new URL(r.url()).pathname);
     });
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     const name0 = await page.evaluate(() => document.getElementById("micBtn").ariaLabel || "");
     if (!/^Dictate \(.+\)$/.test(name0)) fails.push("the microphone button's name is " + JSON.stringify(name0));
 
@@ -1626,11 +1976,11 @@ async function checkMenu(pw, name, urls, out, timeout) {
     const open = async url => {
       const page = await ctx.newPage();
       await page.addInitScript(CSP_WATCH);
-      page.on("console", m => { if (m.type() === "error") fails.push("console error: " + m.text()); });
+      page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
       page.on("pageerror", e => fails.push("page error: " + e.message));
-      page.on("response", r => { if (r.status() >= 400) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
+      page.on("response", r => { if (r.status() >= 400 && !isReopen(r)) fails.push(r.status() + " for " + new URL(r.url()).pathname); });
       await page.goto(url);
-      await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
       return page;
     };
     const page = await open(urls.control);
@@ -1667,7 +2017,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     await page.waitForTimeout(100);
     if ((await facts()).open.join() !== "view,session") fails.push("closing Agents left " + (await facts()).open.join(","));
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     f = await facts();
     if (f.open.join() !== "view,session") fails.push("after a reload open: " + f.open.join(","));
     // Everything open, at Largest, in a 390 px window with the menu over the page: nothing overflows.
@@ -1690,7 +2040,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     closedOnly(f, "after Reset to defaults");
     if (f.stored !== null) fails.push("Reset to defaults left jharness.sections " + f.stored);
     await page.reload();
-    await page.waitForFunction(() => document.getElementById("status").textContent === "live", null, { timeout: timeout * 1000 });
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     closedOnly(await facts(), "after Reset and a reload");
     // The watch link: only View, closed; no working or idle.
     const watch = await open(urls.watch);
@@ -1698,7 +2048,7 @@ async function checkMenu(pw, name, urls, out, timeout) {
     if (w.titles.join() !== "View" || w.open.length || w.text.join() !== "View" || w.controls) fails.push("watch link: " + JSON.stringify(w));
     if (w.busy) fails.push("watch link: the header says " + w.busy);
     await openSection(watch, "pView");
-    if (!(await watch.evaluate(menuFacts)).text.includes("details")) fails.push("watch link: View doesn't open");
+    if (!(await watch.evaluate(menuFacts)).text.some(t => t.startsWith("Events"))) fails.push("watch link: View doesn't open");
     await watch.click("#pView > summary");
     for (const p of [page, watch]) for (const v of await p.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
     // Screenshots add a style WebKit's CSP refuses; the checks end before them. The page's top left: the header with the
@@ -1734,17 +2084,22 @@ async function freePort() {
   });
 }
 
-// The real Safari through safaridriver's WebDriver endpoint.
-async function withSafari(url, shot, timeout) {
-  const which = spawnSync("which", ["safaridriver"], { encoding: "utf8" });
-  if (which.status !== 0) {
-    return { skipped: "no safaridriver (Safari on macOS only)" };
-  }
-  const port = await freePort();
-  const driver = spawn("safaridriver", ["-p", String(port)], { stdio: ["ignore", "pipe", "pipe"] });
+// The real Safari through safaridriver's WebDriver endpoint: one started here on a free port, or with existing (from
+// --safaridriver-url) the one already listening there, which is neither started nor stopped.
+async function withSafari(url, shot, timeout, existing) {
+  let driver = null;
   let driverErr = "";
-  driver.stderr.on("data", d => { driverErr += d; });
-  const base = "http://127.0.0.1:" + port;
+  let base = existing;
+  if (!existing) {
+    const which = spawnSync("which", ["safaridriver"], { encoding: "utf8" });
+    if (which.status !== 0) {
+      return { skipped: "no safaridriver (Safari on macOS only)" };
+    }
+    const port = await freePort();
+    driver = spawn("safaridriver", ["-p", String(port)], { stdio: ["ignore", "pipe", "pipe"] });
+    driver.stderr.on("data", d => { driverErr += d; });
+    base = "http://127.0.0.1:" + port;
+  }
   const call = async (method, p, body) => {
     const r = await fetch(base + p, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json();
@@ -1754,13 +2109,20 @@ async function withSafari(url, shot, timeout) {
   let session = null;
   let version = "";
   try {
-    for (let i = 0; i < 50; i++) {
+    let answered = false;
+    for (let i = 0; i < 50 && !answered; i++) {
       try {
         await call("GET", "/status");
-        break;
+        answered = true;
       } catch {
         await new Promise(r => setTimeout(r, 100));
       }
+    }
+    if (!answered && existing) {
+      return { setup: "no safaridriver answers at " + existing + "/status (--safaridriver-url)."
+        + "\n  Start one there and keep it running, in the desktop session of the user Safari runs as: safaridriver -p "
+        + (new URL(existing).port || "80") + "\n  (run `safaridriver --enable` once, and turn on Develop > \"Allow Remote Automation\" in Safari),"
+        + " or leave out --safaridriver-url to have this script start its own." };
     }
     try {
       const v = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari" } } });
@@ -1768,6 +2130,7 @@ async function withSafari(url, shot, timeout) {
       version = (v.capabilities && v.capabilities.browserVersion) || "";
     } catch (e) {
       return { setup: "safaridriver couldn't start Safari: " + e.message + (driverErr ? " " + driverErr.trim() : "")
+        + (existing ? "\n  The safaridriver at " + existing + " runs one session at a time; another check may be using it." : "")
         + "\n  Turn on Safari > Settings > Advanced > \"Show features for web developers\", then Develop > \"Allow Remote Automation\","
         + " and run `safaridriver --enable` once." };
     }
@@ -1789,7 +2152,7 @@ async function withSafari(url, shot, timeout) {
     return { version: "Safari " + version, fails, note: "WebDriver has no console or network log; CSP checked from the page after load" };
   } finally {
     if (session) await call("DELETE", "/session/" + session).catch(() => {});
-    driver.kill();
+    if (driver) driver.kill();
   }
 }
 
@@ -1817,7 +2180,7 @@ async function main() {
       const shot = path.join(args.out, "viewer-" + name + "-" + os.platform() + ".png");
       let r;
       try {
-        r = name === "safari" ? await withSafari(url, shot, args.timeout) : await withPlaywright(pw, name, url, shot, args.timeout);
+        r = name === "safari" ? await withSafari(url, shot, args.timeout, args.safaridriverUrl) : await withPlaywright(pw, name, url, shot, args.timeout);
       } catch (e) {
         r = { fails: [String(e.message).split("\n")[0]] };
       }
@@ -1884,6 +2247,30 @@ async function main() {
         failed = true;
       } finally {
         if (textView) textView.child.kill();
+      }
+    }
+    // Spec 176: the Events select, on a view of its own of the first session's log without levels.
+    if (cardBrowsers.length && want("events")) {
+      let evView = null;
+      try {
+        evView = startView(args.bin, withoutLevels(s, tmp), args.timeout);
+        const evUrl = await evView.url;
+        for (const name of cardBrowsers) {
+          let r;
+          try {
+            r = await checkEvents(pw, name, evUrl, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("events " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } catch (e) {
+        console.log("events fail  " + String(e.message));
+        failed = true;
+      } finally {
+        if (evView) evView.child.kill();
       }
     }
     // Spec 146: the Settings panel, on a view of its own of the first session (each page and reload is a viewer).
@@ -1966,6 +2353,39 @@ async function main() {
         live.stop();
       }
     }
+    // Spec 196: the message box's To select and placeholder, on a live session with a custom agent's subagent.
+    if (cardBrowsers.length && want("target")) {
+      const live = startLive(args.bin, tmp, args.timeout, "target", TARGET_REPLIES.map(reply => ({ reply })), "go", "Started them.", {
+        setup(home) {
+          const dir = path.join(home, ".jharness", "agents", TARGET_AGENT);
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, "agent.json"), JSON.stringify({ description: "reviews changes" }));
+        },
+      });
+      try {
+        let url = null;
+        try {
+          url = (await live.urls).control;
+        } catch (e) {
+          console.log("target fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of url ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkTarget(pw, name, url, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("target " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
     // Spec 128: the plugins pane, on a live session's control link.
     if (cardBrowsers.length && want("plugins")) {
       const live = startLivePlugins(args.bin, tmp, args.timeout);
@@ -1991,6 +2411,25 @@ async function main() {
         }
       } finally {
         live.stop();
+      }
+    }
+    // Spec 179: the plugins pane with no plugin loaded, a session of its own per browser (a click loads the plugin for good).
+    if (cardBrowsers.length && want("plugins-empty")) {
+      for (const name of cardBrowsers) {
+        const live = startLivePlugins(args.bin, tmp, args.timeout, true, "-empty-" + name);
+        let r;
+        try {
+          const url = await live.url;
+          r = await checkPluginsEmpty(pw, name, url, live.home, args.out, args.timeout, live.screen);
+        } catch (e) {
+          r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+        } finally {
+          live.stop();
+        }
+        const ok = r.fails.length === 0;
+        failed = failed || !ok;
+        console.log("plugins-empty " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+          + (ok ? "" : "\n  " + r.fails.join("\n  ")));
       }
     }
     // Spec 133: the page follows a streamed reply, on a live session's watch and control links.

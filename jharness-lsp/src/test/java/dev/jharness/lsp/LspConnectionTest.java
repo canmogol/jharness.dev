@@ -125,7 +125,12 @@ class LspConnectionTest {
         assertTrue(serverReads().get("result").isNull());
         serverSends("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"workspace/applyEdit\",\"params\":{}}");
         JsonNode refused = serverReads();
-        assertEquals(-32601, refused.get("error").get("code").asInt(), "JHarness never lets a server edit files");
+        // Spec 180: a listener that doesn't take edits says no; nothing is applied.
+        assertEquals(4, refused.get("id").asInt());
+        assertFalse(refused.get("result").get("applied").asBoolean(), "JHarness never lets a server edit files by itself");
+        assertTrue(refused.get("result").get("failureReason").asText().contains("api.code"));
+        serverSends("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"workspace/executeCommand\",\"params\":{}}");
+        assertEquals(-32601, serverReads().get("error").get("code").asInt(), "other requests are refused");
     }
 
     @Test

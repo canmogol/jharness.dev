@@ -1,0 +1,100 @@
+{
+  "$comment": "Spec 168: the GitHub REST calls JHarness makes (GitHubPulls). Written from GitHub's OpenAPI description (github/rest-api-description, descriptions/api.github.com/api.github.com.json, commit ef7a449 of 2026-12-11, info.version 1.1.4) on 2026-12-14. pulls-create-201.json is its example response for the call, unchanged. Each forge has a folder like this one; a forge adapter adds its operations here and a runner in ForgeContractTest.",
+  "contract": {
+    "forge": "github",
+    "apiVersion": "2022-11-28",
+    "checked": "2026-12-14",
+    "sources": [
+      "https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request",
+      "https://github.com/github/rest-api-description/blob/ef7a4495e5650afb5bfd75fa2c07dd4621530cba/descriptions/api.github.com/api.github.com.json (paths./repos/{owner}/{repo}/pulls.post, components.schemas.pull-request, validation-error, basic-error)"
+    ]
+  },
+  "operations": {
+    "pulls.create": {
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/pulls",
+      "params": {"owner": "octocat", "repo": "Hello-World"},
+      "headers": {
+        "equal": {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28", "content-type": "application/json"},
+        "bearer": "authorization"
+      },
+      "request": "/definitions/pullsCreateRequest",
+      "responses": {
+        "201": "/definitions/pullRequest",
+        "403": "/definitions/basicError",
+        "422": "/definitions/validationError"
+      },
+      "fixtures": [
+        {"status": 201, "file": "pulls-create-201.json", "source": "the operation's example response (components.examples.pull-request)",
+          "expect": {"number": 1347, "url": "https://github.com/octocat/Hello-World/pull/1347", "draft": false}},
+        {"status": 422, "source": "built from components.schemas.validation-error with the message GitHub gives for an open pull request",
+          "body": {"message": "Validation Failed", "errors": [{"resource": "PullRequest", "code": "custom", "message": "A pull request already exists for octocat:new-topic."}], "documentation_url": "https://docs.github.com/rest/pulls/pulls#create-a-pull-request", "status": "422"},
+          "expect": "a pull request from new-topic to master is already open"},
+        {"status": 403, "source": "built from components.schemas.basic-error",
+          "body": {"message": "Resource not accessible by personal access token", "documentation_url": "https://docs.github.com/rest/pulls/pulls#create-a-pull-request", "status": "403"},
+          "expect": "Resource not accessible by personal access token"}
+      ]
+    }
+  },
+  "definitions": {
+    "pullsCreateRequest": {
+      "type": "object",
+      "required": ["head", "base"],
+      "additionalProperties": false,
+      "anyOf": [{"required": ["title"]}, {"required": ["issue"]}],
+      "properties": {
+        "title": {"type": "string"},
+        "head": {"type": "string", "minLength": 1},
+        "head_repo": {"type": "string"},
+        "base": {"type": "string", "minLength": 1},
+        "body": {"type": "string"},
+        "maintainer_can_modify": {"type": "boolean"},
+        "draft": {"type": "boolean"},
+        "issue": {"type": "integer"}
+      }
+    },
+    "pullRequest": {
+      "$comment": "components.schemas.pull-request: its required fields, typed where JHarness or a reader relies on them.",
+      "type": "object",
+      "required": ["_links", "assignee", "labels", "base", "body", "closed_at", "comments_url", "commits_url", "created_at", "diff_url", "head", "html_url", "id", "node_id", "issue_url", "merge_commit_sha", "merged_at", "milestone", "number", "patch_url", "review_comment_url", "review_comments_url", "statuses_url", "state", "locked", "title", "updated_at", "url", "user", "author_association", "auto_merge", "additions", "changed_files", "comments", "commits", "deletions", "mergeable", "mergeable_state", "merged", "maintainer_can_modify", "merged_by", "review_comments"],
+      "properties": {
+        "id": {"type": "integer"},
+        "node_id": {"type": "string"},
+        "number": {"type": "integer", "minimum": 1},
+        "url": {"type": "string"},
+        "html_url": {"type": "string", "pattern": "^https://"},
+        "state": {"enum": ["open", "closed"]},
+        "title": {"type": "string"},
+        "draft": {"type": "boolean"},
+        "merged": {"type": "boolean"},
+        "head": {"$ref": "#/definitions/branch"},
+        "base": {"$ref": "#/definitions/branch"}
+      }
+    },
+    "branch": {
+      "type": "object",
+      "required": ["label", "ref", "repo", "sha", "user"],
+      "properties": {"label": {"type": "string"}, "ref": {"type": "string"}, "sha": {"type": "string"}}
+    },
+    "basicError": {
+      "type": "object",
+      "properties": {"message": {"type": "string"}, "documentation_url": {"type": "string"}, "url": {"type": "string"}, "status": {"type": "string"}}
+    },
+    "validationError": {
+      "type": "object",
+      "required": ["message", "documentation_url"],
+      "properties": {
+        "message": {"type": "string"},
+        "documentation_url": {"type": "string"},
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code"],
+            "properties": {"resource": {"type": "string"}, "field": {"type": "string"}, "message": {"type": "string"}, "code": {"type": "string"}, "index": {"type": "integer"}}
+          }
+        }
+      }
+    }
+  }
+}

@@ -18,7 +18,8 @@ class SystemPromptTest {
         assertFalse(p.contains("{{"), "unfilled slot");
         assertFalse(p.contains("Project instructions"));
         // Spec 086: 32,150 characters before; the rare types and the guide are behind api.help.
-        assertTrue(p.length() < 25_000, "the system prompt grew: " + p.length());
+        // Spec 180: api.code's line and its two help-only type names, with its types behind api.help.
+        assertTrue(p.length() < 25_500, "the system prompt grew: " + p.length());
         assertFalse(p.contains("interface AgentRequest"), "help-only types stay out");
         assertTrue(p.contains("help(name: string | { name: string }): string;"));
     }

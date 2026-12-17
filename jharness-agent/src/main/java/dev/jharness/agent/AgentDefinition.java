@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import dev.jharness.config.ConfigException;
 import dev.jharness.events.Json;
+import dev.jharness.security.UserFiles;
 
 /**
  * A custom agent (spec 025, D-017, D-063): a folder {@code .jharness/agents/NAME/} in the project or
@@ -42,7 +43,7 @@ public record AgentDefinition(String name, String source, Path dir, String descr
 
     /** The {@code api} methods an agent may list in {@code tools}; {@code readContext} and {@code help} are always allowed. */
     public static final Set<String> API = Set.of("readContext", "help", "readFile", "readBytes", "writeFile", "editFile", "deleteFile", "deleteFolder", "listFiles", "grep", "git",
-            "tool", "tools", "processes", "processOutput", "stopProcess", "mcp", "todos", "proposePlan", "http", "fetch", "emit",
+            "tool", "tools", "processes", "processOutput", "stopProcess", "mcp", "code", "todos", "proposePlan", "http", "fetch", "emit",
             "spawnAgent", "models", "agents", "stopAgent", "mode", "commands", "saveCommand", "deleteCommand",
             "functions", "saveFunction", "deleteFunction", "stat", "moveFile",
             "customAgents", "saveAgent", "deleteAgent", "messageAgent", "requestMount", "skills", "skill", "saveSkill");

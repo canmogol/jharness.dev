@@ -20,7 +20,10 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T007 `scripts/testing-docs-check.py` and its cases, in the `lint` job (AC-04)
 - [x] T008 Links from `README.md`, `CONTRIBUTING.md`, `plan.md` and `CLAUDE.md`; D-198, Q209, roadmap (AC-05)
 
-## Group 5 — Checks
+## Group 5 — Master's new test docs
+- [x] T011 Merge `master`: `git mv` `load-test.md`, `differential-tests.md`, `contract-tests.md` and `adversarial-review.md` into `docs/testing/`; fold `CONTRIBUTING.md`'s new sections (static-analysis rows, pinned Maven artifacts, third-party notices, reproducible jars, coverage floors, sandbox skips, load and differential rows, contract tests) into the testing docs; index rows for the new tests, CI jobs and check scripts; every link to the new paths (AC-01, AC-03, AC-04)
+
+## Group 6 — Checks
 - [x] T009 Lint tools, the module tests touched and a link check over all Markdown (AC-03)
 - [ ] T010 CI green
 
@@ -28,9 +31,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 | AC | Tasks |
 | --- | --- |
-| AC-01 | T001, T006 |
+| AC-01 | T001, T006, T011 |
 | AC-02 | T006 |
-| AC-03 | T001, T004, T005, T009 |
-| AC-04 | T007, T010 |
+| AC-03 | T001, T004, T005, T009, T011 |
+| AC-04 | T007, T010, T011 |
 | AC-05 | T008 |
 | AC-06 | T002, T003, T010 |

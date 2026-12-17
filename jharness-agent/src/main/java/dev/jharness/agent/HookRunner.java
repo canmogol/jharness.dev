@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +24,7 @@ import dev.jharness.sandbox.ApiServices;
 import dev.jharness.sandbox.Hooks;
 import dev.jharness.sandbox.IsolateManager;
 import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.UserFiles;
 
 /**
  * JS hooks (spec 034, D-022, D-073): {@code ~/.jharness/hooks/NAME.js} and, in a trusted project,
@@ -40,6 +40,9 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
     static final int RESULT_CHARS = 10_000;
     /** Calls kept per agent for its stop hook. */
     static final int MAX_CALLS = 200;
+    /** Spec 164: the longest postTool message, and the most messages' text added to one step's result. */
+    static final int MESSAGE_CHARS = 2_000;
+    static final int STEP_MESSAGE_CHARS = 8_000;
 
     /** One loaded hook. */
     record Hook(String name, String source, Path file, String code, boolean preTool, boolean postTool, boolean stop) {
@@ -69,6 +72,9 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
     private final Map<Hook, AgentIsolate> isolates = new ConcurrentHashMap<>();
     private final Map<Hook, ApiServices> hookServices = new ConcurrentHashMap<>();
     private final Map<String, ArrayNode> calls = new ConcurrentHashMap<>();
+    /** Spec 164: postTool messages per agent, until its step's result takes them; and how many didn't fit. */
+    private final Map<String, StringBuilder> messages = new ConcurrentHashMap<>();
+    private final Map<String, Integer> dropped = new ConcurrentHashMap<>();
     private volatile ApiServices services;
     private IsolateMaker maker;
 
@@ -145,8 +151,9 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
                 if (Files.size(f) > MAX_FILE_BYTES) {
                     throw new IOException("is larger than 64 KB");
                 }
-                if (source.equals("user") && Files.getPosixFilePermissions(f, LinkOption.NOFOLLOW_LINKS).contains(PosixFilePermission.OTHERS_WRITE)) {
-                    throw new IOException("others can write it; run chmod o-w on it");
+                if (source.equals("user")) {
+                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder writable by others.
+                    UserFiles.check(dir, f);
                 }
                 String code = Files.readString(f, StandardCharsets.UTF_8);
                 TurnCounter ht = TurnCounter.following("hook-" + name, parent);
@@ -155,7 +162,7 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
                 AgentIsolate iso = maker.make("hook-" + name, ht);
                 boolean kept = false;
                 try {
-                    Hook h = check(name, source, f, code, iso.run(code + "\n;[typeof preTool, typeof postTool, typeof stop].join(',')", hs));
+                    Hook h = check(name, source, f, code, iso.run(probeJs(code), hs));
                     hooks.add(h);
                     isolates.put(h, iso);
                     hookServices.put(h, hs);
@@ -172,8 +179,13 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
         }
     }
 
+    /** The code that loads a hook's file and says which of the three functions it defines. */
+    static String probeJs(String code) {
+        return code + "\n;[typeof preTool, typeof postTool, typeof stop].join(',')";
+    }
+
     /** The hook the probe describes; an IOException when it didn't run or defines none of the three functions. */
-    private static Hook check(String name, String source, Path f, String code, RunResult probe) throws IOException {
+    static Hook check(String name, String source, Path f, String code, RunResult probe) throws IOException {
         if (!probe.ok()) {
             throw new IOException("doesn't run: " + (probe.error() != null ? probe.error() : probe.status()));
         }
@@ -213,8 +225,7 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
 
     /** Runs {@code fn(input)} in the hook's isolate; the parsed result, or null; throws when the hook fails. */
     private JsonNode invoke(Hook h, String fn, ObjectNode input) {
-        String js = h.code() + "\n;(function () { const r = " + fn + "(JSON.parse(" + Json.write(Json.MAPPER.getNodeFactory().textNode(Json.write(input)))
-                + ")); return r === undefined || r === null ? 'null' : JSON.stringify(r); })()";
+        String js = callJs(h.code(), fn, input);
         long t0 = System.nanoTime();
         RunResult r = isolates.get(h).run(js, hookServices.get(h));
         if (!r.ok()) {
@@ -227,6 +238,19 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
 
     private volatile long lastMs;
 
+    /** The code that runs {@code fn(input)} after a hook's file and gives back its result as JSON text ({@code null} for none). */
+    static String callJs(String code, String fn, ObjectNode input) {
+        return code + "\n;(function () { const r = " + fn + "(JSON.parse(" + Json.write(Json.MAPPER.getNodeFactory().textNode(Json.write(input)))
+                + ")); return r === undefined || r === null ? 'null' : JSON.stringify(r); })()";
+    }
+
+    /** What {@code preTool(call)} gets; spec 167 tests a drafted hook with the same. */
+    static ObjectNode preToolInput(String agent, String api, String kind, String summary, ObjectNode detail) {
+        ObjectNode in = Json.object().put("event", "preTool").put("agent", agent).put("api", api).put("kind", kind).put("summary", summary);
+        in.set("detail", detail == null ? Json.object() : detail.deepCopy());
+        return in;
+    }
+
     private void ran(Hook h, String event, String outcome, String reason) {
         var e = Json.object().put("hook", h.id()).put("event", event).put("outcome", outcome).put("durationMs", lastMs);
         if (reason != null) {
@@ -237,8 +261,7 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
 
     @Override
     public String preTool(String agent, String api, String kind, String summary, ObjectNode detail) {
-        ObjectNode in = Json.object().put("event", "preTool").put("agent", agent).put("api", api).put("kind", kind).put("summary", summary);
-        in.set("detail", detail == null ? Json.object() : detail.deepCopy());
+        ObjectNode in = preToolInput(agent, api, kind, summary, detail);
         for (Hook h : hooks) {
             if (!h.preTool()) {
                 continue;
@@ -284,12 +307,56 @@ final class HookRunner implements Hooks, AgentLoop.StopHook {
             }
             try {
                 lastMs = 0;
-                invoke(h, "postTool", in);
-                ran(h, "postTool", "ok", null);
+                JsonNode r = invoke(h, "postTool", in);
+                // Spec 164: {message} goes to the model with the step's result.
+                if (r != null && r.isObject() && r.hasNonNull("message") && !r.get("message").asText().isBlank()) {
+                    String m = r.get("message").asText().strip();
+                    ran(h, "postTool", "message", m);
+                    keep(agent, "[" + h.id() + "] " + (m.length() > MESSAGE_CHARS ? m.substring(0, MESSAGE_CHARS) + "…" : m));
+                } else {
+                    ran(h, "postTool", "ok", null);
+                }
             } catch (RuntimeException e) {
                 ran(h, "postTool", "error", e.getMessage());
             }
         }
+    }
+
+    /** Guards {@code messages} and {@code dropped}; a lock of its own, not this object's. */
+    private final Object messageLock = new Object();
+
+    private void keep(String agent, String line) {
+        synchronized (messageLock) {
+            keepLocked(agent, line);
+        }
+    }
+
+    private void keepLocked(String agent, String line) {
+        StringBuilder sb = messages.computeIfAbsent(agent, a -> new StringBuilder());
+        if (sb.length() + line.length() + 1 > STEP_MESSAGE_CHARS) {
+            dropped.merge(agent, 1, Integer::sum);
+            return;
+        }
+        sb.append(line).append('\n');
+    }
+
+    @Override
+    public String messages(String agent) {
+        StringBuilder sb;
+        Integer n;
+        synchronized (messageLock) {
+            sb = messages.remove(agent);
+            n = dropped.remove(agent);
+        }
+        if (sb == null && n == null) {
+            return "";
+        }
+        String text = sb == null ? "" : sb.toString().stripTrailing();
+        if (n != null) {
+            text += (text.isEmpty() ? "" : "\n") + "[" + n + " more hook message" + (n == 1 ? "" : "s") + " left out: at most "
+                    + String.format(java.util.Locale.ROOT, "%,d", STEP_MESSAGE_CHARS) + " characters a step]";
+        }
+        return text;
     }
 
     @Override

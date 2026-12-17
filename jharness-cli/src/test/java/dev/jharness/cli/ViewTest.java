@@ -144,4 +144,24 @@ class ViewTest {
         assertEquals(types.size(), lines.stream().map(l -> Json.parse(l).get("id").asText()).distinct().count(), "each event once");
         assertTrue(types.indexOf("turn.started") < types.indexOf("model.completed"));
     }
+
+    /** Spec 169: once caught up with the log, the feed keeps nothing more per event; it kept every event's id for the whole session. */
+    @Test
+    void theLiveFeedKeepsNothingPerEvent() throws Exception {
+        Path home = Files.createDirectories(tmp.resolve("home3"));
+        Path ws = Files.createDirectories(tmp.resolve("ws3"));
+        List<String> lines = new CopyOnWriteArrayList<>();
+        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE),
+                (bus, turns) -> ReplayProvider.ofReplies(List.of("One.", "Two.", "Three."), bus, turns))) {
+            LiveFeed.Follower f = LiveFeed.follow(s, lines::add);
+            int caughtUp = f.remembered();
+            s.turn("one", d -> {});
+            s.turn("two", d -> {});
+            s.turn("three", d -> {});
+            assertEquals(caughtUp, f.remembered(), "nothing kept per live event");
+        }
+        List<String> ids = lines.stream().map(l -> Json.parse(l).get("id").asText()).toList();
+        assertEquals(ids.size(), ids.stream().distinct().count(), "each event once");
+        assertEquals(3, lines.stream().filter(l -> Json.parse(l).get("type").asText().equals("turn.completed")).count());
+    }
 }

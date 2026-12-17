@@ -8,6 +8,9 @@ import json
 import sys
 import time
 
+# Spec 168: the fields every Chat Completions chunk has (contracts/models/openai-chat).
+CHUNK = {"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 1700000000, "model": "fake"}
+
 
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -40,9 +43,9 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
         for word in ["From ", "the ", "good ", "model."]:
-            self.wfile.write(b"data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": word}}]}).encode() + b"\n\n")
+            self.wfile.write(b"data: " + json.dumps(dict(CHUNK, choices=[{"index": 0, "delta": {"content": word}}])).encode() + b"\n\n")
             self.wfile.flush()
-        done = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 10, "completion_tokens": 4}}
+        done = dict(CHUNK, choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}], usage={"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14})
         self.wfile.write(b"data: " + json.dumps(done).encode() + b"\n\n")
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()

@@ -138,6 +138,13 @@ Process results return the exit code and the last 30,000 characters of output (c
 
 - Agent isolates run on platform threads, one per agent.
 - Virtual threads serve blocking host I/O: model streaming, HTTP, and git, Maven, Gradle, npm and `rg` processes.
+- Workspace file and folder opens run bounded on platform threads (spec 180, D-229). They gate every `api.fs` write and delete (the checkpoint before and after it), `git restore`, `/diff`, `/undo` and `api.code` edits:
+
+| Limit | Value | Notes |
+| --- | --- | --- |
+| Wait for one open | 5 s | Only a FIFO swapped in during the open waits that long; it is refused and its opener woken through the FIFO, if that FIFO still has the name |
+| Later opens in the same `/undo`, `/diff` or edit plan, after one got stuck | refused at once | One step blocks one thread for at most 5 s; `/undo` then writes nothing, or keeps the turns as they were if it had begun; the same command again finishes it |
+| Opens in flight, stuck ones included | 32 | A stuck open holds its slot until it is woken, or until the process exits if the FIFO was unlinked or renamed over first. Past 32, an open is refused at once with no thread; a host bound in code, not a setting |
 
 ## Build tools JHarness drives (v1)
 
@@ -180,3 +187,4 @@ The sandbox also limits network access to the proxy port, so a build script can'
 | macOS | Code-signed and notarized |
 | Development | On the JVM; native builds in CI and before releases |
 | Source license | MIT (`LICENSE`) |
+| Third-party notices | `THIRD-PARTY-NOTICES.md` and `third-party-licenses/`, written from the Maven build by `scripts/third-party-notices.py` and checked in CI; licenses allowed in `config/license-allowlist.json` (D-230) |

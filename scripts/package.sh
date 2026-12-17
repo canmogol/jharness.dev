@@ -1,7 +1,8 @@
 #!/bin/sh
 # Packs a native jharness binary for a release (spec 062), with the model helper next to it (spec 075).
 # Usage: scripts/package.sh BIN TARGET OUTDIR [HELPER]
-#   writes OUTDIR/jharness-TARGET.tar.gz with jharness-TARGET/{jharness, jharness-model-helper, LICENSE, README.md}
+#   writes OUTDIR/jharness-TARGET.tar.gz with jharness-TARGET/{jharness, jharness-model-helper, LICENSE, THIRD-PARTY-NOTICES.md, third-party-licenses/,
+#   README.md}
 #   (jharness-model-helper only when HELPER is given; releases always give it)
 set -eu
 if [ $# -lt 3 ] || [ $# -gt 4 ]; then
@@ -24,6 +25,8 @@ if [ -n "$helper" ]; then
   cp "$helper" "$dir/jharness-model-helper"
   chmod 755 "$dir/jharness-model-helper"
 fi
-cp "$root/LICENSE" "$root/README.md" "$dir/"
+cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.md" "$root/README.md" "$dir/"
+# Spec 199: the license texts and the libraries' own license files that THIRD-PARTY-NOTICES.md links to.
+cp -R "$root/third-party-licenses" "$dir/"
 tar -C "$work" -czf "$out/jharness-$target.tar.gz" "jharness-$target"
 echo "$out/jharness-$target.tar.gz"

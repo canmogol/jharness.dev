@@ -1,0 +1,20 @@
+{
+  "comment": "Spec 199, D-230: the licenses a library in the release binaries may have, and how POM license names map to them. scripts/third-party-notices.py fails on a license not here. Add one only after checking it lets an MIT-licensed project ship it in a binary, free of charge; the text file is its license text.",
+  "allowed": {
+    "Apache-2.0": {"name": "Apache License 2.0", "text": "third-party-licenses/Apache-2.0.txt", "why": "permissive; its NOTICE files are carried"},
+    "BSD-3-Clause": {"name": "BSD 3-Clause License", "text": "third-party-licenses/BSD-3-Clause.txt", "why": "permissive"},
+    "GFTC": {"name": "GraalVM Free Terms and Conditions", "text": "third-party-licenses/GFTC.txt", "why": "D-020: free redistribution, not for a fee"},
+    "MIT": {"name": "MIT License", "text": "third-party-licenses/MIT.txt", "why": "permissive; the project's own license"},
+    "UPL-1.0": {"name": "Universal Permissive License 1.0", "text": "third-party-licenses/UPL-1.0.txt", "why": "permissive"}
+  },
+  "names": {
+    "GraalVM Free Terms and Conditions (GFTC) including License for Early Adopter Versions": "GFTC",
+    "MIT": "MIT",
+    "MIT License": "MIT",
+    "The Apache License, Version 2.0": "Apache-2.0",
+    "The Apache Software License, Version 2.0": "Apache-2.0",
+    "The BSD License": {"https://opensource.org/licenses/BSD-3-Clause": "BSD-3-Clause"},
+    "The MIT License": "MIT",
+    "Universal Permissive License, Version 1.0": "UPL-1.0"
+  }
+}

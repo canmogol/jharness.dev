@@ -1,0 +1,11 @@
+{
+  "checks": {
+    "afterEdit": [
+      {"tool": "uv", "op": "test", "exitFirst": true, "label": "first failing test", "paths": ["*.py"]}
+    ],
+    "beforeDone": [
+      {"tool": "uv", "op": "test", "label": "tests"}
+    ],
+    "outputChars": 6000
+  }
+}

@@ -40,7 +40,7 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 
 | File | What |
 | --- | --- |
-| `jharness-linux-amd64.tar.gz`, `jharness-linux-aarch64.tar.gz`, `jharness-macos-aarch64.tar.gz` | `jharness-TARGET/{jharness, LICENSE, README.md}` |
+| `jharness-linux-amd64.tar.gz`, `jharness-linux-aarch64.tar.gz`, `jharness-macos-aarch64.tar.gz` | `jharness-TARGET/{jharness, jharness-model-helper, LICENSE, THIRD-PARTY-NOTICES.md, third-party-licenses/, README.md}` |
 | `SHA256SUMS` | `sha256sum` lines for the three archives |
 | `install.sh` | The installer, the same as `scripts/install.sh` at the tag |
 
@@ -50,11 +50,12 @@ Names carry no version, so `releases/latest/download/NAME` always gives the newe
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing     # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
-gh attestation verify jharness-linux-amd64.tar.gz --repo canmogol/jharness.dev
+gh attestation verify jharness-linux-amd64.tar.gz --repo canmogol/jharness.dev \
+  --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml --source-ref refs/tags/v0.1.0
 ```
 
-The attestation shows that the file was built by this repository's release workflow from the tag. Signing keys for `jharness update` come with that roadmap item.
+The attestation shows that the file was built by this repository's release workflow from the tag. `install.sh` runs the same check when `gh` is installed and logged in, and refuses a failing one (spec 178); `--require-attestation` also refuses a missing one. Signing keys for `jharness update` come with that roadmap item.
 
 ## Trying the scripts
 
-`scripts/release-check.sh BIN TARGET` packs a local binary and installs it from a `file://` folder. It also checks that a tampered checksum is refused and that the formula names the three archives. CI runs it on every target.
+`scripts/release-check.sh BIN TARGET` packs a local binary and installs it from a `file://` folder. It also checks that a tampered checksum is refused and that the formula names the three archives. CI runs it on every target. `scripts/install-check.sh` runs `install.sh` against a stand-in `gh` and checks each attestation outcome; the lint job runs it.

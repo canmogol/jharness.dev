@@ -43,11 +43,21 @@ public record LanguageServerSettings(Map<String, Server> servers) {
      * @param network whether it may reach the network, through the egress proxy; off by default
      * @param languageId the LSP language id; by file extension when null
      * @param initializationOptions sent in {@code initialize}; null for none
+     * @param edits spec 180: the limits of {@code api.code}'s edits and requests
      */
     public record Server(String name, boolean enabled, String command, List<String> args, List<String> files, List<String> rootMarkers,
             List<String> programs, Map<String, String> env, List<String> writable, boolean network, String languageId,
             JsonNode initializationOptions, Duration settle, Duration maxWait, Duration start, Duration idle, long memoryBytes, Duration cpu,
-            int maxDiagnostics) {
+            int maxDiagnostics, Edits edits) {
+
+        /** Without {@code edits}: their defaults. */
+        public Server(String name, boolean enabled, String command, List<String> args, List<String> files, List<String> rootMarkers,
+                List<String> programs, Map<String, String> env, List<String> writable, boolean network, String languageId,
+                JsonNode initializationOptions, Duration settle, Duration maxWait, Duration start, Duration idle, long memoryBytes, Duration cpu,
+                int maxDiagnostics) {
+            this(name, enabled, command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, settle,
+                    maxWait, start, idle, memoryBytes, cpu, maxDiagnostics, Edits.DEFAULTS);
+        }
 
         public Server {
             args = List.copyOf(args);
@@ -59,12 +69,25 @@ public record LanguageServerSettings(Map<String, Server> servers) {
         }
     }
 
+    /**
+     * Spec 180 (D-229): how much one {@code api.code} edit may touch and how long one request to the server may take.
+     *
+     * @param maxFiles files one edit may change, create or rename
+     * @param maxEdits text edits and document changes one edit may hold, all files together
+     * @param maxBytes bytes of text one edit may write, all files together
+     * @param request the longest wait for one request, the server's start included
+     */
+    public record Edits(int maxFiles, int maxEdits, long maxBytes, Duration request) {
+        public static final Edits DEFAULTS = new Edits(50, 5000, 4L << 20, Duration.ofSeconds(30));
+    }
+
     static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");
     static final Pattern PROGRAM = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}");
     static final Pattern ENV = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     static final Pattern LANGUAGE_ID = Pattern.compile("[a-z][a-z0-9_.-]{0,31}");
     static final Set<String> KEYS = Set.of("enabled", "command", "args", "files", "rootMarkers", "programs", "env", "writable", "network",
-            "languageId", "initializationOptions", "settle", "wait", "start", "idle", "memory", "cpu", "maxDiagnostics");
+            "languageId", "initializationOptions", "settle", "wait", "start", "idle", "memory", "cpu", "maxDiagnostics",
+            "editFiles", "editCount", "editBytes", "request");
     /** What a trusted project may set for a server. */
     public static final Set<String> PROJECT_KEYS = Set.of("enabled");
     static final int MAX_LIST = 32;
@@ -273,9 +296,36 @@ public record LanguageServerSettings(Map<String, Server> servers) {
             }
             max = m.asInt();
         }
+        // Spec 180: the limits of api.code; like every limit, a setting moves them within their range.
+        int editFiles = Edits.DEFAULTS.maxFiles();
+        if (n.has("editFiles")) {
+            JsonNode m = n.get("editFiles");
+            if (!m.isInt() || m.asInt() < 1 || m.asInt() > 1000) {
+                throw new ConfigException(where + ".editFiles: expected a whole number from 1 to 1000");
+            }
+            editFiles = m.asInt();
+        }
+        int editCount = Edits.DEFAULTS.maxEdits();
+        if (n.has("editCount")) {
+            JsonNode m = n.get("editCount");
+            if (!m.isInt() || m.asInt() < 1 || m.asInt() > 100_000) {
+                throw new ConfigException(where + ".editCount: expected a whole number from 1 to 100000");
+            }
+            editCount = m.asInt();
+        }
+        long editBytes = Edits.DEFAULTS.maxBytes();
+        if (n.has("editBytes")) {
+            String c = n.get("editBytes").isTextual() ? Units.size(n.get("editBytes").asText()) : null;
+            long b = c == null ? -1 : Units.bytes(c);
+            if (b < (64L << 10) || b > (64L << 20)) {
+                throw new ConfigException(where + ".editBytes: expected a size from 64KB to 64MB, such as 4MB");
+            }
+            editBytes = b;
+        }
+        Duration request = duration(n, "request", Edits.DEFAULTS.request(), Duration.ofSeconds(1), Duration.ofMinutes(10), where);
         return new Server(name, enabled, command, strings(n.get("args"), where + ".args"), files, markers, programs,
                 Collections.unmodifiableMap(env), writable, bool(n, "network", false, where), languageId, init == null ? null : init.deepCopy(),
-                settle, wait, start, idle, memory, cpu, max);
+                settle, wait, start, idle, memory, cpu, max, new Edits(editFiles, editCount, editBytes, request));
     }
 
     private static boolean bool(JsonNode n, String key, boolean dflt, String where) throws ConfigException {

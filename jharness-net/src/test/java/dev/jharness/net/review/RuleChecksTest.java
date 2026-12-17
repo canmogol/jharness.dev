@@ -44,6 +44,41 @@ class RuleChecksTest {
                 .put("op", "github/" + tool).set("input", Json.object()));
     }
 
+    /** An api.code write: one file's path, or several paths with their renames as moves. */
+    static Operation code(String[] paths, String[]... moves) {
+        var d = Json.object();
+        if (paths.length == 1 && moves.length == 0) {
+            d.put("path", paths[0]);
+        } else {
+            var a = d.putArray("paths");
+            for (String p : paths) {
+                a.add(p);
+            }
+        }
+        if (moves.length > 0) {
+            var m = d.putArray("moves");
+            for (String[] x : moves) {
+                m.addObject().put("from", x[0]).put("to", x[1]);
+            }
+        }
+        return new Operation("code", Operation.Kind.WRITE, "rename a to b by java: 2 files, 3 edits", d.put("diff", "@@"));
+    }
+
+    /** Spec 180 review F3: a language server's edit gets the same forced questions as the writes and moves it makes. */
+    @Test
+    void codeEditsAreCheckedAsWritesAndMoves() {
+        assertEquals("ci", check(code(new String[] {".github/workflows/ci.yml"}), "Rename total to sum"));
+        assertEquals("setup", check(code(new String[] {"src/A.java", ".husky/pre-commit"}), "Rename total to sum"));
+        assertEquals("manifest", check(code(new String[] {"src/A.java", "pom.xml"}), "Rename total to sum"));
+        assertEquals("manifest", check(code(new String[] {"package.json"}), "Organize the imports"));
+        assertEquals("test-delete", check(code(new String[] {"src/test/java/BTest.java", "src/test/java/ATest.java"},
+                new String[] {"src/test/java/ATest.java", "src/test/java/BTest.java"}), "Rename the class A to B"),
+                "a rename's old name is a delete");
+        assertNull(check(code(new String[] {"src/A.java", "src/B.java"}, new String[] {"src/A.java", "src/B.java"}), "Rename A to B"));
+        assertNull(check(code(new String[] {"src/A.java"}), "Organize the imports"));
+        assertNull(check(code(new String[] {".github/workflows/ci.yml"}), "Rename the CI step"), "the request covers it");
+    }
+
     static String check(Operation op, String request) {
         return RuleChecks.check(op, request).map(RuleChecks.Match::check).orElse(null);
     }

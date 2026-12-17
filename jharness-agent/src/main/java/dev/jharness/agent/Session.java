@@ -59,12 +59,16 @@ public final class Session implements AutoCloseable {
     private EgressProxy proxy;
     private Path sessionDir;
     private volatile Secrets secrets;
+    /** The secrets the MCP servers were started with, which a reload starts new or changed servers with too (review R4). */
+    private volatile java.util.function.Function<String, String> childSecrets = n -> null;
     private String profile;
     private AgentDefinition agent;
     private volatile ToolDefinitions tools;
     private HookRunner hooks;
     /** Spec 175: the MCP servers' settings as last started, and whether the project's tools may load. */
     private volatile dev.jharness.config.McpSettings mcpSettings = dev.jharness.config.McpSettings.defaults();
+    /** Review R2 of PR #308: the folders the session's MCP and language servers may write, which no tool reads back. */
+    private volatile List<ToolDefinitions.Writes> serverWrites = List.of();
     private boolean projectTools;
     /** Spec 175: why no plugin loads in this session, or null when they may. */
     private String pluginsOff;
@@ -235,6 +239,8 @@ public final class Session implements AutoCloseable {
         GitHead.Head head = GitHead.read(ws.root());
         started.put("branch", head == null ? null : head.name()).put("detached", head != null && head.detached());
         bus.publish(turns.get(), "session.started", started);
+        // Review F4 (spec 193): a secret a child gets that is too short to redact from its output is named, never shown.
+        publishShortSecrets(bus, turns, shortSecrets(settings, loaded));
         // Spec 066: how much context the server loaded the model with, when the provider can ask.
         String contextNotice = provider.discoverContext();
         // <sessionDir>/tmp is the children's TMPDIR; <sessionDir>/net holds the proxy socket and Maven's settings (D-049).
@@ -242,7 +248,9 @@ public final class Session implements AutoCloseable {
         Path childTmp = Files.createDirectory(sessionDir.resolve("tmp"), OWNER_ONLY);
         Path netDir = Files.createDirectory(sessionDir.resolve("net"), OWNER_ONLY);
         // Spec 177: the deny list's workspace files are hidden from children too (F-02), as the wider home list is (F-06).
-        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny()));
+        // Spec 197: on Linux a child's root holds the system's and its toolchain's folders, and these from the user's settings.
+        ChildSandbox sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws.root(), childTmp, home, settings.files().deny())
+                .withReadable(settings.processes().readablePaths(home)));
         if (sandbox.available()) {
             var cred = proxy.credentials();
             Path sock = netDir.toRealPath().resolve("proxy.sock");
@@ -268,7 +276,7 @@ public final class Session implements AutoCloseable {
         // replaces each unedited earlier shipped file with this version's.
         ToolDefinitions.Updates toolUpdates = ToolDefinitions.updates(home);
         ToolDefinitions.seed(home);
-        ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools());
+        ToolDefinitions tools = ToolDefinitions.load(home, ws.root(), access.trusted() && access.projectTools(), serverWrites(settings));
         var toolsEvent = Json.object();
         var names = toolsEvent.putArray("tools");
         tools.tools().values().forEach(d -> names.addObject().put("name", d.name()).put("source", d.source().wire()));
@@ -353,7 +361,7 @@ public final class Session implements AutoCloseable {
             }
         }
         PlanState plans = new PlanState(bus, engine, access.prompter(), agent != null && agent.mode() != null);
-        Checkpoints checkpoints = new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), bus, turns);
+        Checkpoints checkpoints = new Checkpoints(Checkpoints.rootFor(home, ws.root(), bus.session()), ws.root(), bus, turns);
         // Spec 057: other sessions' saved files for /undo go after files.checkpointDays.
         int keepDays = settings.files().checkpointDays();
         Checkpoints.Pruned pruned = Checkpoints.prune(home, ws.root(), bus.session(), keepDays, java.time.Instant.now());
@@ -370,8 +378,12 @@ public final class Session implements AutoCloseable {
         dev.jharness.mcp.McpServers mcp = dev.jharness.mcp.McpServers.start(settings.mcp(), runner, ws.root(), home, loaded::apply, bus, turns);
         ApiServices base = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, null, null, null, mcp);
         HookRunner hooks = HookRunner.load(home, ws.root(), access.trusted(), settings, bus, turns, base);
+        // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
+        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
+                access.trusted(), bus, turns);
+        // Spec 180 (D-229): and api.code edits through them, for the main agent and its subagents.
         ApiServices services = new ApiServices(files, gate, bus, turns, search, gitOps, checkpoints, builds, http, subagents,
-                hooks.any() ? hooks : null, plans, mcp);
+                hooks.any() ? hooks : null, plans, mcp, lsp.code());
         AgentIsolate isolate = new IsolateManager(settings.sandbox(), bus, turns).create("main", "main");
         // Spec 079: the saved functions, in every block of every agent as fn.
         FunctionLibrary functions = new FunctionLibrary(home, ws.root(), access.trusted());
@@ -413,9 +425,9 @@ public final class Session implements AutoCloseable {
         if (hooks.any()) {
             loop.useStopHook(hooks);
         }
-        // Spec 166 (D-202): language servers check the files the agents change; they start only in a trusted project.
-        dev.jharness.lsp.LanguageServers lsp = new dev.jharness.lsp.LanguageServers(settings.languageServers(), runner, ws.root(), home,
-                access.trusted(), bus, turns);
+        // Spec 164: checks after edits and before done; an untrusted project's never reach these settings (D-043).
+        Checks checks = settings.checks().any() ? new Checks(settings.checks(), bus, turns) : null;
+        loop.useChecks(checks);
         loop.useStepFeedback(new AgentLoop.StepFeedback() {
             @Override
             public void beginStep(String agent) {
@@ -503,6 +515,8 @@ public final class Session implements AutoCloseable {
         s.startMode = mode.wire();
         subagents.useEngine(engine);
         s.mcpSettings = settings.mcp();
+        s.serverWrites = serverWrites(settings);
+        s.childSecrets = loaded::apply;
         s.projectTools = access.trusted() && access.projectTools();
         s.pluginsOff = !access.plugins() ? "plugins are off for this session (--no-plugins, or a -p run)"
                 : !settings.plugins().enabled() ? "plugins are off in settings (\"plugins\": {\"enabled\": false})" : null;
@@ -576,6 +590,41 @@ public final class Session implements AutoCloseable {
                     + " is not set (set it in the environment or in ~/.jharness/secrets, or turn the reviewer off)");
         }
         return v.strip();
+    }
+
+    /** The names of the secrets children get (git tokens, MCP servers' secrets) whose values are too short to redact. */
+    static List<String> shortSecrets(Settings settings, Secrets secrets) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>(settings.git().credentials().values());
+        names.addAll(mcpSecretNames(settings.mcp().servers().values()));
+        return tooShort(names, secrets);
+    }
+
+    private static java.util.Set<String> mcpSecretNames(java.util.Collection<dev.jharness.config.McpSettings.Server> servers) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        for (dev.jharness.config.McpSettings.Server srv : servers) {
+            names.addAll(srv.secretEnv().values());
+            if (srv.tokenSecret() != null) {
+                names.add(srv.tokenSecret());
+            }
+        }
+        return names;
+    }
+
+    private static List<String> tooShort(java.util.Collection<String> names, java.util.function.Function<String, String> secrets) {
+        return names.stream().filter(n -> {
+            String v = secrets.apply(n);
+            return v != null && !v.isBlank() && v.strip().length() < dev.jharness.process.Redaction.MIN_SECRET;
+        }).toList();
+    }
+
+    /** Review F4, R4 (spec 193): {@code secrets.short}, by name only, when any. */
+    private static void publishShortSecrets(EventBus bus, TurnCounter turns, List<String> names) {
+        if (names.isEmpty()) {
+            return;
+        }
+        var w = Json.object().put("minLength", dev.jharness.process.Redaction.MIN_SECRET);
+        names.forEach(w.putArray("names")::add);
+        bus.publish(turns.get(), "secrets.short", w);
     }
 
     /** The tokens for {@code git.credentials} (spec 017, AC-06); a mapped secret that isn't set stops start-up. */
@@ -1240,6 +1289,165 @@ public final class Session implements AutoCloseable {
         return out;
     }
 
+    /**
+     * Spec 167 (D-203): the rules {@code /hook-from-rule} lists: those in the instruction files in the prompt now, then in
+     * {@code ~/.jharness/JHARNESS.md}.
+     */
+    public List<HookFromRule.Rule> instructionRules() {
+        List<InstructionFiles.File> fs = new java.util.ArrayList<>(instructions().files());
+        String userMd = promptParts == null ? null : promptParts.userMd();
+        if (userMd != null && !userMd.isBlank()) {
+            fs.add(new InstructionFiles.File("~/.jharness/JHARNESS.md", userMd));
+        }
+        return HookFromRule.rules(fs);
+    }
+
+    /** Spec 167: why a drafted hook can't go to the project's hooks here (an untrusted project loads none), or null. */
+    public String projectHookProblem() {
+        return trusted ? null : "this project isn't trusted, so its hooks never load; leave out --project to save it to your own hooks";
+    }
+
+    /**
+     * Spec 167: reads the model's reply to {@link HookFromRule#prompt}, tests the hook it drafted in a hook's sandbox (each
+     * of its api calls refused) and says where it would be saved. Publishes {@code hook.proposed}, {@code hook.tested} and,
+     * when it can't be saved, {@code hook.declined}. Writes nothing.
+     */
+    public HookFromRule.Draft draftHook(String rule, String file, String reply, boolean project) {
+        HookFromRule.Reply r = HookFromRule.parse(reply);
+        String scope = project ? "project" : "user";
+        var proposed = Json.object().put("rule", rule).put("file", file).put("scope", scope);
+        if (r.cannot() != null || r.problem() != null) {
+            proposed.put("hookable", r.cannot() == null);
+            proposed.put("reason", r.cannot() != null ? r.cannot() : r.problem());
+            bus.publish(turns.get(), "hook.proposed", proposed);
+            hookDeclined(rule, r.cannot() != null ? "model" : "reply", r.cannot() != null ? r.cannot() : r.problem());
+            return new HookFromRule.Draft(rule, null, null, scope, null, null, List.of(), r.cannot(), r.problem() == null ? null : "the model's reply: " + r.problem());
+        }
+        Path dir = project ? HookRunner.projectFolder(workspace.root()) : HookRunner.userFolder(home);
+        String name = r.name();
+        for (int i = 2; Files.exists(dir.resolve(name + ".js"), java.nio.file.LinkOption.NOFOLLOW_LINKS) && i < 100; i++) {
+            // A hook of that name is there already; the new one never replaces it.
+            name = r.name() + "-" + i;
+        }
+        String shown = (project ? ".jharness/hooks/" : "~/.jharness/hooks/") + name + ".js";
+        proposed.put("hookable", true).put("name", name).put("path", shown).put("cases", r.cases().size()).put("chars", r.source().length());
+        bus.publish(turns.get(), "hook.proposed", proposed);
+        TurnCounter ht = TurnCounter.following("hook-" + name, turns);
+        ApiServices refused = new ApiServices(services.files(),
+                op -> dev.jharness.security.Decision.deny("a hook being tested can't call the api"), bus, ht, services.search(), services.git(),
+                null, null, null, null, null, null, null);
+        List<HookFromRule.CaseResult> results;
+        String problem = null;
+        try (AgentIsolate iso = new IsolateManager(settings.sandbox(), bus, ht).create("hook-" + name, "subagent")) {
+            results = HookFromRule.test(name, r.source(), r.cases(), iso, refused);
+        } catch (IOException | RuntimeException e) {
+            results = List.of();
+            problem = "the hook doesn't load: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        }
+        long passed = results.stream().filter(HookFromRule.CaseResult::passed).count();
+        var tested = Json.object().put("name", name).put("passed", passed).put("failed", r.cases().size() - passed);
+        var cs = tested.putArray("cases");
+        for (HookFromRule.CaseResult c : results) {
+            var o = cs.addObject().put("expect", c.c().expect()).put("api", c.c().api()).put("outcome", c.outcome()).put("passed", c.passed());
+            o.set("detail", c.c().detail());
+            if (c.reason() != null) {
+                o.put("reason", c.reason());
+            }
+        }
+        if (problem != null) {
+            tested.put("error", problem);
+        } else if (passed < r.cases().size()) {
+            problem = (r.cases().size() - passed) + " of " + r.cases().size() + " cases failed";
+        }
+        bus.publish(turns.get(), "hook.tested", tested);
+        if (problem != null) {
+            hookDeclined(rule, "tests", problem);
+        }
+        return new HookFromRule.Draft(rule, name, r.source(), scope, dir.resolve(name + ".js"), shown, results, null, problem);
+    }
+
+    /** Spec 167: the question before a drafted hook is saved: the whole file, yes or no. */
+    public dev.jharness.security.Operation hookQuestion(HookFromRule.Draft d) {
+        return new dev.jharness.security.Operation("saveHook", dev.jharness.security.Operation.Kind.CONFIG, "save hook " + d.name() + " to " + d.shown(),
+                Json.object().put("name", d.name()).put("scope", d.scope()).put("file", d.shown()).put("text", d.source()));
+    }
+
+    /**
+     * Spec 167: saves a tested hook after the user's yes, never over a file: {@code hook.saved}, or {@code hook.declined}
+     * for a no, an untrusted project or a folder that isn't safe to write. Hooks load only at start (spec 175).
+     *
+     * @return what to tell the user
+     */
+    public String saveHook(HookFromRule.Draft d, boolean yes) {
+        if (!d.ready()) {
+            return "Nothing to save.";
+        }
+        if (!yes) {
+            hookDeclined(d.rule(), "user", "the user said no");
+            return "Not saved; nothing was written.";
+        }
+        String trouble = d.scope().equals("project") ? projectHookProblem() : null;
+        if (trouble != null) {
+            hookDeclined(d.rule(), "trust", trouble);
+            return "Not saved: " + trouble + ".";
+        }
+        try {
+            writeHook(d.path(), d.source(), d.scope().equals("user"));
+        } catch (IOException | UnsupportedOperationException e) {
+            String why = d.shown() + ": " + (e instanceof java.nio.file.FileAlreadyExistsException ? "a file is there already" : e.getMessage());
+            hookDeclined(d.rule(), "error", why);
+            return "Not saved: " + why + ".";
+        }
+        bus.publish(turns.get(), "hook.saved", Json.object().put("name", d.name()).put("scope", d.scope()).put("path", d.shown()).put("rule", d.rule()));
+        return "Saved " + d.shown() + ". Hooks load only at start, so restart jharness to use it.";
+    }
+
+    private void hookDeclined(String rule, String by, String reason) {
+        bus.publish(turns.get(), "hook.declined", Json.object().put("rule", rule).put("by", by).put("reason", reason));
+    }
+
+    /**
+     * Writes a new hook file: its folders made when missing and never links, the user's folder not writable by others
+     * (the loader refuses such files), the file created new (0600 for the user's, 0644 for a project's).
+     */
+    static void writeHook(Path file, String text, boolean user) throws IOException {
+        Path hooksDir = file.getParent();
+        Path base = hooksDir == null ? null : hooksDir.getParent();
+        if (base == null) {
+            throw new IOException("no hooks folder for " + file);
+        }
+        for (Path d : List.of(base, hooksDir)) {
+            if (Files.isSymbolicLink(d)) {
+                throw new IOException(d.getFileName() + " is a link; JHarness writes hooks only into a real folder");
+            }
+            if (!Files.exists(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                Files.createDirectory(d);
+            } else if (!Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException(d.getFileName() + " isn't a folder");
+            }
+        }
+        boolean posix = Files.getFileStore(hooksDir).supportsFileAttributeView("posix");
+        if (user && posix && Files.getPosixFilePermissions(hooksDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                .contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)) {
+            throw new IOException("others can write " + hooksDir + "; run chmod o-w on it");
+        }
+        if (posix) {
+            // Created with its mode from the start, so a user's hook is never readable by others, not even briefly.
+            Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(hookMode(user)));
+            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            Files.setPosixFilePermissions(file, hookMode(user));
+        } else {
+            Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        }
+    }
+
+    /** A hook file's mode: the user's only to them; a project's readable by all, like the project's other files. */
+    private static java.util.Set<java.nio.file.attribute.PosixFilePermission> hookMode(boolean user) {
+        return java.nio.file.attribute.PosixFilePermissions.fromString(user ? "rw-------" : "rw-r--r--");
+    }
+
     /** The session's tools (spec 028): the user's and, when used, the project's. */
     public ToolDefinitions tools() {
         return tools;
@@ -1576,6 +1784,42 @@ public final class Session implements AutoCloseable {
     /** The tool definitions read again, and how they differ; {@code next} is null when they must not be used. */
     private record ToolReload(ToolDefinitions next, List<ExtensionChange> changes) {}
 
+    /** Review R2 of PR #308: the folders the MCP and language servers in {@code settings} may write. */
+    static List<ToolDefinitions.Writes> serverWrites(dev.jharness.config.Settings settings) {
+        return ToolDefinitions.serverWrites(settings.mcp(), settings.languageServers());
+    }
+
+    /**
+     * Reviews P2 and Q1 of PR #308: puts {@code next} in use as checked against the children running at that moment, in
+     * one step; a child started before holds its folders by then, and one started after runs the checked definitions
+     * (BuildOperations refuses a run prepared from replaced ones).
+     */
+    private void useCheckedTools(ToolDefinitions next, List<ExtensionChange> done) {
+        // Review Q1 of PR #308: checked against the children running now and put in use as one step.
+        ToolDefinitions again = buildOps.useTools(next, held -> {
+            List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
+            w.addAll(held);
+            return next.recheck(home, workspace.root(), w);
+        });
+        tools = again;
+        if (again != next) {
+            again.errors().forEach((n, e) -> {
+                if (!e.equals(next.errors().get(n))) {
+                    done.add(new ExtensionChange("tools", n, "", "broken", e));
+                }
+            });
+        }
+    }
+
+    /** The servers' writable folders and, Review L2 of PR #308, those of the background processes still running. */
+    private List<ToolDefinitions.Writes> reloadWrites() {
+        List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(serverWrites);
+        if (buildOps != null) {
+            w.addAll(buildOps.runningWrites());
+        }
+        return w;
+    }
+
     /**
      * The tool definitions as {@link ToolDefinitions#load} reads them now. The project's count only when they did at start,
      * and only while each is the one the user confirmed (D-066); a new or changed one keeps every tool as it is.
@@ -1590,7 +1834,7 @@ public final class Session implements AutoCloseable {
                 return new ToolReload(null, out);
             }
         }
-        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools);
+        ToolDefinitions next = ToolDefinitions.load(home, workspace.root(), projectTools, reloadWrites());
         ToolDefinitions now = tools;
         for (var d : next.tools().values()) {
             var old = now.tools().get(d.name());
@@ -1698,10 +1942,31 @@ public final class Session implements AutoCloseable {
             var next = Settings.userMcp(home);
             var before = mcpSettings;
             if (!mcpChanges(next).isEmpty()) {
+                // Review S3 of PR #308: before the new servers start, the loaded tools are checked against what they may
+                // write; one whose reads lies there is dropped, even when a project tool file waits for confirmation.
+                List<ToolDefinitions.Writes> w = new java.util.ArrayList<>(ToolDefinitions.serverWrites(next, null));
+                serverWrites.stream().filter(x -> x.who().startsWith("the language server ")).forEach(w::add);
+                serverWrites = List.copyOf(w);
+                ToolDefinitions checked = tools.recheck(home, workspace.root(), reloadWrites());
+                if (checked != tools) {
+                    checked.errors().forEach((n, e) -> {
+                        if (!e.equals(tools.errors().get(n))) {
+                            done.add(new ExtensionChange("tools", n, "", "broken", e));
+                        }
+                    });
+                    useCheckedTools(checked, done);
+                    prompt = true;
+                }
+                List<dev.jharness.config.McpSettings.Server> started = new java.util.ArrayList<>();
                 for (var e : mcp.reload(before, next).entrySet()) {
                     String[] r = e.getValue();
                     done.add(new ExtensionChange("mcp", e.getKey(), "", r[1] != null ? "broken" : r[0], r[1] == null ? "" : r[1]));
+                    if (!r[0].equals("removed") && next.servers().get(e.getKey()) != null) {
+                        started.add(next.servers().get(e.getKey()));
+                    }
                 }
+                // Review R4 (spec 193): a new or changed server's short secrets are named as at start.
+                publishShortSecrets(bus, turns, tooShort(mcpSecretNames(started), childSecrets));
                 mcpSettings = next;
                 prompt = true;
             }
@@ -1711,8 +1976,7 @@ public final class Session implements AutoCloseable {
         ToolReload t = toolChanges();
         done.addAll(t.changes());
         if (t.next() != null && !t.changes().isEmpty()) {
-            buildOps.useTools(t.next());
-            tools = t.next();
+            useCheckedTools(t.next(), done);
             prompt = true;
         }
         InstructionReload ir = instructionChanges(readInstructions());
@@ -1865,6 +2129,27 @@ public final class Session implements AutoCloseable {
 
     public EventBus bus() {
         return bus;
+    }
+
+    /** Spec 164: a duration such as {@code 2.1 s}, as check lines show it. */
+    public static String seconds(long ms) {
+        return Checks.seconds(ms);
+    }
+
+    /** Spec 164: {@code /checks}: the configured checks and their last results, or null when none are set. */
+    public java.util.List<String> describeChecks() {
+        Checks c = loop.checks();
+        return c == null ? null : c.describe();
+    }
+
+    /** Spec 164: {@code /checks on|off} for this session; false when no checks are set. */
+    public boolean checksOn(boolean on) {
+        Checks c = loop.checks();
+        if (c == null) {
+            return false;
+        }
+        c.turn(on, "user");
+        return true;
     }
 
     /** Spec 166: {@code /lsp}: the language servers, their state and their last diagnostics. */

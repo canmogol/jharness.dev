@@ -130,6 +130,60 @@ class BufferedTerminalTest {
         }
     }
 
+    /**
+     * Spec 186: python3 runs the command on a pty of 80 by 24, sized before the command starts (on macOS a process can't
+     * size its own pty), and copies what it shows to its output.
+     */
+    private static final String SIZED_PTY = String.join("\n",
+            "import fcntl, os, pty, struct, sys, termios",
+            "pid, fd = pty.fork()",
+            "if pid == 0:",
+            "    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))",
+            "    os.execvp(sys.argv[1], sys.argv[1:])",
+            "while True:",
+            "    try:",
+            "        b = os.read(fd, 65536)",
+            "    except OSError:",
+            "        break",
+            "    if not b:",
+            "        break",
+            "    os.write(1, b)",
+            "os.waitpid(pid, 0)");
+
+    /**
+     * Spec 186 (release test round 3 F-02): closing the terminal with the status rows still open, as when the window
+     * closed and the TUI couldn't clear them, is quiet. JLine's close clears the status through {@code writer()}, which
+     * refused once the terminal was marked closed ("Terminal has been closed"), and that became a crash report.
+     */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+    void closingWithTheStatusOpenIsQuiet() throws Exception {
+        Path result = tmp.resolve("closing.txt");
+        String jvm = ProcessHandle.current().info().command().orElseThrow();
+        ProcessBuilder pb = new ProcessBuilder("python3", "-I", "-c", SIZED_PTY, jvm,
+                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), ClosingPtyChild.class.getName(),
+                result.toString());
+        pb.environment().put("TERM", "xterm-256color");
+        pb.redirectErrorStream(true);
+        Path output = tmp.resolve("closing-output.txt");
+        pb.redirectOutput(output.toFile());
+        Process p = pb.start();
+        try {
+            try {
+                Await.until("the child to close its terminal", Duration.ofSeconds(30), () -> read(result).contains("\nquiet") || read(result).contains("\nfailed"));
+            } catch (AssertionError e) {
+                String out = new String(java.nio.file.Files.readAllBytes(output), StandardCharsets.UTF_8);
+                throw new AssertionError(e.getMessage() + "; the child wrote: " + read(result).strip() + "; its terminal showed: "
+                        + out.substring(Math.max(0, out.length() - 3000)), e);
+            }
+            assertTrue(!read(result).contains("DumbTerminal"), "the child got no system terminal: " + read(result));
+            assertTrue(read(result).contains("\nquiet") && !read(result).contains("\nfailed"), read(result));
+        } finally {
+            p.descendants().forEach(ProcessHandle::destroyForcibly);
+            p.destroyForcibly();
+        }
+    }
+
     /** Spec 125: a terminal kind {@code around} doesn't know fails here instead of running unbuffered unnoticed. */
     @Test
     void anUnknownKindOfTerminalFailsLoudly() throws Exception {

@@ -20,19 +20,19 @@ import dev.jharness.events.Json;
  * User settings from {@code ~/.jharness/settings.json}: {@code model}, {@code models}, {@code sandbox},
  * {@code timeouts}, {@code agent},
  * {@code permissions}, {@code files}, {@code ui}, {@code http}, {@code git}, {@code offline}, {@code mcp}, {@code reviewer} and
- * {@code processes} (spec 092), {@code web} (spec 100), {@code plugins} (spec 128), {@code instructions} (spec 144) and
- * {@code folderInstructions} (spec 165) and {@code languageServers} (spec 166). Project and session layers come with the
- * layered-settings feature. Unknown
+ * {@code processes} (spec 092), {@code web} (spec 100), {@code plugins} (spec 128), {@code instructions} (spec 144),
+ * {@code folderInstructions} (spec 165), {@code languageServers} (spec 166) and {@code checks} (spec 164). Project and session
+ * layers come with the layered-settings feature. Unknown
  * keys and bad values throw {@link ConfigException}, which stops start-up.
  */
 public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent,
         PermissionSettings permissions, FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline,
         McpSettings mcp, ReviewerSettings reviewer, ProcessSettings processes, WebSettings web, PluginSettings plugins,
-        boolean folderInstructions, LanguageServerSettings languageServers) {
+        boolean folderInstructions, LanguageServerSettings languageServers, CheckSettings checks) {
 
     /** The top-level keys; docs/user-guide.md names each one (spec 065, DocsTest). */
     public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
-            "mcp", "reviewer", "processes", "web", "plugins", "instructions", "folderInstructions", "languageServers");
+            "mcp", "reviewer", "processes", "web", "plugins", "instructions", "folderInstructions", "languageServers", "checks");
 
     /** Without {@code folderInstructions} (spec 165), which is then on, and {@code languageServers} (spec 166): the shipped servers. */
     public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
@@ -40,6 +40,15 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             ProcessSettings processes, WebSettings web, PluginSettings plugins) {
         this(models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, true,
                 LanguageServerSettings.defaults());
+    }
+
+    /** Spec 164: without the {@code checks} section: its defaults. */
+    public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
+            FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline, McpSettings mcp, ReviewerSettings reviewer,
+            ProcessSettings processes, WebSettings web, PluginSettings plugins, boolean folderInstructions,
+            LanguageServerSettings languageServers) {
+        this(models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, folderInstructions,
+                languageServers, CheckSettings.defaults());
     }
 
     /** Without the {@code plugins} section (spec 128): its defaults. */
@@ -53,7 +62,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         return new Settings(ModelProfiles.empty(), SandboxSettings.defaults(), Timeouts.defaults(), AgentSettings.defaults(),
                 PermissionSettings.defaults(), FileSettings.defaults(), UiSettings.defaults(), HttpSettings.defaults(),
                 GitSettings.defaults(), false, McpSettings.defaults(), ReviewerSettings.defaults(), ProcessSettings.defaults(),
-                WebSettings.defaults(), PluginSettings.defaults(), true, LanguageServerSettings.defaults());
+                WebSettings.defaults(), PluginSettings.defaults(), true, LanguageServerSettings.defaults(), CheckSettings.defaults());
     }
 
     public static Path userFile(Path home) {
@@ -103,7 +112,7 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             if (!TOP.contains(e.getKey())) {
                 throw new ConfigException(source + ": unknown key \"" + e.getKey() + "\" (known: model, models, sandbox, timeouts, agent,"
                         + " permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, instructions, folderInstructions,"
-                        + " languageServers)");
+                        + " languageServers, checks)");
             }
         }
         JsonNode offline = root.get("offline");
@@ -131,7 +140,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 WebSettings.parse(root.get("web"), source),
                 PluginSettings.parse(root.get("plugins"), source),
                 folderInstructions == null || folderInstructions.asBoolean(),
-                LanguageServerSettings.parse(root.get("languageServers"), source));
+                LanguageServerSettings.parse(root.get("languageServers"), source),
+                CheckSettings.parse(root.get("checks"), source));
     }
 
     // --- Layers (D-043) ------------------------------------------------------------------------
@@ -165,6 +175,12 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
                 project.remove(userOnly);
                 ignored.add(userOnly);
             }
+        }
+        // Spec 197: which host folders every process may read is the user's to choose; a project could name the home's.
+        if (project.path("processes").has("readable")) {
+            project = project.deepCopy();
+            ((ObjectNode) project.get("processes")).remove("readable");
+            ignored.add("processes.readable");
         }
         // Spec 100: the names the viewer answers to are the user's to choose; a project could name a host it controls.
         if (project.path("web").has("hosts")) {

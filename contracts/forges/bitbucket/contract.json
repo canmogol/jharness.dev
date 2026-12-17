@@ -1,0 +1,104 @@
+{
+  "$comment": "Spec 173: the Bitbucket Cloud REST call JHarness makes (BitbucketCloudForge). Written from Atlassian's OpenAPI description of the Bitbucket Cloud API (https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json, info.version 2.0, read 2026-12-16) and the API token page. Paths are under the API base, https://api.bitbucket.org/2.0. The OpenAPI description has no example answer for this call: pullrequests-create-201.json is built from components.schemas.pullrequest.",
+  "contract": {
+    "forge": "bitbucket",
+    "api": "https://api.bitbucket.org/2.0",
+    "checked": "2026-12-16",
+    "sources": [
+      "https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json (paths./repositories/{workspace}/{repo_slug}/pullrequests.post, components.schemas.pullrequest, pullrequest_endpoint, error)",
+      "https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-post",
+      "https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/ (Bearer authentication needs no account email)",
+      "https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/ (write:pullrequest:bitbucket)"
+    ]
+  },
+  "operations": {
+    "pullrequests.create": {
+      "method": "POST",
+      "path": "/repositories/{workspace}/{repo_slug}/pullrequests",
+      "params": {"workspace": "octo-workspace", "repo_slug": "hello-world"},
+      "headers": {
+        "equal": {"accept": "application/json", "content-type": "application/json"},
+        "bearer": "authorization"
+      },
+      "request": "/definitions/pullrequestCreate",
+      "responses": {
+        "201": "/definitions/pullrequest",
+        "400": "/definitions/error",
+        "401": "/definitions/error"
+      },
+      "fixtures": [
+        {"status": 201, "file": "pullrequests-create-201.json", "source": "built from components.schemas.pullrequest",
+          "expect": {"number": 42, "url": "https://bitbucket.org/octo-workspace/hello-world/pull-requests/42", "draft": false}},
+        {"status": 400, "source": "built from components.schemas.error; the message is not from the docs",
+          "body": {"type": "error", "error": {"message": "There are no changes to be pulled"}},
+          "expect": "has no commits that main doesn't have"},
+        {"status": 401, "source": "built from components.schemas.error; the message is not from the docs",
+          "body": {"type": "error", "error": {"message": "Token is invalid, expired, or not supported for this endpoint."}},
+          "expect": "was refused: it may have expired or been revoked"}
+      ]
+    }
+  },
+  "definitions": {
+    "pullrequestCreate": {
+      "$comment": "The fields the operation's description names for creating one: title and source are the minimum; destination defaults to the main branch; description, close_source_branch, draft and reviewers are optional.",
+      "type": "object",
+      "required": ["title", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "source": {"$ref": "#/definitions/endpoint"},
+        "destination": {"$ref": "#/definitions/endpoint"},
+        "description": {"type": "string"},
+        "close_source_branch": {"type": "boolean"},
+        "draft": {"type": "boolean"},
+        "reviewers": {"type": "array"}
+      }
+    },
+    "endpoint": {
+      "$comment": "components.schemas.pullrequest_endpoint, with the branch named.",
+      "type": "object",
+      "required": ["branch"],
+      "properties": {
+        "branch": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1}}},
+        "repository": {"type": "object"},
+        "commit": {"type": "object"}
+      }
+    },
+    "pullrequest": {
+      "$comment": "components.schemas.pullrequest (allOf object, with type): the fields JHarness or a reader relies on, typed.",
+      "type": "object",
+      "required": ["type", "id", "title", "state", "links", "source", "destination"],
+      "properties": {
+        "type": {"const": "pullrequest"},
+        "id": {"type": "integer", "minimum": 1},
+        "title": {"type": "string"},
+        "state": {"enum": ["OPEN", "MERGED", "DECLINED", "SUPERSEDED"]},
+        "draft": {"type": "boolean"},
+        "source": {"$ref": "#/definitions/endpoint"},
+        "destination": {"$ref": "#/definitions/endpoint"},
+        "links": {
+          "type": "object",
+          "required": ["html"],
+          "properties": {
+            "html": {"$ref": "#/definitions/link"},
+            "self": {"$ref": "#/definitions/link"}
+          }
+        }
+      }
+    },
+    "link": {"type": "object", "required": ["href"], "properties": {"href": {"type": "string", "pattern": "^https://"}, "name": {"type": "string"}}},
+    "error": {
+      "$comment": "components.schemas.error.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"type": "string"},
+        "error": {
+          "type": "object",
+          "required": ["message"],
+          "properties": {"message": {"type": "string"}, "detail": {"type": "string"}, "data": {"type": "object"}}
+        }
+      }
+    }
+  }
+}

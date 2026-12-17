@@ -58,6 +58,33 @@ Rules:
     When the lines run out, the turn ends with an error.
 - Nothing is posted anywhere: no issues, comments or messages.
 
+### Setting up the machines
+
+Done once per machine; each run then starts from the saved state.
+
+| Step | Linux container or VM | macOS user |
+| --- | --- | --- |
+| 1. Keep a bare state | A `base` snapshot of the fresh OS, never overwritten | A new standard user |
+| 2. Add the user tools above | Installed system-wide | Installed under the user's own folder, listed in a manifest file there |
+| 3. Add the test tools below | Then a second snapshot (`tools`); a later round that adds tools takes a new one | Added to the same folder and manifest |
+| Before each run | Restore the newest tools snapshot | Delete `~/.jharness` and any JHarness on `PATH` |
+
+Test tools, so a round can cover every part of the product:
+
+| For | Install |
+| --- | --- |
+| The viewer check | Node 22 and Playwright with its Chromium |
+| Language-server diagnostics | jdtls (needs a recent JDK), typescript-language-server with TypeScript 6 (7 has no `tsserver`), gopls, pyright |
+| Build tools | pnpm, Yarn, uv and Cargo besides npm |
+| Dictation | whisper.cpp's `whisper-cli` with a small English model, and a microphone stand-in (below) |
+| `/hook-from-rule` and runs without a key | A local OpenAI-compatible model on loopback, such as Ollama with a small coding model |
+
+A microphone stand-in plays a recorded phrase as the default input:
+- **Linux:** ALSA's `file` plugin as the default capture device, reading a raw 16 kHz mono recording of a known sentence.
+- **macOS:** a loopback audio device (such as BlackHole) as the user's default input and output, with the phrase played into it. Start the playback a few seconds after dictation starts recording, or the start of the phrase is lost.
+
+A logged-in `gh` isn't needed. Without it `install.sh` can't check the build attestation, and the findings say the check was skipped.
+
 ## 3. On each machine
 
 Record the OS version, the architecture and the time. Then:

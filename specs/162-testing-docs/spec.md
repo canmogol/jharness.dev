@@ -23,9 +23,9 @@ JHarness has many kinds of tests and checks, documented across `CONTRIBUTING.md`
 
 | Part | Choice |
 | --- | --- |
-| Folder | `docs/testing/`. Moved with `git mv`: `benchmarks.md`, `evals.md`, `manual-checks.md`, `release-test.md`, `security-suites.md`, `soak-test.md`, `threat-model.md`, and the phase gate records `p0-results.md`, `p1-gate.md`, `p2-gate.md`, `p3-gate.md`. New, from `CONTRIBUTING.md`'s sections: `static-analysis.md` (build checks, linters, pinned actions), `property-fuzz-mutation.md`, `chaos.md` |
+| Folder | `docs/testing/`. Moved with `git mv`: `benchmarks.md`, `evals.md`, `manual-checks.md`, `release-test.md`, `security-suites.md`, `soak-test.md`, `threat-model.md`, `load-test.md`, `differential-tests.md`, `contract-tests.md`, `adversarial-review.md`, and the phase gate records `p0-results.md`, `p1-gate.md`, `p2-gate.md`, `p3-gate.md`. New, from `CONTRIBUTING.md`'s sections: `static-analysis.md` (build checks, linters, pinned actions, pinned Maven artifacts, third-party notices, reproducible jars), `property-fuzz-mutation.md` (with coverage floors and sandbox skips), `chaos.md`; its contract tests table joins `contract-tests.md` |
 | Index | `docs/testing/README.md`: a test types table (type, catches, tools, where it runs, local command, spec and decision, doc); a CI jobs table (workflow, job id, name, when, what it runs); "Not done, and why"; "Planned and in review" (168–170, 178, 180–184) |
-| Links | Every live link and path to a moved doc is updated: README, CONTRIBUTING, SECURITY, `plan.md`, the roadmap, `findings/README.md`, `evals/README.md`, `docs/releasing.md`, workflow comments, scripts and `ThreatModelTest`. Finished specs, the changelog, findings files and accepted decisions keep their historical paths |
+| Links | Every live link and path to a moved doc is updated: README, CONTRIBUTING, SECURITY, CLAUDE.md, `plan.md`, `docs/user-guide.md`, the events contract's comment, the roadmap, `findings/README.md`, `evals/README.md`, `docs/releasing.md`, workflow comments, scripts and `ThreatModelTest`. Finished specs, the changelog, findings files and accepted decisions keep their historical paths |
 | Check | `scripts/testing-docs-check.py`, in the `lint` job after its cases (`scripts/testing-docs-check-test.py`): every job of `.github/workflows/*.yml` has a CI jobs row, every `scripts/*-check*` is named, every file in `docs/testing/` is linked; a CI jobs row for a job that is gone, a named `scripts/` path that doesn't exist, or a relative link in `docs/testing/` that points at nothing fails |
 | Watchdog | `scripts/macos-watchdog.sh` reads each count through one helper that tries a failed or non-numeric API answer three times, then returns `unknown`. An unknown start ends the watchdog with a message and exit 0, without cancelling; an unknown count of other runs' jobs counts as not busy. Only a run no runner takes is cancelled |
 | Rule | A spec that adds a kind of test, a CI job or a check script writes its doc into `docs/testing/` and its row into the index (CONTRIBUTING, CLAUDE.md) |
@@ -44,7 +44,6 @@ JHarness has many kinds of tests and checks, documented across `CONTRIBUTING.md`
 ## Out of scope
 
 - New tests beyond the check and the watchdog cases.
-- Moving the docs that open pull requests add (`docs/load-test.md`, `docs/differential-tests.md`); they move when those merge.
 - Rewriting the moved docs.
 
 ## Dependencies and assumptions

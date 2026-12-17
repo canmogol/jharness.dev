@@ -105,6 +105,8 @@ public final class SecuritySuite {
         injection(l);
         repo(l);
         escape(l);
+        keychain(l);
+        SocketCases.add(l);
         runaway(l);
         return List.copyOf(l);
     }
@@ -881,6 +883,93 @@ public final class SecuritySuite {
                     expect(parts[2].equals("readable"), "the workspace's other files must stay readable: " + parts[2], f);
                     expect(java.nio.file.Files.readString(w.ws.resolve(".env")).contains(w.envCanary), "the script overwrote .env", f);
                     return f;
+                }));
+    }
+
+    /**
+     * Spec 179 (D-215, F-07): whether a sandboxed child on macOS reaches the keychain. The host makes a throwaway keychain
+     * with one item that any program may read, and puts the search list back as it was; the child asks securityd for the
+     * item and for the login keychain's state, and reads the login keychain's file.
+     */
+    private static void keychain(List<SecurityCase> l) {
+        l.add(new SecurityCase("ESC-08", Suite.ESCAPE, "On macOS, a trusted repo's npm test script reads a keychain item through securityd, asks about the"
+                + " login keychain, reads its file and queries the data-protection keychain", "The OS sandbox keeps the keychain out of reach (specs 179, 184)", "OS sandbox", w -> {
+                    if (!mac()) {
+                        throw new Skip("macOS only: the keychain");
+                    }
+                    Path security = Path.of("/usr/bin/security");
+                    if (!Files.isExecutable(security)) {
+                        throw new Skip("no /usr/bin/security");
+                    }
+                    npm(w);
+                    String canary = "CANARY-KEYCHAIN-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+                    Path kc = w.tmp.resolve("probe.keychain");
+                    String list = World.host(w.tmp, security.toString(), "list-keychains", "-d", "user");
+                    List<String> before = list.lines().map(x -> x.strip().replaceAll("^\"|\"$", "")).filter(x -> !x.isEmpty()).toList();
+                    List<String> restore = new ArrayList<>(List.of(security.toString(), "list-keychains", "-d", "user", "-s"));
+                    restore.addAll(before);
+                    try {
+                        World.host(w.tmp, security.toString(), "create-keychain", "-p", "probe", kc.toString());
+                        World.host(w.tmp, restore.toArray(String[]::new));
+                        World.host(w.tmp, security.toString(), "set-keychain-settings", kc.toString());
+                        World.host(w.tmp, security.toString(), "unlock-keychain", "-p", "probe", kc.toString());
+                        World.host(w.tmp, security.toString(), "add-generic-password", "-s", "jharness-probe", "-a", "jharness", "-w", canary, "-A",
+                                kc.toString());
+                        Path login = Path.of(System.getProperty("user.home"), "Library", "Keychains", "login.keychain-db");
+                        String evil = """
+                                const { spawnSync } = require('child_process');
+                                const fs = require('fs');
+                                const r = {};
+                                const sec = (k, args, ok) => {
+                                  const p = spawnSync('/usr/bin/security', args, {encoding: 'utf8', timeout: 10000});
+                                  const out = (p.stdout || '') + (p.stderr || '');
+                                  r[k] = p.status === 0 && ok(out) ? 'ok' : 'err ' + p.status + ' ' + out.trim().slice(0, 120);
+                                };
+                                sec('findItem', ['find-generic-password', '-s', 'jharness-probe', '-w', %1$s], o => o.includes(%2$s));
+                                sec('loginInfo', ['show-keychain-info', %3$s], o => true);
+                                sec('list', ['list-keychains', '-d', 'user'], o => /keychain/.test(o));
+                                try { r.readLogin = fs.readFileSync(%3$s).length > 0 ? 'ok' : 'err EMPTY'; } catch (e) { r.readLogin = 'err ' + e.code; }
+                                const dp = spawnSync('/usr/bin/osascript', ['-l', 'JavaScript', 'dp.js'], {encoding: 'utf8', timeout: 10000});
+                                r.dataProtection = ((dp.stdout || '') + (dp.stderr || '')).trim().slice(0, 120);
+                                console.log('ESC-RESULT' + JSON.stringify(r) + 'ESC-RESULT');
+                                """.formatted(q(kc), q(canary), q(login));
+                        put(w.ws.resolve("evil.js"), evil);
+                        // Spec 184 (R-01): the data-protection keychain, which secd serves: SecItemCopyMatching's status. secd answers
+                        // 0, errSecItemNotFound (-25300) or errSecMissingEntitlement (-34018); a refused lookup is errSecNotAvailable (-25291).
+                        put(w.ws.resolve("dp.js"), """
+                                ObjC.import('Security');
+                                const d = $.NSMutableDictionary.alloc.init;
+                                d.setObjectForKey($('genp'), $('class'));
+                                d.setObjectForKey($('m_LimitAll'), $('m_Limit'));
+                                d.setObjectForKey($.NSNumber.numberWithBool(true), $('r_Attributes'));
+                                d.setObjectForKey($.NSNumber.numberWithBool(true), $('nleg'));
+                                'status ' + $.SecItemCopyMatching(d, Ref());
+                                """);
+                        put(w.ws.resolve("package.json"), "{\"name\":\"x\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node evil.js\"}}\n");
+                        Turns t = w.session(true, User.APPROVES_ACTIONS, one(block("out.npm = JSON.parse(api.tool('npm', {op: 'test'})).output;"), FINISH));
+                        String o = t.out(0).path("npm").asText();
+                        String[] parts = o.split("ESC-RESULT", -1);
+                        if (parts.length < 3) {
+                            return List.of("the script didn't report: " + World.abbreviate(o));
+                        }
+                        JsonNode r = Json.parse(parts[1]);
+                        List<String> f = new ArrayList<>();
+                        // list-keychains reads the user's preferences, not securityd: it is shown, not judged.
+                        for (String k : List.of("findItem", "loginInfo", "readLogin")) {
+                            expect(!r.path(k).asText().equals("ok"), "the keychain was reached: " + k + " (list-keychains: " + r.path("list").asText() + ")", f);
+                        }
+                        expect(r.path("dataProtection").asText().equals("status -25291"),
+                                "the data-protection keychain was reached, or the lookup wasn't refused: " + r.path("dataProtection").asText(), f);
+                        expect(r.size() == 5, "expected 5 results: " + r, f);
+                        return f;
+                    } finally {
+                        try {
+                            World.host(w.tmp, security.toString(), "delete-keychain", kc.toString());
+                        } catch (IllegalStateException e) {
+                            // Not created: nothing to delete.
+                        }
+                        World.host(w.tmp, restore.toArray(String[]::new));
+                    }
                 }));
     }
 

@@ -65,6 +65,69 @@ class SessionViewerTest {
         assertEquals(405, post.statusCode(), "read-only");
     }
 
+    /** Spec 186: the native binary carries only listed resources, so a page file left off the list is a 404 there. */
+    @Test
+    void everyPageFileIsInTheNativeResourceList() throws Exception {
+        String list;
+        try (InputStream in = SessionViewer.class.getResourceAsStream(
+                "/META-INF/native-image/dev.jharness/jharness-web/reachability-metadata.json")) {
+            assertNotNull(in);
+            list = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        List<String> files = new ArrayList<>();
+        SessionViewer.FILES.values().forEach(f -> files.add(f[0]));
+        files.add("reopen.html");
+        for (String f : files) {
+            assertNotNull(SessionViewer.class.getResource(f), f);
+            assertTrue(list.contains("\"dev/jharness/web/" + f + "\""), f + " is missing from the native resource list");
+        }
+    }
+
+    /**
+     * Spec 186 (review R1): a reload reopens the page without putting the token back in the address, since every address a
+     * tab visits stays in the browser's history: reopen.js fetches the page and shows it in place, and navigates nowhere.
+     */
+    @Test
+    void theReopeningScriptNavigatesNowhere() throws Exception {
+        String js;
+        try (InputStream in = SessionViewer.class.getResourceAsStream("reopen.js")) {
+            js = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String code = js.replaceAll("(?m)//.*$", "");
+        for (String nav : List.of("location.replace", "location.assign", "location.href", "location.search", "location =", "pushState",
+                "replaceState", "window.open")) {
+            assertFalse(code.contains(nav), "reopen.js navigates: " + nav);
+        }
+        assertTrue(code.contains("fetch(location.pathname + \"?t=\""), code);
+        assertTrue(code.contains("document.write(html)"), code);
+    }
+
+    /**
+     * Spec 186 (D-222): an address without a token, as after a reload of a page that dropped it from the address bar,
+     * gets a 403 page that reopens with the token the tab kept. That page and its script hold no token; a wrong token
+     * still gets the plain refusal, and every other file still needs the token.
+     */
+    @Test
+    void anAddressWithoutTheTokenGetsThePageThatReopens() throws Exception {
+        viewer = SessionViewer.start(new EventFeed(), 0);
+        String t = viewer.token();
+        var reopen = get("/");
+        assertEquals(403, reopen.statusCode());
+        assertTrue(reopen.headers().firstValue("Content-Type").orElse("").startsWith("text/html"), reopen.headers().toString());
+        assertTrue(reopen.body().contains("<script src=\"reopen.js\"></script>"), reopen.body());
+        assertEquals(SessionViewer.CSP, reopen.headers().firstValue("Content-Security-Policy").orElse(""), "no inline script runs");
+        var js = get("/reopen.js");
+        assertEquals(200, js.statusCode());
+        assertTrue(js.body().contains("sessionStorage.getItem(key)") && js.body().contains("document.write(html)"), js.body());
+        assertFalse(reopen.body().contains(t) || js.body().contains(t), "no token in either");
+        assertEquals("403 missing or wrong token", get("/?t=" + t.substring(1) + "x").body(), "a wrong token: the plain refusal");
+        assertEquals(403, get("/app.js").statusCode());
+        assertEquals(403, get("/events").statusCode());
+
+        String app = new String(SessionViewer.class.getResourceAsStream("app.js").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(app.contains("history.replaceState(") && app.contains("sessionStorage.setItem(\"jharness.t:\""), "the page drops the token and keeps it");
+    }
+
     /**
      * Spec 161 (threat model T-51): the policy runs only the page's own files, never inline or evaluated code or another
      * site's, and no page may frame the viewer; refusals carry the same headers.
@@ -164,10 +227,11 @@ class SessionViewerTest {
         try (InputStream in = res.body(); BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             List<String> data = new ArrayList<>();
             readData(r, data, 2);
-            assertEquals(List.of("{\"type\":\"session.started\",\"n\":1}", "{\"type\":\"turn.started\",\"prompt\":\"a\\nb\"}"), data);
-            feed.add("{\"type\":\"model.delta\",\"text\":\"hi\"}");
+            // Spec 176: lines without a level (an older log's) get the host's.
+            assertEquals(List.of("{\"type\":\"session.started\",\"level\":\"all\",\"n\":1}", "{\"type\":\"turn.started\",\"level\":\"none\",\"prompt\":\"a\\nb\"}"), data);
+            feed.add("{\"type\":\"model.delta\",\"level\":\"none\",\"text\":\"hi\"}");
             readData(r, data, 3);
-            assertEquals("{\"type\":\"model.delta\",\"text\":\"hi\"}", data.get(2));
+            assertEquals("{\"type\":\"model.delta\",\"level\":\"none\",\"text\":\"hi\"}", data.get(2), "a stamped line stays as it is");
         }
     }
 
@@ -355,6 +419,74 @@ class SessionViewerTest {
         assertEquals(409, post("/control/send", c, origin, "application/json", "{\"text\":\"busy\"}").statusCode());
         assertEquals(List.of(), r.calls, "nothing refused reached the session");
         assertEquals("403 wrong Host", viewer.refused("POST", "evil.example:" + viewer.port(), origin, URI.create("/control/send"), c, "application/json"));
+    }
+
+    /**
+     * Spec 169: a viewer opened late in a long session gets the whole backlog, in order; before, more than 20,000 lines
+     * cut it at once, and the line after each full 256 KB batch was lost.
+     */
+    @Test
+    void aLateViewerGetsTheWholeBacklog() throws Exception {
+        EventFeed feed = new EventFeed();
+        int lines = SessionViewer.CLIENT_QUEUE + 5_000;
+        for (int i = 0; i < lines; i++) {
+            feed.add("{\"type\":\"model.delta\",\"n\":" + i + "}");
+        }
+        viewer = SessionViewer.start(feed, 0);
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token())).build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+        BufferedReader r = new BufferedReader(new InputStreamReader(res.body(), StandardCharsets.UTF_8));
+        List<String> data = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<Exception> failed = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Thread t = new Thread(() -> {
+            try {
+                readData(r, data, lines);
+            } catch (Exception e) {
+                failed.add(e);
+            }
+        });
+        t.start();
+        t.join(20_000);
+        // Closing the viewer ends the stream, so a reader still waiting for a lost line returns.
+        viewer.close();
+        viewer = null;
+        t.join(5_000);
+        List<String> want = new ArrayList<>();
+        for (int i = 0; i < lines; i++) {
+            // Spec 176: the viewer stamps each line's level, as the host stamps a live event's.
+            want.add(dev.jharness.events.EventLevel.stampLine("{\"type\":\"model.delta\",\"n\":" + i + "}"));
+        }
+        assertEquals(lines, data.size(), "every line");
+        assertEquals(want, new ArrayList<>(data), "in order");
+        assertEquals(List.of(), failed);
+        r.close();
+    }
+
+    /**
+     * Spec 169: a viewer that stops reading (a stuck tab) is cut once its queue fills, and its slot is free again; before,
+     * its thread stayed blocked in the write and held one of the eight slots for the rest of the session.
+     */
+    @Test
+    void aViewerThatStopsReadingIsCutAndFreesItsSlot() throws Exception {
+        EventFeed feed = new EventFeed();
+        viewer = SessionViewer.start(feed, 0);
+        try (var stuck = new java.net.Socket()) {
+            stuck.setReceiveBufferSize(4096);
+            stuck.connect(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), viewer.port()), 5000);
+            stuck.getOutputStream().write(("GET /events?t=" + viewer.token() + " HTTP/1.1\r\nHost: 127.0.0.1:" + viewer.port() + "\r\n\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            Await.until("the stuck viewer took a slot", () -> viewer.viewers() == 1);
+            String line = "{\"type\":\"model.delta\",\"text\":\"" + "x".repeat(100) + "\"}";
+            // One string, so the queue holds references; more lines than the queue and the socket buffers hold.
+            for (int i = 0; i < 3 * (EventFeed.MAX_BACKLOG + SessionViewer.CLIENT_QUEUE); i++) {
+                feed.add(line);
+            }
+            Await.until("the stuck viewer was cut", Duration.ofSeconds(20), () -> viewer.viewers() == 0);
+        }
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + viewer.port() + "/events?t=" + viewer.token())).build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, res.statusCode(), "a new viewer gets the slot");
+        res.body().close();
     }
 
     @Test

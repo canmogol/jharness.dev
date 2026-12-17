@@ -27,6 +27,7 @@ import dev.jharness.events.Json;
  * framed by a {@code Content-Length} header. A reader thread matches responses to requests by id, hands notifications to
  * the {@link Listener}, and answers the few requests servers send a client: {@code workspace/configuration} (no settings),
  * {@code workspace/workspaceFolders}, capability registration and progress tokens; any other request gets "method not found".
+ * Spec 180 (D-229): {@code workspace/applyEdit} goes to {@link Listener#applyEdit}, which answers it with {@link #reply}.
  */
 final class LspConnection implements AutoCloseable {
 
@@ -41,6 +42,19 @@ final class LspConnection implements AutoCloseable {
 
         /** The server's output ended or broke; called once. */
         void closed(String why);
+
+        /**
+         * Spec 180: the server asks the client to apply an edit; the listener must answer with {@link #reply}, now or later.
+         * Called on the reader thread, so it must not wait. By default it is refused.
+         */
+        default void applyEdit(LspConnection c, JsonNode id, JsonNode params) {
+            c.reply(id, refusedEdit("JHarness applies a language server's edits only through api.code"));
+        }
+    }
+
+    /** An {@code ApplyWorkspaceEditResult} that says no. */
+    static JsonNode refusedEdit(String why) {
+        return Json.object().put("applied", false).put("failureReason", why);
     }
 
     /** A failed request: the server's JSON-RPC error, a timeout or a broken connection. */
@@ -205,6 +219,14 @@ final class LspConnection implements AutoCloseable {
     private void answer(JsonNode id, String method, JsonNode params) {
         ObjectNode reply = Json.object().put("jsonrpc", "2.0");
         reply.set("id", id);
+        if (method.equals("workspace/applyEdit")) {
+            try {
+                listener.applyEdit(this, id, params);
+            } catch (RuntimeException e) {
+                reply(id, refusedEdit("JHarness couldn't take the edit: " + e.getMessage()));
+            }
+            return;
+        }
         switch (method) {
             case "workspace/configuration" -> {
                 ArrayNode none = reply.putArray("result");
@@ -222,6 +244,18 @@ final class LspConnection implements AutoCloseable {
         }
     }
 
+    /** Spec 180: answers a request the server sent, with this result. */
+    void reply(JsonNode id, JsonNode result) {
+        ObjectNode r = Json.object().put("jsonrpc", "2.0");
+        r.set("id", id);
+        r.set("result", result);
+        try {
+            send(r);
+        } catch (IOException e) {
+            // The read loop sees the end.
+        }
+    }
+
     private synchronized void send(JsonNode m) throws IOException {
         if (closed != null) {
             throw new IOException(closed);
@@ -230,20 +264,35 @@ final class LspConnection implements AutoCloseable {
         out.flush();
     }
 
-    JsonNode request(String method, JsonNode params, Duration timeout) throws LspException {
+    /** A request sent, whose answer comes later. */
+    record Pending(long id, String method, CompletableFuture<JsonNode> answer) {}
+
+    /** Spec 180: sends a request without waiting; {@link #await} gets its result. */
+    Pending requestAsync(String method, JsonNode params) throws LspException {
         long id = ids.incrementAndGet();
         ObjectNode m = Json.object().put("jsonrpc", "2.0").put("id", id).put("method", method);
         m.set("params", params == null ? Json.object() : params);
         CompletableFuture<JsonNode> f = new CompletableFuture<>();
         waiting.put(id, f);
-        JsonNode r;
         try {
             send(m);
-            r = f.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (IOException e) {
+            waiting.remove(id);
+            throw new LspException("the server closed the connection: " + e.getMessage());
+        }
+        return new Pending(id, method, f);
+    }
+
+    /** The result of a request sent with {@link #requestAsync}, waiting at most {@code timeout}. */
+    JsonNode await(Pending p, Duration timeout) throws LspException {
+        String method = p.method();
+        CompletableFuture<JsonNode> f = p.answer();
+        long id = p.id();
+        JsonNode r;
+        try {
+            r = f.get(Math.max(1, timeout.toMillis()), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             throw new LspException(method + " took longer than " + Math.max(1, timeout.toSeconds()) + " s");
-        } catch (IOException e) {
-            throw new LspException("the server closed the connection: " + e.getMessage());
         } catch (ExecutionException e) {
             throw new LspException("the server closed the connection: " + e.getCause().getMessage());
         } catch (InterruptedException e) {
@@ -257,6 +306,10 @@ final class LspConnection implements AutoCloseable {
             throw new LspException("the server answered " + e.path("code").asInt() + ": " + e.path("message").asText());
         }
         return r.path("result");
+    }
+
+    JsonNode request(String method, JsonNode params, Duration timeout) throws LspException {
+        return await(requestAsync(method, params), timeout);
     }
 
     void notify(String method, JsonNode params) throws LspException {

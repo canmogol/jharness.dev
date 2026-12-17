@@ -32,11 +32,18 @@ NATIVE_IMAGE_OPTIONS=-Ob mvn -B -Pnative -pl jharness-cli package -DskipTests   
 
 CI runs in two workflows that call `build.yml` (spec 116, D-149): `ci` (lint, linux-amd64, linux-aarch64) and `ci-macos` (macos-aarch64). On a pull request, `ci-macos` is cancelled when no macOS runner takes the job within 5 minutes; the commit is then checked on a local macOS machine (`mvn verify`, plus a native build and `scripts/tui-pty-check.py` when the native build, its metadata or resources change), and may be merged with every other check green. A macOS job that ran and failed always blocks. Spec 138 (D-173): a run that got no macOS runner is started again by `ci-macos-rerun`, twice at most, before the local run is needed; the watchdog doesn't count time while this repository's other runs hold the five macOS slots GitHub allows at once.
 
-Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per native image, and the local reviewer with the release scripts and the candidate archive; the job named after the target passes only when every part passed. Pull requests build the smoke, `jharness` and model helper images with `-Ob` (specs 108 and 138); `master`, where release candidates come from, and releases build them fully optimized. Every job that uses Maven restores the last Maven cache even after a pom change and reads the build with `scripts/maven-resolve.sh`, which retries Maven Central's 429s.
+Each target's checks run as parallel jobs (spec 138): the JVM tests, one job per native image, and the local reviewer with the release scripts and the candidate archive; the job named after the target passes only when every part passed. Pull requests build the smoke, `jharness` and model helper images with `-Ob` (specs 108 and 138); `master`, where release candidates come from, and releases build them fully optimized. Every job that uses Maven sets it up through `.github/actions/host-setup`, which restores the job's Maven cache and reads the build with `scripts/maven-resolve.sh`, retrying Maven Central's 429s. Spec 187 (D-223) cuts the requests that draw them:
+
+| Part | What |
+| --- | --- |
+| Cache key | `maven-OS-ARCH-HASH`, `HASH` over `.mvn/checksums/checksums.sha256`, `.mvn/maven.config` and `.github/maven-settings.xml`: a pom edit that changes no pin keeps the cache. One job per OS and architecture saves it (`save-maven-cache` on the host setup: the `Maven pins` job on Linux x64, the JVM tests job elsewhere), after resolving what every job there needs; the others only restore. A miss restores the last cache of the OS and architecture |
+| Mirror | The host setup installs `.github/maven-settings.xml` as the runner Maven's global settings (`conf/settings.xml`; not `~/.m2/settings.xml`, which JHarness's sandbox hides from the Maven its tests run): Maven reads Google's copy of Maven Central (as `central`) first and Central (`central-fallback`) when a file is missing there or the request fails. The pins hold whichever served it; `maven-pins.py selftest` shows a mirror's changed file fails the build. Local builds use Central (or your own settings) |
+| Prefix list | `.mvn/maven.config` turns off Maven 3.10's download of `.meta/prefixes.txt` |
+| Plugin versions | A goal called by prefix (`spotbugs:check`) makes Maven read each plugin group's metadata from Central to find the plugin, even one the root pom manages (five requests on Maven 3.9). Workflows and scripts call goals as `group:artifact:goal`, with the version in the root pom's `pluginManagement`, or as `group:artifact:version:goal`; the `lint` job's `scripts/maven-plugin-versions.py` warns early on the common forms of a prefix call or a missing version (best effort: it misses some, such as a prefix reaching `mvn` through a variable). Maven's metadata isn't pinned, so what holds is the host setup's guard: it fails a CI job whose build downloaded any `maven-metadata.xml`. Locally the short forms below are fine |
 
 ### Tests and checks
 
-Every kind of test and check, what it catches, where it runs and how to run it locally is in [docs/testing/README.md](docs/testing/README.md), with what isn't done and why. The build checks and linters are in [docs/testing/static-analysis.md](docs/testing/static-analysis.md), property tests, fuzzing and mutation testing in [docs/testing/property-fuzz-mutation.md](docs/testing/property-fuzz-mutation.md), and chaos tests in [docs/testing/chaos.md](docs/testing/chaos.md).
+Every kind of test and check, what it catches, where it runs and how to run it locally is in [docs/testing/README.md](docs/testing/README.md), with what isn't done and why. The build checks and linters, pinned actions and Maven artifacts, third-party notices and reproducible jars are in [docs/testing/static-analysis.md](docs/testing/static-analysis.md); property tests, fuzzing, mutation testing, coverage floors and sandbox skips in [docs/testing/property-fuzz-mutation.md](docs/testing/property-fuzz-mutation.md); chaos tests in [docs/testing/chaos.md](docs/testing/chaos.md); and contract tests in [docs/testing/contract-tests.md](docs/testing/contract-tests.md).
 
 A new kind of test writes its doc into `docs/testing/` and adds its row to the index; `scripts/testing-docs-check.py` (in the `lint` job) fails when a CI job, a `scripts/*-check*` script or a file in `docs/testing/` isn't named there, or when the index names one that is gone.
 
@@ -50,6 +57,13 @@ Each is a check, so the build says when one is missed:
 | Give every thread a name: `Thread.ofVirtual().name("jharness-…")`, `Thread.ofPlatform().name(…)`, executors with a named `factory()` | `ArchitectureTest` "thread name" |
 | In tests, wait with `Await.until("what", () -> condition)` (from `jharness-events`' test jar). A sleep that must be real time says why on its line: `// real time: a slow server` | `ArchitectureTest.testsSleepOnlyWithAReason` |
 | Case changes on identifiers use `Locale.ROOT` | Error Prone (spec 102) |
+
+### Large classes
+
+A class that has grown several concerns is split when a spec changes it anyway: that spec moves the concern it works on
+into a class of its own, with the tests that cover it. A refactor with no change in behaviour gets a spec of its own
+only when it removes a real risk, since the largest classes (`Session`, `HostApi`, `Tui`) are also the ones with the
+most security rules and tests.
 
 ## Rules that reviewers check
 

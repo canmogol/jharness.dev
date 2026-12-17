@@ -1,9 +1,14 @@
-# Release test findings
+# Findings
 
-One file per release candidate, `vX.Y.Z.md`, written by the tester of [docs/testing/release-test.md](../docs/testing/release-test.md)
-on a branch. Findings stay in these files; nobody files them as issues.
+Reports from outside the normal review of a pull request, each finding with what became of it. Findings stay in these
+files; nobody files them as issues.
 
-## A findings file
+| File | From |
+| --- | --- |
+| `vX.Y.Z.md`, `vX.Y.Z-SNAPSHOT-N.md` | The release test of [docs/testing/release-test.md](../docs/testing/release-test.md), one per candidate |
+| `analysis-YYYY-MM-DD.md` | An external analysis of the code (a tool or a person), one per report; see [An analysis file](#an-analysis-file) |
+
+## A release test file
 
 ```markdown
 # Findings: vX.Y.Z
@@ -42,3 +47,20 @@ Candidate: CI run RUN_ID, commit SHA · Tester: a separate agent session (or a p
 | low | Wording, layout, a missing hint |
 
 The tester sets `new`; the developer sets the rest (docs/testing/release-test.md, section 4).
+
+## An analysis file
+
+Every claim is checked against the code before it gets a verdict; a claim is never acted on as written.
+
+```markdown
+# Analysis: YYYY-MM-DD
+
+Source: what ran it (a tool, a person) · Commit: SHA · Checked by: who checked each claim
+
+| ID | Claim | Verdict | Outcome |
+| --- | --- | --- | --- |
+| A-01 | What the report says, in one line | confirmed / partly / wrong: what the code shows | spec NNN / no action (why) / a rule (where) |
+```
+
+Suggestions in the report (tests to add, changes to make) get their own table with the same columns. A suggestion
+taken up names the spec that does it.

@@ -82,7 +82,8 @@ public final class ForgeClient {
             String ref = f.reference(o.number());
             return Json.object().put("number", o.number()).put("url", o.url()).put("repository", repo.fullName())
                     .put("base", p.base()).put("head", p.head()).put("draft", o.draft())
-                    .put("exitCode", 0).put("output", output(f.noun(), ref, o.url(), p.head(), p.base(), o.draft()))
+                    .put("exitCode", 0).put("output", output(f.noun(), ref, o.url(), p.head(), p.base(), o.draft())
+                            + (p.draft() && !o.draft() ? "(" + f.draftDropped() + ")\n" : ""))
                     .put("truncated", false).put("timedOut", false).put("durationMs", (System.nanoTime() - start) / 1_000_000);
         }
         throw new HttpException(redact(f.refused(res.statusCode(), answer, res.body(), repo, p, source), token), res.statusCode());

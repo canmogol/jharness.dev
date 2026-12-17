@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -23,6 +22,7 @@ import java.util.TreeMap;
 import dev.jharness.events.Json;
 import dev.jharness.process.ToolDefinition.DefinitionException;
 import dev.jharness.process.ToolDefinition.Source;
+import dev.jharness.security.UserFiles;
 
 /**
  * The tools of a session (spec 028, D-066): {@code ~/.jharness/tools/*.json}, then, when the project is
@@ -149,6 +149,22 @@ public final class ToolDefinitions {
      * @param useProject whether the project's tools count: trusted, and confirmed by the user (D-066)
      */
     public static ToolDefinitions load(Path home, Path workspace, boolean useProject) {
+        return load(home, workspace, useProject, List.of());
+    }
+
+    /**
+     * A folder a child may write: who gives it and where it is ({@code ~/…} or absolute).
+     *
+     * @param who as a message names it, such as {@code the MCP server files}
+     */
+    public record Writes(String who, String folder) {}
+
+    /**
+     * As above; {@code others} are the folders the session's MCP and language servers may write. Review R2 of PR #308: a
+     * user tool whose {@code reads} entry lies in, or holds, a folder any child may write is refused with an error, since a
+     * child there could replace a folder on the entry's path with a link between the check and bubblewrap's bind.
+     */
+    public static ToolDefinitions load(Path home, Path workspace, boolean useProject, List<Writes> others) {
         Map<String, ToolDefinition> tools = new TreeMap<>();
         Map<String, String> errors = new TreeMap<>();
         for (var e : read(userFolder(home), Source.USER, "~/.jharness/tools/").entrySet()) {
@@ -160,6 +176,7 @@ public final class ToolDefinitions {
                 errors.put(e.getKey(), (String) e.getValue());
             }
         }
+        refuseReadsInWritable(tools, errors, home, workspace, others);
         List<ProjectTool> project = new ArrayList<>();
         if (useProject) {
             for (ProjectTool p : describeProject(home, workspace)) {
@@ -180,6 +197,206 @@ public final class ToolDefinitions {
             }
         }
         return new ToolDefinitions(tools, errors, project);
+    }
+
+    /**
+     * Review S2 of PR #308: the folders the MCP and language servers in these settings may write, for {@link #load} in the
+     * session and in {@code jharness tools}.
+     */
+    public static List<Writes> serverWrites(dev.jharness.config.McpSettings mcp, dev.jharness.config.LanguageServerSettings lsp) {
+        List<Writes> out = new ArrayList<>();
+        if (mcp != null) {
+            mcp.servers().values().forEach(m -> m.writable().forEach(w -> out.add(new Writes("the MCP server " + m.name(), w))));
+        }
+        if (lsp != null) {
+            lsp.servers().values().forEach(l -> l.writable().forEach(w -> out.add(new Writes("the language server " + l.name(), w))));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Review S3 of PR #308: these tools with every one whose {@code reads} entry lies in, or holds, a folder in {@code others}
+     * (or another rule of {@link #load}) moved to the errors; this object itself when none is.
+     */
+    public ToolDefinitions recheck(Path home, Path workspace, List<Writes> others) {
+        Map<String, ToolDefinition> t = new TreeMap<>(tools);
+        Map<String, String> e = new TreeMap<>(errors);
+        refuseReadsInWritable(t, e, home, workspace, others);
+        return t.size() == tools.size() ? this : new ToolDefinitions(t, e, project);
+    }
+
+    /** The folders any child may write, and every tool whose {@code reads} lies in or around one moved to {@code errors}. */
+    private static void refuseReadsInWritable(Map<String, ToolDefinition> tools, Map<String, String> errors, Path home, Path workspace,
+            List<Writes> others) {
+        List<Writes> writes = new ArrayList<>(others);
+        writes.add(new Writes("the workspace", workspace.toString()));
+        writes.add(new Writes("the language servers' caches", "~/.cache/jharness/lsp"));
+        // Review S4 of PR #308: the model helper's kernel cache (ModelHelper.grants).
+        writes.add(new Writes("the model helper", "~/.cache/jharness/models/kernels"));
+        for (ToolDefinition d : tools.values()) {
+            for (String w : d.writable()) {
+                writes.add(new Writes("the tool " + d.name(), "~/" + w));
+            }
+        }
+        for (String n : List.copyOf(tools.keySet())) {
+            String conflict = readsConflict(tools.get(n), home, writes);
+            if (conflict != null) {
+                tools.remove(n);
+                errors.put(n, conflict);
+            }
+        }
+    }
+
+    /** Review R2 of PR #308: the error for the first {@code reads} entry of {@code d} in or around a folder in {@code writes}. */
+    static String readsConflict(ToolDefinition d, Path home, List<Writes> writes) {
+        for (String r : d.reads()) {
+            if (!r.startsWith("~/")) {
+                continue;
+            }
+            Path entry = home.resolve(r.substring(2));
+            if (throughLink(entry, home)) {
+                return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " doesn't exist yet and passes through a link in your home, so where it"
+                        + " will lead can't be checked; name where the link leads";
+            }
+            List<Path> read = forms(entry);
+            if (read == null) {
+                return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through a link that loops or can't be read, so where it"
+                        + " leads can't be checked; name where it should lead";
+            }
+            List<Path> via = new ArrayList<>();
+            place(entry.toAbsolutePath().normalize(), via);
+            for (Writes w : writes) {
+                Path folder = w.folder().startsWith("~/") ? home.resolve(w.folder().substring(2)) : Path.of(w.folder());
+                List<Path> fs = forms(folder);
+                if (fs == null) {
+                    // Review N1 of PR #308: a writable folder whose place can't be found could be anywhere: refuse, not pass.
+                    return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " can't be checked against " + w.folder() + ", which " + w.who()
+                            + " may write: a link on its path loops or can't be read. Fix that link, or remove the entry";
+                }
+                for (Path f : fs) {
+                    // Review P1 of PR #308: a link the path passes through on its way, inside a writable folder, could be
+                    // swapped later, wherever it leads now.
+                    Path link = via.stream().filter(x -> x.startsWith(f)).findFirst().orElse(null);
+                    if (link != null) {
+                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r + " passes through the link " + link + " in " + w.folder() + ", which "
+                                + w.who() + " may write; a process there could point it elsewhere while this tool reads it back. Name the file where it is";
+                    }
+                    if (read.stream().anyMatch(x -> x.startsWith(f) || f.startsWith(x))) {
+                        return "~/.jharness/tools/" + d.name() + ".json: reads " + r + (read.stream().anyMatch(x -> x.startsWith(f)) ? " lies in " : " holds ")
+                                + w.folder() + ", which " + w.who() + " may write; a process there could put a link in its place while this tool"
+                                + " reads it back. Remove the entry, or keep the file outside every writable folder";
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Review S4 of PR #308: whether {@code p} doesn't exist and the nearest folder above it that does is reached through a
+     * link below {@code home}: what it will lead to can't be checked, so a writable folder could be behind it later.
+     */
+    static boolean throughLink(Path p, Path home) {
+        Path h = home.toAbsolutePath().normalize();
+        Path a = p.toAbsolutePath().normalize();
+        if (!a.startsWith(h)) {
+            return false;
+        }
+        // A path that exists in full is checked where it leads (forms); one that doesn't yet can't be, past a link.
+        // Review N1 of PR #308: a link the walk reaches counts whether or not it leads anywhere (dangling, looping).
+        Path cur = h;
+        boolean linked = false;
+        for (Path part : h.relativize(a)) {
+            cur = cur.resolve(part);
+            if (!Files.exists(cur, LinkOption.NOFOLLOW_LINKS)) {
+                return linked;
+            }
+            if (Files.isSymbolicLink(cur)) {
+                linked = true;
+                if (!Files.exists(cur)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A path as written and where its links lead; null when that can't be found (a link loops or can't be read), which
+     * the callers treat as a conflict.
+     */
+    static List<Path> forms(Path p) {
+        Path a = p.toAbsolutePath().normalize();
+        // Reviews L1 and N1 of PR #308: a path is placed by following each link on it as the kernel would, dangling ones
+        // included, so a writable folder (or a reads entry) that doesn't exist yet is compared by where it will be.
+        Path real = place(a, new ArrayList<>());
+        if (real == null) {
+            return null;
+        }
+        return real.equals(a) ? List.of(a) : List.of(a, real);
+    }
+
+    /**
+     * Where {@code a} leads, following every link on it even when its target doesn't exist; null on a loop or a read error.
+     * Each link the walk passes through, by its real place, goes to {@code via}.
+     */
+    static Path place(Path a, List<Path> via) {
+        java.util.Deque<Path> rest = new java.util.ArrayDeque<>();
+        a.forEach(rest::addLast);
+        Path root = a.getRoot();
+        Path cur = root;
+        int hops = 0;
+        while (!rest.isEmpty()) {
+            String part = rest.removeFirst().toString();
+            if (part.isEmpty() || part.equals(".")) {
+                continue;
+            }
+            if (part.equals("..")) {
+                cur = cur.getParent() == null ? cur : cur.getParent();
+                continue;
+            }
+            Path next = cur.resolve(part);
+            if (!Files.isSymbolicLink(next)) {
+                cur = next;
+                continue;
+            }
+            if (++hops > 40) {
+                return null;
+            }
+            Path parent = realName(cur);
+            via.add(parent == null ? next : parent.resolve(part));
+            Path target;
+            try {
+                target = Files.readSymbolicLink(next);
+            } catch (IOException | UnsupportedOperationException e) {
+                return null;
+            }
+            List<Path> parts = new ArrayList<>();
+            target.forEach(parts::add);
+            for (int i = parts.size() - 1; i >= 0; i--) {
+                rest.addFirst(parts.get(i));
+            }
+            if (target.isAbsolute()) {
+                cur = target.getRoot() == null ? root : target.getRoot();
+            }
+        }
+        return realName(cur);
+    }
+
+    /** {@code cur}'s existing part by its real name (a case-insensitive disk spells it one way), then the rest; null on error. */
+    private static Path realName(Path cur) {
+        Path existing = cur;
+        while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
+            existing = existing.getParent();
+        }
+        if (existing == null) {
+            return cur;
+        }
+        try {
+            return existing.toRealPath().resolve(existing.relativize(cur)).normalize();
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /**
@@ -238,8 +455,13 @@ public final class ToolDefinitions {
                 if (Files.size(f) > MAX_FILE_BYTES) {
                     throw new DefinitionException(display + ": is larger than 64 KB");
                 }
-                if (source == Source.USER && (othersCanWrite(f) || othersCanWrite(dir))) {
-                    throw new DefinitionException(display + ": others can write it or its folder; run chmod o-w on them");
+                if (source == Source.USER) {
+                    // Spec 179 (D-215): the shared check: owned by the user or root, and neither it nor its folder writable by others.
+                    try {
+                        UserFiles.check(dir, f);
+                    } catch (IOException e) {
+                        throw new DefinitionException(display + ": " + e.getMessage());
+                    }
                 }
                 byte[] bytes = Files.readAllBytes(f);
                 out.put(name, ToolDefinition.parse(name, new String(bytes, StandardCharsets.UTF_8), source, display, sha256(bytes)));
@@ -260,15 +482,6 @@ public final class ToolDefinitions {
             return s.filter(p -> p.getFileName().toString().endsWith(".json") && p.getFileName().toString().length() > 5).sorted().toList();
         } catch (IOException e) {
             return List.of();
-        }
-    }
-
-    private static boolean othersCanWrite(Path p) {
-        try {
-            var perms = Files.getPosixFilePermissions(p, LinkOption.NOFOLLOW_LINKS);
-            return perms.contains(PosixFilePermission.OTHERS_WRITE);
-        } catch (IOException | UnsupportedOperationException e) {
-            return false;
         }
     }
 
@@ -323,8 +536,9 @@ public final class ToolDefinitions {
                             + (ops.size() == 1 ? "it" : "them") + " (jharness tools reset " + n + " writes the shipped file instead)");
                     continue;
                 }
-                out.add("Your ~/.jharness/tools/" + n + ".json differs from the one this JHarness ships (jharness tools show " + n
-                        + "); jharness tools reset " + n + " writes the shipped one in its place");
+                // Spec 186 (release test round 3 F-06): such a file is often the user's own reads line; reset would drop it.
+                out.add("Your ~/.jharness/tools/" + n + ".json has your changes, so it was kept; it has every shipped operation, so"
+                        + " there is nothing to update (jharness tools reset " + n + " writes the shipped file instead, without your changes)");
             }
             return out;
         }

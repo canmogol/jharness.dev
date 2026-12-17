@@ -20,6 +20,16 @@ final class Talking {
      * waits for it; a question that waits for the user ends the watch, so the prompt can ask it.
      */
     void follow(Session session, String arg) {
+        if (arg.equals(FollowAll.ALL)) {
+            followAll();
+            return;
+        }
+        if (arg.equals("main")) {
+            if (!unfollowAll()) {
+                tui.out.println("Showing the main view (/follow all shows every agent).");
+            }
+            return;
+        }
         List<String> running = running(session);
         String name = arg.isEmpty() && running.size() == 1 ? running.getFirst() : arg;
         if (name.isEmpty()) {
@@ -52,7 +62,11 @@ final class Talking {
             w = new EscWatcher(tui.terminal.reader(), esc::countDown, tui::typedAhead);
         }
         tui.newTurn();
-        tui.following = name;
+        synchronized (tui) {
+            // Spec 176: from /follow all to one subagent; the others' partial lines print first.
+            tui.followAll.stop();
+            tui.following = name;
+        }
         boolean stopped = false;
         boolean asked = false;
         try {
@@ -83,6 +97,42 @@ final class Talking {
         tui.out.println(asked ? "A question waits for you; stopped following " + name + " (/follow " + name + " to watch again)."
                 : stopped ? "Stopped following " + name + "; it keeps running (/follow " + name + " to watch again)."
                 : name + " has ended; /agents " + name + " shows its events.");
+    }
+
+    /**
+     * Spec 176 (D-212): {@code /follow all} shows main and every subagent live in one stream, each subagent's lines tagged.
+     * It doesn't take the prompt: the prompt keeps reading, during a turn too, and lines go above it. Esc or
+     * {@code /follow main} goes back to the main view.
+     */
+    void followAll() {
+        synchronized (tui) {
+            if (tui.talking != null) {
+                tui.out.println("You are talking to " + talkingLabel() + "; /switch main first, then /follow all.");
+                tui.out.flush();
+                return;
+            }
+            boolean already = FollowAll.ALL.equals(tui.following);
+            tui.following = FollowAll.ALL;
+            tui.out.println(already ? "Already following all agents."
+                    : "Following all agents: main and each subagent, live; a subagent's lines start with its name, such as [sub-1]."
+                            + (tui.live ? " Esc or /follow main goes back to the main view." : " /follow main goes back to the main view."));
+        }
+        tui.out.flush();
+    }
+
+    /** Spec 176: ends {@code /follow all}, if it is on, and says so. @return whether it was on */
+    boolean unfollowAll() {
+        synchronized (tui) {
+            if (!FollowAll.ALL.equals(tui.following)) {
+                return false;
+            }
+            tui.following = null;
+            tui.followAll.stop();
+            tui.closeThinking();
+        }
+        tui.out.println("Stopped following all agents; back to the main view (/follow all to watch them again).");
+        tui.out.flush();
+        return true;
     }
 
     /** Spec 141: the subagents running now, in the background or in the main agent's step. */
@@ -148,7 +198,10 @@ final class Talking {
                 tui.terminal.setAttributes(saved);
             }
         }
-        List<String> more = tui.prompter().holding() ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
+        // Spec 186 (release test round 3 F-03): in the main chat a question of the main agent's takes the prompt at once
+        // (spec 067), as the next question of a step does after this answer, so it never waits for /answer.
+        boolean mainTakesPrompt = tui.talking == null;
+        List<String> more = tui.prompter().holding() && !mainTakesPrompt ? Completion.plus(List.of("main"), session.heldSubagents()) : session.heldSubagents();
         // The main agent's own question never left the main chat (release test finding F-07): only what still waits.
         String waiting = more.isEmpty() ? "" : "Still waiting: " + String.join(", ", more) + " (/answer).";
         if (!n.equals("main")) {
@@ -159,6 +212,11 @@ final class Talking {
         tui.out.flush();
     }
 
+    /** Spec 196: the subagent the prompt talks to, as the prompt names it: "tester (sub-1)", or "sub-1". */
+    private String talkingLabel() {
+        return tui.talkingName == null ? tui.talking : tui.talkingName + " (" + tui.talking + ")";
+    }
+
     /**
      * {@code /switch NAME} (spec 032): the prompt talks to that subagent. Its output shows like the main
      * loop's and its questions are asked, not denied. A running subagent is watched until its turn ends;
@@ -166,12 +224,12 @@ final class Talking {
      */
     void switchTo(Session session, String name) {
         if (name.isEmpty()) {
-            tui.out.println("Usage: /switch NAME or /switch main. " + (tui.talking == null ? "Talking to the main agent." : "Talking to " + tui.talking + "."));
+            tui.out.println("Usage: /switch NAME or /switch main. " + (tui.talking == null ? "Talking to the main agent." : "Talking to " + talkingLabel() + "."));
             return;
         }
         if (name.equals("main")) {
             if (tui.talking != null) {
-                tui.out.println("Back to the main agent; " + tui.talking + " keeps its conversation (/switch " + tui.talking + " to go on).");
+                tui.out.println("Back to the main agent; " + talkingLabel() + " keeps its conversation (/switch " + tui.talking + " to go on).");
             }
             tui.talking = null;
             tui.talkingName = null;
@@ -191,7 +249,11 @@ final class Talking {
         String named = nameOf(a.customAgent());
         tui.talkingName = named;
         tui.talking = name;
-        tui.following = name;
+        synchronized (tui) {
+            // Spec 176: from /follow all; the others' partial lines print first.
+            tui.followAll.stop();
+            tui.following = name;
+        }
         tui.showAgent(name, named);
         boolean running = session.runningSubagents().contains(name);
         // Spec 152: a named one goes by its name; an unnamed one by its task, as before.

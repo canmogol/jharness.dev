@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 import dev.jharness.sandbox.AgentIsolate;
+import dev.jharness.security.UserFiles;
 
 /**
  * Spec 079: the functions the model writes, {@code NAME.js} in {@code ~/.jharness/functions/} and, in a trusted project,

@@ -1,22 +1,43 @@
 #!/bin/sh
-# Installs jharness from a GitHub release and checks its SHA-256 first (spec 062).
+# Installs jharness from a GitHub release and checks its SHA-256 first (spec 062), then its build attestation with
+# gh when gh is installed and logged in (spec 178).
 #
 #   curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh -s -- --require-attestation
 #
 # JHARNESS_VERSION      a version such as 0.1.0 (default: the latest release)
 # JHARNESS_INSTALL_DIR  where the binary goes (default: ~/.local/bin; no sudo needed)
+# JHARNESS_DOC_DIR      where the license and third-party notices go (default: share/doc/jharness beside the
+#                       install folder, so ~/.local/share/doc/jharness)
 # JHARNESS_DOWNLOAD_BASE  a URL or file:// folder with the release files, instead of GitHub (for tests and mirrors)
+# JHARNESS_ATTESTATION  auto (default): check the attestation when gh can; require: install nothing unless it passes
+#                       (the same as --require-attestation)
+# JHARNESS_GH           the gh command (default: gh)
 set -eu
 
 repo=canmogol/jharness.dev
 version=${JHARNESS_VERSION:-latest}
 dir=${JHARNESS_INSTALL_DIR:-$HOME/.local/bin}
+doc=${JHARNESS_DOC_DIR:-$(dirname "$dir")/share/doc/jharness}
 base=${JHARNESS_DOWNLOAD_BASE:-}
+attestation=${JHARNESS_ATTESTATION:-auto}
+gh=${JHARNESS_GH:-gh}
 
 die() {
   echo "install.sh: $*" >&2
   exit 1
 }
+
+for arg in "$@"; do
+  case "$arg" in
+    --require-attestation) attestation=require ;;
+    *) die "unknown option $arg (there is --require-attestation)" ;;
+  esac
+done
+case "$attestation" in
+  auto | require) ;;
+  *) die "JHARNESS_ATTESTATION is auto or require, not $attestation" ;;
+esac
 
 command -v curl >/dev/null 2>&1 || die "curl is needed"
 command -v tar >/dev/null 2>&1 || die "tar is needed"
@@ -65,6 +86,33 @@ else
 fi
 [ "$got" = "$want" ] || die "$file doesn't match SHA256SUMS (got $got, expected $want); nothing was installed"
 
+# SHA256SUMS comes from the same release, so it only proves the download is whole. The attestation proves this
+# repository's release workflow built the archive (spec 178, D-214). gh exits 4 when it isn't logged in.
+workflow="$repo/.github/workflows/release.yml"
+by_hand="gh attestation verify $file --repo $repo --signer-workflow $workflow"
+not_checked() {
+  [ "$attestation" = require ] && die "$1, so the build attestation can't be checked; nothing was installed"
+  echo "The build attestation wasn't checked ($1); SHA256SUMS matched. To check it: $by_hand"
+}
+if ! command -v "$gh" >/dev/null 2>&1; then
+  not_checked "gh isn't installed"
+elif ! "$gh" attestation verify --help >/dev/null 2>&1; then
+  not_checked "this gh has no attestation command; gh 2.49 or later has"
+else
+  set -- "$tmp/$file" --repo "$repo" --signer-workflow "$workflow"
+  [ "$version" = latest ] || set -- "$@" --source-ref "refs/tags/v${version#v}"
+  status=0
+  "$gh" attestation verify "$@" > "$tmp/attestation" 2>&1 || status=$?
+  if [ "$status" = 0 ]; then
+    echo "Checked the build attestation: $repo's release workflow built $file"
+  elif [ "$status" = 4 ]; then
+    not_checked "gh isn't logged in; run gh auth login"
+  else
+    cat "$tmp/attestation" >&2
+    die "$file's build attestation doesn't verify (gh exited $status); nothing was installed"
+  fi
+fi
+
 tar -C "$tmp" -xzf "$tmp/$file"
 mkdir -p "$dir"
 cp "$tmp/jharness-$target/jharness" "$dir/.jharness.new"
@@ -77,7 +125,31 @@ if [ -f "$tmp/jharness-$target/jharness-model-helper" ]; then
   mv -f "$dir/.jharness-model-helper.new" "$dir/jharness-model-helper"
 fi
 
+# Spec 199: the license and the third-party notices go with the binaries; the libraries' licenses ask for them.
+# The binaries are already in place, so a doc folder that can't be written warns and the install carries on.
+pkg="$tmp/jharness-$target"
+install_docs() {
+  mkdir -p "$doc" &&
+    cp "$pkg/THIRD-PARTY-NOTICES.md" "$doc/" &&
+    { [ ! -f "$pkg/LICENSE" ] || cp "$pkg/LICENSE" "$doc/"; } &&
+    { [ ! -d "$pkg/third-party-licenses" ] || cp -R "$pkg/third-party-licenses" "$doc/"; }
+}
+docs=none
+if [ -f "$pkg/THIRD-PARTY-NOTICES.md" ]; then
+  if install_docs; then
+    docs=installed
+  else
+    docs=failed
+  fi
+fi
+
 echo "Installed $("$dir/jharness" --version 2>/dev/null || echo jharness) to $dir/jharness"
+case "$docs" in
+  installed) echo "The license and third-party notices are in $doc" ;;
+  failed)
+    echo "install.sh: warning: couldn't put the license and third-party notices in $doc;" \
+      "they are in the release archive, or set JHARNESS_DOC_DIR to a folder you can write and install again" >&2 ;;
+esac
 case ":$PATH:" in
   *":$dir:"*) ;;
   *)

@@ -22,6 +22,52 @@ final class TuiCommands {
         this.tui = tui;
     }
 
+    /**
+     * {@code /hook-from-rule [N|TEXT] [--project]} (spec 167, D-203): without a rule, lists the rules in the instruction
+     * files, numbered; with one, the model drafts a hook for it, JHarness tests it and asks before saving it.
+     */
+    void hookFromRule(Session session, String arg) {
+        List<String> words = arg.isEmpty() ? List.of() : List.of(arg.split("\\s+"));
+        boolean project = words.contains("--project");
+        String rule = String.join(" ", words.stream().filter(w -> !w.equals("--project")).toList()).strip();
+        String file = null;
+        if (rule.isEmpty()) {
+            List<dev.jharness.agent.HookFromRule.Rule> rules = session.instructionRules();
+            if (rules.isEmpty()) {
+                List<String> names = session.instructions().names();
+                tui.out.println(tui.wrap("No rules found in " + (names.isEmpty() ? "the instruction files" : String.join(", ", names))
+                        + " or ~/.jharness/JHARNESS.md. Give one: /hook-from-rule never push to main"));
+                return;
+            }
+            tui.out.println(tui.wrap("Rules in your instruction files; /hook-from-rule N drafts a hook for rule N (--project saves it in this project):"));
+            for (int i = 0; i < rules.size(); i++) {
+                var r = rules.get(i);
+                tui.out.println(tui.wrap(String.format("%3d. %s (%s)", i + 1, r.text(), r.file())));
+            }
+            if (rules.size() == dev.jharness.agent.HookFromRule.MAX_RULES) {
+                tui.out.println("Only the first " + rules.size() + " are listed; /hook-from-rule TEXT takes any rule.");
+            }
+            return;
+        }
+        if (rule.matches("[0-9]{1,4}")) {
+            List<dev.jharness.agent.HookFromRule.Rule> rules = session.instructionRules();
+            int n = Integer.parseInt(rule);
+            if (n < 1 || n > rules.size()) {
+                tui.out.println(rules.isEmpty() ? "No rules found in the instruction files; give one as text: /hook-from-rule never push to main"
+                        : "No rule " + n + "; /hook-from-rule lists " + rules.size() + ".");
+                return;
+            }
+            rule = rules.get(n - 1).text();
+            file = rules.get(n - 1).file();
+        }
+        String trouble = project ? session.projectHookProblem() : null;
+        if (trouble != null) {
+            tui.out.println(tui.wrap("Not for this project: " + trouble + "."));
+            return;
+        }
+        tui.draftHook(session, rule, file, project);
+    }
+
     /** {@code /network} (spec 011 AC-09): list, edit and reload the rules files. */
     void network(Session session, String arg) {
         EgressProxy p = session.proxy();
@@ -104,7 +150,7 @@ final class TuiCommands {
             tui.out.println("Theme: " + current.name() + ". /theme NAME switches and saves it. Your themes go in "
                     + dev.jharness.config.Themes.dir(session.home()) + "/NAME.json.");
             for (var t : listing.themes()) {
-                String line = (t.name().equals(current.name()) ? "* " : "  ") + String.format("%-18s %-8s %s", t.name(),
+                String line = (t.name().equals(current.name()) ? "* " : "  ") + String.format("%-22s %-8s %s", t.name(),
                         t.builtIn() ? "built-in" : "yours", t.kind()) + lowContrast(t);
                 tui.raw.println(t.name().equals(current.name()) ? tui.styler.heading(line) : TerminalSafe.escape(line));
             }
@@ -187,6 +233,29 @@ final class TuiCommands {
             return;
         }
         ReviewerStatus.of(events).lines().forEach(l -> tui.out.println(TerminalSafe.escape(l)));
+    }
+
+    static final String NO_CHECKS = "No checks are set. Add \"checks\" to ~/.jharness/settings.json, such as \"checks\": {\"beforeDone\":"
+            + " [{\"tool\": \"maven\", \"op\": \"test\"}]} (user guide: Checks).";
+
+    /** {@code /checks [on|off]} (spec 164): the checks and their last results, or on and off for this session, during a turn too. */
+    void checks(Session session, String arg) {
+        switch (arg) {
+            case "" -> {
+                List<String> lines = session.describeChecks();
+                if (lines == null) {
+                    tui.out.println(NO_CHECKS);
+                } else {
+                    lines.forEach(l -> tui.out.println(TerminalSafe.escape(l)));
+                }
+            }
+            case "on", "off" -> {
+                boolean on = arg.equals("on");
+                tui.out.println(!session.checksOn(on) ? NO_CHECKS : on ? "Checks are on." : "Checks are off for this session; /checks on starts them again.");
+            }
+            default -> tui.out.println("Usage: /checks [on|off]");
+        }
+        tui.out.flush();
     }
 
     /** {@code /lsp [on|off]} (spec 166): the language servers, their state and last diagnostics, or on and off for this session. */

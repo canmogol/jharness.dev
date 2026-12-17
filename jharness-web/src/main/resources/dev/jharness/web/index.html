@@ -30,10 +30,12 @@
     <!-- Spec 174: every section is a <details> with a data-section name, closed until opened; app.js remembers the open ones
          per browser (jharness.sections). A title may carry a count, never controls. -->
     <details id="pView" data-section="view"><summary>View</summary>
-      <label class="field">Agent <select id="agent"><option value="">all</option></select></label>
+      <!-- Spec 176: the Agent choices are /follow's (main, each subagent, all); Events are /events' four levels. -->
+      <label class="field">Agent <select id="agent"><option value="main">main</option><option value="" selected>all</option></select></label>
+      <label class="field">Events <select id="events" title="How much of the event stream shows, as /events in the terminal">
+        <option value="none">none</option><option value="steps" selected>steps</option><option value="details">details</option><option value="all">all</option>
+      </select></label>
       <label class="check"><input type="checkbox" id="thinking"> thinking</label>
-      <label class="check"><input type="checkbox" id="details"> details</label>
-      <label class="check"><input type="checkbox" id="raw"> every event</label>
     </details>
     <details id="pSession" class="ctl hidden" data-section="session"><summary>Session</summary>
       <label class="field">Mode <select id="mode"></select></label>
@@ -122,9 +124,19 @@
             <option value="dracula">Dracula</option>
             <option value="night-owl">Night Owl</option>
             <option value="catppuccin-mocha">Catppuccin Mocha</option>
+            <option value="synthwave-84">SynthWave '84</option>
+            <option value="vue-high-contrast">Vue Theme High Contrast</option>
+            <option value="slack-dark-mode">Slack Theme Dark Mode</option>
+            <option value="solarized-dark">Solarized Dark</option>
+            <option value="darcula-darker">Best Themes Darcula Darker</option>
+            <option value="poimandres">Poimandres</option>
             <option value="catppuccin-latte">Catppuccin Latte</option>
             <option value="ayu-light">Ayu Light</option>
             <option value="solarized-light">Solarized Light</option>
+            <option value="powershell-ise">PowerShell ISE</option>
+            <option value="github-light">GitHub Light</option>
+            <option value="gruvbox-material-light">Gruvbox Material Light</option>
+            <option value="firefox-light">Firefox Light</option>
           </select>
           <p class="set-note" id="themeNote">The page's colors; &ldquo;terminal's&rdquo; follows the terminal's theme.</p>
         </div>

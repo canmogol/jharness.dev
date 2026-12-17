@@ -118,6 +118,142 @@ class BackgroundProcessesTest {
         return Json.parse(ops.startBackground("ticker", Json.parseObject("{\"op\":\"" + op + "\"}"), "main", waitFor));
     }
 
+    /**
+     * Review N2 of PR #308: a foreground run counts its writable folder from before it starts until it ends, so a reload
+     * meanwhile refuses a new reads entry there.
+     */
+    @Test
+    void aForegroundRunHoldsItsWritableFolderUntilItEnds() throws Exception {
+        Path sleep = Executables.resolve("sleep", tmp).map(Executable::path).orElse(null);
+        assumeTrue(sleep != null, "sleep is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home3"));
+        Path held = Files.createDirectories(home.resolve(".cache/held"));
+        ToolDefinition d = ToolDefinition.parse("holder", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"],"
+                + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}", Source.USER, "holder.json", "h");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", d)),
+                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        try {
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            Await.until("the run's folder to be held", java.time.Duration.ofSeconds(10),
+                    () -> o.runningWrites().stream().anyMatch(w -> Path.of(w.folder()).endsWith(held.getParent().getFileName().resolve("held"))));
+            assertEquals(0, run.get().exitCode());
+            assertEquals(List.of(), o.runningWrites(), "released when it ends");
+        } finally {
+            o.close();
+        }
+    }
+
+    /**
+     * Review P2 of PR #308: a run prepared from a tool file that a reload replaces before the run holds its folders is
+     * refused, so the reload's re-check after the swap counts every run that goes ahead.
+     */
+    @Test
+    void aRunPreparedFromReplacedDefinitionsIsRefused() throws Exception {
+        Path sleep = Executables.resolve("sleep", tmp).map(Executable::path).orElse(null);
+        assumeTrue(sleep != null, "sleep is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home4"));
+        Files.createDirectories(home.resolve(".cache/held"));
+        String json = "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"], \"operations\": {\"run\": {\"args\": [\"0\"]}}}";
+        ToolDefinition old = ToolDefinition.parse("holder", json, Source.USER, "holder.json", "h1");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", old)),
+                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        try {
+            List<ToolDefinition> later = new ArrayList<>();
+            for (int i = 2; i < 6; i++) {
+                later.add(ToolDefinition.parse("holder", json, Source.USER, "holder.json", "h" + i));
+            }
+            var n = new java.util.concurrent.atomic.AtomicInteger();
+            o.afterPrepare(() -> o.useTools(ToolDefinitions.of(Map.of("holder", later.get(n.getAndIncrement())))));
+            OperationException e = assertThrows(OperationException.class, () -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            assertTrue(e.getMessage().contains("changed while this run was being set up"), e.getMessage());
+            OperationException b = assertThrows(OperationException.class,
+                    () -> o.startBackground("holder", Json.parseObject("{\"op\":\"run\"}"), "main", null));
+            assertTrue(b.getMessage().contains("changed while this run was being set up"), b.getMessage());
+            o.afterPrepare(null);
+            assertEquals(0, o.run("holder", Json.parseObject("{\"op\":\"run\"}")).exitCode(), "the new definitions run");
+            assertEquals(List.of(), o.runningWrites());
+        } finally {
+            o.close();
+        }
+    }
+
+    /**
+     * Review Q1 of PR #308: a reload's check against the running children and its swap are one step: a tool the check
+     * drops is never in use, not even while the check runs.
+     */
+    @Test
+    void aToolTheReloadDropsIsNeverInUse() throws Exception {
+        Path sleep = Executables.resolve("sleep", tmp).map(Executable::path).orElse(null);
+        assumeTrue(sleep != null, "sleep is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home5"));
+        Files.createDirectories(home.resolve(".cache/held"));
+        ToolDefinition holder = ToolDefinition.parse("holder", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/.cache/held\"],"
+                + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}", Source.USER, "holder.json", "h");
+        ToolDefinition reader = ToolDefinition.parse("reader", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"reads\": [\"~/.cache/held/token\"],"
+                + " \"operations\": {\"x\": {\"args\": [\"0\"]}}}", Source.USER, "reader.json", "r");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", holder)),
+                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        try {
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            Await.until("the run's folder to be held", java.time.Duration.ofSeconds(10), () -> !o.runningWrites().isEmpty());
+            ToolDefinitions next = ToolDefinitions.of(Map.of("holder", holder, "reader", reader));
+            List<String> seen = new ArrayList<>();
+            ToolDefinitions used = o.useTools(next, held -> {
+                try {
+                    o.definition("reader");
+                    seen.add("reader in use during the check");
+                } catch (OperationException e) {
+                    seen.add("not yet");
+                }
+                return next.recheck(home, root, held);
+            });
+            assertEquals(List.of("not yet"), seen);
+            assertFalse(used.tools().containsKey("reader"), used.errors().toString());
+            assertTrue(used.errors().get("reader").contains("a running holder child"), used.errors().toString());
+            assertThrows(OperationException.class, () -> o.definition("reader"));
+            assertEquals(0, run.get().exitCode());
+        } finally {
+            o.close();
+        }
+    }
+
+    /**
+     * Review Q2 of PR #308: a running child's writable folder is placed when it starts; a link on its path changed later
+     * doesn't move what a reload compares against.
+     */
+    @Test
+    void aHeldFolderStaysWhereItWasWhenTheChildStarted() throws Exception {
+        Path sleep = Executables.resolve("sleep", tmp).map(Executable::path).orElse(null);
+        assumeTrue(sleep != null, "sleep is not on PATH");
+        Path home = Files.createDirectories(tmp.resolve("home6"));
+        Path a = Files.createDirectories(home.resolve("a"));
+        Files.createDirectories(home.resolve("b"));
+        Path wl = Files.createSymbolicLink(home.resolve("wl"), a);
+        ToolDefinition holder = ToolDefinition.parse("holder", "{\"executable\": \"sleep\", \"proxy\": \"none\", \"writable\": [\"~/wl\"],"
+                + " \"operations\": {\"run\": {\"args\": [\"3\"]}}}", Source.USER, "holder.json", "h");
+        ProcessRunner runner = new ProcessRunner(bus, () -> Origin.main(1), 30_000, net.sandbox);
+        BuildOperations o = new BuildOperations(runner, new Workspace(root), Timeouts.defaults(), true, ToolDefinitions.of(Map.of("holder", holder)),
+                Map.of("holder", new Executable("sleep", sleep)), home, null, false);
+        try {
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> o.run("holder", Json.parseObject("{\"op\":\"run\"}")));
+            Await.until("the run's folder to be held", java.time.Duration.ofSeconds(10), () -> !o.runningWrites().isEmpty());
+            Files.delete(wl);
+            Files.createSymbolicLink(wl, home.resolve("b"));
+            Path realA = a.toRealPath();
+            List<List<Path>> placed = new ArrayList<>();
+            for (var w : o.runningWrites()) {
+                placed.add(ToolDefinitions.forms(Path.of(w.folder())));
+            }
+            assertTrue(placed.stream().anyMatch(f -> f != null && f.contains(realA)), "still where the child writes: " + placed);
+            assertEquals(0, run.get().exitCode());
+        } finally {
+            o.close();
+        }
+    }
+
     /** Spec 150 AC-07: with folder, a foreground and a background run start in that folder, and process.started says so. */
     @Test
     void bothRunsStartInTheFolder() throws Exception {

@@ -89,6 +89,31 @@ class CommandTest {
         }
     }
 
+    /** Spec 179 (D-215): commands get the shared check: another owner, or a folder others can write, is refused; group write loads. */
+    @Test
+    void aUserCommandAnotherUserOwnsOrInAnOpenFolderIsRefused() throws Exception {
+        Path f = Files.writeString(user().resolve("planted.js"), "function run(args) { return 'planted'; }");
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-r--"));
+        String me = Files.getOwner(f).getName();
+        try (Session s = open(false)) {
+            assertNotNull(s.commands().get("planted"), "group write is allowed: " + s.commands().errors());
+        }
+        String was = System.getProperty("user.name");
+        System.setProperty("user.name", "someone-else");
+        try (Session s = open(false)) {
+            String e = s.commands().errors().get("~/.jharness/commands/planted.js");
+            assertTrue(e != null && e.contains("belongs to " + me + ", not you") && e.contains("chown"), s.commands().errors().toString());
+            assertNull(s.commands().get("planted"));
+        } finally {
+            System.setProperty("user.name", was);
+        }
+        Files.setPosixFilePermissions(user(), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+        try (Session s = open(false)) {
+            assertEquals("others can write it or its folder; run chmod o-w on them", s.commands().errors().get("~/.jharness/commands/planted.js"),
+                    s.commands().errors().toString());
+        }
+    }
+
     /** Spec 041 AC-05: args lists come from front matter or a JS array. Spec 069: an alias's name is fine too. */
     @Test
     void aliasNamesAreFineAndArgsAreDeclared() throws Exception {
