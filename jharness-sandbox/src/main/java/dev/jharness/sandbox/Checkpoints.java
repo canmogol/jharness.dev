@@ -76,6 +76,11 @@ public final class Checkpoints {
                         .append(". Use --force to restore them anyway.");
                 return sb.toString();
             }
+            if (done) {
+                // F1: which turns this undid, since finishing an unfinished undo can go back further than asked.
+                sb.append(turns.size() == 1 ? "Undid turn " + turns.getFirst() + ". "
+                        : "Undid turns " + String.join(", ", turns.stream().map(String::valueOf).toList()) + ". ");
+            }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
             if (!again.isEmpty()) {
                 sb.append(" Not restored this time: ").append(String.join(", ", again))
@@ -99,6 +104,9 @@ public final class Checkpoints {
      */
     private Integer pending;
 
+    /** F4: files the partial undo left as they are (a link, say); the follow-up leaves them too, so it doesn't check them. */
+    private Set<Path> pendingLeft = Set.of();
+
     /** The target a partial undo or rewind left to finish (E1), or null. */
     public synchronized Integer pendingRewind() {
         return pending;
@@ -107,6 +115,7 @@ public final class Checkpoints {
     /** Drops the target left by a partial undo or rewind, as when the conversation is cleared or compacted. */
     public synchronized void dropPendingRewind() {
         pending = null;
+        pendingLeft = Set.of();
     }
 
     private final Path root;
@@ -244,7 +253,7 @@ public final class Checkpoints {
      * @return whether this call saved it (false when the turn already had it)
      */
     public synchronized boolean beforeChange(int turn, Path file, String display) {
-        pending = null;
+        dropPendingRewind();
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
         if (t.containsKey(file)) {
             return false;
@@ -352,24 +361,30 @@ public final class Checkpoints {
     public synchronized Restore restore(int keepThrough, boolean force) {
         // E1: a partial rewind not yet finished goes back at least as far as it was asked to.
         int keep = pending == null ? keepThrough : Math.min(keepThrough, pending);
+        // F1: said when finishing an unfinished undo takes this further back than asked.
+        String first = keep < keepThrough ? "It finished an unfinished undo first, back to turn " + keep + "." : null;
+        Set<Path> skip = pending == null ? Set.of() : pendingLeft;
         // Re-review B1: one pass, so files swapped for FIFOs cost one full wait, not one each, while this holds the lock.
-        Restore r = dev.jharness.lsp.BoundedOpen.inOnePass(() -> restoreInPass(keep, force));
+        Set<Path> left = new java.util.HashSet<>(skip);
+        Restore r = dev.jharness.lsp.BoundedOpen.inOnePass(() -> restoreInPass(keep, force, skip, first, left));
         if (!r.again().isEmpty()) {
             pending = keep;
+            pendingLeft = Set.copyOf(left);
         } else if (r.done()) {
-            pending = null;
+            dropPendingRewind();
         }
         return r;
     }
 
-    private Restore restoreInPass(int keepThrough, boolean force) {
+    /** @param left gets the files this pass left as they are (F4) */
+    private Restore restoreInPass(int keepThrough, boolean force, Set<Path> skip, String first, Set<Path> left) {
         List<Integer> undone = turns().stream().filter(t -> t > keepThrough).toList();
         // earliest entry per file (what to restore) and newest "after" hash (what we expect now)
-        Map<Path, Entry> first = new LinkedHashMap<>();
+        Map<Path, Entry> firstOf = new LinkedHashMap<>();
         Map<Path, String> expected = new LinkedHashMap<>();
         for (int t : undone) {
             for (Entry e : turns.getOrDefault(t, Map.of()).values()) {
-                first.putIfAbsent(e.path(), e);
+                firstOf.putIfAbsent(e.path(), e);
                 if (e.after() != null) {
                     expected.put(e.path(), e.after());
                 }
@@ -384,7 +399,10 @@ public final class Checkpoints {
         List<String> conflicts = new ArrayList<>();
         try {
             for (Map.Entry<Path, String> x : expected.entrySet()) {
-                Entry e = first.get(x.getKey());
+                if (skip.contains(x.getKey())) {
+                    continue;
+                }
+                Entry e = firstOf.get(x.getKey());
                 String now;
                 try {
                     now = hashOrBusy(x.getKey());
@@ -403,10 +421,13 @@ public final class Checkpoints {
             List<String> restored = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             List<String> notes = new ArrayList<>();
+            if (first != null) {
+                notes.add(first);
+            }
             List<String> again = new ArrayList<>();
             // D1: what each file holds now, for the turns kept when some files must wait for another /undo.
             Map<Path, String> now = new LinkedHashMap<>();
-            for (Entry e : first.values()) {
+            for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
                     notes.add(e.display() + " was over 10 MB, so it wasn't saved.");
@@ -438,6 +459,7 @@ public final class Checkpoints {
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     skipped.add(e.display());
                     notes.add(why(e, x) + "; it was left as it is.");
+                    left.add(e.path());
                     // E2: its entries stay as they were; it wasn't touched, so the next /undo checks it as before.
                 }
             }

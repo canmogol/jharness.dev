@@ -87,6 +87,13 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T054 E3: after a partial undo the model's next prompt says which files went back and which didn't; `UndoTest#aPartialRewindTellsTheModelAndTheNextUndoFinishesIt` (AC-04)
 - [x] T055 Module tests on Linux and macOS, CI green
 
+## Group 15 — Deep re-review at a1fa7d04
+- [x] T056 F1: an undo names the turns it undid and says when it finished an unfinished undo first; a new prompt drops the unfinished undo; `CheckpointsTest#aPartialRewindIsFinishedByTheNextUndo`, `UndoTest#theNextUndoFinishesAPartialRewindAndSaysSo`, `UndoTest#aNewPromptAfterAPartialRewindTellsTheModelAndMovesOn` (AC-04)
+- [x] T057 F2: compaction drops the note about a partial undo; `UndoTest#compactionDropsTheNoteAboutAPartialUndo` (AC-04)
+- [x] T058 F3: file names in that note are JSON-quoted; `UndoTest#aNewPromptAfterAPartialRewindTellsTheModelAndMovesOn` (AC-04)
+- [x] T059 F4: files a forced partial undo left as they are don't block the plain `/undo` that finishes it; `CheckpointsTest#aForcedPartialUndoIsFinishedByAPlainUndo` (AC-04)
+- [ ] T060 Module tests on Linux and macOS, CI green
+
 ## Traceability
 
 | AC | Tasks |

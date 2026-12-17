@@ -375,6 +375,7 @@ public final class AgentLoop {
         if (checkpoints != null) {
             checkpoints.dropPendingRewind();
         }
+        undoNote = null;
         conversation.add(ChatMessage.user(SUMMARY_PREFIX + summary));
         conversation.add(ChatMessage.assistant(SUMMARY_ACK));
         conversation.addAll(tail);
@@ -558,9 +559,10 @@ public final class AgentLoop {
         }
         if (!r.again().isEmpty()) {
             // E3: the turns stay in the conversation, so the model hears which of its files went back and which didn't.
+            // F3: names quoted as JSON strings, so a name with a newline can't start a line of its own.
             undoNote = "Note: the user's /undo of your turns " + r.turns() + " finished only in part. "
-                    + (r.restored().isEmpty() ? "" : "Put back as they were before those turns: " + String.join(", ", r.restored()) + ". ")
-                    + "Not put back yet, still as you left them: " + String.join(", ", r.again())
+                    + (r.restored().isEmpty() ? "" : "Put back as they were before those turns: " + quoted(r.restored()) + ". ")
+                    + "Not put back yet, still as you left them: " + quoted(r.again())
                     + ". The user may run /undo again to finish; read a file before you rely on its contents.";
         }
         return r;
@@ -568,6 +570,10 @@ public final class AgentLoop {
 
     /** Spec 180 re-review E3: told to the model with the next prompt after a partial undo; null when there is none. */
     private String undoNote;
+
+    private static String quoted(List<String> names) {
+        return String.join(", ", names.stream().map(n -> Json.write(Json.MAPPER.getNodeFactory().textNode(n))).toList());
+    }
 
     public AgentLoop(ModelProvider provider, AgentIsolate isolate, ApiServices services, EventBus bus, TurnCounter turns,
             String system, int maxSteps, int resultChars) {
@@ -699,6 +705,10 @@ public final class AgentLoop {
         liveTurns.put(turns.current(), conversation.size());
         turnsChanged();
         String before = notes.get();
+        // F1: a new prompt means the user moved on; an unfinished undo isn't finished by a later /undo any more.
+        if (checkpoints != null) {
+            checkpoints.dropPendingRewind();
+        }
         if (undoNote != null) {
             before = before.isEmpty() ? undoNote : undoNote + "\n\n" + before;
             undoNote = null;

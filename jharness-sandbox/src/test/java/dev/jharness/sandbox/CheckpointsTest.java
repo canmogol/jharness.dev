@@ -337,6 +337,7 @@ class CheckpointsTest {
         r = cp.restore(1, false);
         assertTrue(r.done(), r.message());
         assertEquals(List.of(1, 2), r.turns(), "the pending rewind is finished");
+        assertTrue(r.message().contains("unfinished") && r.message().contains("Undid turns 1, 2"), "F1: says so: " + r.message());
         assertEquals("v0", Files.readString(ws.resolve("a.txt")));
         assertEquals("z0", Files.readString(ws.resolve("z.txt")));
         assertEquals(List.of(), cp.turns());
@@ -371,5 +372,39 @@ class CheckpointsTest {
         assertTrue(r.done(), "no false conflict: " + r.message());
         assertEquals("z0", Files.readString(ws.resolve("z.txt")));
         assertEquals("s1", Files.readString(ws.resolve("s.txt")), "still left as it is");
+    }
+
+    /**
+     * Re-review F4: a forced /undo that leaves a link alone and can't open another file this time; the plain /undo it
+     * asks for then finishes, without a conflict for the link it leaves alone anyway.
+     */
+    @Test
+    void aForcedPartialUndoIsFinishedByAPlainUndo() throws Exception {
+        Path outside = Files.writeString(Files.createDirectories(tmp.resolve("outside")).resolve("o"), "elsewhere");
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        agentWrites(1, "a.txt", "v1");
+        for (String n : List.of("l", "z")) {
+            Files.writeString(ws.resolve(n + ".txt"), n + "0");
+            agentWrites(1, n + ".txt", n + "1");
+        }
+        Files.delete(ws.resolve("l.txt"));
+        Files.createSymbolicLink(ws.resolve("l.txt"), outside);
+        assertFalse(cp.restore(0, false).done(), "the link is a conflict");
+        fifoOnceAIsBack("z.txt");
+        Checkpoints.Restore r;
+        try {
+            r = cp.restore(0, true);
+        } finally {
+            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+        }
+        assertEquals(List.of("z.txt"), r.again(), r.message());
+        assertTrue(r.message().contains("run /undo again"), r.message());
+        Files.delete(ws.resolve("z.txt"));
+        Files.writeString(ws.resolve("z.txt"), "z1");
+        r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        assertEquals("z0", Files.readString(ws.resolve("z.txt")));
+        assertTrue(Files.isSymbolicLink(ws.resolve("l.txt")));
+        assertEquals("elsewhere", Files.readString(outside));
     }
 }
