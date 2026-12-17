@@ -2,7 +2,7 @@
 
 JHarness runs code written by a language model. Sandbox escapes, permission bypasses and secret leaks are the bugs we care about most.
 
-The threat model, [docs/threat-model.md](docs/threat-model.md), lists what JHarness protects, its trust boundaries and attackers, and the tests that prove each mitigation, with the known gaps.
+The threat model, [docs/testing/threat-model.md](docs/testing/threat-model.md), lists what JHarness protects, its trust boundaries and attackers, and the tests that prove each mitigation, with the known gaps.
 
 ## Supported versions
 

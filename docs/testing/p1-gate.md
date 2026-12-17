@@ -1,6 +1,6 @@
 # P1 gate run
 
-Gate (`../product/roadmap.md`): fixes a seeded bug in a sample repo end to end, with a local model and with Claude. The Claude run moved to the v0.1 release checks (D-045) and was done on 2026-11-26.
+Gate (`../../product/roadmap.md`): fixes a seeded bug in a sample repo end to end, with a local model and with Claude. The Claude run moved to the v0.1 release checks (D-045) and was done on 2026-11-26.
 
 Status: **passed**: local model on attempt 2 (2026-11-19), Claude on attempt 1 (2026-11-26)
 

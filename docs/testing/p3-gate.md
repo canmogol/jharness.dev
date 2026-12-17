@@ -1,6 +1,6 @@
 # P3 gate run
 
-Gate (`../product/roadmap.md`): one custom agent and one hook ship as working examples.
+Gate (`../../product/roadmap.md`): one custom agent and one hook ship as working examples.
 
 Status: **passed** · Run: 2026-11-24 · Evidence: `scripts/p3-gate.sh` in the native binary, the JVM tests below, and CI's native steps
 

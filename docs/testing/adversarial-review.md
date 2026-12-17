@@ -19,7 +19,7 @@ deeper review.
 
 - The pull request's diff and description, and the repository at its head commit, in a checkout of its own.
 - `product/constitution.md`, `product/decisions.md`, `product/tech-stack.md`, the spec's `spec.md`, `plan.md` and
-  `tasks.md`, `docs/threat-model.md`.
+  `tasks.md`, `docs/testing/threat-model.md`.
 - Not the author's working notes, reports or scratch files: the review is only worth something if it doesn't start
   from the author's conclusions.
 

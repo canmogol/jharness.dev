@@ -2,7 +2,7 @@
 
 Spec 161, decision D-197. What JHarness protects, where the trust boundaries are, who attacks them, and the test that proves each mitigation. `ThreatModelTest` (in `jharness-testkit`) reads this file: every test it names must exist, every row names a test or says `Gap F-NN`, and every security suite case appears in it.
 
-The suites in `docs/security-suites.md` are the end-to-end evidence; this file maps them and the unit tests to the threats. How to report a vulnerability is in `SECURITY.md`.
+The suites in [security-suites.md](security-suites.md) are the end-to-end evidence; this file maps them and the unit tests to the threats. How to report a vulnerability is in `SECURITY.md`.
 
 ## Assets
 

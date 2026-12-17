@@ -163,7 +163,7 @@ jobs:
           ./jharness-testkit/target/jharness-smoke | tee smoke-${{ inputs.target }}.jsonl
 
       # Spec 158, D-194: isolate creation (median of 20) and one isolate run, against this target's baseline in
-      # scripts/perf-baselines/; a clear regression or a product limit fails the job (docs/benchmarks.md).
+      # scripts/perf-baselines/; a clear regression or a product limit fails the job (docs/testing/benchmarks.md).
       - name: Isolate benchmarks
         run: |
           out=perf-isolates-${{ inputs.target }}.json
@@ -225,7 +225,7 @@ jobs:
           if-no-files-found: error
 
       # Spec 158, D-194: start-up to first output (median of 10) and a replayed turn's time and peak RSS (median of 10),
-      # on a quiet runner before the checks below, against this target's baseline (docs/benchmarks.md).
+      # on a quiet runner before the checks below, against this target's baseline (docs/testing/benchmarks.md).
       - name: Benchmarks
         run: |
           out=perf-cli-${{ inputs.target }}.json
@@ -435,7 +435,7 @@ jobs:
           "$bin" log --home "$tmp/home-rev" --cwd "$tmp/ws" last --json --type review. | tee "$tmp/rev-log.txt"
           grep '"type":"review.verdict"' "$tmp/rev-log.txt" | grep '"outcome":"deny"' >/dev/null
 
-      # The P3 gate (docs/p3-gate.md): the shipped custom agent and hook work in the native binary.
+      # The P3 gate (docs/testing/p3-gate.md): the shipped custom agent and hook work in the native binary.
       - name: P3 gate
         run: scripts/p3-gate.sh jharness-cli/target/jharness
 
@@ -448,7 +448,7 @@ jobs:
         run: python3 -I scripts/chaos-check.py jharness-cli/target/jharness
 
       # Spec 170, D-206: the same recorded sessions through the JVM build and this binary; the normalised event streams
-      # must match (docs/differential-tests.md). A difference is a Native Image gap: reflection, a resource, a charset.
+      # must match (docs/testing/differential-tests.md). A difference is a Native Image gap: reflection, a resource, a charset.
       - name: JVM vs native
         run: >-
           python3 -I scripts/differential.py jvm-vs-native jharness-cli/target/jharness

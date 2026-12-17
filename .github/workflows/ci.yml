@@ -126,6 +126,13 @@ jobs:
       - name: Third-party notices script check
         run: python3 -I scripts/third-party-notices-test.py
 
+      # Spec 162, D-198: docs/testing/README.md names every CI job, scripts/*-check* script and test doc, and
+      # nothing that is gone; the checker's own cases run first.
+      - name: testing docs check
+        run: |
+          python3 -I scripts/testing-docs-check-test.py
+          python3 -I scripts/testing-docs-check.py .
+
   # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
   # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
   # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);

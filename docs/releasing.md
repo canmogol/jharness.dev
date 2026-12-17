@@ -14,14 +14,14 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 ## Each release
 
 1. Check, by hand, on Linux and macOS:
-   - the manual checks (D-086, [manual-checks.md](manual-checks.md));
+   - the manual checks (D-086, [manual-checks.md](testing/manual-checks.md));
    - the live Claude run (D-045);
-   - the evals ([evals.md](evals.md)).
+   - the evals ([evals.md](testing/evals.md)).
 2. On a branch `release-vX.Y.Z`:
    1. Run `scripts/set-version.sh X.Y.Z`.
    2. Write the release notes in `docs/releases/vX.Y.Z.md`, from `CHANGELOG.md`.
    3. Open a PR and wait for CI to be green.
-   4. Release test (spec 104, D-137): a separate tester installs the candidate from that CI run on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](release-test.md) says. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
+   4. Release test (spec 104, D-137): a separate tester installs the candidate from that CI run on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](testing/release-test.md) says. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
    5. Merge the PR, with the findings file.
 3. Tag the merge commit on `master` and push the tag:
    ```bash

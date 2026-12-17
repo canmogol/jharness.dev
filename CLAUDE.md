@@ -36,7 +36,7 @@ of truth**; nothing outside it (chat notes, older design docs) overrides them.
 
 - On feature branches (`NNN-<slug>` and other non-default branches), Claude may commit and push the branch to GitHub without asking each time, and open PRs to `master`. This overrides the general "never commit or push unless asked" rule for this repo.
 - Never commit on `master` or `main`, and never push to them.
-- Claude merges a PR (`gh pr merge --merge`) once every CI check passes, GitHub reports it mergeable (conflict-free against current master; no need to merge master in first), its tasks and local checks are done (terminal and browser work is checked on both Linux and macOS), the adversarial review's findings are fixed or answered (`docs/adversarial-review.md`) and any PR it depends on is merged; other open PRs get master merged in only when they conflict (D-186, D-215, D-224).
+- Claude merges a PR (`gh pr merge --merge`) once every CI check passes, GitHub reports it mergeable (conflict-free against current master; no need to merge master in first), its tasks and local checks are done (terminal and browser work is checked on both Linux and macOS), the adversarial review's findings are fixed or answered (`docs/testing/adversarial-review.md`) and any PR it depends on is merged; other open PRs get master merged in only when they conflict (D-186, D-215, D-224).
 - Never add a `Co-Authored-By` line or any Claude attribution to commits, PR titles or PR bodies.
 - Short imperative subjects (`Add ProcessRunner argument checks`). Spec-finishing commits: `Finish NNN: <Title>`.
 
@@ -54,6 +54,7 @@ of truth**; nothing outside it (chat notes, older design docs) overrides them.
 
 - Java 25, Maven, Oracle GraalVM 25.x. Develop and run tests on the JVM; native builds run in CI (`.github/workflows/`) and before releases.
 - Targets: linux-amd64, linux-aarch64, macos-aarch64. Windows comes after v0.1.
+- Test docs live in `docs/testing/`; `docs/testing/README.md` indexes every test type. A spec that adds a kind of test, a CI job or a `scripts/*-check*` script adds its row there (the `lint` job's testing docs check fails otherwise).
 
 ## Working from a Claude Code cloud session
 

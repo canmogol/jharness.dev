@@ -51,7 +51,7 @@ _spec = importlib.util.spec_from_file_location("soak", os.path.join(HERE, "soak.
 soak = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(soak)
 
-# metric: (most allowed, unit, what it is). Set from runs on the Linux VPS (docs/load-test.md has the measurements):
+# metric: (most allowed, unit, what it is). Set from runs on the Linux VPS (docs/testing/load-test.md has the measurements):
 # about 4x the measured time for the single steps and 3x for the burst times, so a slower runner (macOS) passes and
 # a real slowdown doesn't; caps a little over the product's own; resources with room for the garbage collector.
 BOUNDS = {

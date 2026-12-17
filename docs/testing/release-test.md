@@ -14,14 +14,14 @@ Not for each pull request.
  The tester is a separate agent session or a person, never the session that wrote the release. It
 gets only:
 - this page;
-- [user-guide.md](user-guide.md);
+- [user-guide.md](../user-guide.md);
 - the draft release notes (`docs/releases/vX.Y.Z.md`);
 - the `CHANGELOG.md` entries since the last release.
 
 It doesn't read the code, the specs or the developer's notes. A tester who knows how the code works tests what they
 expect to work.
 
-Findings go to `findings/vX.Y.Z.md` on a branch, in the format of [findings/README.md](../findings/README.md). They never
+Findings go to `findings/vX.Y.Z.md` on a branch, in the format of [findings/README.md](../../findings/README.md). They never
 go to the issue tracker or anywhere else online.
 
 ## 1. The candidate

@@ -1,6 +1,6 @@
 # P0 spike results
 
-Spec: `../specs/001-p0-spike/` · Measured: 2026-11-17 and 2026-11-18 · GraalVM: Oracle GraalVM 25.0.4 (JDK 25.0.4), polyglot 25.0.5
+Spec: `../../specs/001-p0-spike/` · Measured: 2026-11-17 and 2026-11-18 · GraalVM: Oracle GraalVM 25.0.4 (JDK 25.0.4), polyglot 25.0.5
 
 Sources: CI run 44189315472 (native matrix, all three targets), CI run 44218796821 (model job, linux-amd64), and local runs on an Apple Silicon Mac (10 cores) for the model numbers on macos-aarch64. CI runners: `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`.
 
@@ -141,6 +141,6 @@ JLine 3.30.17 with the FFM terminal provider (no JNI library, no `stty`). `spike
 
 ## Decisions taken from these results
 
-See `../product/decisions.md`: D-034 (isolate mode), D-035 (ModelJars no-go for v0.1, changing D-013; Rust-backend helper process after v0.1), D-036 (memory protection off by default, `auto` and `on` opt-in, changing D-018), D-037 (watchdog escalation).
+See `../../product/decisions.md`: D-034 (isolate mode), D-035 (ModelJars no-go for v0.1, changing D-013; Rust-backend helper process after v0.1), D-036 (memory protection off by default, `auto` and `on` opt-in, changing D-018), D-037 (watchdog escalation).
 
 linux-aarch64 model speed was not measured: Linux x86-64 and macOS on Apple Silicon cover almost all target machines, and the decision does not depend on it.

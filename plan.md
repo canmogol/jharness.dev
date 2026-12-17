@@ -88,7 +88,7 @@ Each phase ends with a gate. The next phase starts only when the gate passes. Ev
 
 **Also in P0:** CI skeleton, `SECURITY.md`, CONTRIBUTING. The repository and MIT license already exist (D-024).
 
-**Gate:** all numbers recorded in `docs/p0-results.md`; both OS builds run; a go/no-go on ModelJars-in-native-image (no-go → local models use the OpenAI-compatible client).
+**Gate:** all numbers recorded in `docs/testing/p0-results.md`; both OS builds run; a go/no-go on ModelJars-in-native-image (no-go → local models use the OpenAI-compatible client).
 
 ### P1 — Core loop MVP
 
@@ -127,7 +127,7 @@ Compaction, prompt caching, resume and fork, headless JSON output, usage trackin
 | Native | The same suites against the native binary | CI, Linux and macOS |
 | Evals | Real repo tasks scored automatically | Before each release |
 
-Every security bug found becomes a regression test.
+Every security bug found becomes a regression test. Every kind of test and check, where it runs and how to run it locally is in `docs/testing/README.md` (spec 162).
 
 ---
 

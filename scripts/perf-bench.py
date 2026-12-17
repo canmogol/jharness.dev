@@ -160,7 +160,7 @@ def compare(results, baseline, baseline_path):
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         *rows,
         "",
-        "To take these numbers as the baseline (a deliberate change, docs/benchmarks.md): "
+        "To take these numbers as the baseline (a deliberate change, docs/testing/benchmarks.md): "
         f"`gh run download {run} -p 'perf-{target}-*' -D perf` then "
         f"`python3 scripts/perf-bench.py update --baseline {baseline_path} --source 'CI run {run}' perf/*/*.json`.",
         "",

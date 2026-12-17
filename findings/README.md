@@ -5,7 +5,7 @@ files; nobody files them as issues.
 
 | File | From |
 | --- | --- |
-| `vX.Y.Z.md`, `vX.Y.Z-SNAPSHOT-N.md` | The release test of [docs/release-test.md](../docs/release-test.md), one per candidate |
+| `vX.Y.Z.md`, `vX.Y.Z-SNAPSHOT-N.md` | The release test of [docs/testing/release-test.md](../docs/testing/release-test.md), one per candidate |
 | `analysis-YYYY-MM-DD.md` | An external analysis of the code (a tool or a person), one per report; see [An analysis file](#an-analysis-file) |
 
 ## A release test file
@@ -46,7 +46,7 @@ Candidate: CI run RUN_ID, commit SHA · Tester: a separate agent session (or a p
 | medium | A feature works wrongly or confusingly and there is a way around it |
 | low | Wording, layout, a missing hint |
 
-The tester sets `new`; the developer sets the rest (docs/release-test.md, section 4).
+The tester sets `new`; the developer sets the rest (docs/testing/release-test.md, section 4).
 
 ## An analysis file
 

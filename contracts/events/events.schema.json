@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$comment": "Spec 168 (D-204): the JHarness event stream, the contract between the host, the TUI, the browser viewer and session logs. An event is one JSON object: the envelope the host stamps, then the type's fields. Host types are closed: a field not listed here fails EventContractTest; required fields are EventTypes' list. Guest and plugin events have any body. When code emits a new type or field, add it here (docs/contract-tests.md).",
+  "$comment": "Spec 168 (D-204): the JHarness event stream, the contract between the host, the TUI, the browser viewer and session logs. An event is one JSON object: the envelope the host stamps, then the type's fields. Host types are closed: a field not listed here fails EventContractTest; required fields are EventTypes' list. Guest and plugin events have any body. When code emits a new type or field, add it here (docs/testing/contract-tests.md).",
   "definitions": {
     "envelope": {
       "type": "object",

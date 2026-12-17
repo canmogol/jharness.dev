@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Manual browser check of the web session viewer (spec 053, D-083). Not run in CI: browsers add minutes per run.
-// Run it after any change to the viewer (jharness-web) and before each release; docs/manual-checks.md says how.
+// Run it after any change to the viewer (jharness-web) and before each release; docs/testing/manual-checks.md says how.
 //
 // Usage:
 //   node scripts/viewer-check.mjs path/to/jharness                       # chromium, firefox, webkit

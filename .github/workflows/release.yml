@@ -58,7 +58,7 @@ jobs:
       run:
         shell: bash
     env:
-      # A macOS native image built where LC_CTYPE is C prints ? for non-ASCII text (docs/manual-checks.md).
+      # A macOS native image built where LC_CTYPE is C prints ? for non-ASCII text (docs/testing/manual-checks.md).
       LC_ALL: en_US.UTF-8
       LANG: en_US.UTF-8
     steps:
