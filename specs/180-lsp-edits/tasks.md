@@ -111,7 +111,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T070 H2: any file not restored keeps the turns; `CheckpointsTest#aFileSwappedBetweenCheckAndWriteKeepsTheTurn`, `#aFileLeftAsItIsKeepsItsEntry` (AC-04)
 - [x] T071 H3: an entry with no "after" is undone only while the file is as it was before; `CheckpointsTest#anEntryWithoutAnAfterIsAConflictOnceTheFileChanged` (AC-04)
 - [x] T072 H4, H5: the user guide says the rest of a stuck undo isn't tried, running it again finishes, and `--force` is terminal-only while the browser's undo can finish a partial one; D-229 and tech-stack.md match (AC-09)
-- [ ] T073 Module tests on Linux and macOS, CI green
+- [x] T073 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
