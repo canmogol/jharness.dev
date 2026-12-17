@@ -238,6 +238,7 @@ Last updated: 2026-12-17
 | D-228 | Bitbucket pull requests (spec 173): two adapters on D-208's interface. `bitbucket` is Bitbucket Cloud, built in for bitbucket.org only (any other host named so stops start-up), API `api.bitbucket.org/2.0` with the `bitbucket.org` key's token; `bitbucket-datacenter` is named by the user in `git.hosts`, remotes `https://HOST/scm/PROJECT/REPO.git` and `ssh://git@HOST:7999/PROJECT/REPO.git`, keys `HOST/PROJECT/REPO` without `scm` for push and pull requests, API `HOST/rest/api/latest`. Both take the token as Bearer (Cloud API tokens without the email, access tokens; Data Center HTTP access tokens); git gets `Basic x-token-auth` on Cloud and Bearer on Data Center. App passwords aren't supported (Cloud removed them in 2026). Drafts on both, Data Center from 8.18. Extends D-208 | Accepted |
 | D-232 | Rootless containers (after the current queue; specs to come): Podman without root, started through `ProcessRunner`, egress only through the proxy. Linux: `podman unshare` runs outside the OS sandbox as a written Article IV exception (fixed argv, execs bubblewrap at once, security-tested); the single-threaded user-namespace step goes in the native helper of spec 201, not a third binary; refused inside LXC/Incus. Compose: JHarness parses Compose files itself, accepts an allow list of fields and runs typed Podman commands (no `podman-compose`). macOS: Podman machine installed once by the user, one VM per session started on first use and stopped at session end, `gvproxy` under Seatbelt. Memory, CPU and PID limits are required. Apple `container` later | Accepted |
 | D-233 | Compaction below a price tier (spec 204): a profile's `price` may list up to four input-size tiers; a request is priced at the highest tier its input (cache tokens included) passed; with tiers, compaction keeps requests and the compaction request under the first tier less a fixed 5% margin unless the profile sets `compactBelowTier: false`; a profile may set its own `compactAt` | Accepted |
+| D-234 | One-hour prompt cache (spec 205): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
 
 ---
 
@@ -4198,6 +4199,23 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-17: asked whether compaction differs per model given Haiku's tier, asked for the spec, then accepted the three recommendations (below the first tier by default with an opt-out; a fixed 5% margin; after the non-blocking file opens spec, before 200).
 
+## D-234 — One-hour prompt cache
+
+**Decision.** Extends D-078 (the two cache breakpoints) and D-084 (prices).
+
+| Part | Choice |
+| --- | --- |
+| Setting | A Claude profile's `promptCacheTtl`: `"5m"` (default) or `"1h"`; both breakpoints share it, so a longer TTL never follows a shorter one. With `"5m"` requests are unchanged (no `ttl` key) |
+| Write price | Without a set `cacheWrite`: 1.25 × input with `5m`, 2 × input with `1h`; reported per-TTL write tokens are each priced at their own multiplier |
+| Read price | Without a set `cacheRead`: a multiplier by model family (Opus 5.5 and Sonnet 5.5: 0.05; Fable and Mythos 5.x: 0.025; any other Claude model: 0.1). Multipliers only; JHarness still ships no prices |
+| Order | After spec 204 |
+
+**Why.** A pause of over five minutes lets the 5-minute cache expire, and the next request writes the whole conversation again; the 1-hour cache costs 2 × input per write against 1.25 ×, so it pays off only with long pauses, which is why 5 minutes stays the default. The flat tenth for cache reads showed cached tokens on Opus 5.5 and Sonnet 5.5 at twice their price (Anthropic's pricing and prompt-caching pages, read 2026-12-17).
+
+**Rejected.** `1h` by default. Separate TTLs for the system prompt and the conversation. Correcting only the docs and keeping the flat tenth.
+
+**Source.** User, 2026-12-17: asked whether JHarness uses ephemeral cache control, asked for the spec after the pricing check, then accepted the three recommendations (5 minutes stays the default; the multiplier table; after spec 204).
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4439,6 +4457,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q239 | How does the agent open pull requests on Bitbucket Cloud and Data Center, and which tokens work? | Two adapters: Cloud built in for bitbucket.org with its API on `api.bitbucket.org`, Data Center on a host named in `git.hosts` with `/scm/` and port 7999 remotes keyed by project and repository; Bearer for Cloud API and access tokens and Data Center HTTP access tokens; git gets `x-token-auth` on Cloud and Bearer on Data Center; drafts on both (Data Center from 8.18); no app passwords | Bitbucket was the next host after GitHub, GitLab and Gitea, and its push needed another git header and key | D-228 |
 | Q243 | Can the agent build and run containers and Compose projects without root, with egress only through the proxy, on Linux and macOS? | Yes, with Podman: on Linux `podman unshare` outside the sandbox as an Article IV exception, the user-namespace step in spec 201's helper, refused in LXC/Incus; JHarness parses Compose itself against an allow list and runs typed Podman commands; on macOS a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt; limits required; Apple `container` later | The rootless containers spike, after D-152 deferred Docker | D-232 |
 | Q244 | Should compaction keep requests under a model's price tier, such as Haiku 5.5's 5× price past 100,000 input tokens? | Yes, when the profile lists its tiers: compaction stays under the first tier less a fixed 5% by default, with a per-profile opt-out; costs use the tier reached; a profile may set its own `compactAt` | The user, 2026-12-17, after asking whether compaction differs per model | D-233 |
+| Q245 | Should Claude profiles be able to use the 1-hour prompt cache, and are the default cache prices right? | Yes: `promptCacheTtl` `5m` (default) or `1h`, the write price following it; the read price from a per-family multiplier table, since Opus and Sonnet 5.5 charge 0.05 × and Fable and Mythos 5.x 0.025 × | The user, 2026-12-17, after asking whether JHarness uses ephemeral cache control | D-234 |
 
 ---
 
