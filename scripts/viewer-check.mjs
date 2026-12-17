@@ -5,6 +5,7 @@
 // Usage:
 //   node scripts/viewer-check.mjs path/to/jharness                       # chromium, firefox, webkit
 //   node scripts/viewer-check.mjs path/to/jharness --browsers webkit,safari --out target/viewer-check
+//   node scripts/viewer-check.mjs path/to/jharness --browsers safari --safaridriver-url http://127.0.0.1:4444
 //
 // It records a session whose reply has Markdown (bold, a code block, a list, a table, a link), starts
 // `jharness view` on it and opens the address in each browser. For each one it waits for "live", then checks:
@@ -66,6 +67,10 @@
 // the picked one, "Message adversarial-reviewer (sub-1) (⌘+Enter sends)", or "the main agent"; screenshots of the box.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
 // console or network log, so for Safari only the page, CSP violations seen by the page, and Markdown are checked.
+// It starts its own safaridriver on a free port and stops it after. With --safaridriver-url (spec 199) it uses a
+// safaridriver that is already listening there instead (one started with `safaridriver -p PORT`, kept running in the
+// logged-in desktop session), and neither starts nor stops one; if nothing answers there, Safari's check fails with how
+// to start one.
 //
 // Exits 0 if every check passes, 1 if any fails, 2 for bad arguments or a missing tool (Playwright, safaridriver).
 import { spawn, spawnSync } from "node:child_process";
@@ -138,12 +143,14 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,plugins-empty,follow,dictation,events]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,plugins,plugins-empty,follow,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
+  console.error("  --safaridriver-url URL  use the safaridriver already listening at URL for safari, instead of starting one");
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "target", "viewer-check"), timeout: 20, only: null };
+  const a = { browsers: PLAYWRIGHT_BROWSERS, out: path.join(ROOT, "target", "viewer-check"), timeout: 20, only: null,
+    safaridriverUrl: null };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
@@ -151,6 +158,7 @@ function parseArgs(argv) {
     else if (v === "--out") a.out = path.resolve(String(argv[++i] || ""));
     else if (v === "--timeout") a.timeout = Number(argv[++i]);
     else if (v === "--only") a.only = String(argv[++i] || "").split(",").filter(Boolean);
+    else if (v === "--safaridriver-url") a.safaridriverUrl = driverUrl(String(argv[++i] || ""));
     else if (v === "-h" || v === "--help") usage();
     else if (v.startsWith("-")) usage("unknown option " + v);
     else rest.push(v);
@@ -161,7 +169,22 @@ function parseArgs(argv) {
   const bad = a.browsers.filter(b => ![...PLAYWRIGHT_BROWSERS, "safari"].includes(b));
   if (!a.browsers.length || bad.length) usage("browsers are chromium, firefox, webkit and safari");
   if (!(a.timeout > 0)) usage("--timeout must be a positive number");
+  if (a.safaridriverUrl && !a.browsers.includes("safari")) usage("--safaridriver-url is for --browsers safari");
   return a;
+}
+
+// --safaridriver-url: an http address with no path, query or user part, such as http://127.0.0.1:4444.
+function driverUrl(v) {
+  let u;
+  try {
+    u = new URL(v);
+  } catch {
+    usage("--safaridriver-url needs an address such as http://127.0.0.1:4444, not \"" + v + "\"");
+  }
+  if (u.protocol !== "http:" || u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) {
+    usage("--safaridriver-url needs an address such as http://127.0.0.1:4444, not \"" + v + "\"");
+  }
+  return u.origin;
 }
 
 // Spec 186 (D-222): a reload asks for the address without its token, which the viewer refuses (403) with the page that
@@ -2061,17 +2084,22 @@ async function freePort() {
   });
 }
 
-// The real Safari through safaridriver's WebDriver endpoint.
-async function withSafari(url, shot, timeout) {
-  const which = spawnSync("which", ["safaridriver"], { encoding: "utf8" });
-  if (which.status !== 0) {
-    return { skipped: "no safaridriver (Safari on macOS only)" };
-  }
-  const port = await freePort();
-  const driver = spawn("safaridriver", ["-p", String(port)], { stdio: ["ignore", "pipe", "pipe"] });
+// The real Safari through safaridriver's WebDriver endpoint: one started here on a free port, or with existing (from
+// --safaridriver-url) the one already listening there, which is neither started nor stopped.
+async function withSafari(url, shot, timeout, existing) {
+  let driver = null;
   let driverErr = "";
-  driver.stderr.on("data", d => { driverErr += d; });
-  const base = "http://127.0.0.1:" + port;
+  let base = existing;
+  if (!existing) {
+    const which = spawnSync("which", ["safaridriver"], { encoding: "utf8" });
+    if (which.status !== 0) {
+      return { skipped: "no safaridriver (Safari on macOS only)" };
+    }
+    const port = await freePort();
+    driver = spawn("safaridriver", ["-p", String(port)], { stdio: ["ignore", "pipe", "pipe"] });
+    driver.stderr.on("data", d => { driverErr += d; });
+    base = "http://127.0.0.1:" + port;
+  }
   const call = async (method, p, body) => {
     const r = await fetch(base + p, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json();
@@ -2081,13 +2109,20 @@ async function withSafari(url, shot, timeout) {
   let session = null;
   let version = "";
   try {
-    for (let i = 0; i < 50; i++) {
+    let answered = false;
+    for (let i = 0; i < 50 && !answered; i++) {
       try {
         await call("GET", "/status");
-        break;
+        answered = true;
       } catch {
         await new Promise(r => setTimeout(r, 100));
       }
+    }
+    if (!answered && existing) {
+      return { setup: "no safaridriver answers at " + existing + "/status (--safaridriver-url)."
+        + "\n  Start one there and keep it running, in the desktop session of the user Safari runs as: safaridriver -p "
+        + (new URL(existing).port || "80") + "\n  (run `safaridriver --enable` once, and turn on Develop > \"Allow Remote Automation\" in Safari),"
+        + " or leave out --safaridriver-url to have this script start its own." };
     }
     try {
       const v = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari" } } });
@@ -2095,6 +2130,7 @@ async function withSafari(url, shot, timeout) {
       version = (v.capabilities && v.capabilities.browserVersion) || "";
     } catch (e) {
       return { setup: "safaridriver couldn't start Safari: " + e.message + (driverErr ? " " + driverErr.trim() : "")
+        + (existing ? "\n  The safaridriver at " + existing + " runs one session at a time; another check may be using it." : "")
         + "\n  Turn on Safari > Settings > Advanced > \"Show features for web developers\", then Develop > \"Allow Remote Automation\","
         + " and run `safaridriver --enable` once." };
     }
@@ -2116,7 +2152,7 @@ async function withSafari(url, shot, timeout) {
     return { version: "Safari " + version, fails, note: "WebDriver has no console or network log; CSP checked from the page after load" };
   } finally {
     if (session) await call("DELETE", "/session/" + session).catch(() => {});
-    driver.kill();
+    if (driver) driver.kill();
   }
 }
 
@@ -2144,7 +2180,7 @@ async function main() {
       const shot = path.join(args.out, "viewer-" + name + "-" + os.platform() + ".png");
       let r;
       try {
-        r = name === "safari" ? await withSafari(url, shot, args.timeout) : await withPlaywright(pw, name, url, shot, args.timeout);
+        r = name === "safari" ? await withSafari(url, shot, args.timeout, args.safaridriverUrl) : await withPlaywright(pw, name, url, shot, args.timeout);
       } catch (e) {
         r = { fails: [String(e.message).split("\n")[0]] };
       }

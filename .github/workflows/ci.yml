@@ -4,12 +4,14 @@ name: ci
 
 # Spec 084: a feature branch runs once, through its pull request; a push to it alone would queue a second macOS job
 # for the same commit, and GitHub's macOS arm64 runners are scarce (jobs it can't place are cancelled after 15 minutes).
+# Spec 199: Markdown alone skips CI, except THIRD-PARTY-NOTICES.md and third-party-licenses/, which the Maven pins job checks
+# (`paths` rather than `paths-ignore`, so a later pattern can take a file back in).
 on:
   push:
     branches: [master]
-    paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]
+    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**", "!.github/workflows/spike.yml"]
   pull_request:
-    paths-ignore: ["spike/**", "**/*.md", ".github/workflows/spike.yml"]
+    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**", "!.github/workflows/spike.yml"]
   workflow_dispatch:
 
 permissions:
@@ -120,6 +122,10 @@ jobs:
       - name: Test gates check
         run: python3 -I scripts/test-gates-test.py
 
+      # Spec 199: the third-party notices script's parsing and license checks; the Maven side runs in the Maven pins job.
+      - name: Third-party notices script check
+        run: python3 -I scripts/third-party-notices-test.py
+
   # Spec 178, D-214: every Maven artifact is pinned by SHA-256 in .mvn/checksums/checksums.sha256, which
   # .mvn/maven.config makes every build check. This job resolves what the CI builds use and names any artifact that
   # isn't pinned or doesn't match, with the command that refreshes the pins (a Dependabot pull request needs it);
@@ -146,6 +152,11 @@ jobs:
 
       - name: Check the pins
         run: python3 -I scripts/maven-pins.py check
+
+      # Spec 199, D-230: THIRD-PARTY-NOTICES.md and third-party-licenses/ match the libraries Maven puts in the release
+      # binaries, and every library's license is in config/license-allowlist.json.
+      - name: Third-party notices
+        run: python3 -I scripts/third-party-notices.py check
 
       # Spec 187: before a new cache is saved, load what the native jobs need too: the native-image plugin and its
       # reachability metadata zip (which only an image build fetches), so a native job that only restores downloads nothing.

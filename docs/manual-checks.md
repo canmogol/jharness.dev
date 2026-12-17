@@ -115,11 +115,19 @@ Without Playwright the script says how to install it and exits 2.
 
 For the real Safari (macOS): Safari > Settings > Advanced > "Show features for web developers", then Develop > "Allow Remote Automation", and `safaridriver --enable` once. WebDriver has no console or network log, so for Safari it checks the page, the Markdown and CSP violations the page saw after loading.
 
+The script starts its own `safaridriver` on a free port and stops it after. Safari's automation can time out when the driver starts from a shell outside the desktop session (an SSH login, say). Then run one in the logged-in desktop session and point the script at it with `--safaridriver-url` (spec 199):
+
+1. In a Terminal of the desktop session of the user Safari runs as: `safaridriver -p 4444`, and keep it running.
+2. Run the script with `--browsers safari --safaridriver-url http://127.0.0.1:4444`.
+
+With the option it neither starts nor stops a driver. If nothing answers there, Safari's check fails with how to start one. A `safaridriver` runs one session at a time, so run one Safari check against it at a time.
+
 ### Run
 
 ```bash
 node scripts/viewer-check.mjs jharness-cli/target/jharness                                  # Linux: chromium, firefox, webkit
 node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers webkit,chromium,safari # macOS
+node scripts/viewer-check.mjs jharness-cli/target/jharness --browsers safari --safaridriver-url http://127.0.0.1:4444 # a running safaridriver
 node scripts/viewer-check.mjs jharness-cli/target/jharness --only dictation                 # one check (viewer, todos, text, settings, menu, agents, target, plugins, plugins-empty, follow, dictation, events)
 ```
 

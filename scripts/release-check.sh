@@ -14,7 +14,10 @@ trap 'rm -rf "$work"' EXIT
 dist="$work/dist"
 "$root/scripts/package.sh" "$bin" "$target" "$dist" $helper >/dev/null
 # Spec 198: the archive carries the license and the third-party notices (the themes' MIT notices).
-for f in LICENSE THIRD-PARTY-NOTICES.md README.md; do
+# Spec 199: and the license texts and the libraries' own license files, every one THIRD-PARTY-NOTICES.md links to.
+links=$(grep -o '(third-party-licenses/[^)]*)' "$root/THIRD-PARTY-NOTICES.md" | tr -d '()' | sort -u)
+[ -n "$links" ] || { echo "release-check: THIRD-PARTY-NOTICES.md links to no license file" >&2; exit 1; }
+for f in LICENSE THIRD-PARTY-NOTICES.md README.md $links; do
   tar -tzf "$dist/jharness-$target.tar.gz" | grep -qx "jharness-$target/$f" || { echo "release-check: the archive has no $f" >&2; exit 1; }
 done
 # The other targets' archives, so the formula has three checksums; only this target's is installed.
@@ -79,6 +82,8 @@ for t in linux-amd64 linux-aarch64 macos-aarch64; do
   grep -q "sha256 \"$s\"" "$work/jharness.rb" || { echo "release-check: no checksum for $t in the formula" >&2; exit 1; }
 done
 grep -q "version \"$version\"" "$work/jharness.rb"
+grep -q 'doc.install "THIRD-PARTY-NOTICES.md", "third-party-licenses"' "$work/jharness.rb" \
+  || { echo "release-check: the formula doesn't install the third-party notices" >&2; exit 1; }
 if command -v ruby >/dev/null 2>&1; then
   ruby -c "$work/jharness.rb" >/dev/null
 fi

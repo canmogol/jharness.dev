@@ -19,6 +19,11 @@ for t in linux-amd64 linux-aarch64 macos-aarch64; do
   mkdir -p "$work/pkg/jharness-$t"
   printf '#!/bin/sh\necho jharness 9.9.9\n' > "$work/pkg/jharness-$t/jharness"
   chmod 755 "$work/pkg/jharness-$t/jharness"
+  # Spec 199: the notices the archives carry next to the binary.
+  echo MIT > "$work/pkg/jharness-$t/LICENSE"
+  echo notices > "$work/pkg/jharness-$t/THIRD-PARTY-NOTICES.md"
+  mkdir -p "$work/pkg/jharness-$t/third-party-licenses"
+  echo text > "$work/pkg/jharness-$t/third-party-licenses/MIT.txt"
   tar -C "$work/pkg" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
 done
 (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
@@ -63,6 +68,45 @@ echo "$out" | grep -q "Checked the build attestation: canmogol/jharness.dev's re
 echo "$args" | grep -q -- "--repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml" \
   || fail "gh wasn't asked for this repository's release workflow: $args"
 case "$args" in *--source-ref*) fail "a latest install named a tag: $args" ;; esac
+
+# Spec 199: the notices go to share/doc/jharness beside the install folder, or to JHARNESS_DOC_DIR.
+for f in LICENSE THIRD-PARTY-NOTICES.md third-party-licenses/MIT.txt; do
+  [ -f "$work/share/doc/jharness/$f" ] || fail "$f wasn't installed beside the binary's folder"
+done
+echo "$out" | grep -q "The license and third-party notices are in $work/share/doc/jharness" \
+  || fail "no line saying where the notices are: $out"
+export JHARNESS_DOC_DIR="$work/docs"
+install pass "$work/gh"
+unset JHARNESS_DOC_DIR
+[ -f "$work/docs/THIRD-PARTY-NOTICES.md" ] && [ -f "$work/docs/third-party-licenses/MIT.txt" ] \
+  || fail "JHARNESS_DOC_DIR didn't get the notices"
+
+# A doc folder that can't be written (a file in its place, a read-only parent) doesn't stop the install:
+# the binaries are in place and reported, and a warning names the folder.
+# doc_refused WHAT: the last install put the binary in, said so and warned about $docdir.
+doc_refused() {
+  installed || fail "$1 failed the install: $err"
+  echo "$out" | grep -q "^Installed .* to $bin/jharness" || fail "$1: no Installed line: $out"
+  echo "$err" | grep -q "couldn't put the license and third-party notices in $docdir" \
+    || fail "$1: no warning naming the doc folder: $err"
+  case "$out" in *"notices are in"*) fail "$1: said the notices were installed: $out" ;; esac
+}
+docdir="$work/docfile"
+echo "not a folder" > "$docdir"
+export JHARNESS_DOC_DIR="$docdir"
+install pass "$work/gh"
+unset JHARNESS_DOC_DIR
+doc_refused "a doc folder that is a file"
+if [ "$(id -u)" != 0 ]; then
+  mkdir "$work/readonly"
+  chmod 555 "$work/readonly"
+  docdir="$work/readonly/share/doc/jharness"
+  export JHARNESS_DOC_DIR="$docdir"
+  install pass "$work/gh"
+  unset JHARNESS_DOC_DIR
+  chmod 755 "$work/readonly"
+  doc_refused "a read-only doc parent"
+fi
 
 install pass "$work/gh" --require-attestation
 installed || fail "--require-attestation with a passing attestation didn't install: $err"

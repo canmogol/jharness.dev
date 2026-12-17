@@ -211,4 +211,6 @@ Two manual checks cover what CI doesn't: `node scripts/viewer-check.mjs BIN` ope
 
 The source code is under the [MIT License](LICENSE).
 
+The libraries in the release binaries, their licenses and copyrights, and their NOTICE files are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with the license texts in [third-party-licenses/](third-party-licenses/). The release archives carry both next to the binaries; `install.sh` puts them in `~/.local/share/doc/jharness` and Homebrew in the formula's `doc` folder.
+
 Release binaries will be built with Oracle GraalVM, which is distributed under the GraalVM Free Terms and Conditions (GFTC). GFTC allows free redistribution but not for a fee, so anyone who wants to sell binaries should build with GraalVM Community Edition 25.1 or later instead.
