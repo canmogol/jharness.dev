@@ -92,7 +92,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T057 F2: compaction drops the note about a partial undo; `UndoTest#compactionDropsTheNoteAboutAPartialUndo` (AC-04)
 - [x] T058 F3: file names in that note are JSON-quoted; `UndoTest#aNewPromptAfterAPartialRewindTellsTheModelAndMovesOn` (AC-04)
 - [x] T059 F4: files a forced partial undo left as they are don't block the plain `/undo` that finishes it; `CheckpointsTest#aForcedPartialUndoIsFinishedByAPlainUndo` (AC-04)
-- [ ] T060 Module tests on Linux and macOS, CI green
+- [x] T060 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
