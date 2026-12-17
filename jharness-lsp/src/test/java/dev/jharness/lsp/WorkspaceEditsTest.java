@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -312,5 +313,24 @@ class WorkspaceEditsTest {
             stop.set(true);
             swapper.join();
         }
+    }
+
+    /** Spec 180 re-review C3: planning is one pass, so after one stuck open the rest are refused at once. */
+    @Test
+    void planningRunsAsOnePass() throws Exception {
+        List<Boolean> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Thread me = Thread.currentThread();
+        BoundedOpen.watchCalls(inPass -> {
+            if (Thread.currentThread() == me) {
+                seen.add(inPass);
+            }
+        });
+        try {
+            plan("{\"changes\": {\"{ws}/a.txt\": [" + edit(0, 4, 0, 7, "2") + "], \"{ws}/b.txt\": [" + edit(0, 0, 0, 3, "x") + "]}}");
+        } finally {
+            BoundedOpen.watchCalls(null);
+        }
+        assertFalse(seen.isEmpty(), "planning opens files through BoundedOpen");
+        assertTrue(seen.stream().allMatch(b -> b), "every open in one pass: " + seen);
     }
 }

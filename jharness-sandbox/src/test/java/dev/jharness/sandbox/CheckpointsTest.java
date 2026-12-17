@@ -178,4 +178,62 @@ class CheckpointsTest {
         assertEquals("v1", Files.readString(other), "the other name isn't written");
         assertTrue(r.message().contains("hard link"), r.message());
     }
+
+    /**
+     * Spec 180 re-review C1: a build step leaves a FIFO where the folder of 20 checkpointed files was. /diff and a forced
+     * /undo refuse those files from the folder's type, at once, and an unrelated file is still checkpointed and written
+     * afterwards (no opener is parked, so no slot is lost).
+     */
+    @Test
+    void aFifoAtAFolderNameCostsNothingAndOtherFilesStillWork() throws Exception {
+        Path src = Files.createDirectories(ws.resolve("src"));
+        for (int i = 0; i < 20; i++) {
+            agentWrites(1, "src/f" + i + ".txt", "v1");
+        }
+        Files.writeString(ws.resolve("other.txt"), "o0");
+        try (var l = Files.list(src)) {
+            for (Path p : l.toList()) {
+                Files.delete(p);
+            }
+        }
+        Files.delete(src);
+        assertEquals(0, new ProcessBuilder("mkfifo", src.toString()).start().waitFor());
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(4), () -> {
+            String d = cp.diff(1);
+            assertTrue(d.contains("src/f0.txt: not a plain file any more"), d);
+        });
+        agentWrites(2, "other.txt", "o1");
+        Checkpoints.Restore r = assertTimeoutPreemptively(java.time.Duration.ofSeconds(4), () -> cp.restore(1, false));
+        assertTrue(r.done(), r.message());
+        assertEquals("o0", Files.readString(ws.resolve("other.txt")), r.message());
+        // The files the agent created are gone with their folder, so a forced /undo has nothing to remove, at once.
+        r = assertTimeoutPreemptively(java.time.Duration.ofSeconds(4), () -> cp.restore(0, true));
+        assertTrue(r.done(), r.message());
+        assertEquals(20, r.conflicts().size(), r.message());
+    }
+
+    /** C3: /diff and /undo each run as one pass of bounded opens. */
+    @Test
+    void diffAndUndoRunAsOnePass() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        agentWrites(1, "a.txt", "v1");
+        List<Boolean> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Thread me = Thread.currentThread();
+        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+            if (Thread.currentThread() == me) {
+                seen.add(inPass);
+            }
+        });
+        try {
+            cp.diff(1);
+            assertFalse(seen.isEmpty(), "/diff opens through BoundedOpen");
+            assertTrue(seen.stream().allMatch(b -> b), "/diff: " + seen);
+            seen.clear();
+            assertTrue(cp.restore(0, false).done());
+            assertFalse(seen.isEmpty(), "/undo opens through BoundedOpen");
+            assertTrue(seen.stream().allMatch(b -> b), "/undo: " + seen);
+        } finally {
+            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+        }
+    }
 }

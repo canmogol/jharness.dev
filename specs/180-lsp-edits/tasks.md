@@ -70,6 +70,12 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T043 B1: at most 16 bounded opens in flight, past that refused at once with no thread or folder copy; a failed start closes the copy; one `/undo`, `/diff` or edit plan waits 5 s once, then 1 s; tech-stack row; `BoundedOpenTest#stuckOpensAreCappedAndTheRestRefusedAtOnce`, `BoundedOpenTest#aPassWaitsTheFullTimeOnlyOnce` (AC-02, AC-04)
 - [x] T044 Module tests on Linux and macOS, CI green
 
+## Group 12 — Deep re-review at 6eea8b1e
+- [x] T045 C1: a folder's type checked before it is opened; within a pass, every open after a stuck one refused at once; a timed-out open woken through the caller's folder; cap 32; `CheckpointsTest#aFifoAtAFolderNameCostsNothingAndOtherFilesStillWork`, `BoundedOpenTest#aFifoAtAFolderNameIsRefusedWithoutAnOpen`, `#aPassRefusesEveryOpenAfterOneGotStuck`, `#stuckOpensAreCappedRefusedAtOnceWhenFullAndWokenAfterTheWait` (AC-02, AC-04)
+- [x] T046 C2: tech-stack.md and D-229 name everything bounded opens gate
+- [x] T047 C3: `CheckpointsTest#diffAndUndoRunAsOnePass`, `WorkspaceEditsTest#planningRunsAsOnePass`, `BoundedOpenTest#aCallThatCantStartGivesItsSlotBack` (AC-02, AC-04)
+- [ ] T048 Module tests on Linux and macOS, CI green
+
 ## Traceability
 
 | AC | Tasks |

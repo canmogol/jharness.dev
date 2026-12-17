@@ -302,7 +302,7 @@ public final class WorkspaceEdits {
                     dir = BoundedOpen.folder(dir, rel.getName(i));
                 } catch (java.nio.file.NoSuchFileException e) {
                     return null;
-                } catch (BoundedOpen.Full e) {
+                } catch (BoundedOpen.NotTried e) {
                     throw new Refused(e.getMessage());
                 } catch (IOException e) {
                     throw new Refused(workspace.resolve(rel.subpath(0, i + 1)) + " isn't a plain folder (a link?); api.code edits only plain files");
@@ -325,7 +325,7 @@ public final class WorkspaceEdits {
             beforeOpen.run();
             try {
                 return BoundedOpen.forReading(dir, name);
-            } catch (BoundedOpen.Full e) {
+            } catch (BoundedOpen.NotTried e) {
                 throw new Refused(e.getMessage());
             } catch (BoundedOpen.Stuck e) {
                 throw new Refused(p + " isn't a plain file (opening it didn't finish); api.code edits only files");

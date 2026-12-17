@@ -138,13 +138,13 @@ Process results return the exit code and the last 30,000 characters of output (c
 
 - Agent isolates run on platform threads, one per agent.
 - Virtual threads serve blocking host I/O: model streaming, HTTP, and git, Maven, Gradle, npm and `rg` processes.
-- Opens of workspace files and folders that `api.code` edits and `/undo` restores run bounded on platform threads (spec 180, D-229):
+- Workspace file and folder opens run bounded on platform threads (spec 180, D-229). They gate every `api.fs` write and delete (the checkpoint before and after it), `git restore`, `/diff`, `/undo` and `api.code` edits:
 
 | Limit | Value | Notes |
 | --- | --- | --- |
-| Wait for one open | 5 s | Only a FIFO or similar swapped in waits that long; it is refused |
-| Wait after one got stuck, in the same `/undo`, `/diff` or edit plan | 1 s | So N swapped files don't cost N × 5 s |
-| Opens in flight, stuck ones included | 16 | Past that, an open is refused at once with no thread; a host bound in code, not a setting |
+| Wait for one open | 5 s | Only a FIFO swapped in during the open waits that long; it is refused and its opener woken |
+| Later opens in the same `/undo`, `/diff` or edit plan, after one got stuck | refused at once | One step blocks one thread for at most 5 s |
+| Opens in flight, stuck ones included | 32 | Past that, an open is refused at once with no thread; a host bound in code, not a setting |
 
 ## Build tools JHarness drives (v1)
 
