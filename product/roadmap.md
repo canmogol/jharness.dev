@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ---
 
@@ -255,7 +255,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [ ] Children can't reach services outside the sandbox: on Linux `/run` is empty and the sockets bound outside it when a child starts are covered (session and system buses, container engines, agents), on macOS only the Mach services the tools need (D-226, spec 194)
 - [x] On Linux a child's root is built from an allowlist instead of `/` read-only, so sockets bound outside the allowed folders are out of reach whenever and wherever they were bound; the listing-based covers stay for the folders inside; the F-09 to F-11 tests drop their known-gap skip and fail hard (D-226, D-227, Q238, spec 197)
 - [x] Bitbucket Cloud and Data Center pull requests on the adapter interface: their URL forms (`/scm/`, SSH port 7999), Cloud API tokens and Data Center access tokens, drafts where the version has them; fake-server and contract tests (D-228, spec 173)
-- [ ] Syntax-tree edits through the language servers: `api.code` rename, organize imports and quick-fixes (spec 180)
+- [x] Syntax-tree edits through the language servers: `api.code` rename, organize imports and quick-fixes (D-229, spec 180)
 - [ ] Model-based tests of the turn, question, queue, Esc and subagent flow as seeded JUnit tests, and a TLA+ model of it checked by TLC in CI (spec 181)
 - [ ] An unused-code check, a formatter gate, and golden tests for the event stream and TUI frames (spec 182)
 - [ ] Deterministic simulation: a controllable clock and scheduler for the session and TUI tests (spec 183, after 181)
@@ -273,3 +273,11 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [x] License notices for every third-party library in the release binaries: `THIRD-PARTY-NOTICES.md` lists each bundled dependency with its license and copyright, generated from the Maven build and checked in CI so a new or changed dependency can't ship without its notice (D-230, spec 199)
 - [ ] Listing and viewing pull requests from `api.git` on every forge adapter (GitHub, GitHub Enterprise Server, GitLab, Gitea/Forgejo, Bitbucket Cloud and Data Center): open pull requests for the repository and one pull request's state, checks and review status, with fake-server and contract tests (spec 200)
 - [ ] A small native helper opens a `reads` path without following links and hands bubblewrap the open descriptor, so a link swapped in between the check and the mount can't expose a hidden file; closes threat-model gap F-13 (spec 201)
+- [ ] Flaky tests fixed at the cause, not retried: `ModelHelperTest`'s timing tests, spec 170's differential test, `LanguageServersTest.aServerThatNeverAnswersFailsItsStart` ("Failed to close extension context" in teardown) and any other test that failed on CI and passed on a rerun; waits on events or a controllable clock instead of sleeps; a CI report of tests that failed and then passed in the same run (spec 202, after #313 and #288)
+- [ ] Non-blocking file opens via FFM (openat O_NONBLOCK + fstat, per-platform constants), removing BoundedOpen's stuck-open cap — D-229 / #312 D2
+- [ ] Compaction below a price tier: a profile's `price` lists its tiers (`above`, `input`, `output`, `cacheRead`, `cacheWrite`); compaction keeps requests under the first tier unless the profile opts out; the cost of each request uses the tier its prompt reached; a profile's own `compactAt` (D-233, spec 204; after the non-blocking file opens spec)
+- [ ] One-hour prompt cache: a profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a small table of Anthropic's multipliers instead of a flat tenth (D-234, spec 205; after spec 204)
+- [ ] Logging model-call bodies: a profile's `logBodies` or `--log-model-bodies` writes each model request and its raw streamed response, secret headers removed, to `<session>.bodies.jsonl` (mode 0600) beside the session log; size caps; `jharness log --bodies` shows them beside their events; off by default (D-235, spec 206; after spec 205)
+- [ ] Rootless containers on Linux: Podman through `ProcessRunner`, `podman unshare` as an Article IV exception, the user-namespace step in spec 201's helper, typed `api` operations (pull, build, run, ps, logs, stop) with events, memory, CPU and PID limits, refused in LXC/Incus (D-232, after the current queue)
+- [ ] Compose on Linux: JHarness's own Compose parser, an allow-list check of every field and bind, services run as typed Podman commands (D-232, after the Linux runtime)
+- [ ] Rootless containers on macOS: a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt reaching only the proxy (D-232, after Compose)

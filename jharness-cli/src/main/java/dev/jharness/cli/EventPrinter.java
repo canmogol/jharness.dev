@@ -292,6 +292,13 @@ final class EventPrinter {
                 // Spec 166: what the language servers found after a step; the model reads the diagnostics themselves.
                 tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ " + who + lspLine(e.body()))));
             }
+            case "code.applied", "code.command" -> {
+                // Spec 180: an api.code edit or a server command, as a step line.
+                boolean failed = e.type().equals("code.command") && !e.body().path("outcome").asText().equals("ok");
+                String text = "▸ " + who + codeLine(e.type(), e.body());
+                tui.raw.println(failed ? tui.styler.error(tui.wrap(TerminalSafe.text(text))) : tui.styler.dim(TerminalSafe.escape(text)));
+            }
+            case "code.refused" -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + codeLine(e.type(), e.body())))));
             case "lsp.started" -> {
                 tui.raw.println(tui.styler.dim(TerminalSafe.escape("▸ lsp " + e.body().path("server").asText() + " started ("
                         + e.body().path("command").asText() + ") in " + secs(e.body().path("durationMs").asLong()))));
@@ -686,6 +693,23 @@ final class EventPrinter {
             }
             default -> tui.raw.println(tui.styler.error(tui.wrap(TerminalSafe.text("▸ " + who + "check " + label + ": could not run: " + summary))));
         }
+    }
+
+    /**
+     * Spec 180: an {@code api.code} event's line, the same in the browser view: {@code code rename (go): 2 files, 3 edits —
+     * rename foo to bar}, {@code code command fake.fix (go): ok, 1 edit (0.4 s)}, {@code code refused go's edit: why}.
+     */
+    static String codeLine(String type, com.fasterxml.jackson.databind.JsonNode b) {
+        String server = b.path("server").asText();
+        return switch (type) {
+            case "code.applied" -> "code " + b.path("op").asText() + " (" + server + "): " + count(b.path("files").asInt(), "file") + ", "
+                    + count(b.path("edits").asInt(), "edit") + " \u2014 " + b.path("title").asText();
+            case "code.command" -> "code command " + b.path("command").asText() + " (" + server + "): "
+                    + (b.path("outcome").asText().equals("ok") ? "ok, " + count(b.path("applyEdits").asInt(), "edit")
+                    : "failed" + (b.hasNonNull("error") ? ": " + b.get("error").asText() : "")) + " (" + secs(b.path("durationMs").asLong()) + ")";
+            default -> "code refused " + (server.isEmpty() ? "a server" : server) + "'s " + (b.path("via").asText().equals("applyEdit") ? "applyEdit" : "edit")
+                    + ": " + b.path("reason").asText();
+        };
     }
 
     /** Spec 166: one server's diagnostics after a step, as the step line shows it: {@code lsp go: 1 error, 0 warnings in 1 file (0.4 s)}. */

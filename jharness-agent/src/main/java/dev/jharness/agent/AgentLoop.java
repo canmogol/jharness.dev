@@ -372,6 +372,7 @@ public final class AgentLoop {
             return null;
         }
         conversation.clear();
+        undoNote = null;
         conversation.add(ChatMessage.user(SUMMARY_PREFIX + summary));
         conversation.add(ChatMessage.assistant(SUMMARY_ACK));
         conversation.addAll(tail);
@@ -504,6 +505,7 @@ public final class AgentLoop {
         int n = conversation.size();
         conversation.clear();
         liveTurns.clear();
+        undoNote = null;
         turnsChanged();
         clearedThrough = Math.max(clearedThrough, turns.current());
         firstPrompt = null;
@@ -541,12 +543,43 @@ public final class AgentLoop {
                 conversation.removeLast();
             }
             after.clear();
+            undoNote = null;
             turnsChanged();
             saveState();
-            return new Checkpoints.Restore(true, r.restored(), r.conflicts(), r.notRestorable(), r.gitOps(), undone);
+            return new Checkpoints.Restore(true, r.restored(), r.conflicts(), r.notRestorable(), r.gitOps(), undone, r.notes());
+        }
+        if (!r.again().isEmpty()) {
+            // E3: the turns stay in the conversation, so the model hears which of its files went back and which didn't.
+            // F3: names quoted as JSON strings, so a name with a newline can't start a line of its own.
+            undoNote = "Note: the user's /undo of your turns " + r.turns() + " finished only in part. "
+                    + (r.restored().isEmpty() ? "" : "Put back as they were before those turns: " + quoted(r.restored()) + ". ")
+                    + "Not put back yet, still as you left them: " + quoted(r.again())
+                    + ". The undone turns are kept as they were; the user may run the same command again to finish. Read a file before you rely on its contents.";
         }
         return r;
     }
+
+    /** Spec 180 re-review E3: told to the model with the next prompt after a partial undo; null when there is none. */
+    private String undoNote;
+
+    /**
+     * F3, G3: each name as a JSON string with every non-ASCII character and DEL escaped, so no line break, bidi or
+     * zero-width character reaches the model raw.
+     */
+    static String quoted(List<String> names) {
+        return String.join(", ", names.stream().map(AgentLoop::quote).toList());
+    }
+
+    private static String quote(String s) {
+        try {
+            return NON_ASCII.writeValueAsString(s).replace("\u007f", "\\u007F");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectWriter NON_ASCII = Json.MAPPER.writer()
+            .with(com.fasterxml.jackson.core.json.JsonWriteFeature.ESCAPE_NON_ASCII);
 
     public AgentLoop(ModelProvider provider, AgentIsolate isolate, ApiServices services, EventBus bus, TurnCounter turns,
             String system, int maxSteps, int resultChars) {
@@ -678,6 +711,10 @@ public final class AgentLoop {
         liveTurns.put(turns.current(), conversation.size());
         turnsChanged();
         String before = notes.get();
+        if (undoNote != null) {
+            before = before.isEmpty() ? undoNote : undoNote + "\n\n" + before;
+            undoNote = null;
+        }
         String text = prompt + attached.text();
         ChatMessage asked = ChatMessage.user(before.isEmpty() ? text : before + "\n\n" + text);
         conversation.add(asked);

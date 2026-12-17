@@ -620,7 +620,9 @@ final class SubagentRunner implements Subagents {
         // The gate is shared; mark whose decision this is, so the action reviewer sees the subagent's task (spec 038).
         PermissionGate marked = gate;
         gate = PermissionGate.around(marked, op -> dev.jharness.security.Caller.as(name, () -> marked.decide(op)));
-        ApiServices services = new ApiServices(p.files(), gate, bus, turns, p.search(), p.git(), p.checkpoints(), p.builds(), p.http(), null, p.hooks(), p.planning(), p.mcp());
+        // Spec 180: subagents edit through the language servers too.
+        ApiServices services = new ApiServices(p.files(), gate, bus, turns, p.search(), p.git(), p.checkpoints(), p.builds(), p.http(), null, p.hooks(), p.planning(), p.mcp(),
+                p.code());
         ModelProvider provider = provider(model, def, turns, parent);
         // Spec 169: a provider built for this subagent (not the parent's, shared) is closed with it.
         boolean ownProvider = testProviders == null && (model != null || def != null && def.model() != null || profile != null);

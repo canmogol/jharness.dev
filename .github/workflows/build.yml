@@ -333,6 +333,23 @@ jobs:
           grep '"executable":"go"' "$tmp/go-log.jsonl" | grep '"exitCode":0' | grep 'ok' >/dev/null
           grep '"executable":"gofmt"' "$tmp/go-log.jsonl" | grep '"exitCode":0' >/dev/null
           "$bin" log --home "$tmp/home" --cwd "$tmp/gows" last --json --type process.started | grep '"executable":"go"' | grep '"cwd":"api"' >/dev/null
+          # api.code (spec 180): the fake language server renames a symbol and asks for a new file in a new folder; the
+          # host writes both through PlainFiles (SecureDirectoryStream, no link followed) in the native binary.
+          mkdir -p "$tmp/home-code/.jharness" "$tmp/codews"
+          cp jharness-lsp/src/test/resources/fake_lsp_server.py "$tmp/codews/"
+          printf 'def foo\nfoo()\n' > "$tmp/codews/a.fake"
+          printf '[{"kind": "create", "uri": "{root}made/new.fake"}]\n' > "$tmp/codews/extra.json"
+          codews=$(cd "$tmp/codews" && pwd -P)
+          printf '{"projects": {"%s": {"trusted": true}}}\n' "$codews" > "$tmp/home-code/.jharness/trusted.json"
+          printf '{"languageServers": {"fake": {"command": "python3", "args": ["-I", "%s/fake_lsp_server.py", "--extra", "%s/extra.json"], "files": ["*.fake"]}}}\n' "$codews" "$codews" > "$tmp/home-code/.jharness/settings.json"
+          printf '%s\n' '{"reply":"```js\nconst r = JSON.parse(api.code({op: \"rename\", path: \"a.fake\", line: 1, column: 5, newName: \"bar\"})); r.files.length + \" files\"\n```"}' '{"reply":"Renamed."}' > "$tmp/code.jsonl"
+          "$bin" --home "$tmp/home-code" --cwd "$tmp/codews" --replay "$tmp/code.jsonl" --mode auto -p "rename" | tee "$tmp/code.txt"
+          grep -q "Renamed." "$tmp/code.txt"
+          "$bin" log --home "$tmp/home-code" --cwd "$tmp/codews" last --json --type code.applied > "$tmp/code-log.jsonl"
+          cat "$tmp/code-log.jsonl"
+          grep '"op":"rename"' "$tmp/code-log.jsonl" | grep '"files":2' >/dev/null
+          test "$(cat "$tmp/codews/a.fake")" = "$(printf 'def bar\nbar()')"
+          test -f "$tmp/codews/made/new.fake"
           # JS hooks (spec 034): the shipped guard hook blocks a hand edit of a lock file in the native binary.
           mkdir -p "$tmp/home/.jharness/hooks" && cp examples/.jharness/hooks/guard.js "$tmp/home/.jharness/hooks/"
           printf '%s\n' '{"reply":"```js\ntry { api.writeFile(\"package-lock.json\", \"{}\"); \"written\" } catch (e) { e.message }\n```"}' '{"reply":"Hook checked."}' > "$tmp/hk.jsonl"
