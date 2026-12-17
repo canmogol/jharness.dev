@@ -243,7 +243,8 @@ Last updated: 2026-12-17
 | D-234 | One-hour prompt cache (spec 205): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
 | D-235 | Logging model-call bodies (spec 206): off by default; a profile's `logBodies` in the user's own settings or `--log-model-bodies` writes each model request and its raw response stream to `<session>.bodies.jsonl` (mode 0600) beside the session log, secret headers and the key redacted, 8 MiB per body and 256 MiB per file; the agent can't read it; the proxy still never decrypts HTTPS | Accepted |
 | D-236 | The jharness.dev website (spec 207): one static page in `website/` (HTML, CSS, a little JavaScript, no build); Inter and JetBrains Mono shipped as its own WOFF2 files under the SIL Open Font License, nothing loaded from another host; the light/dark switch remembered in `localStorage`; publishing left to a later spec | Accepted |
-| D-237 | The site's demo video (spec 208): the same task recorded on its own in the terminal UI and in the Web UI, with Claude (`claude-sonnet-5-5` by default), by scripts in `scripts/demo/` run on request, never in CI; shown side by side on a wide screen and as two tabs on a narrow one | Accepted |
+| D-237 | The site's demo video (spec 208): the same task recorded on its own in the terminal UI and in the Web UI, with Claude (`claude-sonnet-5-5` by default), by scripts in `scripts/demo/` run on request, never in CI; shown side by side on a wide screen and as two tabs on a narrow one | Accepted (page layout amended by D-238) |
+| D-238 | Amends D-237's page layout: the two demo videos sit in two tabs, TUI and Web UI, and play only when the visitor clicks; nothing plays by itself | Accepted |
 
 ---
 
@@ -4330,6 +4331,16 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-17: asked for a video comparing the two UIs, then chose takes recorded separately, shown side by side or in tabs, Claude as the model and the scripts in the repository.
 
+## D-238 — The demo videos play on click, in two tabs
+
+**Decision.** Amends D-237's "On the page" row. The two videos sit in spec 207's slot as two tabs, **TUI** and **Web UI**, TUI first; only the chosen tab's video shows. Nothing plays by itself: a video starts when the visitor clicks it, and switching tabs pauses the other.
+
+**Why.** Simpler to build than a layout that changes with the window and starts videos as they scroll into view, and a visitor chooses what to watch.
+
+**Rejected.** Side by side on a wide screen with tabs on a narrow one, playing when in view (D-237's first layout).
+
+**Source.** User, 2026-12-17: "just let the user click and play them … two tabs … like "TUI" and "Web UI"".
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4577,6 +4588,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q246 | Can I get the full HTTP requests and responses of model calls? | Yes, opt-in: a profile's `logBodies` or `--log-model-bodies` writes each request and its raw response stream, secrets redacted, to a 0600 body log beside the session log; the proxy still tunnels HTTPS without decrypting it | The user, 2026-12-17, after asking for the proxy's full HTTP logs | D-235 |
 | Q247 | How is the jharness.dev website built, which fonts does it use, does the theme switch remember, and does the spec publish it? | One static page in `website/`, no build; Inter and JetBrains Mono self-hosted as WOFF2 (OFL); the choice kept in `localStorage`; publishing in a later spec | The user, 2026-12-17, asked for the site | D-236 |
 | Q248 | How is the site's comparison video of the terminal UI and the Web UI made and shown? | Two takes recorded on their own with Claude by scripts in `scripts/demo/`, on request; side by side on a wide screen, two tabs on a narrow one | The user, 2026-12-17 | D-237 |
+| Q249 | Should the demo videos play by themselves, and how are they laid out? | No: two tabs, TUI and Web UI, and a video plays when clicked | The user, 2026-12-17, after D-237 | D-238 |
 
 ---
 
