@@ -104,7 +104,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 17 — D2 accepted as a known risk
 - [x] T067 Threat-model row T-69, D-229 known-risk line, user guide note and roadmap row for non-blocking FFM opens
-- [ ] T068 CI green
+- [x] T068 CI green
 
 ## Traceability
 
