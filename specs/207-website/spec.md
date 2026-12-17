@@ -33,7 +33,8 @@ command, themes, links) in step with the repository.
 | Facts | Taken from `README.md`, `docs/user-guide.md` and `examples/`: the install URL is the raw GitHub `scripts/install.sh`; the themes and their colors come from `jharness-config/.../themes/*.json` |
 | Links | GraalVM Native Image, GraalVM sandboxing, bubblewrap, Laya on Hugging Face, the user guide's reviewer section for Jev, and the repository's examples, user guide, changelog, threat model and license |
 | No third parties | The page loads nothing from another host: no fonts, scripts, analytics or images from elsewhere; a Content-Security-Policy `<meta>` says `default-src 'self'` with the inline script's hash |
-| Size | The whole page under 150 KB without fonts and under 400 KB with them; no image but the favicon |
+| Video slot | An empty place under the hero for spec 208's video: hidden until `website/media/demo.webm` exists, so the page works without it |
+| Size | The whole page under 150 KB without fonts and under 400 KB with them; no image but the favicon (spec 208's video and poster have their own limits) |
 | Accessible | Text 4.5:1 in both themes; real buttons and links; visible focus; works at 360 px wide; `lang="en"` |
 | Check | `scripts/website-check.py` (Python standard library) in CI's lint job: every `#id` link has its section; the install command equals the README's; the theme names and colors equal the theme files; no `src` or `href` loads from another host but plain links; the CSP hash matches the inline script; the size budget holds. Its tests run beside it |
 
