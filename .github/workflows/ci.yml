@@ -4,14 +4,14 @@ name: ci
 
 # Spec 084: a feature branch runs once, through its pull request; a push to it alone would queue a second macOS job
 # for the same commit, and GitHub's macOS arm64 runners are scarce (jobs it can't place are cancelled after 15 minutes).
-# Spec 199: Markdown alone skips CI, except THIRD-PARTY-NOTICES.md, whose generated part the Maven pins job checks
+# Spec 199: Markdown alone skips CI, except THIRD-PARTY-NOTICES.md and third-party-licenses/, which the Maven pins job checks
 # (`paths` rather than `paths-ignore`, so a later pattern can take a file back in).
 on:
   push:
     branches: [master]
-    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "!.github/workflows/spike.yml"]
+    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**", "!.github/workflows/spike.yml"]
   pull_request:
-    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "!.github/workflows/spike.yml"]
+    paths: ["**", "!spike/**", "!**/*.md", "THIRD-PARTY-NOTICES.md", "third-party-licenses/**", "!.github/workflows/spike.yml"]
   workflow_dispatch:
 
 permissions:
