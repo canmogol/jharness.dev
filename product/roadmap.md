@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ---
 
@@ -274,6 +274,7 @@ The local-model run is recorded in `../docs/p1-gate.md`; the live Claude run is 
 - [ ] Listing and viewing pull requests from `api.git` on every forge adapter (GitHub, GitHub Enterprise Server, GitLab, Gitea/Forgejo, Bitbucket Cloud and Data Center): open pull requests for the repository and one pull request's state, checks and review status, with fake-server and contract tests (spec 200)
 - [ ] A small native helper opens a `reads` path without following links and hands bubblewrap the open descriptor, so a link swapped in between the check and the mount can't expose a hidden file; closes threat-model gap F-13 (spec 201)
 - [ ] Flaky tests fixed at the cause, not retried: `ModelHelperTest`'s timing tests, spec 170's differential test, `LanguageServersTest.aServerThatNeverAnswersFailsItsStart` ("Failed to close extension context" in teardown) and any other test that failed on CI and passed on a rerun; waits on events or a controllable clock instead of sleeps; a CI report of tests that failed and then passed in the same run (spec 202, after #313 and #288)
+- [ ] Compaction below a price tier: a profile's `price` lists its tiers (`above`, `input`, `output`, `cacheRead`, `cacheWrite`); compaction keeps requests under the first tier unless the profile opts out; the cost of each request uses the tier its prompt reached; a profile's own `compactAt` (D-233, spec 204; after the non-blocking file opens spec)
 - [ ] Rootless containers on Linux: Podman through `ProcessRunner`, `podman unshare` as an Article IV exception, the user-namespace step in spec 201's helper, typed `api` operations (pull, build, run, ps, logs, stop) with events, memory, CPU and PID limits, refused in LXC/Incus (D-232, after the current queue)
 - [ ] Compose on Linux: JHarness's own Compose parser, an allow-list check of every field and bind, services run as typed Podman commands (D-232, after the Linux runtime)
 - [ ] Rootless containers on macOS: a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt reaching only the proxy (D-232, after Compose)
