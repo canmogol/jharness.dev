@@ -25,7 +25,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 
 ## Group 6 — Checks
 - [x] T009 Lint tools, the module tests touched and a link check over all Markdown (AC-03)
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Traceability
 

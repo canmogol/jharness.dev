@@ -44,7 +44,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-14
 - [x] `shellcheck -S warning scripts/*.sh`, `SHELLCHECK_OPTS="-S warning" actionlint`, `ruff check scripts/*.py`, `python3 -I scripts/action-pins.py`
 - [x] `mvn -B -ntp -pl jharness-testkit,jharness-cli -am test -Dtest='ThreatModelTest,DocsTest' -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] A link check over every Markdown file
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
