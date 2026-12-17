@@ -372,9 +372,6 @@ public final class AgentLoop {
             return null;
         }
         conversation.clear();
-        if (checkpoints != null) {
-            checkpoints.dropPendingRewind();
-        }
         undoNote = null;
         conversation.add(ChatMessage.user(SUMMARY_PREFIX + summary));
         conversation.add(ChatMessage.assistant(SUMMARY_ACK));
@@ -509,9 +506,6 @@ public final class AgentLoop {
         conversation.clear();
         liveTurns.clear();
         undoNote = null;
-        if (checkpoints != null) {
-            checkpoints.dropPendingRewind();
-        }
         turnsChanged();
         clearedThrough = Math.max(clearedThrough, turns.current());
         firstPrompt = null;
@@ -536,10 +530,7 @@ public final class AgentLoop {
             throw new IllegalArgumentException("turns up to " + compactedThrough + " were compacted into a summary; /rewind can go back to turn "
                     + compactedThrough + " at the earliest");
         }
-        // Spec 180 re-review E1: a partial undo or rewind not yet finished is finished first, back to its own target.
-        Integer pending = checkpoints != null ? checkpoints.pendingRewind() : null;
-        int to = pending == null ? n : Math.min(n, pending);
-        var after = liveTurns.tailMap(to, false);
+        var after = liveTurns.tailMap(n, false);
         if (after.isEmpty()) {
             return new Checkpoints.Restore(true, List.of(), List.of(), List.of(), List.of(), List.of());
         }
@@ -563,7 +554,7 @@ public final class AgentLoop {
             undoNote = "Note: the user's /undo of your turns " + r.turns() + " finished only in part. "
                     + (r.restored().isEmpty() ? "" : "Put back as they were before those turns: " + quoted(r.restored()) + ". ")
                     + "Not put back yet, still as you left them: " + quoted(r.again())
-                    + ". The user may run /undo again to finish; read a file before you rely on its contents.";
+                    + ". The undone turns are kept as they were; the user may finish with --force. Read a file before you rely on its contents.";
         }
         return r;
     }
@@ -571,9 +562,24 @@ public final class AgentLoop {
     /** Spec 180 re-review E3: told to the model with the next prompt after a partial undo; null when there is none. */
     private String undoNote;
 
-    private static String quoted(List<String> names) {
-        return String.join(", ", names.stream().map(n -> Json.write(Json.MAPPER.getNodeFactory().textNode(n))).toList());
+    /**
+     * F3, G3: each name as a JSON string with every non-ASCII character and DEL escaped, so no line break, bidi or
+     * zero-width character reaches the model raw.
+     */
+    static String quoted(List<String> names) {
+        return String.join(", ", names.stream().map(AgentLoop::quote).toList());
     }
+
+    private static String quote(String s) {
+        try {
+            return NON_ASCII.writeValueAsString(s).replace("\u007f", "\\u007F");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectWriter NON_ASCII = Json.MAPPER.writer()
+            .with(com.fasterxml.jackson.core.json.JsonWriteFeature.ESCAPE_NON_ASCII);
 
     public AgentLoop(ModelProvider provider, AgentIsolate isolate, ApiServices services, EventBus bus, TurnCounter turns,
             String system, int maxSteps, int resultChars) {
@@ -705,10 +711,6 @@ public final class AgentLoop {
         liveTurns.put(turns.current(), conversation.size());
         turnsChanged();
         String before = notes.get();
-        // F1: a new prompt means the user moved on; an unfinished undo isn't finished by a later /undo any more.
-        if (checkpoints != null) {
-            checkpoints.dropPendingRewind();
-        }
         if (undoNote != null) {
             before = before.isEmpty() ? undoNote : undoNote + "\n\n" + before;
             undoNote = null;

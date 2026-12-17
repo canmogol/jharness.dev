@@ -94,6 +94,14 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T059 F4: files a forced partial undo left as they are don't block the plain `/undo` that finishes it; `CheckpointsTest#aForcedPartialUndoIsFinishedByAPlainUndo` (AC-04)
 - [x] T060 Module tests on Linux and macOS, CI green
 
+## Group 16 — Re-review at e14dc6dc: the simple undo rule
+- [x] T061 Undo checks every file before writing; a write that can't go through keeps the turns as they were and says to finish with `--force`; the pending target, skip set and rewritten hashes are removed; restores open no old text and set the mode only when the umask narrowed it; `CheckpointsTest#aStuckOpenInUndoKeepsTheTurnAsItWas`, `#aPartialRewindIsKeptAsItWasAndNeverPutsBackWrongText`, `#aFileLeftAsItIsKeepsItsEntry` (AC-04)
+- [x] T062 G1: a file left alone that the user then edits is reported, never overwritten; `CheckpointsTest#aFileLeftAloneThatTheUserThenEditsIsNeverOverwritten` (AC-04)
+- [x] T063 G2: a partial rewind, a prompt, then repeated `/undo` never puts back wrong text; `UndoTest#aPartialRewindThenAPromptNeverPutsBackWrongText` (AC-04)
+- [x] T064 G3: names in the model note escape non-ASCII and DEL; `UndoTest#namesInTheUndoNoteAreEscaped` (AC-04)
+- [x] T065 User guide Undo section and D-229 for the simple rule
+- [ ] T066 Module tests on Linux and macOS, CI green
+
 ## Traceability
 
 | AC | Tasks |

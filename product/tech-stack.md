@@ -143,7 +143,7 @@ Process results return the exit code and the last 30,000 characters of output (c
 | Limit | Value | Notes |
 | --- | --- | --- |
 | Wait for one open | 5 s | Only a FIFO swapped in during the open waits that long; it is refused and its opener woken through the FIFO, if that FIFO still has the name |
-| Later opens in the same `/undo`, `/diff` or edit plan, after one got stuck | refused at once | One step blocks one thread for at most 5 s; `/undo` keeps the turn for the files it couldn't restore |
+| Later opens in the same `/undo`, `/diff` or edit plan, after one got stuck | refused at once | One step blocks one thread for at most 5 s; `/undo` then writes nothing, or keeps the turns as they were if it had begun |
 | Opens in flight, stuck ones included | 32 | A stuck open holds its slot until it is woken, or until the process exits if the FIFO was unlinked or renamed over first. Past 32, an open is refused at once with no thread; a host bound in code, not a setting |
 
 ## Build tools JHarness drives (v1)

@@ -15,6 +15,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
@@ -121,7 +122,7 @@ final class PlainFiles {
                         create(dir, name, file, data, at);
                         return false;
                     }
-                    return replace(dir, name, file, data, otherNames, at);
+                    return replace(dir, name, file, data, otherNames, otherNames, at);
                 } finally {
                     if (dir != sds) {
                         dir.close();
@@ -167,10 +168,12 @@ final class PlainFiles {
      * one's permission bits from its creation; a file with setuid or setgid is refused, as the rename would drop them.
      *
      * @param otherNames whether a file with a second name is replaced too, rather than refused
+     * @param restoring for {@code /undo} (re-review G): the old text isn't read, since what is put back after a swap
+     *     is the restored text itself; that avoids an open the restore doesn't need
      * @return whether it had other names
      */
     private static boolean replace(SecureDirectoryStream<Path> dir, Path name, Path file, byte[] data, boolean otherNames,
-            java.util.function.Consumer<String> at) throws IOException {
+            boolean restoring, java.util.function.Consumer<String> at) throws IOException {
         BasicFileAttributes before = plainFile(dir, name, file, otherNames);
         boolean linked = links(file, before.fileKey()) > 1;
         if ((mode(file, before.fileKey()) & 06000) != 0) {
@@ -182,8 +185,13 @@ final class PlainFiles {
             perms = posix.readAttributes().permissions();
         }
         // The old text, read through the folder, to put back if the name is swapped while it is replaced.
-        at.accept("read");
-        byte[] old = readOpen(dir, name, file, before.fileKey());
+        byte[] old;
+        if (restoring) {
+            old = data;
+        } else {
+            at.accept("read");
+            old = readOpen(dir, name, file, before.fileKey());
+        }
         byte[] r = new byte[8];
         RANDOM.nextBytes(r);
         // Short and fixed in length, so a long file name can't make it too long for the system.
@@ -206,13 +214,25 @@ final class PlainFiles {
                 throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
             }
             if (perms != null) {
-                // The umask may have narrowed them at creation (never widened).
+                // The umask may have narrowed them at creation (never widened). Set again only then (re-review G: no
+                // open a write doesn't need); the name must still be the file written, read without opening it.
                 at.accept("chmod");
+                PosixFileAttributes made;
                 try {
-                    // Re-review A3: bounded, since a FIFO swapped in at the name would block it.
-                    dev.jharness.lsp.BoundedOpen.setPermissions(dir, tmp, perms);
-                } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
-                    throw new Busy(file, e);
+                    made = dir.getFileAttributeView(tmp, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes();
+                } catch (IOException e) {
+                    throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
+                }
+                if (!made.isRegularFile() || !Objects.equals(made.fileKey(), key)) {
+                    throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
+                }
+                if (!made.permissions().equals(perms)) {
+                    try {
+                        // Re-review A3: bounded, since a FIFO swapped in at the name would block it.
+                        dev.jharness.lsp.BoundedOpen.setPermissions(dir, tmp, perms);
+                    } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
+                        throw new Busy(file, e);
+                    }
                 }
             }
             BasicFileAttributes now = plainFile(dir, name, file, otherNames);

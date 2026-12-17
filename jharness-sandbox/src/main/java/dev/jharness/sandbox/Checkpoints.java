@@ -49,7 +49,7 @@ public final class Checkpoints {
 
         /**
          * @param again re-review D1: files not restored this time because an open didn't finish or wasn't tried; the
-         *     turns are kept ({@code done} false), so another {@code /undo} restores them
+         *     undone turns are then kept exactly as they were ({@code done} false)
          */
         public Restore {
             notes = List.copyOf(notes);
@@ -76,15 +76,20 @@ public final class Checkpoints {
                         .append(". Use --force to restore them anyway.");
                 return sb.toString();
             }
+            if (!done && restored.isEmpty()) {
+                // Re-review G: nothing was written; the turns are as they were, so the same command can simply be tried again.
+                sb.append("Not undone: ").append(String.join(", ", again)).append(" couldn't be opened this time. Nothing was restored, and the turns are kept as they were.");
+                notes.forEach(n -> sb.append(' ').append(n));
+                return sb.append(" Try again.").toString();
+            }
             if (done) {
-                // F1: which turns this undid, since finishing an unfinished undo can go back further than asked.
                 sb.append(turns.size() == 1 ? "Undid turn " + turns.getFirst() + ". "
                         : "Undid turns " + String.join(", ", turns.stream().map(String::valueOf).toList()) + ". ");
             }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
             if (!again.isEmpty()) {
-                sb.append(" Not restored this time: ").append(String.join(", ", again))
-                        .append(". The undone turns are kept, so run /undo again to finish this undo.");
+                sb.append(" Not restored this time: ").append(String.join(", ", again)).append(". The undone turns are kept as they were;"
+                        + " a later undo will show the restored files as changed; run the same command with --force to finish.");
             }
             if (!notRestorable.isEmpty()) {
                 sb.append(" Not restorable: ").append(String.join(", ", notRestorable)).append('.');
@@ -95,27 +100,6 @@ public final class Checkpoints {
             }
             return sb.toString();
         }
-    }
-
-    /**
-     * Spec 180 re-review E1: the target of an undo or rewind that left files to restore another time ({@code keepThrough}),
-     * or null. The next restore goes back at least this far, so a following {@code /undo} finishes that rewind. Any agent
-     * write ({@link #beforeChange}) drops it: the user moved on, and the kept turns are ordinary turns again.
-     */
-    private Integer pending;
-
-    /** F4: files the partial undo left as they are (a link, say); the follow-up leaves them too, so it doesn't check them. */
-    private Set<Path> pendingLeft = Set.of();
-
-    /** The target a partial undo or rewind left to finish (E1), or null. */
-    public synchronized Integer pendingRewind() {
-        return pending;
-    }
-
-    /** Drops the target left by a partial undo or rewind, as when the conversation is cleared or compacted. */
-    public synchronized void dropPendingRewind() {
-        pending = null;
-        pendingLeft = Set.of();
     }
 
     private final Path root;
@@ -253,7 +237,6 @@ public final class Checkpoints {
      * @return whether this call saved it (false when the turn already had it)
      */
     public synchronized boolean beforeChange(int turn, Path file, String display) {
-        dropPendingRewind();
         Map<Path, Entry> t = turns.computeIfAbsent(turn, k -> new LinkedHashMap<>());
         if (t.containsKey(file)) {
             return false;
@@ -359,25 +342,17 @@ public final class Checkpoints {
      * unless {@code force}.
      */
     public synchronized Restore restore(int keepThrough, boolean force) {
-        // E1: a partial rewind not yet finished goes back at least as far as it was asked to.
-        int keep = pending == null ? keepThrough : Math.min(keepThrough, pending);
-        // F1: said when finishing an unfinished undo takes this further back than asked.
-        String first = keep < keepThrough ? "It finished an unfinished undo first, back to turn " + keep + "." : null;
-        Set<Path> skip = pending == null ? Set.of() : pendingLeft;
         // Re-review B1: one pass, so files swapped for FIFOs cost one full wait, not one each, while this holds the lock.
-        Set<Path> left = new java.util.HashSet<>(skip);
-        Restore r = dev.jharness.lsp.BoundedOpen.inOnePass(() -> restoreInPass(keep, force, skip, first, left));
-        if (!r.again().isEmpty()) {
-            pending = keep;
-            pendingLeft = Set.copyOf(left);
-        } else if (r.done()) {
-            dropPendingRewind();
-        }
-        return r;
+        return dev.jharness.lsp.BoundedOpen.inOnePass(() -> restoreInPass(keepThrough, force));
     }
 
-    /** @param left gets the files this pass left as they are (F4) */
-    private Restore restoreInPass(int keepThrough, boolean force, Set<Path> skip, String first, Set<Path> left) {
+    /**
+     * Re-review G, the simple rule: every file is read and checked before anything is written. A file that can't be read
+     * this time ({@link PlainFiles.Busy}) or that changed since the agent wrote it (unless forced) stops the undo with
+     * nothing written. A file that then can't be written this time leaves the undone turns exactly as they were (D1:
+     * never dropped while a file wasn't restored); no state is kept for a follow-up.
+     */
+    private Restore restoreInPass(int keepThrough, boolean force) {
         List<Integer> undone = turns().stream().filter(t -> t > keepThrough).toList();
         // earliest entry per file (what to restore) and newest "after" hash (what we expect now)
         Map<Path, Entry> firstOf = new LinkedHashMap<>();
@@ -399,9 +374,6 @@ public final class Checkpoints {
         List<String> conflicts = new ArrayList<>();
         try {
             for (Map.Entry<Path, String> x : expected.entrySet()) {
-                if (skip.contains(x.getKey())) {
-                    continue;
-                }
                 Entry e = firstOf.get(x.getKey());
                 String now;
                 try {
@@ -421,12 +393,7 @@ public final class Checkpoints {
             List<String> restored = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             List<String> notes = new ArrayList<>();
-            if (first != null) {
-                notes.add(first);
-            }
             List<String> again = new ArrayList<>();
-            // D1: what each file holds now, for the turns kept when some files must wait for another /undo.
-            Map<Path, String> now = new LinkedHashMap<>();
             for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
@@ -442,30 +409,24 @@ public final class Checkpoints {
                         if (there) {
                             PlainFiles.delete(workspace, e.path(), true);
                         }
-                        now.put(e.path(), "absent");
                     } else {
                         byte[] blob = Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
                         if (PlainFiles.restore(workspace, e.path(), blob, !there)) {
                             notes.add(e.display() + " had a second name (a hard link); only " + e.display()
                                     + " was restored, and the other name keeps the text it had.");
                         }
-                        now.put(e.path(), sha(blob));
                     }
                     restored.add(e.display());
                 } catch (PlainFiles.Busy x) {
-                    // D1: an open didn't finish or wasn't tried; another /undo may work, so this file's entries stay.
+                    // D1: an open didn't finish or wasn't tried; the turns stay exactly as they were.
                     again.add(e.display());
                     notes.add(why(e, x) + "; not restored this time.");
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     skipped.add(e.display());
                     notes.add(why(e, x) + "; it was left as it is.");
-                    left.add(e.path());
-                    // E2: its entries stay as they were; it wasn't touched, so the next /undo checks it as before.
                 }
             }
-            if (!again.isEmpty()) {
-                keepForAnotherUndo(undone, now);
-            } else {
+            if (again.isEmpty()) {
                 undone.forEach(t -> {
                     turns.remove(t);
                     git.remove(t);
@@ -488,31 +449,6 @@ public final class Checkpoints {
             return new Restore(again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
-        }
-    }
-
-    /**
-     * Re-review D1: keeps the undone turns for another {@code /undo}, with each file this one dealt with recorded as it
-     * is now, so that /undo sees no conflict there and does the same again (restored files are written again with the
-     * same text). Files left as they are, and files not restored this time, keep their entries as they were (E2).
-     *
-     * @param now each file restored, and its state now
-     */
-    private void keepForAnotherUndo(List<Integer> undone, Map<Path, String> now) throws IOException {
-        for (Map.Entry<Path, String> n : now.entrySet()) {
-            String state = n.getValue();
-            for (int t : undone) {
-                Map<Path, Entry> m = turns.get(t);
-                Entry e = m == null ? null : m.get(n.getKey());
-                if (e != null) {
-                    m.put(n.getKey(), new Entry(e.display(), e.path(), e.existed(), e.blob(), state, e.tooLarge()));
-                }
-            }
-        }
-        for (int t : undone) {
-            if (turns.containsKey(t)) {
-                writeManifest(t);
-            }
         }
     }
 

@@ -177,6 +177,11 @@ public final class BoundedOpen {
      * @throws NotDirectoryException when the name isn't a folder (a link, a file, a FIFO)
      */
     public static SecureDirectoryStream<Path> folder(SecureDirectoryStream<Path> dir, Path name) throws IOException {
+        // A pass with a stuck open refuses the rest first, before the type is read (re-review G: "not tried", not "not a folder").
+        boolean[] pass = PASS.get();
+        if (pass != null && pass[0]) {
+            throw new Skipped(name);
+        }
         BasicFileAttributes a = dir.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes();
         if (!a.isDirectory()) {
             throw new NotDirectoryException(name + " (" + (a.isSymbolicLink() ? "a link" : "not a folder") + ")");
