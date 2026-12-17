@@ -85,7 +85,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T052 E1: a partial undo or rewind keeps its target; the next `/undo` or `/rewind` finishes it (cut back to that target); a new agent write, `/clear` or compaction drops it; `CheckpointsTest#aPartialRewindIsFinishedByTheNextUndo`, `UndoTest#aPartialRewindTellsTheModelAndTheNextUndoFinishesIt` (AC-04)
 - [x] T053 E2: a file left as it is keeps its entries; `CheckpointsTest#aFileLeftAsItIsKeepsItsEntryForTheNextUndo` (AC-04)
 - [x] T054 E3: after a partial undo the model's next prompt says which files went back and which didn't; `UndoTest#aPartialRewindTellsTheModelAndTheNextUndoFinishesIt` (AC-04)
-- [ ] T055 Module tests on Linux and macOS, CI green
+- [x] T055 Module tests on Linux and macOS, CI green
 
 ## Traceability
 
