@@ -4184,6 +4184,8 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** Roadmap (spec 180, from the verification-layers post): rename, organize imports and quick-fixes through the language servers spec 166 runs, every edit checked and applied by the host. Specifying 180-lsp-edits.
 
+**Known risk.** Accepted by the user (#312 review D2): a local process racing the agent's writes can fill the 32 stuck-open slots for the session, after which writes, `/undo` and `/diff` refuse until restart; non-blocking FFM opens in their own spec remove it (T-69).
+
 ## D-232 — Rootless containers
 
 **Decision.** Settles the rootless design that D-152 deferred Docker until. From the rootless containers spike (branch `spike-rootless-containers`, 2026-12-15); its first open question (sandbox escapes) was closed by D-226. No code before its specs, which come after the current queue.
