@@ -236,4 +236,57 @@ class CheckpointsTest {
             dev.jharness.lsp.BoundedOpen.watchCalls(null);
         }
     }
+
+    /**
+     * Spec 180 re-review D1: a file of the turn swapped for a FIFO right as /undo opens it (a race won). /undo restores the
+     * files before it, refuses the rest for now, and keeps the turn, saying to run /undo again; the second /undo restores
+     * everything. The refusal names the file, not its folder as "not a plain folder".
+     */
+    @Test
+    void aStuckOpenInUndoKeepsTheTurnForAnotherUndo() throws Exception {
+        Files.createDirectories(ws.resolve("src"));
+        List<String> names = List.of("a.txt", "b.txt", "c.txt", "d.txt", "e.txt");
+        for (String n : names) {
+            Files.writeString(ws.resolve("src/" + n), "v0");
+            agentWrites(1, "src/" + n, "v1");
+        }
+        Path b = ws.resolve("src/b.txt");
+        Path c = ws.resolve("src/c.txt");
+        int[] afterB = {0};
+        Thread me = Thread.currentThread();
+        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+            try {
+                // Once b.txt is back, the next calls are c's folder and then c itself: swap c for a FIFO right then.
+                if (Thread.currentThread() == me && Files.readString(b).equals("v0") && ++afterB[0] == 2) {
+                    Files.delete(c);
+                    assertEquals(0, new ProcessBuilder("mkfifo", c.toString()).start().waitFor());
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        Checkpoints.Restore r;
+        try {
+            r = cp.restore(0, false);
+        } finally {
+            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+        }
+        assertTrue(afterB[0] >= 2, "the swap happened");
+        assertFalse(r.done(), "the turn is kept: " + r.message());
+        assertEquals(List.of("src/a.txt", "src/b.txt"), r.restored(), r.message());
+        assertTrue(r.message().contains("run /undo again"), r.message());
+        assertFalse(r.message().contains("isn't a plain folder"), r.message());
+        assertEquals(List.of("src/c.txt", "src/d.txt", "src/e.txt"), r.again(), r.message());
+        assertTrue(r.message().contains("src/d.txt wasn't opened this time"), r.message());
+        assertEquals(List.of(1), cp.turns());
+
+        Files.delete(c);
+        Files.writeString(c, "v1");
+        r = cp.restore(0, false);
+        assertTrue(r.done(), r.message());
+        for (String n : names) {
+            assertEquals("v0", Files.readString(ws.resolve("src/" + n)), n + ": " + r.message());
+        }
+        assertEquals(List.of(), cp.turns());
+    }
 }

@@ -328,6 +328,7 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
   - **How a file comes back.** A restore writes the saved text to a new file and renames it over the current one, never following a link. The file keeps its permission bits, but not extended attributes, ACLs or a security label; it gets your owner and group and a new inode.
   - **Hard links.** A file with a second name (a hard link) is restored under this name only; the other name keeps the text it has now, and `/undo` says so.
   - **Not restorable.** A file over 10 MB isn't saved. A file that is now a link, a folder or another non-file, or has a setuid or setgid bit, is left as it is. `/undo` names each one and says why; the turn is still undone.
+  - **Not restored this time.** If opening a file doesn't finish in 5 s (a FIFO swapped in, a stuck network drive), `/undo` restores what it can and keeps the turn, naming the rest. Run `/undo` again to restore them.
 - **Clear.** `/clear` empties the conversation so the model starts fresh and leaves your files as they are, unlike `/rewind 0`. The session, its log, plan mode and subagents go on; the todo list goes with the conversation. Undo can't go back past a clear or a compaction.
 - **Where it's kept.** Saved files live in `~/.jharness/checkpoints/`, only for the session that saved them. When a session opens, this project's checkpoints of other sessions untouched for 30 days are removed (`"files": {"checkpointDays": N}`, 0 to 3650; 0 keeps them for ever).
 

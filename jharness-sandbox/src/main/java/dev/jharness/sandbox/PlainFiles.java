@@ -50,11 +50,23 @@ final class PlainFiles {
     static final String UNSUPPORTED = "this system can't write a file without following links (no SecureDirectoryStream), so api.code doesn't apply edits here";
 
     /** A path that isn't plain any more: a folder became a link or a file, or a new file appeared. */
-    static final class NotPlain extends IOException {
+    static sealed class NotPlain extends IOException permits Busy {
         private static final long serialVersionUID = 1L;
 
         NotPlain(String message) {
             super(message);
+        }
+    }
+
+    /**
+     * Spec 180 re-review D1: not done this time because an open didn't finish or wasn't tried ({@link
+     * dev.jharness.lsp.BoundedOpen.Stuck}); trying again later may work, so {@code /undo} keeps what it couldn't restore.
+     */
+    static final class Busy extends NotPlain {
+        private static final long serialVersionUID = 1L;
+
+        Busy(Path file, dev.jharness.lsp.BoundedOpen.Stuck why) {
+            super(file + " wasn't opened this time: " + why.reason());
         }
     }
 
@@ -199,10 +211,8 @@ final class PlainFiles {
                 try {
                     // Re-review A3: bounded, since a FIFO swapped in at the name would block it.
                     dev.jharness.lsp.BoundedOpen.setPermissions(dir, tmp, perms);
-                } catch (dev.jharness.lsp.BoundedOpen.NotTried e) {
-                    throw new NotPlain(e.getMessage() + "; nothing was replaced");
                 } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
-                    throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
+                    throw new Busy(file, e);
                 }
             }
             BasicFileAttributes now = plainFile(dir, name, file, otherNames);
@@ -287,10 +297,8 @@ final class PlainFiles {
         SeekableByteChannel opened;
         try {
             opened = dev.jharness.lsp.BoundedOpen.forReading(dir, name);
-        } catch (dev.jharness.lsp.BoundedOpen.NotTried e) {
-            throw new NotPlain(e.getMessage());
         } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
-            throw new NotPlain(file + " isn't a plain file (opening it didn't finish)");
+            throw new Busy(file, e);
         } catch (NoSuchFileException gone) {
             throw new NotPlain(file + " is gone: " + gone.getMessage());
         }
@@ -448,6 +456,10 @@ final class PlainFiles {
             java.util.function.Consumer<String> at) throws IOException {
         SecureDirectoryStream<Path> dir = top;
         Path lexical = root;
+        Path target = root;
+        for (Path p : parts) {
+            target = target.resolve(p);
+        }
         try {
             for (int i = 0; i < parts.size() - 1; i++) {
                 Path name = parts.get(i);
@@ -462,7 +474,12 @@ final class PlainFiles {
                     if (!create) {
                         throw e;
                     }
-                    next = made(dir, parent, name, lexical, () -> at.accept("mkdir"));
+                    next = made(dir, parent, name, lexical, () -> at.accept("mkdir"), target);
+                } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
+                    // D1: the file meant, and that it may work another time; not "isn't a plain folder".
+                    throw new Busy(target, e);
+                } catch (NotPlain e) {
+                    throw e;
                 } catch (IOException e) {
                     throw new NotPlain(lexical + " isn't a plain folder: " + e.getMessage());
                 }
@@ -485,8 +502,8 @@ final class PlainFiles {
      * it is made by path: the path to its parent must lead to the very folder open as {@code dir} right before and right
      * after, and the new folder is then opened through {@code dir} without following a link.
      */
-    private static SecureDirectoryStream<Path> made(SecureDirectoryStream<Path> dir, Path parent, Path name, Path lexical, Runnable beforeMkdir)
-            throws IOException {
+    private static SecureDirectoryStream<Path> made(SecureDirectoryStream<Path> dir, Path parent, Path name, Path lexical, Runnable beforeMkdir,
+            Path target) throws IOException {
         Object key = dir.getFileAttributeView(BasicFileAttributeView.class).readAttributes().fileKey();
         beforeMkdir.run();
         if (!leadsTo(parent, key)) {
@@ -502,6 +519,8 @@ final class PlainFiles {
         }
         try {
             return dev.jharness.lsp.BoundedOpen.folder(dir, name);
+        } catch (dev.jharness.lsp.BoundedOpen.Stuck e) {
+            throw new Busy(target, e);
         } catch (IOException e) {
             throw new NotPlain(lexical + " isn't a plain folder: " + e.getMessage());
         }

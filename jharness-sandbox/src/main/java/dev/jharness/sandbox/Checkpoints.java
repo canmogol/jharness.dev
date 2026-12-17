@@ -45,15 +45,25 @@ public final class Checkpoints {
      * about one that was (spec 180 re-review A4).
      */
     public record Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable,
-            List<String> gitOps, List<Integer> turns, List<String> notes) {
+            List<String> gitOps, List<Integer> turns, List<String> notes, List<String> again) {
 
+        /**
+         * @param again re-review D1: files not restored this time because an open didn't finish or wasn't tried; the
+         *     turns are kept ({@code done} false), so another {@code /undo} restores them
+         */
         public Restore {
             notes = List.copyOf(notes);
+            again = List.copyOf(again);
+        }
+
+        public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
+                List<Integer> turns, List<String> notes) {
+            this(done, restored, conflicts, notRestorable, gitOps, turns, notes, List.of());
         }
 
         public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
                 List<Integer> turns) {
-            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of());
+            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of(), List.of());
         }
 
         public String message() {
@@ -61,12 +71,16 @@ public final class Checkpoints {
                 return "Nothing to undo.";
             }
             StringBuilder sb = new StringBuilder();
-            if (!done) {
+            if (!done && again.isEmpty()) {
                 sb.append("Not undone: these files changed since the agent wrote them: ").append(String.join(", ", conflicts))
                         .append(". Use --force to restore them anyway.");
                 return sb.toString();
             }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
+            if (!again.isEmpty()) {
+                sb.append(" Not restored this time: ").append(String.join(", ", again))
+                        .append(". The turn is kept, so run /undo again to restore them.");
+            }
             if (!notRestorable.isEmpty()) {
                 sb.append(" Not restorable: ").append(String.join(", ", notRestorable)).append('.');
             }
@@ -181,8 +195,19 @@ public final class Checkpoints {
      */
     private String hashOf(Path p) throws IOException {
         try {
+            return hashOrBusy(p);
+        } catch (PlainFiles.Busy e) {
+            return "not a plain file";
+        }
+    }
+
+    /** As {@link #hashOf}, but an open that didn't finish or wasn't tried is thrown (D1), not taken for a change. */
+    private String hashOrBusy(Path p) throws IOException {
+        try {
             byte[] b = PlainFiles.read(workspace, p);
             return b == null ? "absent" : sha(b);
+        } catch (PlainFiles.Busy e) {
+            throw e;
         } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException e) {
             return "not a plain file";
         }
@@ -333,8 +358,17 @@ public final class Checkpoints {
         List<String> conflicts = new ArrayList<>();
         try {
             for (Map.Entry<Path, String> x : expected.entrySet()) {
-                if (!hashOf(x.getKey()).equals(x.getValue())) {
-                    conflicts.add(first.get(x.getKey()).display());
+                Entry e = first.get(x.getKey());
+                String now;
+                try {
+                    now = hashOrBusy(x.getKey());
+                } catch (PlainFiles.Busy b) {
+                    // D1: it couldn't be read now, which says nothing about a change; nothing is restored, all is kept.
+                    return new Restore(false, List.of(), List.of(), List.of(), gitOps, undone,
+                            List.of(why(e, b) + "; nothing was restored."), List.of(e.display()));
+                }
+                if (!now.equals(x.getValue())) {
+                    conflicts.add(e.display());
                 }
             }
             if (!conflicts.isEmpty() && !force) {
@@ -343,6 +377,9 @@ public final class Checkpoints {
             List<String> restored = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             List<String> notes = new ArrayList<>();
+            List<String> again = new ArrayList<>();
+            // D1: what each file holds now, for the turns kept when some files must wait for another /undo.
+            Map<Path, String> now = new LinkedHashMap<>();
             for (Entry e : first.values()) {
                 if (e.tooLarge()) {
                     skipped.add(e.display());
@@ -358,23 +395,34 @@ public final class Checkpoints {
                         if (there) {
                             PlainFiles.delete(workspace, e.path(), true);
                         }
+                        now.put(e.path(), "absent");
                     } else {
                         byte[] blob = Files.readAllBytes(root.resolve(Integer.toString(turnOf(e))).resolve("blobs").resolve(e.blob()));
                         if (PlainFiles.restore(workspace, e.path(), blob, !there)) {
                             notes.add(e.display() + " had a second name (a hard link); only " + e.display()
                                     + " was restored, and the other name keeps the text it had.");
                         }
+                        now.put(e.path(), sha(blob));
                     }
                     restored.add(e.display());
+                } catch (PlainFiles.Busy x) {
+                    // D1: an open didn't finish or wasn't tried; another /undo may work, so this file's entries stay.
+                    again.add(e.display());
+                    notes.add(why(e, x) + "; not restored this time.");
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     skipped.add(e.display());
                     notes.add(why(e, x) + "; it was left as it is.");
+                    now.put(e.path(), null);
                 }
             }
-            undone.forEach(t -> {
-                turns.remove(t);
-                git.remove(t);
-            });
+            if (!again.isEmpty()) {
+                keepForAnotherUndo(undone, now);
+            } else {
+                undone.forEach(t -> {
+                    turns.remove(t);
+                    git.remove(t);
+                });
+            }
             var files = Json.array();
             restored.forEach(files::add);
             var turnsJson = Json.array();
@@ -383,10 +431,40 @@ public final class Checkpoints {
             ev.set("files", files);
             ev.set("turns", turnsJson);
             ev.put("forced", force && !conflicts.isEmpty());
+            if (!again.isEmpty()) {
+                var kept = Json.array();
+                again.forEach(kept::add);
+                ev.set("again", kept);
+            }
             bus.publish(origin.get(), "checkpoint.restored", ev);
-            return new Restore(true, restored, conflicts, skipped, gitOps, undone, notes);
+            return new Restore(again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
+        }
+    }
+
+    /**
+     * Re-review D1: keeps the undone turns for another {@code /undo}, with each file this one dealt with recorded as it
+     * is now, so that /undo sees no conflict there and does the same again (restored files are written again with the
+     * same text; files left as they are, are left). Files not restored this time keep their entries as they were.
+     *
+     * @param now each file dealt with, and its state now; null to read it (a file left as it is)
+     */
+    private void keepForAnotherUndo(List<Integer> undone, Map<Path, String> now) throws IOException {
+        for (Map.Entry<Path, String> n : now.entrySet()) {
+            String state = n.getValue() != null ? n.getValue() : hashOf(n.getKey());
+            for (int t : undone) {
+                Map<Path, Entry> m = turns.get(t);
+                Entry e = m == null ? null : m.get(n.getKey());
+                if (e != null) {
+                    m.put(n.getKey(), new Entry(e.display(), e.path(), e.existed(), e.blob(), state, e.tooLarge()));
+                }
+            }
+        }
+        for (int t : undone) {
+            if (turns.containsKey(t)) {
+                writeManifest(t);
+            }
         }
     }
 

@@ -68,12 +68,21 @@ public final class BoundedOpen {
     public static sealed class Stuck extends IOException permits NotTried {
         private static final long serialVersionUID = 1L;
 
+        /** Why, without naming the file, so a caller can name the one it meant (re-review D1). */
+        private final String reason;
+
         Stuck(Path name) {
-            super(name + " isn't a plain file or folder (opening it didn't finish)");
+            this(name, "opening it didn't finish in " + WAIT.toSeconds() + " s (something that blocks, such as a FIFO, was swapped in)");
         }
 
-        Stuck(String message) {
-            super(message);
+        Stuck(Path name, String reason) {
+            super(name + ": " + reason);
+            this.reason = reason;
+        }
+
+        /** Why it wasn't opened, without the name. */
+        public String reason() {
+            return reason;
         }
     }
 
@@ -81,8 +90,8 @@ public final class BoundedOpen {
     public abstract static sealed class NotTried extends Stuck permits Full, Skipped {
         private static final long serialVersionUID = 1L;
 
-        NotTried(String message) {
-            super(message);
+        NotTried(Path name, String reason) {
+            super(name, reason);
         }
     }
 
@@ -91,7 +100,7 @@ public final class BoundedOpen {
         private static final long serialVersionUID = 1L;
 
         Full(Path name) {
-            super(name + " wasn't opened: too many opens (" + MAX_STUCK
+            super(name, "not opened: too many opens (" + MAX_STUCK
                     + ") are already stuck on files that block, such as FIFOs swapped in; refused without waiting");
         }
     }
@@ -101,7 +110,7 @@ public final class BoundedOpen {
         private static final long serialVersionUID = 1L;
 
         Skipped(Path name) {
-            super(name + " wasn't opened: an earlier open in the same step got stuck on a file that blocks, such as a FIFO swapped in");
+            super(name, "not opened: an earlier open in the same step got stuck on a file that blocks, such as a FIFO swapped in");
         }
     }
 

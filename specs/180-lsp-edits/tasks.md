@@ -76,6 +76,11 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T047 C3: `CheckpointsTest#diffAndUndoRunAsOnePass`, `WorkspaceEditsTest#planningRunsAsOnePass`, `BoundedOpenTest#aCallThatCantStartGivesItsSlotBack` (AC-02, AC-04)
 - [x] T048 Module tests on Linux and macOS, CI green
 
+## Group 13 — Deep re-review at 7f37037b
+- [x] T049 D1: `/undo` keeps the turn when an open didn't finish or wasn't tried, recording the files it dealt with as they are now, and says to run `/undo` again; a refusal under a folder names the file, not "not a plain folder"; user guide; `CheckpointsTest#aStuckOpenInUndoKeepsTheTurnForAnotherUndo` (AC-04)
+- [x] T050 D2 docs: a stuck open holds its slot until woken, or until exit if its FIFO is gone (tech-stack.md, D-229)
+- [ ] T051 Module tests on Linux and macOS, CI green
+
 ## Traceability
 
 | AC | Tasks |

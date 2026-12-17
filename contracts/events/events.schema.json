@@ -131,7 +131,7 @@
     "session.model_changed": {"required": ["profile", "provider", "model"], "properties": {"contextWindow": {"type": "integer"}, "during": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "provider": {"type": "string"}}},
     "project.trusted": {"required": ["trusted"], "properties": {"trusted": {"type": "boolean"}}},
     "checkpoint.saved": {"required": ["path"], "properties": {"checkpointTurn": {"type": "integer"}, "existed": {"type": "boolean"}, "path": {"type": "string"}, "tooLarge": {"type": "boolean"}}},
-    "checkpoint.restored": {"required": ["files", "turns"], "properties": {"files": {"type": "array"}, "forced": {"type": "boolean"}, "turns": {"type": "array"}}},
+    "checkpoint.restored": {"required": ["files", "turns"], "properties": {"again": {"type": "array"}, "files": {"type": "array"}, "forced": {"type": "boolean"}, "turns": {"type": "array"}}},
     "file.changed": {"required": ["path", "diff"], "properties": {"deleted": {"type": "boolean"}, "diff": {"type": "string"}, "movedTo": {"type": "string"}, "path": {"type": "string"}}},
     "folder.deleted": {"required": ["path", "files", "bytes"], "properties": {"bytes": {"type": "integer"}, "files": {"type": "integer"}, "path": {"type": "string"}}},
     "tools.updates": {"required": ["missing", "differ"], "properties": {"differ": {"type": "array"}, "missing": {"type": "array"}, "updated": {"type": "array"}}},
