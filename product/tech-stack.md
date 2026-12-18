@@ -138,9 +138,11 @@ Process results return the exit code and the last 30,000 characters of output (c
 
 - Agent isolates run on platform threads, one per agent.
 - Virtual threads serve blocking host I/O: model streaming, HTTP, and git, Maven, Gradle, npm and `rg` processes.
-- Workspace file and folder opens never block (spec 203, D-229): `openat` with `O_NONBLOCK` and `O_NOFOLLOW` through the
-  Foreign Function and Memory API, then `fstat`; anything but a plain file (a folder, for a folder) is refused before it
-  is read, so a FIFO, a device or a socket swapped in costs no wait, no thread and no slot. Per-platform constants for
+- Workspace file and folder opens never block on a FIFO, a device or a socket (spec 203, D-229): `openat` with
+  `O_NONBLOCK` and `O_NOFOLLOW` through the Foreign Function and Memory API, then `fstat`; anything but a plain file (a
+  folder, for a folder), or another file than the one checked, is refused before it is read, so a FIFO, a device or a
+  socket swapped in costs no wait, no thread and no slot. A network or FUSE file system that stops answering can still
+  block an open or a read, as it does any host file read. Per-platform constants for
   linux-amd64, linux-aarch64 and macos-aarch64; elsewhere these opens are refused, as on systems without
   `SecureDirectoryStream` before. They gate
   every `api.fs` write and delete (the checkpoint before and after it), `git restore`, `/diff`, `/undo` and `api.code`

@@ -21,6 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T009 `product/tech-stack.md`, `docs/testing/threat-model.md` (T-68, T-69), `docs/user-guide.md`, roadmap row (AC-08)
 - [x] T010 `mvn verify` on `jharness-lsp`, `jharness-sandbox`, `jharness-agent`, `jharness-testkit`; SpotBugs on those and `jharness-cli`; `ThreatModelTest`, `ArchitectureTest`; the new tests on macOS (AC-01–AC-08)
+- [x] T012 #325 review F1, F2 (regression tests first, failing at 9b072d60): names passed as the JDK's bytes and refused when they don't round-trip; the opened descriptor's dev/ino checked against the key in `forReading`, `setPermissions` and `folder`; F4: `O_NONBLOCK` cleared on plain files; F3: docs say opens never block on a FIFO, device or socket, while network and FUSE file systems still can (AC-09, AC-08)
 - [ ] T011 CI green, the native jobs on all three targets (AC-07)
 
 ## Traceability
@@ -34,4 +35,5 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-05 | T001, T006 |
 | AC-06 | T001, T006, T007, T008 |
 | AC-07 | T002, T004, T005, T011 |
-| AC-08 | T009, T010 |
+| AC-08 | T009, T010, T012 |
+| AC-09 | T012 |
