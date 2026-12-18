@@ -283,15 +283,16 @@ public final class ModelProfiles {
                 retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"), compactAt, belowTier, ttl);
     }
 
-    private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite", "tiers");
-    private static final Set<String> TIER_KEYS = Set.of("above", "input", "output", "cacheRead", "cacheWrite");
+    private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "tiers");
+    private static final Set<String> TIER_KEYS = Set.of("above", "input", "output", "cacheRead", "cacheWrite", "cacheWrite1h");
 
     /**
      * {@code {"input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75}}, US dollars per million tokens (spec 049).
      * Without the cache prices, anthropic profiles use Anthropic's multipliers (spec 205, D-234: reads by the model's family,
      * {@link CacheMultipliers#read}; writes 1.25 times input for the 5-minute cache and 2 times for the 1-hour one) and
-     * openai-compatible ones the input price. A set {@code cacheWrite} prices writes of either TTL;
-     * which TTL a request's writes used comes from the reply or the profile's {@code promptCacheTtl}. Spec 204 (D-233): {@code tiers} lists up to four higher prices, each from
+     * openai-compatible ones the input price. {@code cacheWrite} sets the 5-minute write price and {@code cacheWrite1h}
+     * the 1-hour one (#332 review F1); which TTL a request's writes used comes from the reply or the profile's
+     * {@code promptCacheTtl}. Spec 204 (D-233): {@code tiers} lists up to four higher prices, each from
      * {@code above} input tokens, strictly rising and below the profile's {@code contextWindow} when it sets one.
      *
      * @param model the profile's model id, for the cache-read multiplier
@@ -303,7 +304,7 @@ public final class ModelProfiles {
         }
         for (Map.Entry<String, JsonNode> kv : p.properties()) {
             if (!PRICE_KEYS.contains(kv.getKey())) {
-                throw new ConfigException(where + "." + kv.getKey() + " is not a known price (known: input, output, cacheRead, cacheWrite, tiers)");
+                throw new ConfigException(where + "." + kv.getKey() + " is not a known price (known: input, output, cacheRead, cacheWrite, cacheWrite1h, tiers)");
             }
         }
         double input = dollars(p, "input", where, null);
@@ -312,7 +313,7 @@ public final class ModelProfiles {
         double readX = anthropic ? CacheMultipliers.read(model) : 1;
         double read = dollars(p, "cacheRead", where, input * readX);
         double write = dollars(p, "cacheWrite", where, anthropic ? input * CacheMultipliers.WRITE_5M : input);
-        double write1h = p.has("cacheWrite") ? write : anthropic ? input * CacheMultipliers.WRITE_1H : input;
+        double write1h = dollars(p, "cacheWrite1h", where, anthropic ? input * CacheMultipliers.WRITE_1H : input);
         List<PriceTier> tiers = p.has("tiers") ? tiers(p.get("tiers"), where + ".tiers", anthropic, readX, window) : List.of();
         return new ModelPrice(input, output, read, write, tiers, write1h);
     }
@@ -335,7 +336,7 @@ public final class ModelProfiles {
             }
             for (Map.Entry<String, JsonNode> kv : x.properties()) {
                 if (!TIER_KEYS.contains(kv.getKey())) {
-                    throw new ConfigException(at + "." + kv.getKey() + " is not a known tier setting (known: above, input, output, cacheRead, cacheWrite)");
+                    throw new ConfigException(at + "." + kv.getKey() + " is not a known tier setting (known: above, input, output, cacheRead, cacheWrite, cacheWrite1h)");
                 }
             }
             JsonNode a = x.get("above");
@@ -357,7 +358,7 @@ public final class ModelProfiles {
             double outp = dollars(x, "output", at, null);
             double read = dollars(x, "cacheRead", at, in * readX);
             double write = dollars(x, "cacheWrite", at, anthropic ? in * CacheMultipliers.WRITE_5M : in);
-            double write1h = x.has("cacheWrite") ? write : anthropic ? in * CacheMultipliers.WRITE_1H : in;
+            double write1h = dollars(x, "cacheWrite1h", at, anthropic ? in * CacheMultipliers.WRITE_1H : in);
             out.add(new PriceTier(above, in, outp, read, write, write1h));
         }
         return List.copyOf(out);

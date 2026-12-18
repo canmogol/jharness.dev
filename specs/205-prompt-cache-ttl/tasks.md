@@ -18,10 +18,14 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T007 `promptCacheTtl` on `session.started` and `session.model_changed`; the banner and `/model` rows; the log line (AC-05)
 - [x] T008 `PromptCacheTtlEventsTest`, `PromptCacheTtlLinesTest` (AC-05, AC-06)
 
-## Group 4 — Docs and checks
-- [x] T009 `docs/user-guide.md` Prompt cache, Cost and the settings table; `product/tech-stack.md`; roadmap row; the spec's Prices checked and Open questions (AC-07)
+## Group 4 — Review fixes (#332)
+- [x] T012 F1: `cacheWrite1h` on `price` and each tier; unset, 2 × that object's input on `anthropic`, whatever `cacheWrite` is; Q-4 updated; tests first in `PromptCacheTtlSettingsTest` (AC-03, AC-04, AC-06)
+- [x] T013 F3: `jharness log` shows `cacheWrite1hTokens` and `cacheTtl` on `model.completed`; test first in `LogFormatTest` (AC-05)
+
+## Group 5 — Docs and checks
+- [x] T009 `docs/user-guide.md` Prompt cache, Cost (with the price keys table) and the settings table; `product/tech-stack.md`; roadmap row; the spec's Prices checked and Open questions (AC-07)
 - [x] T010 `mvn verify` on the touched modules with SpotBugs; `ArchitectureTest`, `EventContractTest` (AC-01–AC-07)
-- [x] T011 CI green (AC-06): all 24 checks passed at fc4f0768 (#332), after a rerun of jobs whose checkout failed to reach GitHub
+- [ ] T011 CI green (AC-06)
 
 ## Traceability
 
@@ -29,8 +33,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | --- | --- |
 | AC-01 | T002, T003, T010 |
 | AC-02 | T004, T006 |
-| AC-03 | T001, T002, T003 |
-| AC-04 | T001, T004, T005, T006 |
-| AC-05 | T005, T007, T008 |
-| AC-06 | T003, T006, T008, T011 |
+| AC-03 | T001, T002, T003, T012 |
+| AC-04 | T001, T004, T005, T006, T012 |
+| AC-05 | T005, T007, T008, T013 |
+| AC-06 | T003, T006, T008, T011, T012 |
 | AC-07 | T009 |

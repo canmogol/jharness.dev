@@ -86,21 +86,51 @@ class PromptCacheTtlSettingsTest {
     @Test
     void aSetPriceAlwaysWins() throws Exception {
         ModelPrice p = profile(claude("claude-opus-5-5",
-                ", \"promptCacheTtl\": \"1h\", \"price\": {\"input\": 4, \"output\": 20, \"cacheRead\": 0.4, \"cacheWrite\": 7}")).price();
+                ", \"promptCacheTtl\": \"1h\", \"price\": {\"input\": 4, \"output\": 20, \"cacheRead\": 0.4, \"cacheWrite\": 7, \"cacheWrite1h\": 9}")).price();
         assertEquals(0.4, p.cacheRead(), 1e-12);
         assertEquals(7, p.cacheWrite(), 1e-12);
-        assertEquals(7, p.cacheWrite1h(), 1e-12, "a set cacheWrite prices writes of either TTL");
+        assertEquals(9, p.cacheWrite1h(), 1e-12);
+    }
+
+    /** #332 review F1: a full price list's 5-minute write price doesn't become the 1-hour one. */
+    @Test
+    void aSetFiveMinuteWriteLeavesTheOneHourDefault() throws Exception {
+        ModelPrice p = profile(claude("claude-sonnet-4-6",
+                ", \"promptCacheTtl\": \"1h\", \"price\": {\"input\": 3, \"output\": 15, \"cacheRead\": 0.3, \"cacheWrite\": 3.75}")).price();
+        assertEquals(3.75, p.cacheWrite(), 1e-12);
+        assertEquals(6, p.cacheWrite1h(), 1e-12, "2 times input, not the 5-minute price");
+        ModelPrice only1h = profile(claude("c", ", \"price\": {\"input\": 3, \"output\": 15, \"cacheWrite1h\": 5}")).price();
+        assertEquals(3.75, only1h.cacheWrite(), 1e-12);
+        assertEquals(5, only1h.cacheWrite1h(), 1e-12);
+        ModelPrice local = profile(ContextSettingsTest.LOCAL + ", \"price\": {\"input\": 0.5, \"output\": 1, \"cacheWrite\": 0.6}}").price();
+        assertEquals(0.5, local.cacheWrite1h(), 1e-12, "openai-compatible: the input price unless set");
+        assertEquals(0.7, profile(ContextSettingsTest.LOCAL + ", \"price\": {\"input\": 0.5, \"output\": 1, \"cacheWrite1h\": 0.7}}")
+                .price().cacheWrite1h(), 1e-12);
+    }
+
+    @Test
+    void refusesABadOneHourWritePrice() {
+        for (String c : new String[] {
+                claude("c", ", \"price\": {\"input\": 3, \"output\": 15, \"cacheWrite1h\": -1}"),
+                claude("c", ", \"price\": {\"input\": 3, \"output\": 15, \"tiers\": [{\"above\": 1000, \"input\": 6, \"output\": 30, \"cacheWrite1h\": \"6\"}]}")}) {
+            ConfigException e = assertThrows(ConfigException.class, () -> ContextSettingsTest.parse(c, null), c);
+            assertTrue(e.getMessage().contains("cacheWrite1h: expected US dollars per million tokens"), e.getMessage());
+        }
     }
 
     @Test
     void tiersDefaultTheSameWay() throws Exception {
         ModelPrice p = profile(claude("claude-opus-5-5", ", \"price\": {\"input\": 4, \"output\": 20, \"tiers\": "
-                + "[{\"above\": 100000, \"input\": 8, \"output\": 40}, {\"above\": 200000, \"input\": 10, \"output\": 50, \"cacheWrite\": 11}]}")).price();
+                + "[{\"above\": 100000, \"input\": 8, \"output\": 40}, {\"above\": 200000, \"input\": 10, \"output\": 50, \"cacheWrite\": 11},"
+                + " {\"above\": 300000, \"input\": 12, \"output\": 60, \"cacheWrite1h\": 13}]}")).price();
         PriceTier t = p.tiers().getFirst();
         assertEquals(0.4, t.cacheRead(), 1e-12);
         assertEquals(10, t.cacheWrite(), 1e-12);
         assertEquals(16, t.cacheWrite1h(), 1e-12);
-        assertEquals(11, p.tiers().get(1).cacheWrite1h(), 1e-12, "a set tier cacheWrite wins for both TTLs");
+        assertEquals(11, p.tiers().get(1).cacheWrite(), 1e-12);
+        assertEquals(20, p.tiers().get(1).cacheWrite1h(), 1e-12, "a set tier cacheWrite leaves 2 times the tier's input for 1 hour");
+        assertEquals(15, p.tiers().get(2).cacheWrite(), 1e-12);
+        assertEquals(13, p.tiers().get(2).cacheWrite1h(), 1e-12, "a set tier cacheWrite1h wins");
     }
 
     @Test

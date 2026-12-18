@@ -10,8 +10,9 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-18
 - The request body changes only for `1h`: `cache_control` gains `"ttl": "1h"` on both breakpoints. A `5m` body is byte
   for byte the old one (no `ttl` key), so caches written by an older JHarness keep hitting (AC-02).
 - Prices hold both write prices: `ModelPrice.cacheWrite` (5 minutes) and `cacheWrite1h`, each tier too. Defaults come from
-  `CacheMultipliers` (writes 1.25 and 2 times input; reads by the model id's family). A set `cacheWrite` prices both
-  (Q-4); a set `cacheRead` wins as before.
+  `CacheMultipliers` (writes 1.25 and 2 times input; reads by the model id's family). `cacheWrite` sets the 5-minute
+  price and `cacheWrite1h` the 1-hour one, which is otherwise 2 × input on `anthropic` (Q-4, #332 review F1); a set
+  `cacheRead` wins as before.
 - Which TTL a write used comes from the reply: `usage.cache_creation.ephemeral_1h_input_tokens` becomes
   `ChatReply.cacheWrite1hTokens`. When the reply doesn't split writes, the provider settles them to the request's TTL
   (Q-8). `ModelPrice.cost` prices the 1-hour part at `cacheWrite1h` and the rest at `cacheWrite` (AC-04).
@@ -73,6 +74,7 @@ Anthropic's pricing page (`platform.claude.com/docs/en/about-claude/pricing`) an
 | Setting | Values | Default |
 | --- | --- | --- |
 | `promptCacheTtl` | `"5m"`, `"1h"`; `anthropic` profiles only; kept but unused with `promptCache: false` | `"5m"` |
+| `price.cacheWrite1h`, a tier's `cacheWrite1h` | 0 to 10,000 US dollars per million tokens | 2 × that object's `input` (`anthropic`), `input` (`openai-compatible`) |
 
 ## Proof runs
 
@@ -80,7 +82,7 @@ Linux x86-64, Java 25 (Oracle GraalVM 25).
 
 | Run | Result |
 | --- | --- |
-| `PromptCacheTtlSettingsTest` (8), `PromptCacheTtlTest` (5), `ModelEventsTest` (6), `PromptCacheTtlEventsTest` (1), `PromptCacheTtlLinesTest` (1) | pass |
+| `PromptCacheTtlSettingsTest` (10), `LogFormatTest` (8), `PromptCacheTtlTest` (5), `ModelEventsTest` (6), `PromptCacheTtlEventsTest` (1), `PromptCacheTtlLinesTest` (1) | pass |
 | `PromptCacheSettingsTest`, `PriceSettingsTest`, `PriceTierSettingsTest`, `ProvidersTest`, `ModelContractTest`, `SwitchModelTest` | pass, unchanged |
 | `mvn -B -ntp verify -pl jharness-config,jharness-events,jharness-llm,jharness-agent,jharness-web,jharness-cli,jharness-testkit -am` (Checkstyle, Error Prone, tests; `ArchitectureTest`, `EventContractTest`); `package spotbugs:check` on those (0 bugs) | pass |
 
@@ -89,7 +91,7 @@ Linux x86-64, Java 25 (Oracle GraalVM 25).
 - [x] `mvn -B -ntp verify -pl jharness-config,jharness-events,jharness-llm,jharness-agent,jharness-web,jharness-cli,jharness-testkit -am`
 - [x] SpotBugs `check` on those modules
 - [x] `ArchitectureTest`, `EventContractTest`
-- [x] CI green: all 24 checks at fc4f0768, the native jobs on all three targets
+- [ ] CI green
 
 ## Risks
 
