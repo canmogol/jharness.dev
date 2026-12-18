@@ -63,6 +63,13 @@ function jharnessCheckLine(ev) {
   return "check " + ev.check + ": " + what + (summary ? " \u2014 " + (summary.length > 300 ? summary.slice(0, 300) + "\u2026" : summary) : "");
 }
 
+// Spec 204 (D-233): the one-time line for a request priced past a price tier, as the TUI writes it; null for any other.
+function jharnessTierNotice(ev) {
+  if (!ev || ev.type !== "model.completed" || !(Number(ev.priceTier) > 0)) return null;
+  const above = String(Math.trunc(Number(ev.priceTierAbove) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return "this request passed the " + above + "-token price tier; it costs the tier's price";
+}
+
 // Spec 166: one language server's diagnostics after a step, as the TUI writes it: "lsp go: 1 error, 0 warnings in 1 file (0.4 s)".
 function jharnessLspLine(ev) {
   const head = "lsp " + ev.server + ": ";
@@ -1031,6 +1038,8 @@ function jharnessFollowing(following, y, lastY, gap) {
   const watched = { model: "", turn: 0 };
   let placed = { workspace: "", branch: null, trusted: false, offline: false };
   let serverStatus = false;
+  // Spec 204: the browser view shows the price tier line once, as the terminal does.
+  let tierNoticed = false;
   function watchStatus() {
     if (serverStatus) return;
     statusLine.textContent = [watched.model, watched.turn > 0 ? "turn " + watched.turn : ""].filter(Boolean).join(" · ");
@@ -1105,6 +1114,11 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "model.completed": {
         setReply(reply(ev), ev.text || "");
         replies.delete(ev.agent);
+        const tier = jharnessTierNotice(ev);
+        if (tier && !tierNoticed) {
+          tierNoticed = true;
+          step(ev, tier);
+        }
         if (ev.thinking) {
           const d = el("details", "think");
           d.appendChild(el("summary", null, "thinking"));

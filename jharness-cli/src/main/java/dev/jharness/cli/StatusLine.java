@@ -52,6 +52,7 @@ final class StatusLine implements AutoCloseable {
         state.contextTokens = c.tokens();
         state.contextWindow = c.window();
         state.compactAt = c.threshold();
+        state.priceTier = c.priceTier();
         java.nio.file.Path root = session.workspace().root();
         java.nio.file.Path rootName = root.getFileName();
         state.workspace = rootName == null ? root.toString() : rootName.toString();

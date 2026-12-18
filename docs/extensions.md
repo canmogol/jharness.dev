@@ -464,7 +464,7 @@ function status(s) {
 `s` has:
 
 - `profile`, `provider` and `model`;
-- `context`: `tokens`, `window`, `percent`, `estimated` and `compactAt`;
+- `context`: `tokens`, `window`, `percent`, `estimated`, `compactAt` and `priceTier` (the profile's first price tier's `above`, or null);
 - `mode`, `plan`, and `agent`, the agent the prompt talks to (`main` or a subagent's name);
 - `agents`: `running`, `held` and `names`;
 - `cache`: `readTokens`, `writeTokens`, `inputTokens` and `readTotal`;

@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import dev.jharness.config.ModelPrice;
+import dev.jharness.config.PriceTier;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.llm.ChatMessage;
@@ -91,12 +93,42 @@ public final class AgentLoop {
     private volatile java.util.function.Consumer<Snapshot> stateSink;
     private String firstPrompt;
 
-    /** What {@code /context} shows. {@code estimated} is true when no model has counted the tokens yet. */
+    /**
+     * What {@code /context} shows. {@code estimated} is true when no model has counted the tokens yet.
+     *
+     * @param compactAt the profile's own {@code compactAt} when it sets one, else {@code agent.compactAt} (spec 204)
+     * @param priceTier spec 204: the first price tier's {@code above}, or 0 when the profile's price has no tiers
+     * @param belowTier spec 204: whether compaction keeps requests under that tier ({@code compactBelowTier})
+     */
     public record ContextUsage(int tokens, int window, int reserve, double compactAt, boolean autoCompact, boolean estimated,
-            int compactedThrough) {
-        /** The token count that triggers automatic compaction. */
-        public int threshold() {
+            int compactedThrough, long priceTier, boolean belowTier) {
+
+        public ContextUsage(int tokens, int window, int reserve, double compactAt, boolean autoCompact, boolean estimated,
+                int compactedThrough) {
+            this(tokens, window, reserve, compactAt, autoCompact, estimated, compactedThrough, 0, false);
+        }
+
+        /** D-077's threshold: {@code compactAt} of the window less the reply's size. */
+        public int windowThreshold() {
             return (int) (compactAt * Math.max(window - reserve, window / 2));
+        }
+
+        /** Spec 204: the size compaction keeps requests under for the price tier, or 0 when it doesn't. */
+        public int tierLimit() {
+            return belowTier && priceTier > 0 ? (int) Math.min(Integer.MAX_VALUE, PriceTier.limit(priceTier)) : 0;
+        }
+
+        /** The token count that triggers automatic compaction: D-077's, or lower, the first price tier less 5% (spec 204). */
+        public int threshold() {
+            int w = windowThreshold();
+            int t = tierLimit();
+            return t > 0 && t < w ? t : w;
+        }
+
+        /** Spec 204: why the threshold is where it is: {@code priceTier} or {@code window}. */
+        public String reason() {
+            int t = tierLimit();
+            return t > 0 && t < windowThreshold() ? "priceTier" : "window";
         }
     }
 
@@ -295,7 +327,12 @@ public final class AgentLoop {
 
     public synchronized ContextUsage context() {
         boolean estimated = !(knownTokens > 0 && knownSize <= conversation.size());
-        return new ContextUsage(tokensNow(), window(), provider.maxTokens(), compactAt, autoCompact, estimated, compactedThrough);
+        ModelProvider p = provider;
+        double at = p.compactAt() > 0 ? p.compactAt() : compactAt;
+        ModelPrice price = p.price();
+        PriceTier first = price == null ? null : price.firstTier();
+        return new ContextUsage(tokensNow(), window(), p.maxTokens(), at, autoCompact, estimated, compactedThrough,
+                first == null ? 0 : first.above(), p.compactBelowTier());
     }
 
     /**
@@ -320,6 +357,7 @@ public final class AgentLoop {
      */
     private String compact(String by, boolean inTurn) {
         int before = tokensNow();
+        ContextUsage usage = context();
         int size = conversation.size();
         Integer startIdx = inTurn ? liveTurns.get(turns.current()) : null;
         int start = startIdx == null ? size : startIdx;
@@ -350,7 +388,7 @@ public final class AgentLoop {
             while (true) {
                 attempts++;
                 r = provider.stream(new ChatRequest(COMPACT_SYSTEM, List.of(ChatMessage.user(instructions(words)
-                        + transcript(summarized, window() - asked))), asked, false), d -> {});
+                        + transcript(summarized, promptBudget(usage, asked)))), asked, false), d -> {});
                 summary = r.text().strip();
                 if (!summary.isEmpty() || !ranOut(r) || attempts > 1 || retryLimit <= asked) {
                     break;
@@ -395,10 +433,25 @@ public final class AgentLoop {
             ff.restored(turns.agent(), conversation);
         }
         int after = tokensNow();
-        bus.publish(turns.get(), "context.compacted", Json.object().put("by", by).put("tokensBefore", before).put("tokensAfter", after)
+        var ev = Json.object().put("by", by).put("tokensBefore", before).put("tokensAfter", after);
+        if ("auto".equals(by)) {
+            // Spec 204: what the threshold that started it was set by.
+            ev.put("reason", usage.reason());
+        }
+        bus.publish(turns.get(), "context.compacted", ev
                 .put("messagesBefore", size).put("messagesAfter", conversation.size()).put("summaryChars", summary.length())
                 .put("summary", cut(summary, 16_000)));
         return String.format("Compacted the conversation: about %,d → %,d tokens.", before, after);
+    }
+
+    /**
+     * The tokens a compaction request's prompt may use: the window less the reply's limit, and with a price tier to stay
+     * under, no more than the tier less its margin (spec 204), so the compaction request is not priced at the tier.
+     */
+    static int promptBudget(ContextUsage usage, int asked) {
+        int b = usage.window() - asked;
+        int t = usage.tierLimit();
+        return t > 0 ? Math.min(b, t) : b;
     }
 
     /** A stop because the reply hit its token limit: {@code length} (OpenAI-compatible) or {@code max_tokens} (Anthropic). */

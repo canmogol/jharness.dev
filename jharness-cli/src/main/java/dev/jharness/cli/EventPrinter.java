@@ -9,6 +9,8 @@ final class EventPrinter {
 
     /** Spec 186: the name of each agent's running foreground process, for its completed line. */
     private final java.util.Map<String, String> started = new java.util.HashMap<>();
+    /** Spec 204: whether the session's one notice for a request past a price tier was printed. */
+    private boolean tierNoticed;
 
     /**
      * Spec 186: a foreground run's name for its line: the program, and for git its command after the {@code -c} settings
@@ -157,6 +159,16 @@ final class EventPrinter {
         if (e.type().equals("process.started") && !e.body().path("background").asBoolean(false)) {
             // Spec 186: what the run's completed line names, as its own event doesn't say ("git status", "git config").
             started.put(e.agent(), processName(e.body().path("executable").asText(), e.body().path("args")));
+        }
+        String tier = tierNotice(e);
+        if (tier != null && !tierNoticed) {
+            // Spec 204 (D-233): once a session, at every event level.
+            tierNoticed = true;
+            if (tui.lineOpen) {
+                tui.raw.println();
+                tui.lineOpen = false;
+            }
+            tui.raw.println(tui.styler.dim(tier));
         }
         // Spec 176 (D-212): the host's level decides; the terminal doesn't classify events.
         if (!shown(tui.events, e)) {
@@ -462,6 +474,18 @@ final class EventPrinter {
             tui.raw.println(shownEventLine(e));
         }
         tui.out.flush();
+    }
+
+    /**
+     * Spec 204 (D-233): the line for a request priced past a price tier ({@code priceTier} above 0 on
+     * {@code model.completed}), or null for any other event.
+     */
+    static String tierNotice(Event e) {
+        if (!e.type().equals("model.completed") || e.body().path("priceTier").asInt(0) <= 0) {
+            return null;
+        }
+        return String.format("▸ this request passed the %,d-token price tier; it costs the tier's price",
+                e.body().path("priceTierAbove").asLong());
     }
 
     /**

@@ -817,8 +817,16 @@ public final class Session implements AutoCloseable {
         profile = p.name();
         subagents.profile(p.name());
         // Spec 085: the new model's context window, so the status line shows it at once rather than after the next turn.
+        var ctx = loop.context();
         var changed = Json.object().put("profile", p.name())
-                .put("provider", provider.provider()).put("model", provider.model()).put("contextWindow", loop.context().window());
+                .put("provider", provider.provider()).put("model", provider.model()).put("contextWindow", ctx.window())
+                .put("compactAtTokens", ctx.threshold());
+        // Spec 204: the new profile's first price tier, or null, so the status line's context follows it.
+        if (ctx.priceTier() > 0) {
+            changed.put("priceTier", ctx.priceTier());
+        } else {
+            changed.putNull("priceTier");
+        }
         if (retried) {
             changed.put("during", "retry");
         }

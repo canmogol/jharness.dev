@@ -59,7 +59,7 @@ final class CommandRouter {
                 var c = session.loop().context();
                 tui.out.println(String.format("Context: %s%,d of %,d tokens (%d%%)%s", c.estimated() ? "about " : "", c.tokens(), c.window(),
                         (int) Math.round(100.0 * c.tokens() / c.window()),
-                        c.autoCompact() ? String.format(" · compacts at about %,d", c.threshold()) : " · automatic compaction is off"));
+                        c.autoCompact() ? " · " + compactsAt(c) : " · automatic compaction is off"));
                 if (c.compactedThrough() > 0) {
                     tui.out.println("Turns up to " + c.compactedThrough() + " are kept as a summary.");
                 }
@@ -359,6 +359,13 @@ final class CommandRouter {
             }
         }
         t.interrupt();
+    }
+
+    /** Spec 204: where automatic compaction starts and why, for {@code /context}. */
+    static String compactsAt(dev.jharness.agent.AgentLoop.ContextUsage c) {
+        return "priceTier".equals(c.reason())
+                ? String.format("compacts at about %,d (below the %,d-token price tier)", c.threshold(), c.priceTier())
+                : String.format("compacts at about %,d (%d%% of the window)", c.threshold(), Math.round(c.compactAt() * 100));
     }
 
     /** Spec 144: {@code /context}'s line on the instruction files, such as {@code Instructions: AGENTS.md, JHARNESS.md (missing: CLAUDE.md)}. */

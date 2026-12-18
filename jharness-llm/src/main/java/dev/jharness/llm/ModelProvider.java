@@ -32,6 +32,21 @@ public interface ModelProvider {
         return dev.jharness.config.ModelProfile.DEFAULT_SUMMARY_TOKENS;
     }
 
+    /** Spec 204: the profile's price, whose first tier compaction keeps requests under; null when it sets none. */
+    default dev.jharness.config.ModelPrice price() {
+        return null;
+    }
+
+    /** Spec 204 (D-233): the profile's own {@code compactAt}, which wins over {@code agent.compactAt}; 0 when unset. */
+    default double compactAt() {
+        return 0;
+    }
+
+    /** Spec 204 (D-233): whether compaction keeps requests under the price's first tier ({@code compactBelowTier}). */
+    default boolean compactBelowTier() {
+        return true;
+    }
+
     /**
      * Spec 066: asks the server once how much context it loaded the model with, publishes {@code model.context_window},
      * and returns a line for the user, or null when there is nothing to say. Providers that know their window do nothing.

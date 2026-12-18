@@ -60,6 +60,21 @@ abstract class HttpProvider implements ModelProvider {
     }
 
     @Override
+    public dev.jharness.config.ModelPrice price() {
+        return profile.price();
+    }
+
+    @Override
+    public double compactAt() {
+        return profile.compactAt();
+    }
+
+    @Override
+    public boolean compactBelowTier() {
+        return profile.compactBelowTier();
+    }
+
+    @Override
     public void cancel() {
         cancelled = true;
         synchronized (waitLock) {

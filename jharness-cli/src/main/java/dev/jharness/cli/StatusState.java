@@ -23,6 +23,8 @@ final class StatusState {
     int contextWindow;
     boolean contextEstimated = true;
     int compactAt;
+    /** Spec 204: the first price tier's {@code above}, or 0 when the profile's price has no tiers. */
+    long priceTier;
     String mode = "ask";
     /** The agent the prompt talks to (spec 067): main, or a subagent after /switch. */
     volatile String agent = "main";
@@ -140,6 +142,11 @@ final class StatusState {
                 model = b.path("model").asText(model);
                 // Spec 085: the context item follows the new model's window.
                 contextWindow = b.path("contextWindow").asInt(contextWindow);
+                // Spec 204: and where it compacts, which a profile's own compactAt or price tier may move.
+                compactAt = b.path("compactAtTokens").asInt(compactAt);
+                if (b.has("priceTier")) {
+                    priceTier = b.path("priceTier").asLong(0);
+                }
             }
             case "permission.mode" -> {
                 mode = b.path("mode").asText(mode);
@@ -207,6 +214,11 @@ final class StatusState {
         int percent = contextWindow > 0 ? (int) Math.round(100.0 * contextTokens / contextWindow) : 0;
         o.putObject("context").put("tokens", contextTokens).put("window", contextWindow).put("percent", percent)
                 .put("estimated", contextEstimated).put("compactAt", compactAt);
+        if (priceTier > 0) {
+            ((ObjectNode) o.get("context")).put("priceTier", priceTier);
+        } else {
+            ((ObjectNode) o.get("context")).putNull("priceTier");
+        }
         o.put("mode", mode).put("plan", plan).put("agent", agent);
         long held = agents.values().stream().filter(x -> x).count();
         var a = o.putObject("agents").put("running", agents.size() - held).put("held", held + mainHeld);
