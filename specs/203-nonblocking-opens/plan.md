@@ -76,7 +76,7 @@ Linux x86-64, Java 25 (Oracle GraalVM 25.0.5.1), and macOS on AArch64.
 - [x] `mvn -B -ntp verify -pl jharness-lsp,jharness-sandbox,jharness-agent,jharness-testkit -am`; `package spotbugs:check` on those and `jharness-cli`
 - [x] `ThreatModelTest`, `ArchitectureTest`
 - [x] The new and changed tests on macOS
-- [ ] CI green, the native jobs on all three targets
+- [x] CI green, the native jobs on all three targets
 
 ## Risks
 

@@ -249,6 +249,7 @@ Last updated: 2026-12-18
 | D-239 | Tests are never retried (spec 202): nothing in a pom, `.mvn/` or `.github/` names Surefire's `rerunFailingTestsCount` (lint fails on any mention); a JVM tests job run again reports each test that failed in an earlier attempt of the run and passes now; a flaky test is fixed at its cause; a test that failed once with no rerun is fixed at its cause the next time it fails; the macOS benchmark's replayed turn stays a gate and a spec measures it | Accepted |
 | D-240 | Clarifies D-229's partial undo: running the same command again finishes it once the user has done what the message names first (moved away a link, folder or other non-file, cleared a setuid or setgid bit); until then a rerun, forced or not, gives the same result | Accepted |
 | D-241 | Amends D-237's model row: the demo videos use `claude-opus-5-5` by default; Sonnet 5.5's stray `<invoke>` markup in a first reply gets a spec of its own in JHarness | Accepted |
+| D-242 | Non-blocking file opens (spec 203): replaces D-229's timed opens (the 5 s wait, the 32 stuck-open slots and the known risk of filling them); an open returns at once and refuses a FIFO, device or socket before any read; a name is opened as the exact bytes checked and the opened file must be the one checked; network and FUSE file systems may still block, a device raced in may be opened but never read, and Linux without `/proc` refuses these opens; missing folders made the same way in a follow-up spec | Accepted |
 
 ---
 
@@ -4404,6 +4405,25 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-18: "Yes, make Opus 5.5 the default".
 
+## D-242 — Non-blocking file opens
+
+**Decision.** Spec 203. Replaces the timed opens in D-229's Writing row: the 5 s wait, the parked opener, the 32 opens in flight, the rest of a plan refused after one got stuck, and the risk accepted in #312's review (D2) that a racing process could fill those slots.
+
+| Part | Choice |
+| --- | --- |
+| Open | Through the folder's descriptor, never following a link, without blocking; the descriptor's type is checked before anything is read, so a FIFO, device or socket is refused at once |
+| Same file | The name goes to the system as the exact bytes the checks used (a name that doesn't come back as the same path is refused), and the opened file's device and inode must be the ones checked before it is read or its mode set |
+| Still blocks | A hung network or FUSE file system can stall an open, as it already stalls other reads (spec 203 Q-3) |
+| Devices | A device node raced in between the check and the open may be opened, never read, before it is refused; planting one needs root (Q-4) |
+| No `/proc` | On Linux the folder's other operations are reached through `/proc/self/fd`; without it every such open is refused (Q-5). A later spec does each folder step through the descriptor so `/proc` isn't needed |
+| Folders | A missing folder is made through its parent's descriptor in a follow-up spec, closing spec 180's race where an empty folder may be made (Q-2) |
+
+**Why.** A FIFO swapped in can't hang an open that never blocks, so the slots, the wait and their risk go. Checking that the file opened is the file checked closes the name and hard-link races the review found.
+
+**Rejected.** Keeping the timed opens (their risk stays); a timeout for network file systems (other reads have none either); `O_PATH` before every open (Linux only, nothing like it on macOS).
+
+**Source.** User, 2026-12-18: answered yes to spec 203's Q-1 to Q-5.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4656,6 +4676,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q250 | Should "no test retries, plus a report of tests that failed then passed" be a decision, and what happens to the slow macOS benchmark and the one-off failures? | Yes; the benchmark stays a gate and a spec measures it; each one-off failure is fixed at its cause when it fails again | The user, 2026-12-18, after spec 202 | D-239 |
 | Q251 | Should D-229 say that a rerun finishes a partial undo only after the user has done what the message names? | Yes, through a new decision | The user, 2026-12-18, after spec 180's follow-ups | D-240 |
 | Q252 | Which model should the demo videos use by default? | `claude-opus-5-5`; Sonnet 5.5's stray markup gets its own spec | The user, 2026-12-18, after spec 208 | D-241 |
+| Q253 | Do non-blocking opens replace D-229's timed opens, and are the cases they leave (network and FUSE file systems, a raced device, Linux without `/proc`) acceptable? | Yes to all; missing folders and the `/proc` bridge get follow-up specs | The user, 2026-12-18, after spec 203 | D-242 |
 
 ---
 
