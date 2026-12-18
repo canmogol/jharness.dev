@@ -76,7 +76,7 @@ Linux x86-64, Java 25 (Oracle GraalVM 25).
 
 - [x] `mvn -B -ntp verify -pl jharness-config,jharness-events,jharness-llm,jharness-agent,jharness-web,jharness-cli -am`
 - [x] `ArchitectureTest`, `EventContractTest`
-- [ ] CI green
+- [x] CI green: all 24 checks at 65f6e2f7, the native jobs on all three targets
 
 ## Risks
 

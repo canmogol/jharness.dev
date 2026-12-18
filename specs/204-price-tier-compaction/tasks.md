@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T009 `docs/user-guide.md` Context, Cost and the settings table; `docs/extensions.md`; `product/tech-stack.md`; roadmap row (AC-10)
 - [x] T010 `mvn verify` on the touched modules with SpotBugs; `ArchitectureTest`, `EventContractTest` (AC-01–AC-10)
-- [ ] T011 CI green (AC-09)
+- [x] T011 CI green (AC-09): all 24 checks passed at 65f6e2f7 (#329)
 
 ## Traceability
 
