@@ -201,4 +201,30 @@ class UndoTest {
         assertEquals("\"a\\u2028b\\u2029c\\u0085d\\u202Ee\\u200Bf\\u007Fg.txt\"", q);
         assertTrue(q.chars().allMatch(c -> c >= 0x20 && c < 0x7F), q);
     }
+
+    /**
+     * Spec 180 review I1: a file only the user can unblock (a setuid bit) is named to the user and to the model with what
+     * the user must do first; neither is told that running the same command again alone finishes it.
+     */
+    @Test
+    void anUndoOnlyTheUserCanUnblockSaysWhatToDoAndTellsTheModel() throws Exception {
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        Files.createDirectories(ws.resolve("src"));
+        Files.writeString(ws.resolve("src/s.txt"), "v0");
+        List<String> replies = List.of("```js\napi.writeFile('src/s.txt', 'v1')\n```", "turn 1 done", "turn 2, nothing written");
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> ReplayProvider.ofReplies(replies, bus, turns))) {
+            s.loop().turn("one", d -> {});
+            Files.setAttribute(ws.resolve("src/s.txt"), "unix:mode", 04644);
+            Checkpoints.Restore u = s.loop().undo(true);
+            assertFalse(u.done(), u.message());
+            assertTrue(u.message().contains("src/s.txt: clear its setuid or setgid bit"), u.message());
+            assertFalse(u.message().contains("kept as they were; run the same command again"), u.message());
+            s.loop().turn("two", d -> {});
+            String asked = s.loop().conversation().get(s.loop().conversation().size() - 2).content();
+            assertTrue(asked.contains("\"src/s.txt\" (the user must first clear its setuid or setgid bit (chmod u-s,g-s \"src/s.txt\"))"), asked);
+            assertTrue(asked.contains("once that is done, the user may run the same command again to finish"), asked);
+            assertFalse(asked.contains("kept as they were; the user may run"), asked);
+        }
+    }
 }

@@ -470,6 +470,37 @@ class TuiBrowserControlTest {
         }
     }
 
+    /**
+     * Spec 180 review I3: the browser's undo never forces, so over a file changed since the agent wrote it, it says to
+     * resolve it or use --force in the terminal, never just "Use --force"; the file is left as it is.
+     */
+    @Test
+    void theBrowsersUndoOverAChangedFileSendsForceToTheTerminal() throws Exception {
+        Path home = tmp.resolve("home-undoconflict");
+        Files.createDirectories(home.resolve(".jharness/commands"));
+        Files.writeString(home.resolve(".jharness/commands/w.md"), "Write c.txt.");
+        Path ws = tmp.resolve("ws-undoconflict");
+        List<JsonNode> got = new java.util.concurrent.CopyOnWriteArrayList<>();
+        live("/view\r", shows("Control: "),
+                browser(() -> {
+                    got.add(Json.parse(post("mode", "{\"mode\":\"accept-edits\"}").body()));
+                    got.add(act("{\"action\":\"command\",\"name\":\"w\"}"));
+                    until(() -> !quietState().path("busy").asBoolean() && quietState().path("turns").size() == 1, "the command's turn");
+                    Files.writeString(ws.resolve("c.txt"), "mine");
+                    got.add(act("{\"action\":\"undo\"}"));
+                }),
+                (BooleanSupplier) () -> got.size() >= 3, "/exit\r");
+        Files.createDirectories(ws);
+        try (Session s = Session.open(home, ws, Settings.parse("{}", "t"), Session.Access.prompter(tui[0].prompter()).trusted(true).interactive(true),
+                (bus, turns) -> replay[0] = ReplayProvider.ofReplies(List.of("```js\napi.writeFile('c.txt', 'x')\n'ok'\n```", "Wrote it."), bus, turns))) {
+            tui[0].run(s);
+        }
+        String said = got.get(2).path("message").asText();
+        assertTrue(said.contains("c.txt") && said.contains("Resolve them, or run the same command with --force in the terminal"), got.get(2).toString());
+        assertFalse(said.contains("Use --force"), said);
+        assertEquals("mine", Files.readString(ws.resolve("c.txt")));
+    }
+
     /** Spec 100: with web.hosts, /view prints the remote links, a pairing link with its QR code and the tailscale command. */
     @Test
     void viewPrintsRemoteLinksAndPairs() throws Exception {

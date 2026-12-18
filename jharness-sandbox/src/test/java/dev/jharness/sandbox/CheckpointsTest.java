@@ -139,7 +139,8 @@ class CheckpointsTest {
         assertFalse(r.restored().contains("a.txt"), r.message());
         assertTrue(r.again().contains("a.txt"), "H2: not restored, so the turn is kept: " + r.message());
         assertEquals(List.of(1), cp.turns());
-        assertTrue(r.message().contains("a.txt isn't a plain file") && !r.message().contains("over 10 MB"), r.message());
+        // I1: the link is the user's to move; a rerun alone gives the same result.
+        assertTrue(r.message().contains("a.txt: move away the link now at a.txt") && !r.message().contains("over 10 MB"), r.message());
     }
 
     /**
@@ -158,7 +159,7 @@ class CheckpointsTest {
         assertTrue(Files.isSymbolicLink(ws.resolve("new.txt")), "the link is left: " + r.message());
         assertFalse(r.restored().contains("new.txt"), r.message());
         assertEquals(List.of("new.txt"), r.again(), "H2: kept: " + r.message());
-        assertTrue(r.message().contains("new.txt isn't a plain file") && !r.message().contains("over 10 MB"), r.message());
+        assertTrue(r.message().contains("new.txt: move away the link now at new.txt") && !r.message().contains("over 10 MB"), r.message());
     }
 
     /**
@@ -418,7 +419,7 @@ class CheckpointsTest {
         assertEquals("v1", Files.readString(ws.resolve("src/b.txt")), "nothing written");
         r = cp.restore(0, true);
         assertTrue(r.done(), r.message());
-        assertTrue(r.message().contains("Overwrote your changes to: src/a.txt, src/c.txt"), r.message());
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: src/a.txt, src/c.txt"), r.message());
         assertEquals("v0", Files.readString(ws.resolve("src/b.txt")));
     }
 
@@ -479,5 +480,143 @@ class CheckpointsTest {
         r = cp.restore(0, false);
         assertTrue(r.done(), "nothing to do: " + r.message());
         assertEquals("v0", Files.readString(f));
+    }
+
+    /**
+     * Spec 180 review I1: a file that can't be restored until the user acts (a setuid bit, a folder or a link now at the
+     * name) is named with what to do first; the message never says a plain rerun finishes, since it gives the same result.
+     */
+    @Test
+    void aFileOnlyTheUserCanUnblockSaysWhatToDoFirst() throws Exception {
+        Files.createDirectories(ws.resolve("src"));
+        Files.writeString(ws.resolve("src/s.txt"), "v0");
+        agentWrites(1, "src/s.txt", "v1");
+        agentWrites(1, "src/new.txt", "created");
+        Files.setAttribute(ws.resolve("src/s.txt"), "unix:mode", 04644);
+        Files.delete(ws.resolve("src/new.txt"));
+        Files.createDirectories(ws.resolve("src/new.txt"));
+
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertFalse(r.done(), r.message());
+        assertEquals(List.of("src/new.txt"), r.conflicts(), r.message());
+        assertTrue(r.message().contains("Even --force can't restore them until you act: src/new.txt: move away the folder now at src/new.txt."),
+                r.message());
+        assertFalse(r.message().contains("Use --force"), r.message());
+
+        for (int i = 0; i < 2; i++) {
+            r = cp.restore(0, true);
+            assertFalse(r.done(), r.message());
+            assertEquals(List.of("src/s.txt", "src/new.txt"), r.again(), r.message());
+            assertEquals(List.of("src/s.txt", "src/new.txt"), r.blocked().stream().map(Checkpoints.Blocked::file).toList(), r.message());
+            assertTrue(r.message().contains("src/s.txt: clear its setuid or setgid bit (chmod u-s,g-s src/s.txt)"), r.message());
+            assertTrue(r.message().contains("src/new.txt: move away the folder now at src/new.txt"), r.message());
+            assertTrue(r.message().contains("nce you have done that, run the same command again to finish"), r.message());
+            assertFalse(r.message().contains("kept as they were; run the same command again"), r.message());
+            assertFalse(r.message().contains("Not restored this time"), "a rerun alone can't finish it: " + r.message());
+        }
+        assertEquals(List.of(1), cp.turns());
+
+        Files.setAttribute(ws.resolve("src/s.txt"), "unix:mode", 0644);
+        Files.delete(ws.resolve("src/new.txt"));
+        r = cp.restore(0, false);
+        assertTrue(r.done(), "once the user acted, the same command finishes: " + r.message());
+        assertEquals("v0", Files.readString(ws.resolve("src/s.txt")));
+    }
+
+    /** I1: a link now at a folder on the way is named, with that folder, as what to move away. */
+    @Test
+    void aLinkAtAFolderOnTheWayIsNamedAsWhatToMove() throws Exception {
+        Files.createDirectories(ws.resolve("src"));
+        Files.writeString(ws.resolve("src/a.txt"), "v0");
+        agentWrites(1, "src/a.txt", "v1");
+        Files.move(ws.resolve("src"), ws.resolve("src.real"));
+        Files.createSymbolicLink(ws.resolve("src"), ws.resolve("src.real"));
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertFalse(r.done(), r.message());
+        assertEquals("v1", Files.readString(ws.resolve("src.real/a.txt")), "never written through the link");
+        assertTrue(r.message().contains("src/a.txt: move away the link now at src"), r.message());
+        assertFalse(r.message().contains("kept as they were; run the same command again"), r.message());
+    }
+
+    /**
+     * I2, the reviewer's sequence: turns 1 and 2 write src/a.txt, turn 2 src/z.txt; a partial /rewind 0 puts a.txt back
+     * and leaves z.txt; a forced /undo of turn 2 names a.txt as overwritten without saying the user changed it.
+     */
+    @Test
+    void forceNeverBlamesTheUserForTextAnEarlierUndoPutBack() throws Exception {
+        partialRewindOfTwoTurns();
+        Checkpoints.Restore r = cp.restore(1, true);
+        assertTrue(r.done(), r.message());
+        assertEquals("v1", Files.readString(ws.resolve("src/a.txt")));
+        assertEquals("z0", Files.readString(ws.resolve("src/z.txt")));
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: src/a.txt."), r.message());
+        assertFalse(r.message().contains("your changes"), r.message());
+    }
+
+    private void partialRewindOfTwoTurns() throws Exception {
+        Files.createDirectories(ws.resolve("src"));
+        Files.writeString(ws.resolve("src/a.txt"), "v0");
+        Files.writeString(ws.resolve("src/z.txt"), "z0");
+        agentWrites(1, "src/a.txt", "v1");
+        agentWrites(2, "src/a.txt", "v2");
+        agentWrites(2, "src/z.txt", "z2");
+        Checkpoints.Restore r = restoreHeld(0, false, "a.txt");
+        assertEquals(List.of("src/z.txt"), r.again(), r.message());
+        release();
+    }
+
+    /** Review R1: the user's text saved before the agent's next write, put back by the user, is still named. */
+    @Test
+    void forceNamesTheUsersTextThoughATurnSavedIt() throws Exception {
+        Files.writeString(ws.resolve("f.txt"), "A");
+        agentWrites(1, "f.txt", "B");
+        Files.writeString(ws.resolve("f.txt"), "C");
+        agentWrites(2, "f.txt", "D");
+        Files.writeString(ws.resolve("f.txt"), "C");
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertTrue(r.done(), r.message());
+        assertEquals("A", Files.readString(ws.resolve("f.txt")));
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: f.txt."), r.message());
+    }
+
+    /** Review R1: a file a kept turn created, deleted by the user, is named when --force brings it back. */
+    @Test
+    void forceNamesADeletionThoughAKeptTurnCreatedTheFile() throws Exception {
+        agentWrites(1, "n.txt", "X");
+        agentWrites(2, "n.txt", "Y");
+        Files.delete(ws.resolve("n.txt"));
+        Checkpoints.Restore r = cp.restore(1, true);
+        assertTrue(r.done(), r.message());
+        assertEquals("X", Files.readString(ws.resolve("n.txt")));
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: n.txt."), r.message());
+    }
+
+    /** Review R2: an undo reads only the saved copies of the turns it undoes; a kept turn's missing copy can't break it. */
+    @Test
+    void aKeptTurnsMissingCopyNeverBreaksAnUndo() throws Exception {
+        partialRewindOfTwoTurns();
+        try (var blobs = Files.list(root.resolve("1").resolve("blobs"))) {
+            for (Path b : blobs.toList()) {
+                Files.delete(b);
+            }
+        }
+        long before = events.stream().filter(e -> e.type().equals("checkpoint.restored")).count();
+        Checkpoints.Restore r = cp.restore(1, true);
+        assertTrue(r.done(), r.message());
+        assertEquals("v1", Files.readString(ws.resolve("src/a.txt")));
+        assertEquals("z0", Files.readString(ws.resolve("src/z.txt")));
+        assertEquals(before + 1, events.stream().filter(e -> e.type().equals("checkpoint.restored")).count());
+    }
+
+    /** I3: the browser can't force, so its conflict message says to resolve the files or use --force in the terminal. */
+    @Test
+    void theBrowsersConflictMessageSendsForceToTheTerminal() throws Exception {
+        Files.writeString(ws.resolve("a.txt"), "v0");
+        agentWrites(1, "a.txt", "v1");
+        Files.writeString(ws.resolve("a.txt"), "user edit");
+        Checkpoints.Restore r = cp.restore(0, false);
+        assertTrue(r.message().contains("Use --force to restore them anyway."), r.message());
+        assertEquals("Not undone: these files changed since the agent wrote them: a.txt. Resolve them, or run the same command "
+                + "with --force in the terminal to restore them anyway.", r.browserMessage());
     }
 }

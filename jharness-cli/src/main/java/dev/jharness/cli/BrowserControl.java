@@ -340,7 +340,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                     throw new IllegalStateException("/rewind waits for the background subagents to end: " + String.join(", ", running) + ".");
                 }
                 // Never forced from the browser, as with undo.
-                String said2 = session.loop().rewind(n.asInt(), false).message();
+                String said2 = session.loop().rewind(n.asInt(), false).browserMessage();
                 tui.screen.browserNote("/rewind " + n.asInt() + " — " + said2);
                 yield said2;
             }
@@ -417,7 +417,7 @@ final class BrowserControl implements dev.jharness.web.Control {
                             : "Cleared " + n + (n == 1 ? " message" : " messages") + " from the conversation; your files are unchanged.";
                 } else {
                     // Never forced from the browser: an undo over files changed since is the terminal's to decide.
-                    said2 = session.loop().undo(false).message();
+                    said2 = session.loop().undo(false).browserMessage();
                 }
                 tui.screen.browserNote("/" + action + " — " + said2);
                 yield said2;
