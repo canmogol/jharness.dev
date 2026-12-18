@@ -28,7 +28,11 @@ README = f"""# Project
 
 ## Next
 """
-VERIFY = "SHA-256 always; the build attestation when the GitHub CLI is installed."
+VERIFY = ("SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. "
+          "<code>--require-attestation</code> installs nothing without it.")
+SCRIPT_COMMENT = "# script: SHA-256; the attestation when the GitHub CLI is installed and logged in"
+REQUIRE_COMMENT = "# install nothing without the attestation"
+INSTALL_EXTRA = "\n\n" + REQUIRE_COMMENT + "\n" + CMD + " -s -- --require-attestation"
 APP_CSS = """:root { --bg: #fdfdfc; --fg: #1d1d1b; --dim: #6b6b66;
   --tok-keyword: #cf222e; --tok-string: #0a3069; --tok-number: #0550ae; --tok-function: #8250df; }
 @media (prefers-color-scheme: dark) {
@@ -49,7 +53,7 @@ def theme_li(name, c):
 def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "reviewer", "models", "extend", "install"),
          themes=None, count=3, rules="default ask\nallow *.npmjs.org\ndeny 10.0.0.0/8\nallow pypi.org:443",
          extra_head="", extra_body="", demo_hidden=True, csp_extra="", csp_prefix="", verify=VERIFY,
-         install_extra="\n# install nothing without the attestation\n" + CMD + " -s -- --require-attestation"):
+         install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT):
     if themes is None:
         themes = [("default", WEB_DEFAULT), ("dracula", DRACULA), ("github-light", GITHUB)]
     h = csp_hash or base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
@@ -71,7 +75,7 @@ def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "r
 <h3 id="themes-title">{count} themes</h3>
 <ul>{lis}</ul>
 {'' if verify is None else '<p id="install-verify">' + verify + '</p>'}
-<pre># script
+<pre>{script_comment}
 {cmd}{install_extra}</pre>{extra_body}
 </body></html>
 """
@@ -161,7 +165,33 @@ class WebsiteCheckTest(unittest.TestCase):
 
     def test_an_attestation_claim_without_the_github_cli_fails(self):
         self.fails(run(index=page(verify="SHA-256 and build attestation checked before anything is installed.")),
-                   "install-verify", "GitHub CLI")
+                   "install-verify")
+
+    def test_a_note_that_names_the_github_cli_but_overstates_fails(self):
+        verify = "SHA-256 and build attestation always checked; the GitHub CLI is not needed."
+        self.fails(run(index=page(verify=verify)), "#install-verify")
+
+    def test_the_old_install_comment_fails(self):
+        self.fails(run(index=page(script_comment="# script (checks SHA-256 + attestation)")),
+                   "'# script (checks SHA-256 + attestation)'")
+
+    def test_a_note_without_the_require_attestation_sentence_fails(self):
+        verify = "SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in."
+        self.fails(run(index=page(verify=verify)), "#install-verify")
+
+    def test_a_dropped_require_attestation_line_fails(self):
+        self.fails(run(index=page(install_extra="")), "# install nothing without the attestation", "is missing")
+
+    def test_attestation_elsewhere_on_the_page_fails(self):
+        self.fails(run(index=page(extra_body="<p>Every build attestation is verified.</p>")),
+                   "'Every build attestation is verified.'")
+
+    def test_attestation_in_an_attribute_fails(self):
+        self.fails(run(index=page(extra_body='<p title="attestation always checked">x</p>')), "attestation always checked")
+
+    def test_a_readme_with_other_attestation_wording_fails(self):
+        readme = README.replace("installed and logged in", "installed")
+        self.fails(run({"README.md": readme}), "GitHub CLI is installed and logged in")
 
     def test_a_missing_attestation_note_fails(self):
         self.fails(run(index=page(verify=None)), "no element with id install-verify")
@@ -172,6 +202,35 @@ class WebsiteCheckTest(unittest.TestCase):
     def test_a_require_attestation_line_the_readme_lacks_fails(self):
         readme = README.replace("`sh -s -- --require-attestation`", "nothing")
         self.fails(run({"README.md": readme}), "--require-attestation")
+
+    def test_a_commented_out_root_in_app_css_is_skipped(self):
+        css = "/* old: :root { --bg: #ffffff; --fg: #000000; --tok-keyword: #d73a49; --tok-string: #032f62;\n" \
+              "   --tok-function: #6f42c1; } */\n" + APP_CSS
+        self.ok(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": css}))
+
+    def test_a_missing_app_css_variable_fails(self):
+        css = APP_CSS.replace("--tok-string: #0a3069; ", "")
+        self.fails(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": css}),
+                   "app.css: --tok-string is missing from its first :root")
+
+    def test_an_outside_background_attribute_fails(self):
+        self.fails(run(index=page(extra_body='<table background="https://evil.example/bg.png"></table>')),
+                   "background=\"https://evil.example/bg.png\"> loads from another host")
+
+    def test_an_outside_imagesrcset_fails(self):
+        self.fails(run(index=page(extra_head='<link rel="preload" as="image" imagesrcset="https://evil.example/a.png 1x">')),
+                   "imagesrcset", "loads from another host")
+
+    def test_an_outside_ping_fails(self):
+        self.fails(run(index=page(extra_body='<a href="https://github.com/x" ping="https://track.example/p">x</a>')),
+                   "ping=\"https://track.example/p\"> loads from another host")
+
+    def test_a_meta_refresh_to_another_host_fails(self):
+        self.fails(run(index=page(extra_head='<meta http-equiv="refresh" content="0; url=https://evil.example/">')),
+                   "meta refresh")
+
+    def test_any_meta_refresh_fails(self):
+        self.fails(run(index=page(extra_head='<meta http-equiv="Refresh" content="5">')), "meta refresh")
 
     def test_a_repeated_csp_directive_fails(self):
         self.fails(run(index=page(csp_prefix="default-src *; ")), "default-src appears more than once")

@@ -8,11 +8,15 @@ Fails, naming the difference, when:
   jharness-config/src/main/resources/dev/jharness/config/themes/, with its background, heading, keyword, string and
   function colors (the default theme has no file: its colors are the Web UI's light default, the first `:root` of
   jharness-web's app.css); the "N themes" heading counts them;
-- the install note (id install-verify) claims the build attestation without saying it needs the GitHub CLI, or the
-  page's `--require-attestation` line isn't the README's command with `sh -s -- --require-attestation`;
+- the page's words on the build attestation drift: #install-verify must be exactly VERIFY_TEXT; the Install block must
+  hold SCRIPT_COMMENT, REQUIRE_COMMENT and the README's command with ` -s -- --require-attestation`; any other text
+  or attribute that mentions the attestation fails; and README.md's Install section must still say README_WORDS
+  (when it changes, change the page and these strings together);
 - a line of the `network.rules` example isn't a rule the user guide describes;
-- the page loads anything from another host: a `src`, `poster`, `srcset`, `data`, an `href` or `xlink:href` on
-  anything but a link (`<link>`, SVG `<image>` and `<use>` included), a CSS `url()` or `@import`; or has an iframe, object, embed, form, base, inline style or inline event handler;
+- the page loads anything from another host: a `src`, `poster`, `srcset`, `data` or `background` on any element, an
+  `href` or `xlink:href` on anything but `<a>` and `<area>` (`<link>`, SVG `<image>` and `<use>` included),
+  `imagesrcset` on `<link>`, `ping` on `<a>` or `<area>`, a CSS `url()` or `@import`; or has an iframe, object,
+  embed, form, base, inline style, inline event handler or `<meta http-equiv="refresh">`;
 - a local file the page loads is missing;
 - the Content-Security-Policy `<meta>` isn't `default-src 'self'` with only 'self', 'none' and the inline scripts'
   sha256 hashes, names a directive twice (browsers obey the first), or a hash doesn't match an inline script;
@@ -35,13 +39,18 @@ APP_CSS = "jharness-web/src/main/resources/dev/jharness/web/app.css"
 APP_VARS = {"background": "--bg", "heading": "--fg", "keyword": "--tok-keyword", "string": "--tok-string",
             "function": "--tok-function"}
 REQUIRE = " -s -- --require-attestation"
+VERIFY_TEXT = ("SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. "
+               "--require-attestation installs nothing without it.")
+SCRIPT_COMMENT = "# script: SHA-256; the attestation when the GitHub CLI is installed and logged in"
+REQUIRE_COMMENT = "# install nothing without the attestation"
+README_WORDS = ["the GitHub CLI is installed and logged in", "sh -s -- --require-attestation"]
 MENU = ["features", "security", "reviewer", "models", "extend", "install"]
 ROLES = ["background", "heading", "keyword", "string", "function"]
 PAGE_BUDGET = 150 * 1024
 TOTAL_BUDGET = 400 * 1024
 MEDIA = ["media/demo-tui.webm", "media/demo-web.webm"]
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-LOADS = {"src", "poster", "srcset", "data"}
+LOADS = {"src", "poster", "srcset", "data", "background"}
 OUTSIDE = re.compile(r"^\s*(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)")
 CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)|@import\s+['\"]([^'\"]+)['\"]")
 RULE_TARGET = re.compile(
@@ -127,16 +136,21 @@ def readme_install(root):
 
 
 def web_default(root):
-    """{role: color} of the Web UI's light default theme (app.css's first :root), or None."""
+    """({role: color} of the Web UI's light default theme, the first :root of app.css outside comments; problems)."""
     path = os.path.join(root, APP_CSS)
     if not os.path.isfile(path):
-        return None
+        return None, [f"{APP_CSS}: missing; it holds the default theme's colors"]
     with open(path, encoding="utf-8") as f:
-        m = re.search(r":root\s*\{([^}]*)\}", f.read())
+        css = re.sub(r"/\*.*?\*/", "", f.read(), flags=re.S)
+    m = re.search(r":root\s*\{([^}]*)\}", css)
     if not m:
-        return None
-    found = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", m.group(1)))
-    return {role: found.get(var, "").strip().lower() for role, var in APP_VARS.items()}
+        return None, [f"{APP_CSS}: no :root block; it holds the default theme's colors"]
+    found = {k: v.strip().lower() for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", m.group(1))}
+    missing = [f"{APP_CSS}: {var} is missing from its first :root (the default theme's {role})"
+               for role, var in APP_VARS.items() if var not in found]
+    if missing:
+        return None, missing
+    return {role: found[var] for role, var in APP_VARS.items()}, []
 
 
 def theme_files(root):
@@ -147,6 +161,60 @@ def theme_files(root):
             d = json.load(f)
         out[d.get("name") or os.path.basename(path)[:-5]] = {r: d["colors"].get(r, "").lower() for r in ROLES}
     return out
+
+
+def attestation_problems(nodes, page, want, section):
+    """The page's words on the build attestation, pinned to exact strings that match the README's."""
+    out = []
+    flat = " ".join(section.split())
+    for words in README_WORDS:
+        if words not in flat:
+            out.append(f"README.md: its Install section no longer says {words!r}; update the page's attestation "
+                       "wording and the strings in scripts/website-check.py together")
+    verify = [n for n in nodes if n.attrs.get("id") == "install-verify"]
+    inside = set()
+    if not verify:
+        out.append(f"{page}: no element with id install-verify (what install.sh checks)")
+    else:
+        inside = {id(x) for x in verify[0].walk()}
+        text = " ".join(verify[0].all_text().split())
+        if text != VERIFY_TEXT:
+            out.append(f"{page}:{verify[0].line}: #install-verify says {text!r}; it must say {VERIFY_TEXT!r}")
+    allowed = {SCRIPT_COMMENT, REQUIRE_COMMENT, want + REQUIRE}
+    seen = set()
+    for n in nodes:
+        for k, v in n.attrs.items():
+            if v and "attestation" in v.lower():
+                out.append(f"{page}:{n.line}: {k}={v!r} on <{n.tag}> mentions the attestation; only the pinned strings may")
+        if id(n) in inside:
+            continue
+        if n.tag == "pre":
+            for line in n.all_text().splitlines():
+                line = line.strip()
+                if "attestation" in line.lower():
+                    if line in allowed:
+                        seen.add(line)
+                    else:
+                        out.append(f"{page}:{n.line}: {line!r} mentions the attestation; the Install block may say only "
+                                   f"{sorted(allowed)!r}")
+            continue
+        if any(a.tag == "pre" for a in ancestors(n)):
+            continue
+        for part in n.text:
+            if isinstance(part, str) and "attestation" in part.lower():
+                out.append(f"{page}:{n.line}: {' '.join(part.split())!r} mentions the attestation; only "
+                           "#install-verify and the Install block may, in their pinned words")
+    for line in (SCRIPT_COMMENT, REQUIRE_COMMENT, want + REQUIRE):
+        if line not in seen:
+            out.append(f"{page}: the Install block's line {line!r} is missing")
+    return out
+
+
+def ancestors(n):
+    p = n.parent
+    while p is not None:
+        yield p
+        p = p.parent
 
 
 def check_rules(text):
@@ -241,17 +309,9 @@ def page_problems(root):
                     line = line.strip()
                     if not (line.startswith("curl ") and "install.sh" in line):
                         continue
-                    if line == want + REQUIRE:
-                        if "sh" + REQUIRE not in section:
-                            out.append(f"{page}:{n.line}: shows --require-attestation, which README.md's Install section doesn't")
-                    elif line != want:
+                    if line != want and line != want + REQUIRE:
                         out.append(f"{page}:{n.line}: the install command {line!r} differs from README.md's {want!r}")
-    verify = [n for n in nodes if n.attrs.get("id") == "install-verify"]
-    if not verify:
-        out.append(f"{page}: no element with id install-verify (what install.sh checks)")
-    elif "GitHub CLI" in section and "GitHub CLI" not in verify[0].all_text():
-        out.append(f"{page}:{verify[0].line}: #install-verify must say the build attestation is checked only with the "
-                   "GitHub CLI, as README.md does")
+        out += attestation_problems(nodes, page, want, section)
 
     # Themes.
     files = theme_files(root)
@@ -280,9 +340,9 @@ def page_problems(root):
             if not HEX.match(colors.get(role, "")):
                 out.append(f"{page}:{line}: theme {name} has no {role} color (a <rect class=\"{role}\" fill=\"#rrggbb\">)")
         if name == "default":
-            ref = web_default(root)
+            ref, why = web_default(root)
             if ref is None:
-                out.append(f"{APP_CSS}: missing, or without a :root block; it holds the default theme's colors")
+                out += why
                 continue
             for role in ROLES:
                 if colors.get(role) != ref.get(role):
@@ -309,17 +369,22 @@ def page_problems(root):
     for n in nodes:
         if n.tag in ("iframe", "object", "embed", "form", "base", "style", "frame", "applet"):
             out.append(f"{page}:{n.line}: <{n.tag}> isn't allowed")
+        if n.tag == "meta" and (n.attrs.get("http-equiv") or "").lower() == "refresh":
+            out.append(f"{page}:{n.line}: a meta refresh isn't allowed ({n.attrs.get('content')!r})")
         for k, v in n.attrs.items():
             v = v or ""
             if k == "style":
                 out.append(f"{page}:{n.line}: inline style on <{n.tag}>; put it in style.css")
             if k.startswith("on"):
                 out.append(f"{page}:{n.line}: inline handler {k} on <{n.tag}>; put it in site.js")
-            loads = k in LOADS or (k in ("href", "xlink:href") and n.tag not in ("a", "area"))
+            loads = (k in LOADS or (k in ("href", "xlink:href") and n.tag not in ("a", "area"))
+                     or (k == "imagesrcset" and n.tag == "link") or (k == "ping" and n.tag in ("a", "area")))
             if loads and v.startswith("#"):
                 continue
-            if k == "srcset":
+            if k in ("srcset", "imagesrcset"):
                 urls = [u.split()[0] for u in v.split(",") if u.split()]
+            elif k == "ping":
+                urls = v.split()
             else:
                 urls = [v] if loads else []
             for u in urls:

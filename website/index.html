@@ -104,7 +104,7 @@
 <div><h3>Isolates</h3><p><a href="https://www.graalvm.org/latest/security-guide/sandboxing/">GraalJS</a>, untrusted policy, a fresh context per run. No host access.</p></div>
 <div><h3>OS sandbox</h3><p><a href="https://github.com/containers/bubblewrap">bubblewrap</a> on Linux, Seatbelt on macOS. Typed arguments, never <code>sh -c</code>.</p></div>
 <div><h3>Egress proxy</h3><p>Built into the binary. The one way out, through your <code>network.rules</code>. Every refusal is logged.</p></div>
-<div><h3>Verified install</h3><p id="install-verify">SHA-256 always; the build attestation too when the GitHub CLI is installed. <code>--require-attestation</code> installs nothing without it.</p></div>
+<div><h3>Verified install</h3><p id="install-verify">SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. <code>--require-attestation</code> installs nothing without it.</p></div>
 </div>
 <div class="two rules">
 <pre id="network-rules"><span class="c"># ~/.jharness/network.rules</span>
@@ -223,7 +223,7 @@ deny 10.0.0.0/8</pre>
 <h2 id="install-title">Install</h2>
 <p class="lead">Linux x86-64 and ARM64, Apple silicon Macs. Needs bubblewrap on Linux.</p>
 <div class="install">
-<pre><span class="c"># script: SHA-256, and the attestation with the GitHub CLI</span>
+<pre><span class="c"># script: SHA-256; the attestation when the GitHub CLI is installed and logged in</span>
 curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh
 
 <span class="c"># install nothing without the attestation</span>
