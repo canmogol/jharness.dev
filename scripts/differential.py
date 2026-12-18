@@ -52,8 +52,9 @@ VOLATILE = re.compile(r"^(duration|durationMs|\w*Ms|\w*Millis|\w*Nanos|elapsed\w
 # Configured limits end in Ms too, but they are what a build must read the same: never a placeholder.
 LIMIT = re.compile(r"(?i)(timeout|limit|max|min|wallclock|interval|budget|deadline)")
 HASH = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,40}\b")
-# A short hash with no letter, where git prints one: "[main 1234567] message", a oneline log's "1234567 message".
-DIGIT_HASH = re.compile(r"(?m)(?<=\[main )\d{7,12}\b|^\d{7,12}(?= )")
+# A short hash with no letter or no digit, where git prints one: "[main 1234567] message", a oneline log's
+# "1234567 message". Spec 202: CI's commit came out as "ecdadba", letters only, about one commit in a thousand.
+DIGIT_HASH = re.compile(r"(?m)(?<=\[main )[0-9a-f]{7,12}\b|^[0-9a-f]{7,12}(?= )")
 LOG_TIME = re.compile(r"\b\d\d:\d\d(:\d\d)?\b")
 ISO_TIME = re.compile(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b")
 SESSION = re.compile(r"\bs-\d{4}-\d\d-\d\dT\d{6}Z-[0-9a-z]+\b")
