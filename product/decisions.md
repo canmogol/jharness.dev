@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 ---
 
@@ -246,6 +246,9 @@ Last updated: 2026-12-17
 | D-236 | The jharness.dev website (spec 207): one static page in `website/` (HTML, CSS, a little JavaScript, no build); Inter and JetBrains Mono shipped as its own WOFF2 files under the SIL Open Font License, nothing loaded from another host; the light/dark switch remembered in `localStorage`; publishing left to a later spec | Accepted |
 | D-237 | The site's demo video (spec 208): the same task recorded on its own in the terminal UI and in the Web UI, with Claude (`claude-sonnet-5-5` by default), by scripts in `scripts/demo/` run on request, never in CI; shown side by side on a wide screen and as two tabs on a narrow one | Accepted (page layout amended by D-238) |
 | D-238 | Amends D-237's page layout: the two demo videos sit in two tabs, TUI and Web UI, and play only when the visitor clicks; nothing plays by itself | Accepted |
+| D-239 | Tests are never retried (spec 202): nothing in a pom, `.mvn/` or `.github/` names Surefire's `rerunFailingTestsCount` (lint fails on any mention); a JVM tests job run again reports each test that failed in an earlier attempt of the run and passes now; a flaky test is fixed at its cause; a test that failed once with no rerun is fixed at its cause the next time it fails; the macOS benchmark's replayed turn stays a gate and a spec measures it | Accepted |
+| D-240 | Clarifies D-229's partial undo: running the same command again finishes it once the user has done what the message names first (moved away a link, folder or other non-file, cleared a setuid or setgid bit); until then a rerun, forced or not, gives the same result | Accepted |
+| D-241 | Amends D-237's model row: the demo videos use `claude-opus-5-5` by default; Sonnet 5.5's stray `<invoke>` markup in a first reply gets a spec of its own in JHarness | Accepted |
 
 ---
 
@@ -4363,6 +4366,44 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-17: "just let the user click and play them … two tabs … like "TUI" and "Web UI"".
 
+## D-239 — Tests are never retried
+
+**Decision.** Spec 202's rules, kept for every later change.
+
+| Part | Choice |
+| --- | --- |
+| Retries | None. Nothing in a pom (any depth), `.mvn/` or `.github/` names Surefire's `rerunFailingTestsCount`, whatever its value; `flaky-report.py no-retries` in lint fails on any mention |
+| Report | Each JVM tests attempt uploads its Surefire reports; a later attempt of the same run lists, in the job summary and as warnings, each test that failed or erred before and passes now. The job doesn't fail on it |
+| A flaky test | Fixed at its cause: an event, a latch, a thread's state or the fake's own timestamps, never a sleep or a wider bound |
+| Failed once, no rerun | Listed in spec 202 and fixed at its cause the next time it fails |
+| macOS benchmark | The replayed turn that sometimes runs about 3.3 times its baseline on hosted runners stays a gate; a spec measures where the time goes before any bound changes |
+
+**Why.** A retry turns a real race into a green run: three of spec 202's flaky tests were bugs in the proxy, port forwarding and the language servers. The report shows reruns that hide a flake without retrying anything.
+
+**Rejected.** Surefire's `rerunFailingTestsCount` with its flaky report (it hides the failure in a green build). Widening the macOS bound now (no measurement yet).
+
+**Source.** User, 2026-12-18: accepted spec 202's recommendations (Q-1 to Q-3).
+
+## D-240 — Finishing a partial undo
+
+**Decision.** Clarifies D-229's Writing row. "The same command again finishes it" holds once the user has done what the message names first: moved away a link, folder or other non-file in a file's place, or cleared a setuid or setgid bit. Until then a rerun, forced or not, gives the same result. The undo messages and the user guide already say so.
+
+**Why.** The decision's text read as if a rerun always finishes; the messages are the more exact ones.
+
+**Rejected.** Leaving D-229 as it was.
+
+**Source.** User, 2026-12-18: "add one clarifying line to D-229 through a new decision".
+
+## D-241 — The demo videos use Opus 5.5
+
+**Decision.** Amends D-237's Model row: `scripts/demo/` uses `claude-opus-5-5` by default; `DEMO_MODEL` still overrides it. Claude Sonnet 5.5's first reply in the demo carried `<invoke name="js">` markup before its code block in 5 of 5 takes, which both UIs print as text; that gets a spec of its own in JHarness.
+
+**Why.** The kept videos were recorded with Opus 5.5, which answered cleanly; the default should make the same videos. The markup is a JHarness problem a user can hit too, not only the demo's.
+
+**Rejected.** Keeping Sonnet 5.5 as the default until the markup is handled (every take fails the end check).
+
+**Source.** User, 2026-12-18: "Yes, make Opus 5.5 the default".
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4612,6 +4653,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q247 | How is the jharness.dev website built, which fonts does it use, does the theme switch remember, and does the spec publish it? | One static page in `website/`, no build; Inter and JetBrains Mono self-hosted as WOFF2 (OFL); the choice kept in `localStorage`; publishing in a later spec | The user, 2026-12-17, asked for the site | D-236 |
 | Q248 | How is the site's comparison video of the terminal UI and the Web UI made and shown? | Two takes recorded on their own with Claude by scripts in `scripts/demo/`, on request; side by side on a wide screen, two tabs on a narrow one | The user, 2026-12-17 | D-237 |
 | Q249 | Should the demo videos play by themselves, and how are they laid out? | No: two tabs, TUI and Web UI, and a video plays when clicked | The user, 2026-12-17, after D-237 | D-238 |
+| Q250 | Should "no test retries, plus a report of tests that failed then passed" be a decision, and what happens to the slow macOS benchmark and the one-off failures? | Yes; the benchmark stays a gate and a spec measures it; each one-off failure is fixed at its cause when it fails again | The user, 2026-12-18, after spec 202 | D-239 |
+| Q251 | Should D-229 say that a rerun finishes a partial undo only after the user has done what the message names? | Yes, through a new decision | The user, 2026-12-18, after spec 180's follow-ups | D-240 |
+| Q252 | Which model should the demo videos use by default? | `claude-opus-5-5`; Sonnet 5.5's stray markup gets its own spec | The user, 2026-12-18, after spec 208 | D-241 |
 
 ---
 
