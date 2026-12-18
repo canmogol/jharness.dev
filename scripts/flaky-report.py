@@ -22,7 +22,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 ATTEMPT_DIR = re.compile(r"-attempt-(\d+)$")
-RERUN = re.compile(r"rerunFailingTestsCount\s*[>=]\s*[\"']?\s*([0-9]+)|rerunFailingTestsCount>\s*([0-9]+)\s*<")
+RERUN = re.compile(r"rerunFailingTestsCount\s*[>=]\s*[\"']?\s*([0-9]+|\$\{?[^\s<\"']*)")
+SKIP_DIRS = {".git", "target", "node_modules"}
 
 
 def outcomes(root):
@@ -107,15 +108,20 @@ def report(args):
 
 
 def no_retries(args):
+    """Every pom.xml at any depth, .mvn/*.config and the workflows. A value that isn't a number (a ${property}) counts
+    too: the lint can't tell what it turns into."""
     root = args.root
-    paths = glob.glob(os.path.join(root, "pom.xml")) + glob.glob(os.path.join(root, "*", "pom.xml")) + \
-        glob.glob(os.path.join(root, ".github", "workflows", "*.y*ml"))
+    paths = glob.glob(os.path.join(root, ".mvn", "*.config")) + glob.glob(os.path.join(root, ".github", "workflows", "*.y*ml"))
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        paths += [os.path.join(folder, f) for f in files if f == "pom.xml"]
     bad = []
-    for path in sorted(paths):
+    for path in sorted(set(paths)):
         with open(path, encoding="utf-8") as f:
             for i, line in enumerate(f, 1):
                 for m in RERUN.finditer(line):
-                    if int(m.group(1) or m.group(2)) > 0:
+                    value = m.group(1)
+                    if not value.isdigit() or int(value) > 0:
                         bad.append(f"{os.path.relpath(path, root)}:{i}: {line.strip()}")
     for b in bad:
         print(f"{b}\n  turns Surefire's reruns on; a rerun hides a flaky test instead of fixing it (spec 202)", file=sys.stderr)

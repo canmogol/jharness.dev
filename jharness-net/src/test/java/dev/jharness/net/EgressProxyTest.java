@@ -468,6 +468,7 @@ class EgressProxyTest {
      * Spec 202: CI read 72 ('H', a 502's first byte) instead of the end of the connection above. close() closed the open
      * sockets in no set order; when the upstream one went first, the relay's failed read wrote a 502 to the client before
      * its socket closed. Here the upstream sockets close, the relay handles that, and only then the client's closes.
+     * The old order was random, so this pins the fix's guard under the new order; it doesn't replay the old race.
      */
     @Test
     void closingNeverAnswersTheConnectionsItCuts() throws Exception {

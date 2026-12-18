@@ -265,7 +265,8 @@ class ModelHelperTest {
                     throw new IllegalStateException(e);
                 }
             });
-            Await.until("the review to wait in the helper", () -> h.pendingRequests() == 1 || !asker.isAlive());
+            boolean[] queued = {false};
+            Await.until("the review to wait in the helper", () -> (queued[0] = h.pendingRequests() == 1) || !asker.isAlive());
             inCall[0] = System.nanoTime();
             asker.join();
             long total = (System.nanoTime() - t0) / 1_000_000;
@@ -274,7 +275,8 @@ class ModelHelperTest {
             // Spec 202: bounds from the fake's own times, not from its sleeps (CI once measured 786 ms for an 800 ms one).
             // The call began before inCall and its request went after the load line; the answer's own time is what the
             // fake spent on it.
-            long atLeast = (p.loadSentAt - inCall[0]) / 1_000_000;
+            assertTrue(queued[0], "the review was waiting in the helper before the load");
+            long atLeast = Math.max(0, (p.loadSentAt - inCall[0]) / 1_000_000);
             assertTrue(waited[0] >= atLeast, "waited for the load: " + waited[0] + " < " + atLeast);
             long own = (p.answeredAt.getFirst() - p.receivedAt.getFirst()) / 1_000_000;
             assertTrue(total - waited[0] >= own, "the answer's own time is apart: " + (total - waited[0]) + " < " + own);
@@ -307,13 +309,15 @@ class ModelHelperTest {
                     throw new IllegalStateException(e);
                 }
             });
-            Await.until("the second review to wait in the helper", () -> h.pendingRequests() == 2 || !a.isAlive());
+            boolean[] queued = {false};
+            Await.until("the second review to wait in the helper", () -> (queued[0] = h.pendingRequests() == 2) || !a.isAlive());
+            assertTrue(queued[0], "the second was waiting in the helper behind the first");
             long inCall = System.nanoTime();
             a.join();
             b.join();
             // Spec 202: the second began before inCall and is written only after the fake sent the first's answer; from
             // the fake's own times, not its 400 ms sleep.
-            long atLeast = (p.answeredAt.get(1) - inCall) / 1_000_000;
+            long atLeast = Math.max(0, (p.answeredAt.get(1) - inCall) / 1_000_000);
             assertTrue(second[0] >= atLeast, "the second waited for the first: " + second[0] + " < " + atLeast);
             assertTrue(p.receivedAt.get(2) > p.answeredAt.get(1), "the second went only after the first's answer");
             assertTrue(first[0] >= 0, "the first was told too");
