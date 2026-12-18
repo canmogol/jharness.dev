@@ -56,11 +56,11 @@ On `session/cancel` the agent answers every pending permission request as cancel
 | ID | Question | Default meanwhile |
 | --- | --- | --- |
 | Q-1 | Should edits be written through `fs/write_text_file` when the editor offers it, so open buffers update and undo works there? | No: JHarness writes files itself so its path checks, sandbox and undo log (D-229) stay the only way a file changes; editors reload changed files |
-| Q-2 | Which ACP features does JHarness advertise in v1 (`session/load`, images in prompts, MCP servers passed by the editor)? | `session/load` only if JHarness's resume (spec 029) maps onto it cleanly; no images; MCP servers come from JHarness's own config, and servers the editor passes are refused with a message |
+| Q-2 | Which ACP features does JHarness advertise in v1 (`session/load`, images in prompts, MCP servers passed by the editor)? | `session/load` only if JHarness's resume (spec 043) maps onto it cleanly; no images; MCP servers come from JHarness's own config, and servers the editor passes are refused with a message |
 | Q-3 | How are subagents shown? | As tool calls of the main session, with their own updates nested by title; no separate editor sessions |
 
 ## Dependencies and assumptions
 
-- D-011 (project trust), D-229 (undo), the event envelope, the reviewer (D-107 to D-110), session resume (spec 029).
+- D-011 (project trust), D-229 (undo), the event envelope, the reviewer (D-107 to D-110), session resume (spec 043).
 - Security review: deep, since this adds a way to give the agent prompts and answers.
 - Assumption: ACP stays at protocol version 1 while this spec is built; a later version gets its own spec.
