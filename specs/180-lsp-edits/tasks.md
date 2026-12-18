@@ -119,6 +119,8 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T076 I3: the browser's undo and rewind over changed files say to resolve them or use `--force` in the terminal; `CheckpointsTest#theBrowsersConflictMessageSendsForceToTheTerminal`, `TuiBrowserControlTest#theBrowsersUndoOverAChangedFileSendsForceToTheTerminal` (AC-04)
 - [x] T077 User guide Undo section for the new wording (AC-09)
 - [x] T078 Module tests and SpotBugs on Linux, CI green
+- [x] T079 Review R1, R2: `--force` names every file it overwrote that matched neither the agent's text nor the target, worded without saying who changed it; only the undone turns' saved copies are read; `CheckpointsTest#forceNeverBlamesTheUserForTextAnEarlierUndoPutBack`, `#forceNamesTheUsersTextThoughATurnSavedIt`, `#forceNamesADeletionThoughAKeptTurnCreatedTheFile`, `#aKeptTurnsMissingCopyNeverBreaksAnUndo` (AC-04)
+- [x] T080 Review R3: T072–T079 in the traceability table; user guide `--force` wording; CI green (AC-09)
 
 ## Traceability
 
@@ -127,9 +129,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T003, T005, T006, T008, T009 |
 | AC-02 | T004, T006, T007, T008 |
 | AC-03 | T003, T004, T005, T006 |
-| AC-04 | T007, T008 |
+| AC-04 | T007, T008, T073, T074, T075, T076, T078, T079 |
 | AC-05 | T002, T003, T006, T007, T008 |
 | AC-06 | T005, T006 |
 | AC-07 | T001 |
 | AC-08 | T010 |
-| AC-09 | T011–T013, T015 |
+| AC-09 | T011–T013, T015, T072, T077, T080 |

@@ -419,7 +419,7 @@ class CheckpointsTest {
         assertEquals("v1", Files.readString(ws.resolve("src/b.txt")), "nothing written");
         r = cp.restore(0, true);
         assertTrue(r.done(), r.message());
-        assertTrue(r.message().contains("Overwrote your changes to: src/a.txt, src/c.txt"), r.message());
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: src/a.txt, src/c.txt"), r.message());
         assertEquals("v0", Files.readString(ws.resolve("src/b.txt")));
     }
 
@@ -540,11 +540,20 @@ class CheckpointsTest {
 
     /**
      * I2, the reviewer's sequence: turns 1 and 2 write src/a.txt, turn 2 src/z.txt; a partial /rewind 0 puts a.txt back
-     * and leaves z.txt; a forced /undo of turn 2 overwrites a.txt's text, which JHarness put there, not the user, so it
-     * isn't named as the user's change.
+     * and leaves z.txt; a forced /undo of turn 2 names a.txt as overwritten without saying the user changed it.
      */
     @Test
     void forceNeverBlamesTheUserForTextAnEarlierUndoPutBack() throws Exception {
+        partialRewindOfTwoTurns();
+        Checkpoints.Restore r = cp.restore(1, true);
+        assertTrue(r.done(), r.message());
+        assertEquals("v1", Files.readString(ws.resolve("src/a.txt")));
+        assertEquals("z0", Files.readString(ws.resolve("src/z.txt")));
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: src/a.txt."), r.message());
+        assertFalse(r.message().contains("your changes"), r.message());
+    }
+
+    private void partialRewindOfTwoTurns() throws Exception {
         Files.createDirectories(ws.resolve("src"));
         Files.writeString(ws.resolve("src/a.txt"), "v0");
         Files.writeString(ws.resolve("src/z.txt"), "z0");
@@ -554,11 +563,49 @@ class CheckpointsTest {
         Checkpoints.Restore r = restoreHeld(0, false, "a.txt");
         assertEquals(List.of("src/z.txt"), r.again(), r.message());
         release();
-        r = cp.restore(1, true);
+    }
+
+    /** Review R1: the user's text saved before the agent's next write, put back by the user, is still named. */
+    @Test
+    void forceNamesTheUsersTextThoughATurnSavedIt() throws Exception {
+        Files.writeString(ws.resolve("f.txt"), "A");
+        agentWrites(1, "f.txt", "B");
+        Files.writeString(ws.resolve("f.txt"), "C");
+        agentWrites(2, "f.txt", "D");
+        Files.writeString(ws.resolve("f.txt"), "C");
+        Checkpoints.Restore r = cp.restore(0, true);
+        assertTrue(r.done(), r.message());
+        assertEquals("A", Files.readString(ws.resolve("f.txt")));
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: f.txt."), r.message());
+    }
+
+    /** Review R1: a file a kept turn created, deleted by the user, is named when --force brings it back. */
+    @Test
+    void forceNamesADeletionThoughAKeptTurnCreatedTheFile() throws Exception {
+        agentWrites(1, "n.txt", "X");
+        agentWrites(2, "n.txt", "Y");
+        Files.delete(ws.resolve("n.txt"));
+        Checkpoints.Restore r = cp.restore(1, true);
+        assertTrue(r.done(), r.message());
+        assertEquals("X", Files.readString(ws.resolve("n.txt")));
+        assertTrue(r.message().contains("Overwrote changes made since the agent's edit: n.txt."), r.message());
+    }
+
+    /** Review R2: an undo reads only the saved copies of the turns it undoes; a kept turn's missing copy can't break it. */
+    @Test
+    void aKeptTurnsMissingCopyNeverBreaksAnUndo() throws Exception {
+        partialRewindOfTwoTurns();
+        try (var blobs = Files.list(root.resolve("1").resolve("blobs"))) {
+            for (Path b : blobs.toList()) {
+                Files.delete(b);
+            }
+        }
+        long before = events.stream().filter(e -> e.type().equals("checkpoint.restored")).count();
+        Checkpoints.Restore r = cp.restore(1, true);
         assertTrue(r.done(), r.message());
         assertEquals("v1", Files.readString(ws.resolve("src/a.txt")));
         assertEquals("z0", Files.readString(ws.resolve("src/z.txt")));
-        assertFalse(r.message().contains("Overwrote"), "a.txt held what JHarness wrote: " + r.message());
+        assertEquals(before + 1, events.stream().filter(e -> e.type().equals("checkpoint.restored")).count());
     }
 
     /** I3: the browser can't force, so its conflict message says to resolve the files or use --force in the terminal. */

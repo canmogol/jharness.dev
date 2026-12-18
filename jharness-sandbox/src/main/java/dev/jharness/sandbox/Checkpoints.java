@@ -437,7 +437,6 @@ public final class Checkpoints {
             List<String> conflicts = new ArrayList<>();
             List<Blocked> blocked = new ArrayList<>();
             java.util.Set<Path> already = new java.util.HashSet<>();
-            Map<Path, String> nowOf = new java.util.HashMap<>();
             for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     continue;
@@ -453,7 +452,6 @@ public final class Checkpoints {
                     return new Restore(false, List.of(), List.of(), List.of(), gitOps, undone,
                             List.of(why(e, b) + "; nothing was restored."), List.of(e.display()), List.of());
                 }
-                nowOf.put(e.path(), now);
                 if (now.equals(target)) {
                     already.add(e.path());
                 } else if (!now.equals(left)) {
@@ -496,9 +494,9 @@ public final class Checkpoints {
                                 + " was restored, and the other name keeps the text it had.");
                     }
                     restored.add(e.display());
-                    // Review I2: named only when its text was neither saved nor written by JHarness in any turn kept
-                    // (an earlier, partial undo puts back such text; the user didn't write it).
-                    if (conflicts.contains(e.display()) && !ours(e.path()).contains(nowOf.get(e.path()))) {
+                    // Review I2, R1: named as overwritten changes, without claiming whose (the user's, or text an
+                    // earlier, partial undo put back); only the turns being undone are read.
+                    if (conflicts.contains(e.display())) {
                         overwrote.add(e.display());
                     }
                 } catch (PlainFiles.Busy x) {
@@ -517,7 +515,7 @@ public final class Checkpoints {
                 }
             }
             if (!overwrote.isEmpty()) {
-                notes.addFirst("Overwrote your changes to: " + String.join(", ", overwrote) + ".");
+                notes.addFirst("Overwrote changes made since the agent's edit: " + String.join(", ", overwrote) + ".");
             }
             if (again.isEmpty()) {
                 undone.forEach(t -> {
@@ -543,21 +541,6 @@ public final class Checkpoints {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
         }
-    }
-
-    /** Review I2: the hashes of every text JHarness saved or wrote for this file in the turns it still holds. */
-    private Set<String> ours(Path file) throws IOException {
-        Set<String> s = new java.util.HashSet<>();
-        for (Map<Path, Entry> t : turns.values()) {
-            Entry e = t.get(file);
-            if (e != null && !e.tooLarge()) {
-                s.add(before(e));
-                if (e.after() != null) {
-                    s.add(e.after());
-                }
-            }
-        }
-        return s;
     }
 
     /**
