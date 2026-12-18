@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Keeps the jharness.dev page in website/ in step with the repository (spec 207, D-236).
+
+Fails, naming the difference, when:
+- a `#id` link has no element with that id, or the menu lacks one of its sections;
+- the install command on the page differs from the README's (its Install section's `curl ... install.sh` line);
+- the themes differ from the built-in ones: `default` first, then each theme file in
+  jharness-config/src/main/resources/dev/jharness/config/themes/, with its background, heading, keyword, string and
+  function colors (the default theme has no file: its colors are the Web UI's light default, the first `:root` of
+  jharness-web's app.css); the "N themes" heading counts them;
+- the page's words on the build attestation drift: #install-verify must be exactly VERIFY_TEXT; the Install block must
+  hold SCRIPT_COMMENT, REQUIRE_COMMENT and the README's command with ` -s -- --require-attestation`; any other text
+  or attribute that mentions the attestation fails; and README.md's Install section must still say README_WORDS
+  (when it changes, change the page and these strings together);
+- a line of the `network.rules` example isn't a rule the user guide describes;
+- the page loads anything from another host: a `src`, `poster`, `srcset`, `data` or `background` on any element, an
+  `href` or `xlink:href` on anything but `<a>` and `<area>` (`<link>`, SVG `<image>` and `<use>` included),
+  `imagesrcset` on `<link>`, `ping` on `<a>` or `<area>`, a CSS `url()` or `@import`; or has an iframe, object,
+  embed, form, base, inline style, inline event handler or `<meta http-equiv="refresh">`;
+- a local file the page loads is missing;
+- the Content-Security-Policy `<meta>` isn't `default-src 'self'` with only 'self', 'none' and the inline scripts'
+  sha256 hashes, names a directive twice (browsers obey the first), or a hash doesn't match an inline script;
+- the demo video slot (spec 208) is shown without its files, or hidden with them;
+- the page is over 150 KB without fonts, or over 400 KB with them (website/media/ has spec 208's own limits).
+Run by the lint job: `python3 -I scripts/website-check.py [ROOT]`.
+"""
+import base64
+import glob
+import hashlib
+import json
+import os
+import re
+import sys
+from html.parser import HTMLParser
+
+SITE = "website"
+THEMES = "jharness-config/src/main/resources/dev/jharness/config/themes"
+APP_CSS = "jharness-web/src/main/resources/dev/jharness/web/app.css"
+APP_VARS = {"background": "--bg", "heading": "--fg", "keyword": "--tok-keyword", "string": "--tok-string",
+            "function": "--tok-function"}
+REQUIRE = " -s -- --require-attestation"
+VERIFY_TEXT = ("SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. "
+               "--require-attestation installs nothing without it.")
+SCRIPT_COMMENT = "# script: SHA-256; the attestation when the GitHub CLI is installed and logged in"
+REQUIRE_COMMENT = "# install nothing without the attestation"
+README_WORDS = ["the GitHub CLI is installed and logged in", "sh -s -- --require-attestation"]
+MENU = ["features", "security", "reviewer", "models", "extend", "install"]
+ROLES = ["background", "heading", "keyword", "string", "function"]
+PAGE_BUDGET = 150 * 1024
+TOTAL_BUDGET = 400 * 1024
+MEDIA = ["media/demo-tui.webm", "media/demo-web.webm"]
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+LOADS = {"src", "poster", "srcset", "data", "background"}
+OUTSIDE = re.compile(r"^\s*(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)")
+CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)|@import\s+['\"]([^'\"]+)['\"]")
+RULE_TARGET = re.compile(
+    r"^(?:\*\.)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+    r"(?:/\d{1,3})?(?::\d{1,5})?$")
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+class Node:
+    def __init__(self, tag, attrs, parent, line):
+        self.tag = tag
+        self.attrs = dict(attrs)
+        self.parent = parent
+        self.line = line
+        self.children = []
+        self.text = []
+
+    def all_text(self):
+        out = []
+        for part in self.text:
+            out.append(part if isinstance(part, str) else part.all_text())
+        return "".join(out)
+
+    def walk(self):
+        yield self
+        for c in self.children:
+            yield from c.walk()
+
+    def classes(self):
+        return (self.attrs.get("class") or "").split()
+
+
+class Tree(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = Node("#root", [], None, 0)
+        self.cur = self.root
+
+    def handle_starttag(self, tag, attrs):
+        node = Node(tag, attrs, self.cur, self.getpos()[0])
+        self.cur.children.append(node)
+        self.cur.text.append(node)
+        if tag not in VOID:
+            self.cur = node
+
+    def handle_startendtag(self, tag, attrs):
+        node = Node(tag, attrs, self.cur, self.getpos()[0])
+        self.cur.children.append(node)
+        self.cur.text.append(node)
+
+    def handle_endtag(self, tag):
+        n = self.cur
+        while n is not self.root and n.tag != tag:
+            n = n.parent
+        if n is not self.root:
+            self.cur = n.parent
+
+    def handle_data(self, data):
+        self.cur.text.append(data)
+
+
+def parse(text):
+    t = Tree()
+    t.feed(text)
+    t.close()
+    return t.root
+
+
+def readme_install(root):
+    """(the install command, the whole Install section) from README.md; the command is None when missing."""
+    path = os.path.join(root, "README.md")
+    if not os.path.isfile(path):
+        return None, ""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(r"^## Install\n(.*?)(?=^## )", text + "\n## end", re.S | re.M)
+    if not m:
+        return None, ""
+    for line in m.group(1).splitlines():
+        if line.startswith("curl ") and "install.sh" in line:
+            return line.strip(), m.group(1)
+    return None, m.group(1)
+
+
+def web_default(root):
+    """({role: color} of the Web UI's light default theme, the first :root of app.css outside comments; problems)."""
+    path = os.path.join(root, APP_CSS)
+    if not os.path.isfile(path):
+        return None, [f"{APP_CSS}: missing; it holds the default theme's colors"]
+    with open(path, encoding="utf-8") as f:
+        css = re.sub(r"/\*.*?\*/", "", f.read(), flags=re.S)
+    m = re.search(r":root\s*\{([^}]*)\}", css)
+    if not m:
+        return None, [f"{APP_CSS}: no :root block; it holds the default theme's colors"]
+    found = {k: v.strip().lower() for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", m.group(1))}
+    missing = [f"{APP_CSS}: {var} is missing from its first :root (the default theme's {role})"
+               for role, var in APP_VARS.items() if var not in found]
+    if missing:
+        return None, missing
+    return {role: found[var] for role, var in APP_VARS.items()}, []
+
+
+def theme_files(root):
+    """{name: {role: color}} for every built-in theme file."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(root, THEMES, "*.json"))):
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        out[d.get("name") or os.path.basename(path)[:-5]] = {r: d["colors"].get(r, "").lower() for r in ROLES}
+    return out
+
+
+def attestation_problems(nodes, page, want, section):
+    """The page's words on the build attestation, pinned to exact strings that match the README's."""
+    out = []
+    flat = " ".join(section.split())
+    for words in README_WORDS:
+        if words not in flat:
+            out.append(f"README.md: its Install section no longer says {words!r}; update the page's attestation "
+                       "wording and the strings in scripts/website-check.py together")
+    verify = [n for n in nodes if n.attrs.get("id") == "install-verify"]
+    inside = set()
+    if not verify:
+        out.append(f"{page}: no element with id install-verify (what install.sh checks)")
+    else:
+        inside = {id(x) for x in verify[0].walk()}
+        text = " ".join(verify[0].all_text().split())
+        if text != VERIFY_TEXT:
+            out.append(f"{page}:{verify[0].line}: #install-verify says {text!r}; it must say {VERIFY_TEXT!r}")
+    allowed = {SCRIPT_COMMENT, REQUIRE_COMMENT, want + REQUIRE}
+    seen = set()
+    for n in nodes:
+        for k, v in n.attrs.items():
+            if v and "attestation" in v.lower():
+                out.append(f"{page}:{n.line}: {k}={v!r} on <{n.tag}> mentions the attestation; only the pinned strings may")
+        if id(n) in inside:
+            continue
+        if n.tag == "pre":
+            for line in n.all_text().splitlines():
+                line = line.strip()
+                if "attestation" in line.lower():
+                    if line in allowed:
+                        seen.add(line)
+                    else:
+                        out.append(f"{page}:{n.line}: {line!r} mentions the attestation; the Install block may say only "
+                                   f"{sorted(allowed)!r}")
+            continue
+        if any(a.tag == "pre" for a in ancestors(n)):
+            continue
+        for part in n.text:
+            if isinstance(part, str) and "attestation" in part.lower():
+                out.append(f"{page}:{n.line}: {' '.join(part.split())!r} mentions the attestation; only "
+                           "#install-verify and the Install block may, in their pinned words")
+    for line in (SCRIPT_COMMENT, REQUIRE_COMMENT, want + REQUIRE):
+        if line not in seen:
+            out.append(f"{page}: the Install block's line {line!r} is missing")
+    return out
+
+
+def ancestors(n):
+    p = n.parent
+    while p is not None:
+        yield p
+        p = p.parent
+
+
+def check_rules(text):
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        words = line.split()
+        ok = (len(words) == 2 and words[0] == "default" and words[1] in ("ask", "allow", "deny")) or (
+            len(words) == 2 and words[0] in ("allow", "deny") and RULE_TARGET.match(words[1]))
+        if not ok:
+            out.append(f"network.rules example: '{line}' isn't a rule (default ask|allow|deny, or allow|deny HOST)")
+    return out
+
+
+def csp_problems(doc, page):
+    out = []
+    metas = [n for n in doc.walk() if n.tag == "meta"
+             and (n.attrs.get("http-equiv") or "").lower() == "content-security-policy"]
+    if len(metas) != 1:
+        return [f"{page}: needs exactly one Content-Security-Policy <meta>, found {len(metas)}"]
+    directives = {}
+    for part in (metas[0].attrs.get("content") or "").split(";"):
+        words = part.split()
+        if not words:
+            continue
+        name = words[0].lower()
+        if name in directives:
+            out.append(f"{page}: the CSP's {name} appears more than once; browsers obey only the first")
+            continue
+        directives[name] = words[1:]
+    if directives.get("default-src") != ["'self'"]:
+        out.append(f"{page}: the CSP's default-src must be 'self' alone, is {' '.join(directives.get('default-src', []))!r}")
+    hashes = set()
+    for name, values in directives.items():
+        for v in values:
+            if v.startswith("'sha256-") and name == "script-src":
+                hashes.add(v[8:-1])
+            elif v not in ("'self'", "'none'"):
+                out.append(f"{page}: the CSP's {name} allows {v}; only 'self', 'none' and script hashes are allowed")
+    inline = [n for n in doc.walk() if n.tag == "script" and "src" not in n.attrs]
+    wanted = set()
+    for n in inline:
+        digest = base64.b64encode(hashlib.sha256(n.all_text().encode("utf-8")).digest()).decode()
+        wanted.add(digest)
+        if digest not in hashes:
+            out.append(f"{page}:{n.line}: the inline script's hash sha256-{digest} isn't in the CSP's script-src")
+    for h in sorted(hashes - wanted):
+        out.append(f"{page}: the CSP's script-src hash sha256-{h} matches no inline script")
+    return out
+
+
+def page_problems(root):
+    site = os.path.join(root, SITE)
+    page = f"{SITE}/index.html"
+    path = os.path.join(site, "index.html")
+    if not os.path.isfile(path):
+        return [f"{page} is missing"], 0, 0
+    with open(path, encoding="utf-8") as f:
+        doc = parse(f.read())
+    out = []
+    nodes = list(doc.walk())
+    ids = {n.attrs["id"] for n in nodes if n.attrs.get("id")}
+
+    # Anchors and the menu.
+    for n in nodes:
+        href = n.attrs.get("href") or ""
+        if n.tag == "a" and href.startswith("#") and href[1:] not in ids:
+            out.append(f"{page}:{n.line}: link {href} has no element with id {href[1:]!r}")
+    menu = [n for n in nodes if n.tag == "ul" and "menu" in n.classes()]
+    links = [a.attrs.get("href") for m in menu for a in m.walk() if a.tag == "a"]
+    for sid in MENU:
+        if "#" + sid not in links:
+            out.append(f"{page}: the menu has no link to #{sid}")
+        if sid not in ids:
+            out.append(f"{page}: section #{sid} is missing")
+
+    # The install command.
+    want, section = readme_install(root)
+    if want is None:
+        out.append("README.md: no `curl ... install.sh` line in its Install section")
+    else:
+        cmd = [n for n in nodes if n.attrs.get("id") == "install-cmd"]
+        if not cmd:
+            out.append(f"{page}: no element with id install-cmd")
+        elif cmd[0].all_text().strip() != want:
+            out.append(f"{page}: the install command {cmd[0].all_text().strip()!r} differs from README.md's {want!r}")
+        for n in nodes:
+            if n.tag == "pre":
+                for line in n.all_text().splitlines():
+                    line = line.strip()
+                    if not (line.startswith("curl ") and "install.sh" in line):
+                        continue
+                    if line != want and line != want + REQUIRE:
+                        out.append(f"{page}:{n.line}: the install command {line!r} differs from README.md's {want!r}")
+        out += attestation_problems(nodes, page, want, section)
+
+    # Themes.
+    files = theme_files(root)
+    shown = []
+    for n in nodes:
+        name = n.attrs.get("data-theme-name")
+        if name is None:
+            continue
+        colors = {}
+        for r in n.walk():
+            for c in r.classes():
+                if r.tag == "rect" and c in ROLES:
+                    colors[c] = (r.attrs.get("fill") or "").lower()
+        shown.append((name, colors, n.line))
+    names = [s[0] for s in shown]
+    if not names or names[0] != "default":
+        out.append(f"{page}: the themes must start with default, they start with {names[:1]}")
+    for missing in sorted((set(files) | {"default"}) - set(names)):
+        out.append(f"{page}: theme {missing} is missing")
+    for extra in sorted(set(names) - set(files) - {"default"}):
+        out.append(f"{page}: theme {extra} has no file in {THEMES}")
+    for dup in sorted({x for x in names if names.count(x) > 1}):
+        out.append(f"{page}: theme {dup} is shown twice")
+    for name, colors, line in shown:
+        for role in ROLES:
+            if not HEX.match(colors.get(role, "")):
+                out.append(f"{page}:{line}: theme {name} has no {role} color (a <rect class=\"{role}\" fill=\"#rrggbb\">)")
+        if name == "default":
+            ref, why = web_default(root)
+            if ref is None:
+                out += why
+                continue
+            for role in ROLES:
+                if colors.get(role) != ref.get(role):
+                    out.append(f"{page}:{line}: theme default's {role} is {colors.get(role)}, app.css says {ref.get(role)}")
+        elif name in files:
+            for role in ROLES:
+                if colors.get(role) != files[name][role]:
+                    out.append(f"{page}:{line}: theme {name}'s {role} is {colors.get(role)}, its file says {files[name][role]}")
+    count = [n for n in nodes if n.attrs.get("id") == "themes-title"]
+    if count:
+        m = re.match(r"\s*(\d+) themes", count[0].all_text())
+        if not m or int(m.group(1)) != len(names):
+            out.append(f"{page}: the heading says {count[0].all_text().strip()!r}, the page shows {len(names)} themes")
+
+    # The network.rules example.
+    rules = [n for n in nodes if n.attrs.get("id") == "network-rules"]
+    if not rules:
+        out.append(f"{page}: no element with id network-rules")
+    else:
+        out += check_rules(rules[0].all_text())
+
+    # Nothing from another host, nothing inline but the hashed script.
+    local = []
+    for n in nodes:
+        if n.tag in ("iframe", "object", "embed", "form", "base", "style", "frame", "applet"):
+            out.append(f"{page}:{n.line}: <{n.tag}> isn't allowed")
+        if n.tag == "meta" and (n.attrs.get("http-equiv") or "").lower() == "refresh":
+            out.append(f"{page}:{n.line}: a meta refresh isn't allowed ({n.attrs.get('content')!r})")
+        for k, v in n.attrs.items():
+            v = v or ""
+            if k == "style":
+                out.append(f"{page}:{n.line}: inline style on <{n.tag}>; put it in style.css")
+            if k.startswith("on"):
+                out.append(f"{page}:{n.line}: inline handler {k} on <{n.tag}>; put it in site.js")
+            loads = (k in LOADS or (k in ("href", "xlink:href") and n.tag not in ("a", "area"))
+                     or (k == "imagesrcset" and n.tag == "link") or (k == "ping" and n.tag in ("a", "area")))
+            if loads and v.startswith("#"):
+                continue
+            if k in ("srcset", "imagesrcset"):
+                urls = [u.split()[0] for u in v.split(",") if u.split()]
+            elif k == "ping":
+                urls = v.split()
+            else:
+                urls = [v] if loads else []
+            for u in urls:
+                if OUTSIDE.match(u):
+                    out.append(f"{page}:{n.line}: <{n.tag} {k}=\"{u}\"> loads from another host")
+                elif u:
+                    local.append((u, n.line))
+    out += csp_problems(doc, page)
+
+    css_path = os.path.join(site, "style.css")
+    if os.path.isfile(css_path):
+        with open(css_path, encoding="utf-8") as f:
+            css = f.read()
+        for m in CSS_URL.finditer(css):
+            u = m.group(1) or m.group(2)
+            line = css.count("\n", 0, m.start()) + 1
+            if OUTSIDE.match(u) and not u.startswith("data:"):
+                out.append(f"{SITE}/style.css:{line}: url {u} loads from another host")
+            elif not u.startswith("data:"):
+                local.append((u, line))
+    for u, line in local:
+        target = os.path.normpath(os.path.join(site, u.split("#")[0].split("?")[0]))
+        if not os.path.isfile(target):
+            out.append(f"{page}:{line}: {u} doesn't exist in {SITE}/")
+
+    # The demo slot: shown exactly when its videos exist.
+    demo = [n for n in nodes if n.attrs.get("id") == "demo"]
+    have = all(os.path.isfile(os.path.join(site, m)) for m in MEDIA)
+    if not demo:
+        out.append(f"{page}: the demo video slot (id demo) is missing")
+    elif have and "hidden" in demo[0].attrs:
+        out.append(f"{page}: {' and '.join(MEDIA)} exist but the demo slot is hidden")
+    elif not have and "hidden" not in demo[0].attrs:
+        out.append(f"{page}: the demo slot is shown but {' or '.join(MEDIA)} is missing; keep it hidden")
+
+    # Size.
+    page_bytes = total = 0
+    for dirpath, _, filenames in os.walk(site):
+        rel = os.path.relpath(dirpath, site)
+        if rel == "media" or rel.startswith("media" + os.sep):
+            continue
+        for name in filenames:
+            size = os.path.getsize(os.path.join(dirpath, name))
+            total += size
+            if not (rel == "fonts" or rel.startswith("fonts" + os.sep)):
+                page_bytes += size
+    if page_bytes > PAGE_BUDGET:
+        out.append(f"{SITE}/: {page_bytes} bytes without fonts, over the {PAGE_BUDGET}-byte budget")
+    if total > TOTAL_BUDGET:
+        out.append(f"{SITE}/: {total} bytes with fonts, over the {TOTAL_BUDGET}-byte budget")
+    return out, page_bytes, total
+
+
+def main(argv):
+    root = argv[1] if len(argv) > 1 else "."
+    problems, page_bytes, total = page_problems(root)
+    for p in problems:
+        print(p)
+    if problems:
+        print(f"website check: {len(problems)} problem(s)")
+        return 1
+    print(f"website check: ok ({page_bytes} bytes without fonts, {total} with them)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

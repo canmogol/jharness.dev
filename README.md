@@ -2,6 +2,8 @@
 
 A free, open-source terminal coding agent that ships as one native executable and runs all agent-written code in a GraalJS sandbox.
 
+Website: [jharness.dev](https://jharness.dev) (its source is in `website/`).
+
 ## What it does
 
 <!-- guide: the same text as jharness-agent/src/main/resources/dev/jharness/agent/guide.md, which the agent also gets; GuideTest checks they match; scripts/sync-guide.py copies it -->

@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Checks scripts/website-check.py on small repository trees (spec 207). Run by the lint job:
+`python3 -I scripts/website-check-test.py`."""
+import base64
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "website-check.py")
+THEMES = "jharness-config/src/main/resources/dev/jharness/config/themes/"
+CMD = "curl -fsSL https://example.com/install.sh | sh"
+INLINE = 'document.documentElement.setAttribute("data-theme","dark")'
+
+README = f"""# Project
+
+## Install
+
+```bash
+{CMD}
+```
+
+`install.sh` checks the SHA-256 and, when the GitHub CLI is installed and logged in, the build attestation; add
+`sh -s -- --require-attestation` to install nothing without it.
+
+## Next
+"""
+VERIFY = ("SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. "
+          "<code>--require-attestation</code> installs nothing without it.")
+SCRIPT_COMMENT = "# script: SHA-256; the attestation when the GitHub CLI is installed and logged in"
+REQUIRE_COMMENT = "# install nothing without the attestation"
+INSTALL_EXTRA = "\n\n" + REQUIRE_COMMENT + "\n" + CMD + " -s -- --require-attestation"
+APP_CSS = """:root { --bg: #fdfdfc; --fg: #1d1d1b; --dim: #6b6b66;
+  --tok-keyword: #cf222e; --tok-string: #0a3069; --tok-number: #0550ae; --tok-function: #8250df; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --fg: #e8e7e3; --tok-keyword: #ff7b72; --tok-string: #a5d6ff; --tok-function: #d2a8ff; }
+}
+"""
+WEB_DEFAULT = {"background": "#fdfdfc", "heading": "#1d1d1b", "keyword": "#cf222e", "string": "#0a3069", "function": "#8250df"}
+
+GITHUB = {"background": "#ffffff", "heading": "#005cc5", "keyword": "#d73a49", "string": "#032f62", "function": "#6f42c1"}
+DRACULA = {"background": "#282a36", "heading": "#bd93f9", "keyword": "#ff79c6", "string": "#f1fa8c", "function": "#50fa7b"}
+
+
+def theme_li(name, c):
+    rects = "".join(f'<rect class="{r}" fill="{c[r]}"/>' for r in ("background", "keyword", "string", "heading", "function"))
+    return f'<li data-theme-name="{name}"><svg>{rects}</svg><span>{name}</span></li>'
+
+
+def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "reviewer", "models", "extend", "install"),
+         themes=None, count=3, rules="default ask\nallow *.npmjs.org\ndeny 10.0.0.0/8\nallow pypi.org:443",
+         extra_head="", extra_body="", demo_hidden=True, csp_extra="", csp_prefix="", verify=VERIFY,
+         install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT):
+    if themes is None:
+        themes = [("default", WEB_DEFAULT), ("dracula", DRACULA), ("github-light", GITHUB)]
+    h = csp_hash or base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+    links = "".join(f'<li><a href="#{m}">{m}</a></li>' for m in menu)
+    sections = "".join(f'<section id="{m}"></section>' for m in ("features", "security", "reviewer", "models", "extend", "install"))
+    lis = "".join(theme_li(n, c) for n, c in themes)
+    return f"""<!doctype html><html lang="en"><head>
+<meta http-equiv="Content-Security-Policy" content="{csp_prefix}default-src 'self'; script-src 'self' 'sha256-{h}'; style-src 'self'{csp_extra}">
+<link rel="stylesheet" href="style.css">
+<script>{inline}</script>
+<script src="site.js" defer></script>{extra_head}
+</head><body>
+<ul class="menu">{links}</ul>
+<code id="install-cmd">{cmd}</code>
+<section id="demo"{' hidden' if demo_hidden else ''}></section>
+{sections}
+<pre id="network-rules"># comment
+{rules}</pre>
+<h3 id="themes-title">{count} themes</h3>
+<ul>{lis}</ul>
+{'' if verify is None else '<p id="install-verify">' + verify + '</p>'}
+<pre>{script_comment}
+{cmd}{install_extra}</pre>{extra_body}
+</body></html>
+"""
+
+
+def run(tree=None, index=None, css="body{color:#000}\n"):
+    base = {
+        "README.md": README,
+        THEMES + "dracula.json": json.dumps({"name": "dracula", "colors": DRACULA}),
+        THEMES + "github-light.json": json.dumps({"name": "github-light", "colors": GITHUB}),
+        "jharness-web/src/main/resources/dev/jharness/web/app.css": APP_CSS,
+        "website/index.html": index if index is not None else page(),
+        "website/style.css": css,
+        "website/site.js": "// js\n",
+    }
+    base.update(tree or {})
+    with tempfile.TemporaryDirectory() as root:
+        for name, text in base.items():
+            if text is None:
+                continue
+            path = os.path.join(root, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            mode = "wb" if isinstance(text, bytes) else "w"
+            with open(path, mode) as f:
+                f.write(text)
+        p = subprocess.run([sys.executable, "-I", SCRIPT, root], capture_output=True, text=True, check=False)
+        return p.returncode, p.stdout
+
+
+class WebsiteCheckTest(unittest.TestCase):
+    def ok(self, result):
+        code, out = result
+        self.assertEqual(code, 0, out)
+        self.assertIn("website check: ok", out)
+
+    def fails(self, result, *parts):
+        code, out = result
+        self.assertEqual(code, 1, out)
+        for p in parts:
+            self.assertIn(p, out)
+
+    def test_a_page_in_step_passes(self):
+        self.ok(run())
+
+    def test_a_link_without_its_section_fails(self):
+        self.fails(run(index=page(extra_body='<a href="#nowhere">x</a>')), "link #nowhere has no element")
+
+    def test_a_menu_without_a_section_fails(self):
+        self.fails(run(index=page(menu=("features", "security"))), "the menu has no link to #reviewer")
+
+    def test_an_install_command_that_drifted_fails(self):
+        self.fails(run(index=page(cmd="curl -fsSL https://example.com/old.sh | sh")), "differs from README.md's")
+
+    def test_a_readme_without_the_command_fails(self):
+        self.fails(run({"README.md": "# Project\n\n## Install\n\nbrew\n"}), "README.md: no `curl ... install.sh` line")
+
+    def test_a_theme_color_that_drifted_fails(self):
+        changed = dict(DRACULA, keyword="#000000")
+        index = page(themes=[("default", WEB_DEFAULT), ("dracula", changed), ("github-light", GITHUB)])
+        self.fails(run(index=index), "theme dracula's keyword is #000000, its file says #ff79c6")
+
+    def test_a_missing_theme_fails(self):
+        index = page(themes=[("default", WEB_DEFAULT), ("dracula", DRACULA)], count=2)
+        self.fails(run(index=index), "theme github-light is missing")
+
+    def test_a_theme_without_a_file_fails(self):
+        index = page(themes=[("default", WEB_DEFAULT), ("dracula", DRACULA), ("github-light", GITHUB), ("nord", DRACULA)], count=4)
+        self.fails(run(index=index), "theme nord has no file")
+
+    def test_a_new_theme_file_fails_until_shown(self):
+        self.fails(run({THEMES + "nord.json": json.dumps({"name": "nord", "colors": DRACULA})}), "theme nord is missing")
+
+    def test_default_not_first_fails(self):
+        index = page(themes=[("dracula", DRACULA), ("default", WEB_DEFAULT), ("github-light", GITHUB)])
+        self.fails(run(index=index), "the themes must start with default")
+
+    def test_the_default_colors_follow_the_web_uis_light_default(self):
+        index = page(themes=[("default", dict(WEB_DEFAULT, string="#111111")), ("dracula", DRACULA), ("github-light", GITHUB)])
+        self.fails(run(index=index), "theme default's string is #111111, app.css says #0a3069")
+
+    def test_github_lights_colors_for_default_now_fail(self):
+        index = page(themes=[("default", GITHUB), ("dracula", DRACULA), ("github-light", GITHUB)])
+        self.fails(run(index=index), "theme default's keyword is #d73a49, app.css says #cf222e")
+
+    def test_a_missing_app_css_fails(self):
+        self.fails(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": None}), "app.css")
+
+    def test_an_attestation_claim_without_the_github_cli_fails(self):
+        self.fails(run(index=page(verify="SHA-256 and build attestation checked before anything is installed.")),
+                   "install-verify")
+
+    def test_a_note_that_names_the_github_cli_but_overstates_fails(self):
+        verify = "SHA-256 and build attestation always checked; the GitHub CLI is not needed."
+        self.fails(run(index=page(verify=verify)), "#install-verify")
+
+    def test_the_old_install_comment_fails(self):
+        self.fails(run(index=page(script_comment="# script (checks SHA-256 + attestation)")),
+                   "'# script (checks SHA-256 + attestation)'")
+
+    def test_a_note_without_the_require_attestation_sentence_fails(self):
+        verify = "SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in."
+        self.fails(run(index=page(verify=verify)), "#install-verify")
+
+    def test_a_dropped_require_attestation_line_fails(self):
+        self.fails(run(index=page(install_extra="")), "# install nothing without the attestation", "is missing")
+
+    def test_attestation_elsewhere_on_the_page_fails(self):
+        self.fails(run(index=page(extra_body="<p>Every build attestation is verified.</p>")),
+                   "'Every build attestation is verified.'")
+
+    def test_attestation_in_an_attribute_fails(self):
+        self.fails(run(index=page(extra_body='<p title="attestation always checked">x</p>')), "attestation always checked")
+
+    def test_a_readme_with_other_attestation_wording_fails(self):
+        readme = README.replace("installed and logged in", "installed")
+        self.fails(run({"README.md": readme}), "GitHub CLI is installed and logged in")
+
+    def test_a_missing_attestation_note_fails(self):
+        self.fails(run(index=page(verify=None)), "no element with id install-verify")
+
+    def test_a_require_attestation_line_that_drifted_fails(self):
+        self.fails(run(index=page(install_extra="\n" + CMD + " -s -- --require-it")), "differs from README.md's")
+
+    def test_a_require_attestation_line_the_readme_lacks_fails(self):
+        readme = README.replace("`sh -s -- --require-attestation`", "nothing")
+        self.fails(run({"README.md": readme}), "--require-attestation")
+
+    def test_a_commented_out_root_in_app_css_is_skipped(self):
+        css = "/* old: :root { --bg: #ffffff; --fg: #000000; --tok-keyword: #d73a49; --tok-string: #032f62;\n" \
+              "   --tok-function: #6f42c1; } */\n" + APP_CSS
+        self.ok(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": css}))
+
+    def test_a_missing_app_css_variable_fails(self):
+        css = APP_CSS.replace("--tok-string: #0a3069; ", "")
+        self.fails(run({"jharness-web/src/main/resources/dev/jharness/web/app.css": css}),
+                   "app.css: --tok-string is missing from its first :root")
+
+    def test_an_outside_background_attribute_fails(self):
+        self.fails(run(index=page(extra_body='<table background="https://evil.example/bg.png"></table>')),
+                   "background=\"https://evil.example/bg.png\"> loads from another host")
+
+    def test_an_outside_imagesrcset_fails(self):
+        self.fails(run(index=page(extra_head='<link rel="preload" as="image" imagesrcset="https://evil.example/a.png 1x">')),
+                   "imagesrcset", "loads from another host")
+
+    def test_an_outside_ping_fails(self):
+        self.fails(run(index=page(extra_body='<a href="https://github.com/x" ping="https://track.example/p">x</a>')),
+                   "ping=\"https://track.example/p\"> loads from another host")
+
+    def test_a_meta_refresh_to_another_host_fails(self):
+        self.fails(run(index=page(extra_head='<meta http-equiv="refresh" content="0; url=https://evil.example/">')),
+                   "meta refresh")
+
+    def test_any_meta_refresh_fails(self):
+        self.fails(run(index=page(extra_head='<meta http-equiv="Refresh" content="5">')), "meta refresh")
+
+    def test_a_repeated_csp_directive_fails(self):
+        self.fails(run(index=page(csp_prefix="default-src *; ")), "default-src appears more than once")
+
+    def test_a_star_in_any_directive_fails(self):
+        self.fails(run(index=page(csp_extra="; img-src *")), "img-src allows *")
+
+    def test_an_outside_svg_image_fails(self):
+        self.fails(run(index=page(extra_body='<svg><image href="https://evil.example/x.png"/></svg>')),
+                   "https://evil.example/x.png\"> loads from another host")
+
+    def test_an_outside_svg_use_fails(self):
+        self.fails(run(index=page(extra_body='<svg><use xlink:href="//evil.example/s.svg#a"/></svg>')),
+                   "loads from another host")
+
+    def test_a_local_svg_use_fragment_passes(self):
+        self.ok(run(index=page(extra_body='<svg><use href="#themes-title"/></svg>')))
+
+    def test_a_wrong_theme_count_fails(self):
+        self.fails(run(index=page(count=17)), "the page shows 3 themes")
+
+    def test_a_bad_rule_fails(self):
+        self.fails(run(index=page(rules="default maybe\nallow a b")), "'default maybe' isn't a rule", "'allow a b' isn't a rule")
+
+    def test_an_outside_script_fails(self):
+        self.fails(run(index=page(extra_head='<script src="https://cdn.example.com/x.js"></script>')),
+                   "loads from another host")
+
+    def test_an_outside_stylesheet_fails(self):
+        self.fails(run(index=page(extra_head='<link rel="stylesheet" href="//fonts.example.com/css">')),
+                   "loads from another host")
+
+    def test_an_outside_font_in_css_fails(self):
+        css = '@font-face{font-family:X;src:url("https://fonts.example.com/x.woff2")}\n'
+        self.fails(run(css=css), "url https://fonts.example.com/x.woff2 loads from another host")
+
+    def test_an_outside_import_fails(self):
+        self.fails(run(css='@import "https://example.com/a.css";\n'), "loads from another host")
+
+    def test_an_outside_image_fails(self):
+        self.fails(run(index=page(extra_body='<img src="http://example.com/a.png" alt="">')), "loads from another host")
+
+    def test_a_plain_outside_link_passes(self):
+        self.ok(run(index=page(extra_body='<a href="https://github.com/x">GitHub</a>')))
+
+    def test_a_missing_local_file_fails(self):
+        self.fails(run({"website/site.js": None}), "site.js doesn't exist")
+
+    def test_inline_styles_and_handlers_fail(self):
+        self.fails(run(index=page(extra_body='<p style="color:red" onclick="x()">x</p>')),
+                   "inline style on <p>", "inline handler onclick")
+
+    def test_an_iframe_fails(self):
+        self.fails(run(index=page(extra_body='<iframe src="a.html"></iframe>')), "<iframe> isn't allowed")
+
+    def test_a_stale_csp_hash_fails(self):
+        stale = base64.b64encode(hashlib.sha256(b"old").digest()).decode()
+        self.fails(run(index=page(csp_hash=stale)), "isn't in the CSP's script-src", "matches no inline script")
+
+    def test_an_outside_host_in_the_csp_fails(self):
+        self.fails(run(index=page(csp_extra="; font-src 'self' https://fonts.example.com")),
+                   "font-src allows https://fonts.example.com")
+
+    def test_unsafe_inline_in_the_csp_fails(self):
+        self.fails(run(index=page(csp_extra="; img-src 'unsafe-inline'")), "allows 'unsafe-inline'")
+
+    def test_a_shown_demo_without_videos_fails(self):
+        self.fails(run(index=page(demo_hidden=False)), "the demo slot is shown but")
+
+    def test_a_hidden_demo_with_videos_fails(self):
+        tree = {"website/media/demo-tui.webm": b"v", "website/media/demo-web.webm": b"v"}
+        self.fails(run(tree), "exist but the demo slot is hidden")
+
+    def test_a_shown_demo_with_videos_passes(self):
+        tree = {"website/media/demo-tui.webm": b"v", "website/media/demo-web.webm": b"v"}
+        self.ok(run(tree, index=page(demo_hidden=False)))
+
+    def test_the_page_budget_fails_over_150_kb(self):
+        self.fails(run({"website/big.js": "x" * (150 * 1024)}), "without fonts, over the 153600-byte budget")
+
+    def test_the_total_budget_counts_fonts(self):
+        tree = {"website/fonts/a.woff2": b"0" * (300 * 1024), "website/fonts/b.woff2": b"0" * (100 * 1024)}
+        code, out = run(tree)
+        self.assertEqual(code, 1, out)
+        self.assertIn("with fonts, over the 409600-byte budget", out)
+        self.assertNotIn("without fonts", out)
+
+    def test_media_is_left_to_its_own_limits(self):
+        tree = {"website/media/demo-tui.webm": b"0" * (500 * 1024), "website/media/demo-web.webm": b"v"}
+        self.ok(run(tree, index=page(demo_hidden=False)))
+
+    def test_a_missing_page_fails(self):
+        self.fails(run({"website/index.html": None}), "website/index.html is missing")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,6 @@
 # Spec 207 — The jharness.dev website
 
-Status: Ready · Phase: After v0.1 · Created: 2026-12-17
+Status: Done · Phase: After v0.1 · Created: 2026-12-17
 
 ## Summary
 
