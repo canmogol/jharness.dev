@@ -25,7 +25,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T010 Repeated runs before and after each fix, under load, recorded in `plan.md` (AC-01–AC-04)
 - [x] T011 `docs/testing/README.md` (row, CI jobs, "Flaky tests"), `docs/testing/differential-tests.md`, roadmap (AC-08)
 - [x] T012 `mvn verify` on the touched modules with SpotBugs; the scripts' checks (AC-07)
-- [ ] T013 CI green (AC-05, AC-06)
+- [x] T013 CI green (AC-05, AC-06)
 
 ## Traceability
 

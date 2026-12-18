@@ -66,7 +66,7 @@ changes are proved by CI's `native jharness` job on every target and by the nigh
 - [x] SpotBugs on the touched modules
 - [x] `ArchitectureTest`
 - [x] `python3 -I scripts/flaky-report-test.py`, `flaky-report.py no-retries .`, `differential-test.py`, `testing-docs-check.py`
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
