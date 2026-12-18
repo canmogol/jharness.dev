@@ -82,7 +82,7 @@ final class LogFormat {
             Map.entry("git.credentials_needed", List.of("op", "target", "key", "secret", "refused")),
             Map.entry("turn.started", List.of("prompt")),
             Map.entry("turn.completed", List.of("steps", "stopReason", "contextTokens", "error")),
-            Map.entry("model.request", List.of("profile", "model", "attempt", "messages")),
+            Map.entry("model.request", List.of("profile", "model", "attempt", "messages", "cacheTtl")),
             Map.entry("model.response", List.of("status", "attempt", "durationMs", "requestId")),
             Map.entry("model.completed", List.of("stopReason", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "costUsd", "priceTier", "text")),
             Map.entry("model.error", List.of("message")),

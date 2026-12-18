@@ -3,7 +3,7 @@
 The stack is chosen to stay Native Image friendly: few reflection-heavy libraries, and thin clients of our own where an SDK might not compile.
 Reasons for the main choices are in `decisions.md`.
 
-Last updated: 2026-12-12
+Last updated: 2026-12-18
 
 ## Core
 
@@ -54,10 +54,11 @@ Model requests are retried per profile (D-058):
 | `responseTimeout` | 120 s | 5 s to 30 min |
 | `contextWindow` | 32,768 tokens (`openai-compatible`), 200,000 (`anthropic`) | 2,048 to 10,000,000; above `maxTokens` |
 | `promptCache` | `true` (`anthropic`) | `true` or `false`; `anthropic` profiles only |
+| `promptCacheTtl` | `5m` | `5m` or `1h`; `anthropic` profiles only (D-234) |
 
 Compaction (D-077): at `agent.compactAt` (0.8) of the window minus `maxTokens`, the model summarizes the older conversation in up to 2,048 tokens. Tokens are the model's own counts, else about 3.5 characters a token. With price tiers (D-233): at most 4 a profile, and compaction below the first tier less a fixed 5% unless `compactBelowTier: false`; a profile's own `compactAt` takes the same 0.5 to 0.95.
 
-Prompt caching (D-078): Claude requests mark the system prompt and the last message with a 5-minute `cache_control` breakpoint; OpenAI-compatible servers cache on their own, and their cached counts are read when reported.
+Prompt caching (D-078, D-234): Claude requests mark the system prompt and the last message with a `cache_control` breakpoint, 5 minutes unless `promptCacheTtl: "1h"`; without set cache prices, writes cost 1.25 × input (5 minutes) or 2 × (1 hour) and reads 0.05 × on Opus 5.5 and Sonnet 5.5, 0.025 × on Fable and Mythos 5.1 and later, and 0.1 × on other Claude models; OpenAI-compatible servers cache on their own, and their cached counts are read when reported.
 
 `@path` mentions (D-078): up to 20 per prompt, 50,000 characters a file, 200,000 a prompt and at most a quarter of the context window (about 3.5 characters a token); folders list up to 200 entries.
 

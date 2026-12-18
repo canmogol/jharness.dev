@@ -22,10 +22,12 @@ import java.time.Duration;
  * @param contextWindowSet whether the profile sets {@code contextWindow}; when not, JHarness asks the server (spec 066)
  * @param compactAt spec 204 (D-233): the profile's own {@code compactAt}, which wins over {@code agent.compactAt}; 0 when unset
  * @param compactBelowTier spec 204 (D-233): whether compaction keeps requests under the price's first tier; true unless set
+ * @param promptCacheTtl spec 205 (D-234): the TTL both cache breakpoints ask for, {@code 5m} (the default) or {@code 1h}
  */
 public record ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv,
         int maxTokens, String notes, int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow,
-        boolean promptCache, ModelPrice price, int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier) {
+        boolean promptCache, ModelPrice price, int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier,
+        String promptCacheTtl) {
 
     public static final String OPENAI_COMPATIBLE = "openai-compatible";
     public static final String ANTHROPIC = "anthropic";
@@ -44,6 +46,27 @@ public record ModelProfile(String name, String provider, String baseUrl, String 
     public static final int DEFAULT_SUMMARY_TOKENS = 4_096;
     public static final int MIN_SUMMARY_TOKENS = 512;
     public static final int MAX_SUMMARY_TOKENS = 32_768;
+    /** Spec 205: Anthropic's default cache lifetime; requests with it carry no {@code ttl} key. */
+    public static final String TTL_5M = "5m";
+    /** Spec 205: the 1-hour cache. */
+    public static final String TTL_1H = "1h";
+
+    public ModelProfile {
+        promptCacheTtl = promptCacheTtl == null ? TTL_5M : promptCacheTtl;
+    }
+
+    /** A profile on the 5-minute cache. */
+    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
+            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow, boolean promptCache, ModelPrice price,
+            int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier) {
+        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
+                promptCache, price, summaryTokens, contextWindowSet, compactAt, compactBelowTier, TTL_5M);
+    }
+
+    /** Spec 205: the TTL requests mark their cache breakpoints with, or null when they mark none (not Claude, or the cache off). */
+    public String cacheTtl() {
+        return ANTHROPIC.equals(provider) && promptCache ? promptCacheTtl : null;
+    }
 
     /** A profile without its own {@code compactAt}, which compacts below its price's first tier. */
     public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
