@@ -62,6 +62,18 @@ public final class NonBlockingFolder implements Closeable {
         }
     }
 
+    /**
+     * #325 review F1, F2: what has the name isn't the file checked (another file swapped in, or a name whose bytes would
+     * open a different file); refused without being read or changed.
+     */
+    public static final class NotTheFileChecked extends FileSystemException {
+        private static final long serialVersionUID = 1L;
+
+        NotTheFileChecked(Path name) {
+            super(name.toString(), null, "not the file checked (swapped meanwhile, or a name that isn't valid text here); refused");
+        }
+    }
+
     private final int fd;
     private final SecureDirectoryStream<Path> stream;
     private volatile boolean closed;
@@ -102,7 +114,12 @@ public final class NonBlockingFolder implements Closeable {
         int flags = p.oDirectory() | p.oNonblock() | p.oCloexec() | p.oNoctty();
         int dfd;
         try {
-            dfd = Posix.openat(p.atFdcwd(), root.toAbsolutePath().toString(), flags);
+            Path abs = root.toAbsolutePath();
+            byte[] bytes = Posix.pathBytes(abs);
+            if (bytes == null) {
+                throw new FileSystemException(abs.toString(), null, "a path that isn't valid text here; refused");
+            }
+            dfd = Posix.openat(p.atFdcwd(), bytes, flags);
         } catch (Posix.Failed e) {
             throw folderError(root, e, p);
         }
@@ -118,7 +135,7 @@ public final class NonBlockingFolder implements Closeable {
      */
     public NonBlockingFolder folder(Path name) throws IOException {
         ensureOpen();
-        String n = oneName(name);
+        byte[] n = oneName(name);
         BasicFileAttributes a = attributes(name);
         if (!a.isDirectory()) {
             throw new NotDirectoryException(name + " (" + (a.isSymbolicLink() ? "a link" : "not a folder") + ")");
@@ -131,31 +148,48 @@ public final class NonBlockingFolder implements Closeable {
         } catch (Posix.Failed e) {
             throw folderError(name, e, p);
         }
+        try {
+            sameFile(name, child, a.fileKey());
+        } catch (IOException | RuntimeException e) {
+            Posix.close(child);
+            throw e;
+        }
         return wrap(name, child);
     }
 
     /**
      * The plain file {@code name} in this folder, opened for reading without following a link and without blocking; a
-     * FIFO, a device, a socket, a folder or a link is refused ({@link NotAFile}) before a byte is read.
+     * FIFO, a device, a socket, a folder or a link is refused ({@link NotAFile}) before a byte is read, and so is any file
+     * but the one whose key the caller checked ({@link NotTheFileChecked}).
+     *
+     * @param key the {@code fileKey()} the caller read for the name
      */
-    public SeekableByteChannel forReading(Path name) throws IOException {
+    public SeekableByteChannel forReading(Path name, Object key) throws IOException {
         ensureOpen();
-        int file = openFile(name, false);
+        int file = openFile(name, false, key);
+        try {
+            Posix.blocking(file, platform().oNonblock());
+        } catch (IOException | RuntimeException e) {
+            Posix.close(file);
+            throw e;
+        }
         return new ReadChannel(file);
     }
 
     /**
      * Sets the permission bits of the plain file {@code name}, not following a link and never blocking: the file is
      * opened as {@link #forReading} does (for writing, without truncating, when it can't be read), checked, then {@code
-     * fchmod}ed.
+     * fchmod}ed, only when it is the file whose key the caller checked (#325 review F2).
+     *
+     * @param key the {@code fileKey()} of the file meant
      */
-    public void setPermissions(Path name, Set<PosixFilePermission> perms) throws IOException {
+    public void setPermissions(Path name, Set<PosixFilePermission> perms, Object key) throws IOException {
         ensureOpen();
         int file;
         try {
-            file = openFile(name, false);
+            file = openFile(name, false, key);
         } catch (AccessDeniedException e) {
-            file = openFile(name, true);
+            file = openFile(name, true, key);
         }
         try {
             Posix.fchmod(file, mode(perms));
@@ -236,9 +270,9 @@ public final class NonBlockingFolder implements Closeable {
         }
     }
 
-    /** Opens {@code name} without blocking and returns its descriptor only when it is a plain file. */
-    private int openFile(Path name, boolean write) throws IOException {
-        String n = oneName(name);
+    /** Opens {@code name} without blocking and returns its descriptor only when it is the plain file with {@code key}. */
+    private int openFile(Path name, boolean write, Object key) throws IOException {
+        byte[] n = oneName(name);
         Posix.Platform p = platform();
         int flags = (write ? p.oWronly() : 0) | p.oNofollow() | p.oNonblock() | p.oCloexec() | p.oNoctty();
         watched();
@@ -249,9 +283,12 @@ public final class NonBlockingFolder implements Closeable {
             throw error(name, e, p);
         }
         try {
-            int type = Posix.fstat(file).type();
-            if (type != Posix.S_IFREG) {
-                throw new NotAFile(name, Posix.kind(type));
+            Posix.Stat st = Posix.fstat(file);
+            if (st.type() != Posix.S_IFREG) {
+                throw new NotAFile(name, Posix.kind(st.type()));
+            }
+            if (key == null || !key.toString().equals(st.javaFileKey())) {
+                throw new NotTheFileChecked(name);
             }
             return file;
         } catch (IOException | RuntimeException e) {
@@ -300,14 +337,28 @@ public final class NonBlockingFolder implements Closeable {
         }
     }
 
-    /** The one name {@code name} is, for {@code openat}; anything with a separator, {@code .} or {@code ..} is refused. */
-    private static String oneName(Path name) throws IOException {
+    /**
+     * The bytes of the one name {@code name} is, for {@code openat}; anything with a separator, {@code .} or {@code ..} is
+     * refused, and so is a name whose string doesn't give the same bytes back (#325 review F1).
+     */
+    private static byte[] oneName(Path name) throws IOException {
         String s = name.toString();
         if (name.isAbsolute() || name.getNameCount() != 1 || s.isEmpty() || s.equals(".") || s.equals("..") || s.indexOf('/') >= 0
                 || s.indexOf('\0') >= 0) {
             throw new FileSystemException(s, null, "not one name in the folder");
         }
-        return s;
+        byte[] b = Posix.pathBytes(name);
+        if (b == null) {
+            throw new FileSystemException(s, null, "a name that isn't valid text here; refused");
+        }
+        return b;
+    }
+
+    /** The descriptor {@code d} must be the file whose key was read for {@code name}. */
+    private static void sameFile(Path name, int d, Object key) throws IOException {
+        if (key == null || !key.toString().equals(Posix.fstat(d).javaFileKey())) {
+            throw new NotTheFileChecked(name);
+        }
     }
 
     private static IOException folderError(Path name, Posix.Failed e, Posix.Platform p) {

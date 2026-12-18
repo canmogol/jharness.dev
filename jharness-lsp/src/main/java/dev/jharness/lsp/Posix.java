@@ -14,6 +14,9 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Locale;
 
 /**
@@ -132,6 +135,11 @@ final class Posix {
     /** The handles, looked up on first use; their absence (an old libc) makes every open fail, closed. */
     private static final class Calls {
         static final MethodHandle OPENAT = capturing("openat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
+        // fcntl(fd, cmd, ...): the third argument is variadic, which matters on macOS on AArch64.
+        @SuppressWarnings("restricted")
+        static final MethodHandle FCNTL = LINKER.downcallHandle(LINKER.defaultLookup().find("fcntl").orElseThrow(),
+                FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT), Linker.Option.firstVariadicArg(2),
+                Linker.Option.captureCallState("errno"));
         static final MethodHandle FSTAT = capturing("fstat", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS));
         static final MethodHandle FCHMOD = capturing("fchmod", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT));
         static final MethodHandle PREAD = capturing("pread", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG));
@@ -171,11 +179,13 @@ final class Posix {
      * @return the new descriptor
      * @throws Failed with its {@code errno}
      */
-    static int openat(int dirfd, String name, int flags) throws IOException {
+    static int openat(int dirfd, byte[] name, int flags) throws IOException {
         platform();
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment capture = arena.allocate(CAPTURE);
-            MemorySegment path = arena.allocateFrom(name);
+            MemorySegment path = arena.allocate(name.length + 1L);
+            MemorySegment.copy(name, 0, path, java.lang.foreign.ValueLayout.JAVA_BYTE, 0, name.length);
+            path.set(java.lang.foreign.ValueLayout.JAVA_BYTE, name.length, (byte) 0);
             while (true) {
                 int fd = (int) Calls.OPENAT.invokeExact(capture, dirfd, path, flags);
                 if (fd >= 0) {
@@ -185,6 +195,56 @@ final class Posix {
                 if (e != EINTR) {
                     throw new Failed("openat", e);
                 }
+            }
+        } catch (Throwable t) {
+            throw unexpected(t);
+        }
+    }
+
+    /** How the JDK turns path strings into bytes ({@code sun.jnu.encoding}); UTF-8 where it isn't said. */
+    static final Charset PATH_CHARSET = pathCharset();
+
+    private static Charset pathCharset() {
+        for (String key : new String[] {"sun.jnu.encoding", "native.encoding"}) {
+            String v = System.getProperty(key);
+            if (v != null) {
+                try {
+                    return Charset.forName(v);
+                } catch (IllegalArgumentException e) {
+                    // The next one, then UTF-8.
+                }
+            }
+        }
+        return StandardCharsets.UTF_8;
+    }
+
+    /**
+     * #325 review F1: the bytes the JDK uses for {@code path}, or null when its string doesn't give the same path back
+     * (a byte that isn't valid text in the path encoding): such a name would be opened as another file, so it is refused.
+     * Callers also check the opened descriptor's identity, which catches any other mismatch.
+     */
+    static byte[] pathBytes(Path path) {
+        String s = path.toString();
+        if (s.indexOf('\0') >= 0 || !path.getFileSystem().getPath(s).equals(path)) {
+            return null;
+        }
+        return s.getBytes(PATH_CHARSET);
+    }
+
+    static final int F_GETFL = 3;
+    static final int F_SETFL = 4;
+
+    /** #325 review F4: clears {@code O_NONBLOCK} on a plain file's descriptor, so reads never answer {@code EAGAIN}. */
+    static void blocking(int fd, int oNonblock) throws IOException {
+        platform();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment capture = arena.allocate(CAPTURE);
+            int flags = (int) Calls.FCNTL.invokeExact(capture, fd, F_GETFL, 0);
+            if (flags < 0) {
+                throw new Failed("fcntl", errno(capture));
+            }
+            if ((int) Calls.FCNTL.invokeExact(capture, fd, F_SETFL, flags & ~oNonblock) != 0) {
+                throw new Failed("fcntl", errno(capture));
             }
         } catch (Throwable t) {
             throw unexpected(t);

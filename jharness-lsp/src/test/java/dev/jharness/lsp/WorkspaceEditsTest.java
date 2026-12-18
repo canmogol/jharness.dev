@@ -222,6 +222,31 @@ class WorkspaceEditsTest {
         assertEquals("x\n", WorkspaceEdits.read(ws, ro, 1 << 20));
     }
 
+    /**
+     * #325 review F1: a server's {@code file:} URI with a byte that isn't valid text ({@code %E9}) names its own file;
+     * planning never reads the decoy its decoded string names instead.
+     */
+    @Test
+    void aUriWithABadByteIsNeverReadAsAnotherFile() throws Exception {
+        Path a = Path.of(new java.net.URI(ws.toUri() + "%E9.txt"));
+        try {
+            Files.writeString(a, "real\n");
+        } catch (java.nio.file.FileSystemException e) {
+            // macOS (APFS) takes only valid UTF-8 names ("Illegal byte sequence"), so no such file can exist there.
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "this file system refuses the name: " + e.getMessage());
+        }
+        Path decoy = ws.resolve(a.getFileName().toString());
+        assertNotEquals(a, decoy);
+        Files.writeString(decoy, "decoy\n");
+        String got;
+        try {
+            got = WorkspaceEdits.read(ws, a, 1 << 20);
+        } catch (WorkspaceEdits.Refused refused) {
+            got = null;
+        }
+        assertNotEquals("decoy\n", got);
+    }
+
     /** Spec 180 re-review S1: a folder on the way swapped for a link is refused, never read through. */
     @Test
     void aFolderSwappedForALinkIsNotReadThrough() throws Exception {

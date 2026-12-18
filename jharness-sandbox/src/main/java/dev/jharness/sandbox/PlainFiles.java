@@ -214,8 +214,8 @@ final class PlainFiles {
                 if (!made.permissions().equals(perms)) {
                     try {
                         // Re-review A3, spec 203: non-blocking, so a FIFO swapped in at the name is refused at once.
-                        dir.setPermissions(tmp, perms);
-                    } catch (NonBlockingFolder.NotAFile e) {
+                        dir.setPermissions(tmp, perms, key);
+                    } catch (NonBlockingFolder.NotAFile | NonBlockingFolder.NotTheFileChecked e) {
                         throw new NotPlain(file + "'s new text was swapped before it replaced the file; nothing was replaced");
                     }
                 }
@@ -299,9 +299,11 @@ final class PlainFiles {
     private static byte[] readOpen(NonBlockingFolder dir, Path name, Path file, Object key) throws IOException {
         SeekableByteChannel opened;
         try {
-            opened = dir.forReading(name);
+            opened = dir.forReading(name, key);
         } catch (NonBlockingFolder.NotAFile e) {
             throw new NotPlain(file + " isn't a plain file any more (" + e.kind() + ")");
+        } catch (NonBlockingFolder.NotTheFileChecked e) {
+            throw new NotPlain(file + " changed while it was read");
         } catch (NoSuchFileException gone) {
             throw new NotPlain(file + " is gone: " + gone.getMessage());
         }

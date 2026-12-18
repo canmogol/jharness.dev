@@ -320,9 +320,11 @@ public final class WorkspaceEdits {
             }
             beforeOpen.run();
             try {
-                return dir.forReading(name);
+                return dir.forReading(name, a.fileKey());
             } catch (NonBlockingFolder.NotAFile e) {
                 throw new Refused(p + " isn't a plain file (" + e.kind() + " now); api.code edits only files");
+            } catch (NonBlockingFolder.NotTheFileChecked e) {
+                throw new Refused(p + " changed while it was read");
             }
         } finally {
             for (var d : open) {

@@ -283,6 +283,73 @@ class PlainFilesTest {
         });
     }
 
+    /**
+     * #325 review F1: a name whose bytes aren't valid in the platform's encoding (raw 0xE9) must be opened as itself,
+     * never as the file its decoded string names ({@code U+FFFD.txt}, a decoy). The read gives the file's own text or is
+     * refused; it never gives the decoy's.
+     */
+    @Test
+    void aNameThatIsntValidTextIsNeverOpenedAsAnotherFile() throws Exception {
+        Path a = Path.of(new java.net.URI(root.toUri() + "%E9.txt"));
+        assertTrue(a.startsWith(root) && a.getNameCount() == root.getNameCount() + 1, a.toString());
+        try {
+            Files.write(a, b("real\n"));
+        } catch (java.nio.file.FileSystemException e) {
+            // macOS (APFS) takes only valid UTF-8 names ("Illegal byte sequence"), so no such file can exist there.
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "this file system refuses the name: " + e.getMessage());
+        }
+        Path decoy = root.resolve(a.getFileName().toString());
+        assertNotEquals(a, decoy, "the decoy's name is the decoded string, other bytes");
+        Files.write(decoy, b("decoy\n"));
+        byte[] got;
+        try {
+            got = PlainFiles.read(root, a);
+        } catch (java.io.IOException refused) {
+            got = null;
+        }
+        assertFalse(java.util.Arrays.equals(b("decoy\n"), got), "read the decoy for " + a);
+        if (got != null) {
+            assertArrayEquals(b("real\n"), got);
+        }
+    }
+
+    /**
+     * #325 review F2: the temporary file swapped, right before its mode is set again, for a hard link to a private file
+     * elsewhere: the file elsewhere keeps its mode, nothing is replaced, and the target isn't left a link to it.
+     */
+    @Test
+    void aTemporaryFileSwappedForAHardLinkBeforeItsModeIsSetChangesNothingElsewhere() throws Exception {
+        Path secret = Files.write(outside.resolve("secret"), b("secret\n"));
+        Files.setPosixFilePermissions(secret, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        Path f = root.resolve("m.txt");
+        Files.writeString(f, "old\n");
+        // Wider than the umask lets a new file be, so the mode is set again after the file is written.
+        Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
+        boolean[] swapped = {false};
+        dev.jharness.lsp.NonBlockingFolder.watchOpens(() -> {
+            try (var l = Files.list(root)) {
+                var t = l.filter(x -> x.getFileName().toString().startsWith(".jh-")).findFirst();
+                if (t.isPresent() && !swapped[0]) {
+                    swapped[0] = true;
+                    Files.delete(t.get());
+                    Files.createLink(t.get(), secret);
+                }
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+        try {
+            assertThrows(PlainFiles.NotPlain.class, () -> PlainFiles.write(root, f, b("new\n"), false));
+        } finally {
+            dev.jharness.lsp.NonBlockingFolder.watchOpens(null);
+        }
+        assertTrue(swapped[0], "the mode was set again");
+        assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(secret)));
+        assertEquals("old\n", Files.readString(f));
+        assertEquals(1, Files.getAttribute(f, "unix:nlink"));
+        assertEquals(1, Files.getAttribute(secret, "unix:nlink"), "no name in the workspace left for the file elsewhere");
+    }
+
     /** Re-review A3: the temporary file swapped for a FIFO right before its mode is set again: refused at once, the file kept. */
     @Test
     void aTemporaryFileSwappedForAFifoBeforeItsModeIsSetIsRefusedInTime() throws Exception {
