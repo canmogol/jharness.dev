@@ -26,7 +26,7 @@ when the UI changes. Recording costs a few cents of model use a take, so it runs
 | Part | Choice |
 | --- | --- |
 | The task | A tiny project in `scripts/demo/project/` with one failing test (see Q-2). The same prompt in both takes: "fix the failing test". The take shows: the agent reading the code, the edit and its permission question (answered yes), the test run in the OS sandbox passing, `/diff`, then `/undo` putting the file back |
-| Model | Claude, through an `anthropic` profile in the demo's settings, `claude-sonnet-5-5` by default (fast, and the cheapest Claude that does the task well); `DEMO_MODEL` overrides it. The key comes from `ANTHROPIC_API_KEY` and is never typed on screen or written to a recorded file |
+| Model | Claude, through an `anthropic` profile in the demo's settings, `claude-sonnet-5-5` by default (fast, and the cheapest Claude that does the task well); D-241 later made `claude-opus-5-5` the default; `DEMO_MODEL` overrides it. The key comes from `ANTHROPIC_API_KEY` and is never typed on screen or written to a recorded file |
 | Clean setting | Each take runs with a fresh `HOME` under a temporary folder, user name `demo`, the project copied to `/tmp/jharness-demo/shop`, a plain `$ ` prompt and the default theme, so no machine name, home folder or real setting shows. Permission mode `ask`, so the question appears |
 | Terminal take | `scripts/demo/tui.tape` for VHS: 960×600 px, a fixed font and size, typing at a readable speed, setup hidden; it waits for on-screen text (the question, the passing test) instead of fixed sleeps, with a time limit |
 | Web UI take | `scripts/demo/web.mjs` with Playwright (as `viewer-check.mjs` finds it): starts a session, opens its control link at 960×600, types the same prompt in the message box, answers the same question, runs `/diff` and **Undo turn**; records the page's video. Only the page is recorded: no address bar, so the link's token never shows |
@@ -62,7 +62,7 @@ when the UI changes. Recording costs a few cents of model use a take, so it runs
 
 - Spec 207 merged, with its slot under the hero.
 - The Web UI's control link can start the task, answer the question, show the diff and undo, as the user guide says.
-- A take costs a few cents with `claude-sonnet-5-5`; a full run, retries included, well under a dollar.
+- A take costs a few cents with `claude-sonnet-5-5` and about twice that with `claude-opus-5-5`, the default since D-241; a full run, retries included, about a dollar or less.
 
 ## Open questions
 
