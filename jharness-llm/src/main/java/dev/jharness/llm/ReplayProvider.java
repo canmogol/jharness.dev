@@ -36,6 +36,8 @@ public final class ReplayProvider implements ModelProvider {
     private volatile int contextWindow;
     private volatile int summaryTokens = dev.jharness.config.ModelProfile.DEFAULT_SUMMARY_TOKENS;
     private volatile ModelPrice price;
+    private volatile double compactAt;
+    private volatile boolean compactBelowTier = true;
 
     public ReplayProvider(List<JsonNode> lines, EventBus bus, Supplier<Origin> origin) {
         this.lines = List.copyOf(lines);
@@ -95,6 +97,28 @@ public final class ReplayProvider implements ModelProvider {
     }
 
     @Override
+    public ModelPrice price() {
+        return price;
+    }
+
+    /** For tests (spec 204): a profile's own {@code compactAt} and {@code compactBelowTier}. */
+    public ReplayProvider compaction(double at, boolean belowTier) {
+        compactAt = at;
+        compactBelowTier = belowTier;
+        return this;
+    }
+
+    @Override
+    public double compactAt() {
+        return compactAt;
+    }
+
+    @Override
+    public boolean compactBelowTier() {
+        return compactBelowTier;
+    }
+
+    @Override
     public int contextWindow() {
         return contextWindow;
     }
@@ -146,6 +170,21 @@ public final class ReplayProvider implements ModelProvider {
             @Override
             public int summaryTokens() {
                 return shared.summaryTokens();
+            }
+
+            @Override
+            public ModelPrice price() {
+                return shared.price();
+            }
+
+            @Override
+            public double compactAt() {
+                return shared.compactAt();
+            }
+
+            @Override
+            public boolean compactBelowTier() {
+                return shared.compactBelowTier();
             }
 
             @Override

@@ -18,7 +18,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 public final class ModelProfiles {
 
     private static final Set<String> KEYS = Set.of("provider", "baseUrl", "model", "apiKeyEnv", "maxTokens", "notes", "retries",
-            "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens", "instructions");
+            "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens", "instructions",
+            "compactAt", "compactBelowTier");
 
     /** Spec 144: the instruction files read when no list is set; {@code JHARNESS.md} is always read after them. */
     public static final List<String> DEFAULT_INSTRUCTIONS = List.of("AGENTS.md");
@@ -250,25 +251,45 @@ public final class ModelProfiles {
             }
             cache = n.get("promptCache").asBoolean();
         }
-        ModelPrice price = n.has("price") ? price(n.get("price"), where + ".price", provider) : null;
+        ModelPrice price = n.has("price") ? price(n.get("price"), where + ".price", provider, n.has("contextWindow") ? window : 0) : null;
+        double compactAt = 0;
+        if (n.has("compactAt")) {
+            JsonNode v = n.get("compactAt");
+            if (!v.isNumber() || v.asDouble() < AgentSettings.MIN_COMPACT_AT || v.asDouble() > AgentSettings.MAX_COMPACT_AT) {
+                throw new ConfigException(where + ".compactAt=" + v.asText() + ": expected a share of the context window from "
+                        + AgentSettings.MIN_COMPACT_AT + " to " + AgentSettings.MAX_COMPACT_AT);
+            }
+            compactAt = v.asDouble();
+        }
+        boolean belowTier = true;
+        if (n.has("compactBelowTier")) {
+            if (!n.get("compactBelowTier").isBoolean()) {
+                throw new ConfigException(where + ".compactBelowTier: expected true or false");
+            }
+            belowTier = n.get("compactBelowTier").asBoolean();
+        }
         return new ModelProfile(name, provider, baseUrl.replaceAll("/+$", ""), model, apiKeyEnv, maxTokens, notes,
-                retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"));
+                retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"), compactAt, belowTier);
     }
 
-    private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite");
+    private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite", "tiers");
+    private static final Set<String> TIER_KEYS = Set.of("above", "input", "output", "cacheRead", "cacheWrite");
 
     /**
      * {@code {"input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75}}, US dollars per million tokens (spec 049).
      * Without the cache prices, anthropic profiles use Anthropic's rates (a tenth of input to read, 1.25 times to write)
-     * and openai-compatible ones the input price.
+     * and openai-compatible ones the input price. Spec 204 (D-233): {@code tiers} lists up to four higher prices, each from
+     * {@code above} input tokens, strictly rising and below the profile's {@code contextWindow} when it sets one.
+     *
+     * @param window the profile's set {@code contextWindow}, or 0 when it sets none (the window is then found at start)
      */
-    static ModelPrice price(JsonNode p, String where, String provider) throws ConfigException {
+    static ModelPrice price(JsonNode p, String where, String provider, int window) throws ConfigException {
         if (!p.isObject()) {
             throw new ConfigException(where + ": expected an object such as {\"input\": 3, \"output\": 15}, in US dollars per million tokens");
         }
         for (Map.Entry<String, JsonNode> kv : p.properties()) {
             if (!PRICE_KEYS.contains(kv.getKey())) {
-                throw new ConfigException(where + "." + kv.getKey() + " is not a known price (known: input, output, cacheRead, cacheWrite)");
+                throw new ConfigException(where + "." + kv.getKey() + " is not a known price (known: input, output, cacheRead, cacheWrite, tiers)");
             }
         }
         double input = dollars(p, "input", where, null);
@@ -276,7 +297,53 @@ public final class ModelProfiles {
         boolean anthropic = ModelProfile.ANTHROPIC.equals(provider);
         double read = dollars(p, "cacheRead", where, anthropic ? input * 0.1 : input);
         double write = dollars(p, "cacheWrite", where, anthropic ? input * 1.25 : input);
-        return new ModelPrice(input, output, read, write);
+        List<PriceTier> tiers = p.has("tiers") ? tiers(p.get("tiers"), where + ".tiers", anthropic, window) : List.of();
+        return new ModelPrice(input, output, read, write, tiers);
+    }
+
+    /** Spec 204: {@code [{"above": 100000, "input": 0.5, "output": 2.5}]}; the cache prices default as the base price's do. */
+    private static List<PriceTier> tiers(JsonNode t, String where, boolean anthropic, int window) throws ConfigException {
+        if (!t.isArray() || t.isEmpty()) {
+            throw new ConfigException(where + ": expected a list of tiers such as [{\"above\": 100000, \"input\": 0.5, \"output\": 2.5}]");
+        }
+        if (t.size() > PriceTier.MAX_TIERS) {
+            throw new ConfigException(where + ": at most " + PriceTier.MAX_TIERS + " tiers");
+        }
+        List<PriceTier> out = new ArrayList<>();
+        long last = 0;
+        for (int i = 0; i < t.size(); i++) {
+            JsonNode x = t.get(i);
+            String at = where + "[" + i + "]";
+            if (!x.isObject()) {
+                throw new ConfigException(at + ": expected an object such as {\"above\": 100000, \"input\": 0.5, \"output\": 2.5}");
+            }
+            for (Map.Entry<String, JsonNode> kv : x.properties()) {
+                if (!TIER_KEYS.contains(kv.getKey())) {
+                    throw new ConfigException(at + "." + kv.getKey() + " is not a known tier setting (known: above, input, output, cacheRead, cacheWrite)");
+                }
+            }
+            JsonNode a = x.get("above");
+            if (a == null) {
+                throw new ConfigException(at + ".above is required (input tokens past which the tier's prices apply)");
+            }
+            if (!a.isIntegralNumber() || a.asLong() < 1 || a.asLong() >= ModelProfile.MAX_CONTEXT_WINDOW) {
+                throw new ConfigException(at + ".above: expected a whole number of input tokens from 1 to " + (ModelProfile.MAX_CONTEXT_WINDOW - 1));
+            }
+            long above = a.asLong();
+            if (above <= last) {
+                throw new ConfigException(at + ".above (" + above + ") must be above the previous tier's (" + last + ")");
+            }
+            if (window > 0 && above >= window) {
+                throw new ConfigException(at + ".above (" + above + ") must be below contextWindow (" + window + ")");
+            }
+            last = above;
+            double in = dollars(x, "input", at, null);
+            double outp = dollars(x, "output", at, null);
+            double read = dollars(x, "cacheRead", at, anthropic ? in * 0.1 : in);
+            double write = dollars(x, "cacheWrite", at, anthropic ? in * 1.25 : in);
+            out.add(new PriceTier(above, in, outp, read, write));
+        }
+        return List.copyOf(out);
     }
 
     private static double dollars(JsonNode p, String key, String where, Double dflt) throws ConfigException {

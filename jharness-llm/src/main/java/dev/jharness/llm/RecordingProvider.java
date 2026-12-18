@@ -42,6 +42,21 @@ public final class RecordingProvider implements ModelProvider {
     }
 
     @Override
+    public dev.jharness.config.ModelPrice price() {
+        return inner.price();
+    }
+
+    @Override
+    public double compactAt() {
+        return inner.compactAt();
+    }
+
+    @Override
+    public boolean compactBelowTier() {
+        return inner.compactBelowTier();
+    }
+
+    @Override
     public String discoverContext() {
         return inner.discoverContext();
     }

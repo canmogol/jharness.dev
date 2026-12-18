@@ -32,4 +32,20 @@ class ModelEventsTest {
         var b = ModelEvents.completed("p", "m", reply, new dev.jharness.config.ModelPrice(3, 15, 0.3, 3.75));
         assertEquals(0.04455, b.get("costUsd").asDouble(), 1e-9);
     }
+
+    /** Spec 204, AC-02: with tiers, the request carries the tier it was priced at, cache tokens counted in its size. */
+    @Test
+    void aTieredPriceNamesTheTier() {
+        var price = new dev.jharness.config.ModelPrice(0.1, 0.5, 0.01, 0.125,
+                java.util.List.of(new dev.jharness.config.PriceTier(100_000, 0.5, 2.5, 0.05, 0.625)));
+        var under = ModelEvents.completed("p", "m", new ChatReply("hi", "", "stop", 100_000, 10, 90_000, 0), price);
+        assertEquals(0, under.get("priceTier").asInt());
+        assertFalse(under.has("priceTierAbove"));
+        var over = ModelEvents.completed("p", "m", new ChatReply("hi", "", "stop", 100_001, 10, 90_000, 5_000), price);
+        assertEquals(1, over.get("priceTier").asInt());
+        assertEquals(100_000, over.get("priceTierAbove").asLong());
+        assertEquals((5_001 * 0.5 + 90_000 * 0.05 + 5_000 * 0.625 + 10 * 2.5) / 1e6, over.get("costUsd").asDouble(), 1e-9);
+        var flat = ModelEvents.completed("p", "m", new ChatReply("hi", "", "stop", 500_000, 10), new dev.jharness.config.ModelPrice(1, 1, 1, 1));
+        assertFalse(flat.has("priceTier"), "no tiers, no tier");
+    }
 }

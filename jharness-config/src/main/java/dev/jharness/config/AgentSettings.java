@@ -30,6 +30,9 @@ public record AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxS
     }
 
     public static final double DEFAULT_COMPACT_AT = 0.80;
+    /** The range {@code compactAt} may take, here and in a model profile (spec 204). */
+    public static final double MIN_COMPACT_AT = 0.5;
+    public static final double MAX_COMPACT_AT = 0.95;
 
     /** The settings before spec 039, with compaction at its defaults. */
     public AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxSteps, int subagentsRunning, String backgroundQuestions,
@@ -94,7 +97,7 @@ public record AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxS
                 }
                 case "compactAt" -> {
                     JsonNode v = e.getValue();
-                    if (!v.isNumber() || v.asDouble() < 0.5 || v.asDouble() > 0.95) {
+                    if (!v.isNumber() || v.asDouble() < MIN_COMPACT_AT || v.asDouble() > MAX_COMPACT_AT) {
                         throw new ConfigException(source + ": agent.compactAt=" + v.asText() + ": expected a share of the context window from 0.5 to 0.95");
                     }
                     compactAt = v.asDouble();

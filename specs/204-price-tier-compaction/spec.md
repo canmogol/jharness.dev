@@ -1,6 +1,6 @@
 # Spec 204 — Compaction below a price tier
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-17
+Status: Done · Phase: After v0.1 · Created: 2026-12-17
 
 ## Summary
 
@@ -47,7 +47,12 @@ Some models charge more per token once a request's prompt passes a size: Claude 
 
 ## Open questions
 
-None. Answered by the user on 2026-12-17 (D-233, Q244):
+| ID | Question | Default meanwhile |
+| --- | --- | --- |
+| Q-4 | AC-01 says each `above` is below the profile's `contextWindow`. A profile without `contextWindow` finds its window at start (spec 066; 1,000,000 for Claude Opus 5.5 and Sonnet 5.5, while the default it falls back to is 200,000), so a check against the fallback would refuse a real tier such as `above: 200000`. Check only a set `contextWindow`? | Checked when the profile sets `contextWindow`; without it, `above` is bounded by the largest window (10,000,000). A tier at or past the window found at start never moves compaction, since D-077's threshold is lower |
+| Q-5 | `context.compacted`'s `reason` on a `/compact`, which no threshold started? | Only on automatic compactions (`by: auto`); `/compact` has `by: user` and no `reason` |
+
+Answered by the user on 2026-12-17 (D-233, Q244):
 
 | ID | Question | Answer |
 | --- | --- | --- |

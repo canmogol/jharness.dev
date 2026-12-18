@@ -17,7 +17,11 @@ final class ModelEvents {
         return completed(provider, model, r, null);
     }
 
-    /** @param price the profile's price, or null; with one, {@code costUsd} is the request's cost (spec 049) */
+    /**
+     * @param price the profile's price, or null; with one, {@code costUsd} is the request's cost (spec 049), at the tier its
+     *        prompt reached (spec 204): with tiers, {@code priceTier} is that tier (0 for the base price) and, past one,
+     *        {@code priceTierAbove} the size it passed
+     */
     static ObjectNode completed(String provider, String model, ChatReply r, ModelPrice price) {
         ObjectNode b = Json.object().put("provider", provider).put("model", model).put("stopReason", r.stopReason())
                 .put("inputTokens", r.inputTokens()).put("outputTokens", r.outputTokens());
@@ -30,6 +34,13 @@ final class ModelEvents {
         if (price != null) {
             double c = price.cost(r.inputTokens(), r.outputTokens(), r.cacheReadTokens(), r.cacheWriteTokens());
             b.put("costUsd", Math.round(c * 1e8) / 1e8);
+            if (!price.tiers().isEmpty()) {
+                int t = price.tier(r.inputTokens());
+                b.put("priceTier", t);
+                if (t > 0) {
+                    b.put("priceTierAbove", price.tiers().get(t - 1).above());
+                }
+            }
         }
         put(b, "text", r.text());
         if (!r.thinking().isEmpty()) {
