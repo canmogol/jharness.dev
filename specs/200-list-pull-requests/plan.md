@@ -74,8 +74,9 @@ Paths are under the read base.
 | Rule | Test |
 | --- | --- |
 | The token goes only to the adapter's read base on the git host | `PullReadsTest#everyRequestStaysOnTheReadBase`, `ForgeContractTest#theRequestFitsTheContract` |
-| No token in results, errors, events or logs | `PullReadsTest#refusalsNeverCarryTheToken`, `GitPullReadsSessionTest#theTokenStaysOutOfTheLog` |
+| No token in results, errors, events or logs | `PullReadsTest#refusedReadsSayWhatToDoAndNeverCarryTheToken`, `PullReadsTest#aRefusedFollowUpLeavesTheViewStanding`, `GitPullReadsSessionTest#readsDontAskAndTheTokenStaysOutOfTheLog` |
 | An answer's value is checked before it goes into a path | `PullReadsTest#aShaThatIsntHexIsNotSent` |
 | Answers are bounded | `PullReadsTest#anAnswerOverTheCapFails` |
-| Reads run offline? Refused | `GitPullReadsTest#offlineRefusesReads` |
+| Offline mode refuses reads | `GitPullReadsTest#offlineRefusesReads`, `GitPullReadsSessionTest#offlineModeRefusesBoth` |
+| Reads don't ask (git reads) | `GitPullReadsTest#readsAreGitReadsAndNotRunByGit`, `GitPullReadsSessionTest#readsDontAskAndTheTokenStaysOutOfTheLog` |
 | Code and fakes fit the contracts | `ForgeContractTest` |

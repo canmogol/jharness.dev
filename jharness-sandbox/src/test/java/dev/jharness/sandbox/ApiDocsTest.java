@@ -17,9 +17,11 @@ class ApiDocsTest {
     @TempDir
     Path tmp;
 
+    // Spec 200: PullRequestList and PullRequestView, as PullRequest.
     // Spec 122: ContextJson, DeleteFolderResultJson, ModelsJson, StatJson and MoveResultJson moved here to make room for skills.
     static final List<String> HELP_ONLY = List.of("ContextJson", "ReadBytesOptions", "ReadBytesRequest", "BytesJson", "DeleteFolderResultJson", "ProcessesJson",
-            "ProcessOutputJson", "PullRequest", "ToolsJson", "CustomAgentsJson", "AgentRequest", "AgentRef", "AgentResultJson", "ModelsJson", "McpResultJson", "CodeRequest", "CodeResultJson",
+            "ProcessOutputJson", "PullRequest", "PullRequestList",
+            "PullRequestView", "ToolsJson", "CustomAgentsJson", "AgentRequest", "AgentRef", "AgentResultJson", "ModelsJson", "McpResultJson", "CodeRequest", "CodeResultJson",
             "CommandsJson", "CommandRef", "CommandRequest", "CommandResultJson", "FunctionsJson", "FunctionRef", "StatJson", "MoveResultJson", "FunctionRequest",
             "FunctionResultJson", "SkillsJson", "SkillJson", "SkillRequest", "SkillResultJson", "AgentEvent");
 
