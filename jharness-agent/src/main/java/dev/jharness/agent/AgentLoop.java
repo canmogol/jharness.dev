@@ -86,8 +86,8 @@ public final class AgentLoop {
     private int compactedThrough;
     /**
      * After a failed or unhelpful automatic compaction, the next one waits until the context has grown past this: a tenth
-     * of the window (D-077), or under a price tier the tier's 5% margin, and then also only until the next turn (spec 204).
-     * A model switch clears it.
+     * of the window (D-077), or under a price tier until the next turn, so a turn tries at most once (spec 204). A model
+     * switch clears it.
      */
     private volatile int retryAbove;
     /** Turns up to this one came from a resumed or forked session; their files can't be undone (spec 043). */
@@ -366,13 +366,14 @@ public final class AgentLoop {
         Integer startIdx = inTurn ? liveTurns.get(turns.current()) : null;
         int start = startIdx == null ? size : startIdx;
         int budget = Math.max(window() - provider.maxTokens(), window() / 2);
-        if (usage.tierLimit() > 0) {
-            // Spec 204 (#329 review F2): a turn kept whole must leave room under the tier, not only under the window.
-            budget = Math.min(budget, usage.tierLimit());
-        }
         List<ChatMessage> tail = new ArrayList<>(conversation.subList(start, size));
+        // D-077: the turn is kept whole under a quarter of the window. Spec 204: under a price tier, when the system prompt,
+        // the summary and the turn fit under the threshold, so the compaction gets the context under the tier.
+        boolean keep = usage.tierLimit() > 0
+                ? estimate(system) + summaryTokens() + estimate(tail) < usage.threshold()
+                : estimate(tail) <= budget / 4;
         List<ChatMessage> summarized;
-        if (!tail.isEmpty() && (estimate(tail) > budget / 4 || start == 0)) {
+        if (!tail.isEmpty() && (!keep || start == 0)) {
             summarized = List.copyOf(conversation);
             String prompt = tail.getFirst().content();
             tail = new ArrayList<>(List.of(ChatMessage.user(cut(prompt, 8000)
@@ -818,11 +819,12 @@ public final class AgentLoop {
             ContextUsage usage = context();
             int threshold = usage.threshold();
             if (autoCompact && tokensNow() >= Math.max(threshold, retryAbove)) {
-                // Spec 204: under a price tier the wait is the tier's margin; a tenth of the window would pass the tier.
-                int grow = Math.max("priceTier".equals(usage.reason()) ? (int) (usage.priceTier() - threshold) : window() / 10, 256);
+                int grow = Math.max(window() / 10, 256);
                 String done = compact("auto", true);
                 int now = tokensNow();
-                retryAbove = done == null || now >= threshold ? now + grow : 0;
+                boolean again = done == null || now >= threshold;
+                // Spec 204: under a price tier, not again this turn (the turn start clears it); a tenth of the window would pass the tier.
+                retryAbove = !again ? 0 : "priceTier".equals(usage.reason()) ? Integer.MAX_VALUE : now + grow;
                 if (interrupted) {
                     return end(new TurnResult(last, "interrupted", steps, null));
                 }

@@ -217,21 +217,40 @@ class PriceTierCompactionTest {
     }
 
     /**
-     * #329 review F1: after a failed compaction under a tier, the next try waits only the tier's margin, not a tenth of the
-     * window (100,000 here, more than the 95,000 limit), so a later step of the same turn compacts again.
+     * #329 review F1, round 2 N1: under a tier, a failed automatic compaction is tried at most once a turn; the next turn
+     * tries again (a tenth of the window, D-077's wait, would pass the tier).
      */
     @Test
-    void aFailedCompactionUnderTheTierIsTriedAgainAfterTheMargin() throws Exception {
+    void aFailedCompactionUnderTheTierWaitsForTheNextTurn() throws Exception {
         session(Settings.defaults(), List.of(counted("hello", 96_000), error("overloaded"), counted(js("'a'"), 97_000),
-                counted(js("'b'"), 103_000), reply("Summary."), reply("done")), r -> r.price(HAIKU), s -> {
+                counted(js("'b'"), 103_000), reply("done"), reply("Summary."), reply("done again")), r -> r.price(HAIKU), s -> {
                     s.loop().turn("hi", d -> {});
                     assertEquals("done", s.loop().turn("go", d -> {}).reply());
-                    assertEquals(6, replay.requests().size());
-                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(4).system(), "tried again once past 96,000 + 5,000");
-                    assertNotEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(3).system(), "not at 97,000, inside the margin");
+                    assertEquals(5, replay.requests().size(), "no second try in the same turn");
+                    assertEquals("done again", s.loop().turn("more", d -> {}).reply());
+                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(5).system(), "the next turn tries again");
                 });
         assertEquals(1, of("context.compact_failed").size());
         assertEquals(1, compactions("auto"));
+    }
+
+    /** #329 round 2 N1: a summary that always fails is asked for once a turn, however many steps the turn takes. */
+    @Test
+    void aCompactionThatKeepsFailingIsTriedOnceATurn() throws Exception {
+        session(Settings.defaults(), List.of(counted("hello", 96_000),
+                error("overloaded"), counted(js("'a'"), 108_000), counted(js("'b'"), 120_000), counted(js("'c'"), 132_000), reply("done"),
+                error("overloaded"), counted(js("'d'"), 144_000), reply("done again")), r -> r.price(HAIKU), s -> {
+                    s.loop().turn("hi", d -> {});
+                    s.loop().turn("go", d -> {});
+                    assertEquals(1, summaries(), "one try in a turn of four steps");
+                    s.loop().turn("more", d -> {});
+                    assertEquals(2, summaries(), "and one more the next turn");
+                });
+        assertEquals(2, of("context.compact_failed").size());
+    }
+
+    private long summaries() {
+        return replay.requests().stream().filter(r -> AgentLoop.COMPACT_SYSTEM.equals(r.system())).count();
     }
 
     /** #329 review F1: under a tier, a new turn tries again, since the last turn's messages can now be summarized. */
@@ -285,5 +304,21 @@ class PriceTierCompactionTest {
         JsonNode c = of("context.compacted").getFirst();
         assertTrue(c.get("tokensBefore").asInt() >= 95_000, c.toString());
         assertTrue(c.get("tokensAfter").asInt() < 95_000, "under the tier after compacting: " + c.get("tokensAfter"));
+    }
+
+    /**
+     * #329 round 2 N2: under a tier, the current turn is kept whole when the system prompt, the summary and the turn fit
+     * under the threshold: 70,000 tokens of history and a 30,000-token log keep the log.
+     */
+    @Test
+    void aCurrentTurnThatFitsUnderTheTierIsKeptWhole() throws Exception {
+        String log = "line ".repeat(21_000);
+        session(Settings.defaults(), List.of(counted("hello", 70_000), reply("Summary."), reply("done")), r -> r.price(HAIKU), s -> {
+            s.loop().turn("hi", d -> {});
+            s.loop().turn(log, d -> {});
+            assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(1).system());
+            assertEquals(log, replay.requests().get(2).messages().getLast().content(), "the log is kept whole");
+        });
+        assertTrue(of("context.compacted").getFirst().get("tokensAfter").asInt() < 95_000);
     }
 }
