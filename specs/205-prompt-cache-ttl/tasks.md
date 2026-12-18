@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T009 `docs/user-guide.md` Prompt cache, Cost and the settings table; `product/tech-stack.md`; roadmap row; the spec's Prices checked and Open questions (AC-07)
 - [x] T010 `mvn verify` on the touched modules with SpotBugs; `ArchitectureTest`, `EventContractTest` (AC-01–AC-07)
-- [ ] T011 CI green (AC-06)
+- [x] T011 CI green (AC-06): all 24 checks passed at fc4f0768 (#332), after a rerun of jobs whose checkout failed to reach GitHub
 
 ## Traceability
 
