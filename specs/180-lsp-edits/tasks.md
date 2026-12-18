@@ -113,6 +113,13 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T072 H4, H5: the user guide says the rest of a stuck undo isn't tried, running it again finishes, and `--force` is terminal-only while the browser's undo can finish a partial one; D-229 and tech-stack.md match (AC-09)
 - [x] T073 Module tests on Linux and macOS, CI green
 
+## Group 19 — Follow-up of #312's review: undo messages
+- [x] T074 I1: a file only the user can unblock (setuid or setgid bit, a folder, link or other non-file at its name or on its way) is named with what to do first; "run the same command again" alone only when a rerun can finish; the model's note says the same; `CheckpointsTest#aFileOnlyTheUserCanUnblockSaysWhatToDoFirst`, `#aLinkAtAFolderOnTheWayIsNamedAsWhatToMove`, `UndoTest#anUndoOnlyTheUserCanUnblockSaysWhatToDoAndTellsTheModel` (AC-04)
+- [x] T075 I2: `--force` names as the user's change only text JHarness never saved or wrote for that file; `CheckpointsTest#forceNeverBlamesTheUserForTextAnEarlierUndoPutBack` (AC-04)
+- [x] T076 I3: the browser's undo and rewind over changed files say to resolve them or use `--force` in the terminal; `CheckpointsTest#theBrowsersConflictMessageSendsForceToTheTerminal`, `TuiBrowserControlTest#theBrowsersUndoOverAChangedFileSendsForceToTheTerminal` (AC-04)
+- [x] T077 User guide Undo section for the new wording (AC-09)
+- [x] T078 Module tests and SpotBugs on Linux, CI green
+
 ## Traceability
 
 | AC | Tasks |

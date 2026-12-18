@@ -41,54 +41,112 @@ public final class Checkpoints {
     record Entry(String display, Path path, boolean existed, String blob, String after, boolean tooLarge) {}
 
     /**
+     * Spec 180 review I1: a file /undo can't restore until the user acts, since running it again gives the same result.
+     * {@code at} is the thing in the way, as the user sees it: the file itself, or a folder on its way that is a link or
+     * a file now.
+     */
+    public record Blocked(String file, Kind kind, String at) {
+
+        /** What is in the way. */
+        public enum Kind { SETID, FOLDER, LINK, FILE, OTHER }
+
+        /** What the user must do first, {@code name} formatting each path. */
+        public String todo(java.util.function.UnaryOperator<String> name) {
+            return switch (kind) {
+                case SETID -> "clear its setuid or setgid bit (chmod u-s,g-s " + name.apply(at) + ")";
+                case FOLDER -> "move away the folder now at " + name.apply(at);
+                case LINK -> "move away the link now at " + name.apply(at);
+                case FILE -> "move away the file now at " + name.apply(at);
+                case OTHER -> "move away what is now at " + name.apply(at) + " (it isn't a plain file)";
+            };
+        }
+
+        String shown() {
+            return file + ": " + todo(n -> n);
+        }
+    }
+
+    /**
      * The outcome of {@link #restore}. {@code notes} say, one sentence each, why a file wasn't restored or what to know
      * about one that was (spec 180 re-review A4).
      */
     public record Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable,
-            List<String> gitOps, List<Integer> turns, List<String> notes, List<String> again) {
+            List<String> gitOps, List<Integer> turns, List<String> notes, List<String> again, List<Blocked> blocked) {
 
         /**
          * @param again re-review D1: files not restored this time because an open didn't finish or wasn't tried; the
          *     undone turns are then kept exactly as they were ({@code done} false)
+         * @param blocked review I1: the files, of {@code again} or {@code conflicts}, that even a forced rerun can't
+         *     restore until the user acts
          */
         public Restore {
             notes = List.copyOf(notes);
             again = List.copyOf(again);
+            blocked = List.copyOf(blocked);
         }
 
         public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
                 List<Integer> turns, List<String> notes) {
-            this(done, restored, conflicts, notRestorable, gitOps, turns, notes, List.of());
+            this(done, restored, conflicts, notRestorable, gitOps, turns, notes, List.of(), List.of());
         }
 
         public Restore(boolean done, List<String> restored, List<String> conflicts, List<String> notRestorable, List<String> gitOps,
                 List<Integer> turns) {
-            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of(), List.of());
+            this(done, restored, conflicts, notRestorable, gitOps, turns, List.of(), List.of(), List.of());
         }
 
+        /** The message for the terminal, where {@code --force} can be added. */
         public String message() {
+            return text(false);
+        }
+
+        /** Review I3: the message for the browser, whose undo never forces. */
+        public String browserMessage() {
+            return text(true);
+        }
+
+        private String text(boolean browser) {
             if (turns.isEmpty()) {
                 return "Nothing to undo.";
             }
             StringBuilder sb = new StringBuilder();
             if (!done && again.isEmpty()) {
-                sb.append("Not undone: these files changed since the agent wrote them: ").append(String.join(", ", conflicts))
-                        .append(". Use --force to restore them anyway.");
-                return sb.toString();
+                sb.append("Not undone: these files changed since the agent wrote them: ").append(String.join(", ", conflicts)).append('.');
+                if (blocked.size() == conflicts.size() && !blocked.isEmpty()) {
+                    return sb.append(" Even --force can't restore them until you act: ").append(shownBlocked()).append('.').toString();
+                }
+                sb.append(browser ? " Resolve them, or run the same command with --force in the terminal to restore them anyway"
+                        : " Use --force to restore them anyway");
+                if (!blocked.isEmpty()) {
+                    sb.append("; even --force can't restore ").append(shownBlocked());
+                }
+                return sb.append('.').toString();
             }
+            Set<String> stuck = new java.util.HashSet<>(blocked.stream().map(Blocked::file).toList());
+            List<String> rerun = again.stream().filter(f -> !stuck.contains(f)).toList();
+            String finish = blocked.isEmpty() ? "run the same command again to finish." : "once you have done that, run the same command again to finish.";
             if (!done && restored.isEmpty()) {
-                sb.append("Not undone: nothing was restored (").append(String.join(", ", again)).append("), and the turns are kept as they were.");
+                sb.append("Not undone: nothing was restored").append(rerun.isEmpty() ? "" : " (" + String.join(", ", rerun) + ")")
+                        .append(", and the turns are kept as they were.");
                 notes.forEach(n -> sb.append(' ').append(n));
-                return sb.append(" Run the same command again to finish.").toString();
+                if (!blocked.isEmpty()) {
+                    sb.append(" Not restored until you act: ").append(shownBlocked()).append('.');
+                }
+                return sb.append(' ').append(Character.toUpperCase(finish.charAt(0))).append(finish.substring(1)).toString();
             }
             if (done) {
                 sb.append(turns.size() == 1 ? "Undid turn " + turns.getFirst() + ". "
                         : "Undid turns " + String.join(", ", turns.stream().map(String::valueOf).toList()) + ". ");
             }
             sb.append(restored.isEmpty() ? "No files to restore." : "Restored " + String.join(", ", restored) + ".");
+            if (!rerun.isEmpty()) {
+                sb.append(" Not restored this time: ").append(String.join(", ", rerun)).append('.');
+            }
+            if (!blocked.isEmpty()) {
+                sb.append(" Not restored until you act: ").append(shownBlocked()).append('.');
+            }
             if (!again.isEmpty()) {
-                sb.append(" Not restored this time: ").append(String.join(", ", again))
-                        .append(". The undone turns are kept as they were; run the same command again to finish.");
+                sb.append(" The undone turns are kept as they were; ").append(finish);
             }
             if (!notRestorable.isEmpty()) {
                 sb.append(" Not restorable: ").append(String.join(", ", notRestorable)).append('.');
@@ -98,6 +156,10 @@ public final class Checkpoints {
                 sb.append(" Git state was not undone (the undone turns ran git ").append(String.join(", ", gitOps)).append(").");
             }
             return sb.toString();
+        }
+
+        private String shownBlocked() {
+            return String.join("; ", blocked.stream().map(Blocked::shown).toList());
         }
     }
 
@@ -373,7 +435,9 @@ public final class Checkpoints {
         }));
         try {
             List<String> conflicts = new ArrayList<>();
+            List<Blocked> blocked = new ArrayList<>();
             java.util.Set<Path> already = new java.util.HashSet<>();
+            Map<Path, String> nowOf = new java.util.HashMap<>();
             for (Entry e : firstOf.values()) {
                 if (e.tooLarge()) {
                     continue;
@@ -387,17 +451,23 @@ public final class Checkpoints {
                 } catch (PlainFiles.Busy b) {
                     // D1: it couldn't be read now, which says nothing about a change; nothing is restored, all is kept.
                     return new Restore(false, List.of(), List.of(), List.of(), gitOps, undone,
-                            List.of(why(e, b) + "; nothing was restored."), List.of(e.display()));
+                            List.of(why(e, b) + "; nothing was restored."), List.of(e.display()), List.of());
                 }
+                nowOf.put(e.path(), now);
                 if (now.equals(target)) {
                     already.add(e.path());
                 } else if (!now.equals(left)) {
                     conflicts.add(e.display());
+                    Blocked b = blocker(e);
+                    if (b != null) {
+                        blocked.add(b);
+                    }
                 }
             }
             if (!conflicts.isEmpty() && !force) {
-                return new Restore(false, List.of(), conflicts, List.of(), gitOps, undone);
+                return new Restore(false, List.of(), conflicts, List.of(), gitOps, undone, List.of(), List.of(), blocked);
             }
+            blocked.clear();
             List<String> restored = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             List<String> notes = new ArrayList<>();
@@ -426,7 +496,9 @@ public final class Checkpoints {
                                 + " was restored, and the other name keeps the text it had.");
                     }
                     restored.add(e.display());
-                    if (conflicts.contains(e.display())) {
+                    // Review I2: named only when its text was neither saved nor written by JHarness in any turn kept
+                    // (an earlier, partial undo puts back such text; the user didn't write it).
+                    if (conflicts.contains(e.display()) && !ours(e.path()).contains(nowOf.get(e.path()))) {
                         overwrote.add(e.display());
                     }
                 } catch (PlainFiles.Busy x) {
@@ -435,7 +507,13 @@ public final class Checkpoints {
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     // H2: left as it is, for whatever reason (forced or a swap after its check): the turns stay too.
                     again.add(e.display());
-                    notes.add(why(e, x) + "; it was left as it is.");
+                    // I1: what is in the way now: the user's to move, or a race a rerun can get past.
+                    Blocked b = blocker(e);
+                    if (b != null) {
+                        blocked.add(b);
+                    } else {
+                        notes.add(why(e, x) + "; it was left as it is.");
+                    }
                 }
             }
             if (!overwrote.isEmpty()) {
@@ -461,9 +539,73 @@ public final class Checkpoints {
                 ev.set("again", kept);
             }
             bus.publish(origin.get(), "checkpoint.restored", ev);
-            return new Restore(again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again);
+            return new Restore(again.isEmpty(), restored, conflicts, skipped, gitOps, undone, notes, again, blocked);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restore checkpoint", e);
+        }
+    }
+
+    /** Review I2: the hashes of every text JHarness saved or wrote for this file in the turns it still holds. */
+    private Set<String> ours(Path file) throws IOException {
+        Set<String> s = new java.util.HashSet<>();
+        for (Map<Path, Entry> t : turns.values()) {
+            Entry e = t.get(file);
+            if (e != null && !e.tooLarge()) {
+                s.add(before(e));
+                if (e.after() != null) {
+                    s.add(e.after());
+                }
+            }
+        }
+        return s;
+    }
+
+    /**
+     * Review I1: what keeps this file from being restored until the user acts, as it is now: a link, a file or another
+     * non-folder at a folder on its way; a folder, a link or another non-file at its name; or a setuid or setgid bit on a
+     * file to be replaced. Null when nothing is in the way (a race, or an open that didn't finish), so a rerun may finish.
+     * Read by path without following a link, only to word the message.
+     */
+    private Blocked blocker(Entry e) {
+        Path p = e.path();
+        if (!p.startsWith(workspace) || p.equals(workspace)) {
+            return null;
+        }
+        Path rel = workspace.relativize(p);
+        Path at = workspace;
+        for (int i = 0; i < rel.getNameCount(); i++) {
+            at = at.resolve(rel.getName(i));
+            boolean last = i == rel.getNameCount() - 1;
+            String shown = last ? e.display() : workspace.relativize(at).toString();
+            java.nio.file.attribute.BasicFileAttributes a;
+            try {
+                a = Files.readAttributes(at, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException x) {
+                return null;
+            }
+            if (a.isSymbolicLink()) {
+                return new Blocked(e.display(), Blocked.Kind.LINK, shown);
+            }
+            if (!last) {
+                if (!a.isDirectory()) {
+                    return new Blocked(e.display(), a.isRegularFile() ? Blocked.Kind.FILE : Blocked.Kind.OTHER, shown);
+                }
+            } else if (a.isDirectory()) {
+                return new Blocked(e.display(), Blocked.Kind.FOLDER, shown);
+            } else if (!a.isRegularFile()) {
+                return new Blocked(e.display(), Blocked.Kind.OTHER, shown);
+            } else if (e.existed() && (mode(at) & 06000) != 0) {
+                return new Blocked(e.display(), Blocked.Kind.SETID, shown);
+            }
+        }
+        return null;
+    }
+
+    private static int mode(Path file) {
+        try {
+            return Files.getAttribute(file, "unix:mode", LinkOption.NOFOLLOW_LINKS) instanceof Integer n ? n : 0;
+        } catch (IOException | UnsupportedOperationException | IllegalArgumentException x) {
+            return 0;
         }
     }
 

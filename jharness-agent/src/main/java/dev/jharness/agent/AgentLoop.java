@@ -553,8 +553,14 @@ public final class AgentLoop {
             // F3: names quoted as JSON strings, so a name with a newline can't start a line of its own.
             undoNote = "Note: the user's /undo of your turns " + r.turns() + " finished only in part. "
                     + (r.restored().isEmpty() ? "" : "Put back as they were before those turns: " + quoted(r.restored()) + ". ")
-                    + "Not put back yet, still as you left them: " + quoted(r.again())
-                    + ". The undone turns are kept as they were; the user may run the same command again to finish. Read a file before you rely on its contents.";
+                    + "Not put back yet: " + quoted(r.again()) + ". "
+                    // Review I1: a file only the user can unblock is named with what they must do; a rerun alone can't finish.
+                    + (r.blocked().isEmpty() ? "" : "Not put back until the user acts: " + String.join("; ", r.blocked().stream()
+                            .map(b -> quote(b.file()) + " (the user must first " + b.todo(AgentLoop::quote) + ")").toList()) + ". ")
+                    + "The undone turns are kept as they were; "
+                    + (r.blocked().isEmpty() ? "the user may run the same command again to finish."
+                            : "once that is done, the user may run the same command again to finish.")
+                    + " Read a file before you rely on its contents.";
         }
         return r;
     }
