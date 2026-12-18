@@ -11,6 +11,7 @@ JHarness's tests talk to fakes: stub model servers, fake MCP servers, a fake Git
 | MCP 2025-06-18 | `contracts/mcp/` (`schema-2025-06-18.json`, a subset of the published schema) | every message `McpClient` sends over stdio; the specification's example answers; HTTP headers, the negotiated `MCP-Protocol-Version` | `McpClientTest` and `McpChaosTest` check each answer they give; `fake_mcp_server.py` is run and checked |
 | JHarness events | `contracts/events/events.schema.json` | the schema lists exactly `EventTypes`' types and required fields; every `publish` call's type and fields are in it; a session's log fits it; `LogCheck.valid` checks every line | the browser viewer (`app.js`) reads only fields the schema defines for the type it handles |
 | GitHub | `contracts/forges/github/` | the request `GitHubPulls` sends; it reads the docs' 201 and the error bodies | `GitHubPullsTest` checks each answer it gives |
+| Forge reads (spec 200) | `contracts/forges/github/`, `gitlab/`, `gitea/`, `bitbucket/`, `bitbucket-datacenter/` | each read call `ForgeClient.list` and `view` makes (path, query, headers, token header, no body); the adapters' reading of each fixture | `PullReadsTest` answers only with contract fixtures, checked by `ForgeContracts.answer` |
 
 | Test | Module |
 | --- | --- |
@@ -54,6 +55,6 @@ A new provider, MCP method, event type or field, viewer read or forge adds its c
 | An MCP method or a new protocol version | Add the method's definitions to `contracts/mcp/contract.json`; for a version, vendor its schema next to the old one (the same subset: the definitions JHarness uses and what they refer to) and point `contract.schema` at it |
 | An event type or field | Register it in `EventTypes`, then add it to `contracts/events/events.schema.json` (one line per type); `EventContractTest` and `EventStreamContractTest` say what is missing |
 | A viewer change | Read only fields the schema lists for the type in its `case`; `EventStreamContractTest` names a read it doesn't define |
-| A forge (GitLab, Gitea) | Add `contracts/forges/<forge>/contract.json` with its `operations` (method, path under the API base, `params` for the path, headers, request and response schemas, fixtures) and a runner in `ForgeContractTest.RUNNERS`; the adapter's fake-server tests check their answers with `ForgeContracts.answer` (as `bitbucket` and `bitbucket-datacenter` do); a folder without a runner fails |
+| A forge | Add `contracts/forges/<forge>/contract.json` with its `operations` (method, path under the API base, `params` for the path, `query`, headers with the token in `bearer` or `auth`, request (none for a GET) and response schemas, fixtures; spec 200: `more` for a view that makes follow-up calls, `call` for one follow-up call run on its own, `expect` keys as JSON pointers such as `/checks/state`) and a runner in `ForgeContractTest.RUNNERS`; the adapter's fake-server tests check their answers with `ForgeContracts.answer` (as `bitbucket` and `bitbucket-datacenter` do); a folder without a runner fails |
 
 When the docs change, update the fixture and `contract.checked` in the same change, and say what moved in the PR.
