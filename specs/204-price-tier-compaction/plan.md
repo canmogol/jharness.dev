@@ -16,9 +16,11 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-18
 - `AgentLoop.ContextUsage` carries the first tier and the opt-out; `threshold()` is the lower of D-077's and the tier
   less 5%, and `reason()` says which. The check stays where D-077 has it, before every model call. The compaction
   request's transcript budget is the same bound (AC-04).
-- Under a tier, automatic compaction is tried at most once a turn: after a try that fails or stays above the threshold,
-  the next waits for the next turn or a model switch. The current turn is kept whole when the system prompt, the summary
-  and the turn fit under the threshold, else summarized with its prompt kept (#329 review F1, F2, N1, N2).
+- Two gates before every model call. The window gate is D-077's, unchanged: its threshold, and after a failed or
+  unhelpful compaction its own wait of a tenth of the window. Otherwise the tier gate: past the tier less 5%, one try a
+  turn whatever comes of it; the turn start and a model switch clear it. The current turn is kept whole when the system
+  prompt, the summary and the turn fit under the threshold, else summarized with its prompt kept (#329 review F1, F2,
+  N1–N3).
 - The one-time line is the terminal's and the browser view's, from `model.completed`'s `priceTier`; the event also
   carries `priceTierAbove` past a tier so both can name it without the profile.
 
@@ -85,5 +87,5 @@ Linux x86-64, Java 25 (Oracle GraalVM 25).
 | --- | --- |
 | The estimate between counts runs low and a request passes the tier anyway | The estimate errs high (D-077); the 5% margin covers the rest; the one-time line says so when it happens |
 | A turn larger than the tier on its own | Under a tier the current turn is kept whole when the system prompt, the summary and the turn fit under the threshold, else summarized with its prompt kept (#329 review F2, N2); a prompt larger than the tier still passes it, and the line says so |
-| A failed compaction's wait passes the tier | Under a tier a failed or unhelpful try waits for the next turn, so a turn tries at most once; a model switch ends the wait for any profile (#329 review F1, N1); without a tier D-077's tenth of the window stays |
+| A failed compaction's wait passes the tier, or a failed tier try stops compaction | Separate gates: the tier gate tries once a turn (cleared at the turn start and on a model switch), and D-077's window gate keeps its own threshold and wait, so the window still compacts in the turn a tier try failed (#329 review F1, N1, N3) |
 | A provider prices only the tokens past the line | Out of scope; AC-02's `"marginal": true` would add it |

@@ -266,25 +266,64 @@ class PriceTierCompactionTest {
         assertEquals(1, compactions("auto"));
     }
 
-    /** #329 review F1: a model switch starts the wait afresh; without a tier D-077's tenth of the window still applies. */
+    /** D-077's wait after a failed compaction stays as it was: a tenth of the window, across turns, with or without a tier. */
     @Test
-    void aModelSwitchTriesAgainAndD077sWaitStays() throws Exception {
-        for (boolean switched : List.of(false, true)) {
-            session(Settings.defaults(), List.of(counted("hello", 810_000), error("overloaded"), counted("ok", 811_000),
-                    reply("Summary."), reply("done")), r -> r, s -> {
-                        s.loop().turn("hi", d -> {});
-                        s.loop().turn("go", d -> {});
-                        if (switched) {
-                            s.loop().useProvider(s.loop().provider());
+    void d077sWaitStays() throws Exception {
+        session(Settings.defaults(), List.of(counted("hello", 810_000), error("overloaded"), counted("ok", 811_000),
+                reply("Summary."), reply("done")), r -> r, s -> {
+                    s.loop().turn("hi", d -> {});
+                    s.loop().turn("go", d -> {});
+                    s.loop().turn("more", d -> {});
+                    assertNotEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(3).system(), "D-077: waits for a tenth of the window");
+                });
+    }
+
+    /** #329 review F1, round 3 N3: a model switch clears the turn's tier try, so the new model's request tries again. */
+    @Test
+    void aModelSwitchClearsTheTiersTry() throws Exception {
+        session(Settings.defaults(), List.of(counted("hello", 96_000), error("overloaded"), counted(js("'a'"), 97_000),
+                reply("Summary."), reply("done")), r -> r.price(HAIKU), s -> {
+                    ReplayProvider inner = replay;
+                    dev.jharness.llm.ModelProvider[] self = new dev.jharness.llm.ModelProvider[1];
+                    self[0] = new dev.jharness.llm.ModelProvider() {
+                        @Override
+                        public String provider() {
+                            return inner.provider();
                         }
-                        s.loop().turn("more", d -> {});
-                        assertEquals(switched, AgentLoop.COMPACT_SYSTEM.equals(replay.requests().get(3).system()),
-                                switched ? "the switch starts the wait afresh" : "D-077: waits for a tenth of the window");
-                    });
-            try (var all = Files.walk(tmp)) {
-                all.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-            }
-        }
+
+                        @Override
+                        public String model() {
+                            return inner.model();
+                        }
+
+                        @Override
+                        public int contextWindow() {
+                            return inner.contextWindow();
+                        }
+
+                        @Override
+                        public ModelPrice price() {
+                            return inner.price();
+                        }
+
+                        @Override
+                        public dev.jharness.llm.ChatReply stream(ChatRequest request, java.util.function.Consumer<String> onDelta)
+                                throws dev.jharness.llm.ModelException {
+                            dev.jharness.llm.ChatReply r = inner.stream(request, onDelta);
+                            if (inner.requests().size() == 3) {
+                                // The user switches models while the turn's first step runs.
+                                s.loop().useProvider(self[0]);
+                            }
+                            return r;
+                        }
+                    };
+                    s.loop().useProvider(self[0]);
+                    s.loop().turn("hi", d -> {});
+                    assertEquals("done", s.loop().turn("go", d -> {}).reply());
+                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(1).system(), "the turn's try, which failed");
+                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(3).system(), "after the switch, another");
+                });
+        assertEquals(1, compactions("auto"));
     }
 
     /**
@@ -320,5 +359,27 @@ class PriceTierCompactionTest {
             assertEquals(log, replay.requests().get(2).messages().getLast().content(), "the log is kept whole");
         });
         assertTrue(of("context.compacted").getFirst().get("tokensAfter").asInt() < 95_000);
+    }
+
+    /**
+     * #329 round 3 N3: a failed tier try uses up only the tier's try for the turn; D-077's window threshold still compacts
+     * in the same turn. Window 130,000, tier 100,000: the tier threshold is 95,000 and D-077's 104,000.
+     */
+    @Test
+    void aFailedTierTryLeavesTheWindowThresholdOn() throws Exception {
+        session(Settings.defaults(), List.of(counted("hello", 96_000), error("overloaded"), counted(js("'a'"), 100_000),
+                counted(js("'b'"), 106_000), reply("Summary."), reply("done")), r -> r.price(HAIKU).contextWindow(130_000), s -> {
+                    var c = s.loop().context();
+                    assertEquals(104_000, c.windowThreshold());
+                    assertEquals(95_000, c.threshold());
+                    s.loop().turn("hi", d -> {});
+                    assertEquals("done", s.loop().turn("go", d -> {}).reply());
+                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(1).system(), "the tier's try");
+                    assertNotEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(3).system(), "100,000: the tier's try is used up");
+                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(4).system(), "106,000: past D-077's threshold");
+                });
+        assertEquals(1, of("context.compact_failed").size());
+        JsonNode c = of("context.compacted").getFirst();
+        assertEquals("window", c.get("reason").asText());
     }
 }

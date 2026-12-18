@@ -84,12 +84,13 @@ public final class AgentLoop {
     private int knownSize;
     /** Turns up to this one live only in a summary; {@code /rewind} can't go back before it. */
     private int compactedThrough;
+    /** After a failed or unhelpful automatic compaction, the next one waits until the context has grown past this. */
+    private int retryAbove;
     /**
-     * After a failed or unhelpful automatic compaction, the next one waits until the context has grown past this: a tenth
-     * of the window (D-077), or under a price tier until the next turn, so a turn tries at most once (spec 204). A model
-     * switch clears it.
+     * Spec 204: whether this turn already tried an automatic compaction below the price tier, whatever came of it; a turn
+     * tries once. The turn start and a model switch clear it. D-077's window threshold has its own wait ({@link #retryAbove}).
      */
-    private volatile int retryAbove;
+    private volatile boolean tierTried;
     /** Turns up to this one came from a resumed or forked session; their files can't be undone (spec 043). */
     private int restoredThrough;
     /** The last turn before a {@code /clear} (spec 064): undo and rewind stop there. */
@@ -346,7 +347,7 @@ public final class AgentLoop {
         if (conversation.isEmpty()) {
             return "Nothing to compact yet.";
         }
-        String r = compact("user", false);
+        String r = compact("user", false, null);
         if (r != null) {
             saveState();
         }
@@ -357,9 +358,10 @@ public final class AgentLoop {
      * Replaces the older part of the conversation with a summary the model writes. In a turn, the turn's own
      * messages are kept when they are small; otherwise they are summarized too and the turn's prompt is kept.
      *
+     * @param reason the threshold that started an automatic compaction ({@code window} or {@code priceTier}), null for {@code /compact}
      * @return a line for the user, or null when the summary failed (the conversation is then unchanged)
      */
-    private String compact(String by, boolean inTurn) {
+    private String compact(String by, boolean inTurn, String reason) {
         int before = tokensNow();
         ContextUsage usage = context();
         int size = conversation.size();
@@ -443,9 +445,9 @@ public final class AgentLoop {
         }
         int after = tokensNow();
         var ev = Json.object().put("by", by).put("tokensBefore", before).put("tokensAfter", after);
-        if ("auto".equals(by)) {
-            // Spec 204: what the threshold that started it was set by.
-            ev.put("reason", usage.reason());
+        if (reason != null) {
+            // Spec 204: which threshold started it.
+            ev.put("reason", reason);
         }
         bus.publish(turns.get(), "context.compacted", ev
                 .put("messagesBefore", size).put("messagesAfter", conversation.size()).put("summaryChars", summary.length())
@@ -664,8 +666,7 @@ public final class AgentLoop {
     /** Switches the model between turns (and before the next step of a running turn). */
     public void useProvider(ModelProvider next) {
         provider = next;
-        // Spec 204: the new profile's threshold and tier decide when to compact again.
-        retryAbove = 0;
+        tierTried = false;
     }
 
     /** Spec 171: guards {@link #switched}, so a switch and the stream's end are seen in order. */
@@ -683,7 +684,7 @@ public final class AgentLoop {
         synchronized (switchLock) {
             ModelProvider old = provider;
             provider = next;
-            retryAbove = 0;
+            tierTried = false;
             if (old.abandonRetry()) {
                 switched = true;
                 return true;
@@ -810,24 +811,27 @@ public final class AgentLoop {
             onDelta.accept(d);
         };
         takeSwitch();
-        if ("priceTier".equals(context().reason())) {
-            // Spec 204 (#329 review F1): the last turn's messages can be summarized now, so try again under the tier.
-            retryAbove = 0;
-        }
+        tierTried = false;
         while (true) {
             ChatReply reply;
             ContextUsage usage = context();
-            int threshold = usage.threshold();
+            int threshold = usage.windowThreshold();
+            boolean compacted = false;
             if (autoCompact && tokensNow() >= Math.max(threshold, retryAbove)) {
+                // D-077: the window's threshold, with its own wait after a failed or unhelpful compaction.
                 int grow = Math.max(window() / 10, 256);
-                String done = compact("auto", true);
+                String done = compact("auto", true, "window");
                 int now = tokensNow();
-                boolean again = done == null || now >= threshold;
-                // Spec 204: under a price tier, not again this turn (the turn start clears it); a tenth of the window would pass the tier.
-                retryAbove = !again ? 0 : "priceTier".equals(usage.reason()) ? Integer.MAX_VALUE : now + grow;
-                if (interrupted) {
-                    return end(new TurnResult(last, "interrupted", steps, null));
-                }
+                retryAbove = done == null || now >= threshold ? now + grow : 0;
+                compacted = true;
+            } else if (autoCompact && !tierTried && "priceTier".equals(usage.reason()) && tokensNow() >= usage.threshold()) {
+                // Spec 204: below the price tier, one try a turn.
+                tierTried = true;
+                compact("auto", true, "priceTier");
+                compacted = true;
+            }
+            if (compacted && interrupted) {
+                return end(new TurnResult(last, "interrupted", steps, null));
             }
             partial.setLength(0);
             try {
