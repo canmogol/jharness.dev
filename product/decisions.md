@@ -250,6 +250,7 @@ Last updated: 2026-12-18
 | D-240 | Clarifies D-229's partial undo: running the same command again finishes it once the user has done what the message names first (moved away a link, folder or other non-file, cleared a setuid or setgid bit); until then a rerun, forced or not, gives the same result | Accepted |
 | D-241 | Amends D-237's model row: the demo videos use `claude-opus-5-5` by default; Sonnet 5.5's stray `<invoke>` markup in a first reply gets a spec of its own in JHarness | Accepted |
 | D-242 | Non-blocking file opens (spec 203): replaces D-229's timed opens (the 5 s wait, the 32 stuck-open slots and the known risk of filling them); an open returns at once and refuses a FIFO, device or socket before any read; a name is opened as the exact bytes checked and the opened file must be the one checked; network and FUSE file systems may still block, a device raced in may be opened but never read, and Linux without `/proc` refuses these opens; missing folders made the same way in a follow-up spec | Accepted |
+| D-243 | Price-tier defaults (spec 204): a tier's `above` is checked against `contextWindow` only when the profile sets one, otherwise bounded by the largest window (10,000,000); a tier at or past the window found at start never moves compaction; `context.compacted` has a `reason` only on automatic compactions, and `/compact` (`by: user`) has none | Accepted |
 
 ---
 
@@ -4424,6 +4425,22 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-18: answered yes to spec 203's Q-1 to Q-5.
 
+## D-243 — Price-tier defaults
+
+**Decision.** Spec 204, answering its Q-4 and Q-5.
+
+| Part | Choice |
+| --- | --- |
+| Tier check | A tier's `above` must be below `contextWindow` only when the profile sets one. Without it, the window found at start (spec 066) may be larger than the 200,000 fallback, so `above` is bounded by the largest window (10,000,000) instead |
+| Past the window | A tier at or past the window found at start never moves compaction, since D-077's threshold is lower |
+| `reason` | `context.compacted` carries `reason` only on automatic compactions (`by: auto`); `/compact` has `by: user` and no `reason` |
+
+**Why.** Checking against the fallback would refuse a real tier such as `above: 200000` on a 1,000,000-token model. No threshold starts a `/compact`, so there is no reason to name.
+
+**Rejected.** Checking against the fallback window; a `reason: "user"` on `/compact` (it repeats `by`).
+
+**Source.** User, 2026-12-18: kept spec 204's Q-4 and Q-5 defaults.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4677,6 +4694,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q251 | Should D-229 say that a rerun finishes a partial undo only after the user has done what the message names? | Yes, through a new decision | The user, 2026-12-18, after spec 180's follow-ups | D-240 |
 | Q252 | Which model should the demo videos use by default? | `claude-opus-5-5`; Sonnet 5.5's stray markup gets its own spec | The user, 2026-12-18, after spec 208 | D-241 |
 | Q253 | Do non-blocking opens replace D-229's timed opens, and are the cases they leave (network and FUSE file systems, a raced device, Linux without `/proc`) acceptable? | Yes to all; missing folders and the `/proc` bridge get follow-up specs | The user, 2026-12-18, after spec 203 | D-242 |
+| Q254 | Keep spec 204's defaults: check a tier against `contextWindow` only when the profile sets one, and no `reason` on `/compact`? | Yes to both | The user, 2026-12-18, after spec 204 | D-243 |
 
 ---
 
