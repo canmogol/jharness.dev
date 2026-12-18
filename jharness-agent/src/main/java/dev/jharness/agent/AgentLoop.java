@@ -87,8 +87,8 @@ public final class AgentLoop {
     /** After a failed or unhelpful automatic compaction, the next one waits until the context has grown past this. */
     private int retryAbove;
     /**
-     * Spec 204: whether this turn already tried an automatic compaction below the price tier, whatever came of it; a turn
-     * tries once. The turn start and a model switch clear it. D-077's window threshold has its own wait ({@link #retryAbove}).
+     * Spec 204: whether this turn's automatic compaction below the price tier failed or ended still past the threshold; then
+     * the turn doesn't try again. The turn start and a model switch clear it. D-077's window threshold has its own wait ({@link #retryAbove}).
      */
     private volatile boolean tierTried;
     /** Turns up to this one came from a resumed or forked session; their files can't be undone (spec 043). */
@@ -825,9 +825,9 @@ public final class AgentLoop {
                 retryAbove = done == null || now >= threshold ? now + grow : 0;
                 compacted = true;
             } else if (autoCompact && !tierTried && "priceTier".equals(usage.reason()) && tokensNow() >= usage.threshold()) {
-                // Spec 204: below the price tier, one try a turn.
-                tierTried = true;
-                compact("auto", true, "priceTier");
+                // Spec 204: below the price tier; after a try that fails or ends still past the threshold, not again this turn.
+                String done = compact("auto", true, "priceTier");
+                tierTried = done == null || tokensNow() >= usage.threshold();
                 compacted = true;
             }
             if (compacted && interrupted) {

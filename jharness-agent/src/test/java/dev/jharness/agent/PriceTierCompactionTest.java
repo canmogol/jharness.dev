@@ -382,4 +382,19 @@ class PriceTierCompactionTest {
         JsonNode c = of("context.compacted").getFirst();
         assertEquals("window", c.get("reason").asText());
     }
+
+    /**
+     * #329 round 4 N4: a tier compaction that works doesn't use up the turn's try; when the turn grows past the tier's
+     * threshold again, it compacts again, so no request of a long turn is priced at the tier.
+     */
+    @Test
+    void aWorkingTierCompactionCanRunAgainInTheSameTurn() throws Exception {
+        session(Settings.defaults(), List.of(counted(js("'a'"), 96_000), reply("Summary."), counted(js("'b'"), 97_000),
+                reply("Summary again."), counted("done", 20_000)), r -> r.price(HAIKU), s -> {
+                    assertEquals("done", s.loop().turn("go", d -> {}).reply());
+                    assertEquals(2, summaries(), "two compactions in one turn");
+                });
+        assertEquals(2, compactions("auto"));
+        assertTrue(of("model.completed").stream().allMatch(e -> e.get("priceTier").asInt() == 0), "no request at the tier");
+    }
 }
