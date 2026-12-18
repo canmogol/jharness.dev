@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs a command in the demo's clean setting (spec 208): every environment variable is dropped except the few below,
-# so no real user name, home folder, machine name or setting reaches the recording. The API key stays in the
-# environment only (never in an argument, a file or the screen).
+# Runs a command in the demo's clean setting (spec 208): every environment variable and exported function is dropped
+# except the few variables below, so no real user name, home folder, machine name or setting reaches the recording.
+# The API key stays in the environment only (never in an argument, a file or the screen).
 #
 #   scripts/demo/clean-env.sh CMD [ARG...]
 #
@@ -28,6 +28,10 @@ keep_lang=C.UTF-8
 demo_tmp=${DEMO_TMP:-$root/tmp}
 for name in $(compgen -e); do
   unset "$name" 2>/dev/null || true
+done
+# Exported functions (BASH_FUNC_name%%) aren't variables: drop them too, or they reach every child.
+for name in $(compgen -A function); do
+  unset -f "$name"
 done
 
 export HOME="$root/demo" USER=demo LOGNAME=demo PATH="$path" TERM=xterm-256color COLORTERM=truecolor LANG="$keep_lang"

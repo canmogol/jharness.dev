@@ -36,6 +36,15 @@ class CleanEnvTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         return dict(line.split("=", 1) for line in p.stdout.splitlines() if "=" in line)
 
+    def test_an_exported_bash_function_is_dropped(self):
+        with tempfile.TemporaryDirectory() as root:
+            p = run([os.path.join(HERE, "clean-env.sh"), "env"],
+                    env={"PATH": "/usr/bin:/bin", "HOME": "/home/someone", "DEMO_ROOT": root,
+                         "BASH_FUNC_hi%%": "() {  echo /home/someone/secret\n}"})
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertNotIn("BASH_FUNC", p.stdout)
+            self.assertNotIn("/home/someone", p.stdout)
+
     def test_only_the_clean_variables_are_kept(self):
         with tempfile.TemporaryDirectory() as root:
             got = self.env_of(root)
