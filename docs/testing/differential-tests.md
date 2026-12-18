@@ -72,6 +72,17 @@ threads all log as `main`.
 An entry is for a difference that is right: a sandbox backend's name, a tool's folder, a race the product allows. A bug
 gets fixed, with a regression test first.
 
+## Timing in the sessions (spec 202)
+
+The sessions wait on events, never on time, so a fast build and a slow one log the same events:
+
+| Was flaky | Cause | Now |
+| --- | --- | --- |
+| tui: one `plugins.display` fewer on one side | Plugin displays are held to one a second; a turn sent before the last display was shown merged it into the next | Each turn waits for its own display before the next prompt |
+| limits: `sandbox.MaxCPUTime` on one side, `sandbox.MaxHeapMemory` on the other | The heap step grew by 64 KB strings, so slowly that on a slow runner the 2 s CPU limit came first | It fills 4 MB arrays and passes 64 MB in a few steps |
+| Linux vs macOS: the git filter check found `filter.lfs.*` on macOS only | git reads the runner's global config, and the macOS image sets git-lfs's filter there | The nightly removes the runners' global filters before the streams |
+| Linux vs macOS: "no differential stream from linux-amd64" when the macOS one was missing | A pattern download with one match unpacks into the path itself | One download per stream, each into its own folder |
+
 ## Run it locally
 
 1. Build the binary: `mvn -B -ntp -Pnative -pl jharness-cli -am package -DskipTests`.

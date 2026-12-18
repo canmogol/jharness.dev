@@ -18,8 +18,12 @@ import java.nio.file.Path;
  */
 public final class PortForward implements AutoCloseable {
 
+    /** Spec 202: how long {@link #close} waits for the listening socket to be released. */
+    static final java.time.Duration CLOSE_WAIT = java.time.Duration.ofSeconds(5);
+
     private final ServerSocket server;
     private final Path socket;
+    private volatile Thread acceptor;
 
     private PortForward(ServerSocket server, Path socket) {
         this.server = server;
@@ -35,7 +39,7 @@ public final class PortForward implements AutoCloseable {
             throw inUse(port, e);
         }
         PortForward f = new PortForward(s, socket);
-        Thread.ofVirtual().name("port-forward-" + port).start(f::accept);
+        f.acceptor = Thread.ofVirtual().name("port-forward-" + port).start(f::accept);
         return f;
     }
 
@@ -86,6 +90,11 @@ public final class PortForward implements AutoCloseable {
         return server.getLocalPort();
     }
 
+    /** The thread that accepts connections, for tests (spec 202). */
+    Thread acceptor() {
+        return acceptor;
+    }
+
     private void accept() {
         while (true) {
             Socket c;
@@ -131,12 +140,26 @@ public final class PortForward implements AutoCloseable {
         }
     }
 
+    /**
+     * Stops listening; when it returns the port is free. Spec 202: a virtual thread blocked in {@code accept} holds the
+     * socket open after {@code server.close()} until that thread runs again (the JDK closes the file descriptor when the
+     * last thread leaves its I/O call), so until then the port still took connections and couldn't be bound. Waiting for
+     * the accepting thread to end is waiting for that release.
+     */
     @Override
     public void close() {
         try {
             server.close();
         } catch (IOException e) {
             // already closed
+        }
+        Thread t = acceptor;
+        if (t != null && t != Thread.currentThread()) {
+            try {
+                t.join(CLOSE_WAIT);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 }

@@ -85,6 +85,10 @@ public final class LanguageServers implements AutoCloseable {
     private final Set<String> told = new LinkedHashSet<>();
     private volatile boolean on = true;
     private volatile boolean closed;
+    /** Runs on the start thread right before a server's process starts; tests use it to order a stop against a start. */
+    volatile Runnable beforeStart = () -> { };
+    /** Spec 202: how long {@link #close} waits for a start that is already running. */
+    static final java.time.Duration START_WAIT = java.time.Duration.ofSeconds(10);
     /** Starts every server: bubblewrap's --die-with-parent ends a child when the thread that started it ends. */
     private final ExecutorService starter = Executors.newSingleThreadExecutor(r -> Thread.ofPlatform().daemon().name("lsp-start").unstarted(r));
     private final java.util.concurrent.ScheduledFuture<?> watching;
@@ -365,7 +369,11 @@ public final class LanguageServers implements AutoCloseable {
             s.sync(reopen);
         }
         starter.execute(() -> {
+            if (closed) {
+                return; // Spec 202: the session closed before this start ran
+            }
             try {
+                beforeStart.run();
                 s.attach(start(c, key.root()));
             } catch (RuntimeException | IOException e) {
                 s.failed("it couldn't start: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
@@ -815,6 +823,13 @@ public final class LanguageServers implements AutoCloseable {
         watching.cancel(false);
         watch.shutdownNow();
         stopAll("exit");
-        starter.shutdownNow();
+        // Spec 202: a start already running finishes here and its process is stopped at once (LspServer.attach), so
+        // nothing it makes (the server's cache folder, its process) comes after close.
+        starter.shutdown();
+        try {
+            starter.awaitTermination(START_WAIT.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

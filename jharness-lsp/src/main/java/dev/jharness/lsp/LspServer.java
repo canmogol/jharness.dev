@@ -163,9 +163,19 @@ final class LspServer {
                 editRequested(conn, id, params);
             }
         }, folders);
+        // Spec 202: stopped (the session closing, /lsp off) while its process was starting: nothing may outlive the stop.
+        boolean stopped;
         synchronized (this) {
-            live = process;
-            conn = c;
+            stopped = stopping;
+            if (!stopped) {
+                live = process;
+                conn = c;
+            }
+        }
+        if (stopped) {
+            c.close();
+            process.close();
+            return;
         }
         Thread.ofPlatform().daemon().name("lsp-init-" + config.name()).start(() -> handshake(c, folders));
     }

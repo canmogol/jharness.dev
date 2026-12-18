@@ -1,6 +1,6 @@
 # Plan 202 — Flaky tests fixed at the cause
 
-Spec: `spec.md` · Status: Ready · Created: 2026-12-18
+Spec: `spec.md` · Status: Done · Created: 2026-12-18
 
 ## Approach
 
@@ -47,19 +47,25 @@ selected tests in one JVM N times with the JUnit launcher.
 
 | Test | Before the fix | After the fix |
 | --- | --- | --- |
-| `PortForwardTest#closeReturnsOnlyOnceThePortIsFree` (regression) | 10 of 10 failed: BindException, Address already in use | see below |
-| `EgressProxyTest#closingNeverAnswersTheConnectionsItCuts` (regression) | 10 of 10 failed: expected -1 but was 72 | 50 of 50 passed |
+| `PortForwardTest#closeReturnsOnlyOnceThePortIsFree` (regression) | 10 of 10 failed: BindException, Address already in use (CI's message) | 50 of 50 passed |
+| `PortForwardTest` (whole class), under load | `closeStopsListening` 0 of 300 failed here (it failed on CI's linux-aarch64) | 200 of 200 passed |
+| `BackgroundProcessesTest#aServedPortReachesTheServer`, under load | 2 of 30 failed: the port closes with the process | 30 of 30 passed |
+| `EgressProxyTest#closingNeverAnswersTheConnectionsItCuts` (regression) | 10 of 10 failed: expected -1 but was 72 (CI's message) | 50 of 50 passed |
+| `EgressProxyTest#closingEnds…` and `#closingNeverAnswers…`, under load | — | 100 of 100 passed |
 | `LanguageServersTest#aStartStillRunningWhenTheSessionClosesLeavesNothing` (regression) | 5 of 5 failed: the start ran after close | 10 of 10 passed |
-| `BackgroundProcessesTest#aServedPortReachesTheServer`, under load | 2 of 30 failed: the port closes with the process | see below |
-| `ModelHelperTest`, under load | 2 of 40 failed: `theStartingThreadLivesAsLongAsTheHelper` | see below |
-| `PortForwardTest#closeStopsListening` | 0 of 300 failed (not reproduced here; CI linux-aarch64) | see below |
+| `LanguageServersTest#aServerThatNeverAnswersFailsItsStart` and the regression test, under load | — | 30 of 30 passed |
+| `ModelHelperTest` (whole class, 20 tests), under load | 2 of 40 failed: `theStartingThreadLivesAsLongAsTheHelper` | 40 of 40 passed |
+| Differential `limits` heap step on the JVM, 5 runs each, under load | 64 KB strings: 0.76 to 1.65 s to the heap limit, against a 2 s CPU limit | 4 MB arrays: 0.58 to 0.88 s |
+
+"Before" for a regression test means the production fix taken out and the test kept. The differential and nightly
+changes are proved by CI's `native jharness` job on every target and by the nightly.
 
 ## Checks
 
-- [ ] `mvn -B -ntp verify -pl jharness-net,jharness-process,jharness-lsp -am` (Checkstyle, Error Prone, tests)
-- [ ] SpotBugs on the touched modules
-- [ ] `ArchitectureTest`
-- [ ] `python3 -I scripts/flaky-report-test.py`, `flaky-report.py no-retries .`, `differential-test.py`, `testing-docs-check.py`
+- [x] `mvn -B -ntp verify -pl jharness-net,jharness-process,jharness-lsp -am` (Checkstyle, Error Prone, tests)
+- [x] SpotBugs on the touched modules
+- [x] `ArchitectureTest`
+- [x] `python3 -I scripts/flaky-report-test.py`, `flaky-report.py no-retries .`, `differential-test.py`, `testing-docs-check.py`
 - [ ] CI green
 
 ## Risks

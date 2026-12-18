@@ -123,6 +123,12 @@ jobs:
       - name: Test gates check
         run: python3 -I scripts/test-gates-test.py
 
+      # Spec 202: the flaky test report's own cases, and no Surefire reruns turned on anywhere (a rerun hides a flake).
+      - name: Flaky test report check
+        run: |
+          python3 -I scripts/flaky-report-test.py
+          python3 -I scripts/flaky-report.py no-retries .
+
       # Spec 199: the third-party notices script's parsing and license checks; the Maven side runs in the Maven pins job.
       - name: Third-party notices script check
         run: python3 -I scripts/third-party-notices-test.py
@@ -236,6 +242,10 @@ jobs:
             runner: ubuntu-24.04
           - target: linux-aarch64
             runner: ubuntu-24.04-arm
+    # Spec 202: the JVM tests job reads its earlier attempts' test reports.
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/build.yml
     with:
       target: ${{ matrix.target }}

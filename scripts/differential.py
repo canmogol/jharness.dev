@@ -325,7 +325,9 @@ def scenarios(port):
         ("errors", "home", "errors", [js('throw new Error("planned failure")'), js('const x = ;'), js('undefined.field'),
             js('JSON.parse("{not json")'), js('api.readFile("no/such/file.txt")'), js('api.writeFile("../outside.txt", "x")'),
             js('api.nothing()'), js('api.readFile({path: 42})'), js('new Array(-1)'), text("Errors done.")], ["--mode", "auto"]),
-        ("limits", "home-limits", "limits", [js('while (true) {}'), js('const a = []; while (true) a.push("x".repeat(1 << 16));'),
+        # Spec 202: the heap step fills 4 MB arrays, so it passes 64 MB in a few steps; strings of 64 KB grew so slowly
+        # that on a slow runner the 2 s CPU limit came first, and the two builds named different limits.
+        ("limits", "home-limits", "limits", [js('while (true) {}'), js('const a = []; while (true) a.push(new Array(1 << 20).fill(1));'),
             js(deep), js('for (let i = 0; i < 20000; i++) console.log("line " + i); "printed"'),
             text("Limits done.")], ["--mode", "auto"]),
         ("models", "home", "lists", [res(
@@ -462,8 +464,11 @@ def run_tui(cmd, home, ws, replay, jtmp, timeout=90):
             break
         time.sleep(0.5)
         os.write(fd, f"write file {i}".encode() + b"\r")
+        # Spec 202: and for that turn's display. Displays are held to one a second, so a turn sent before the last one was
+        # shown got it merged into its own, or shown in its turn: a run faster than the other had one display fewer.
         ok = wait(lambda evs, n=i + 1: count(evs, "turn.completed", "main") >= n, timeout) and \
-            wait(lambda evs, n=i + 1: count(evs, "plugin.changes.count") >= n, 20)
+            wait(lambda evs, n=i + 1: count(evs, "plugin.changes.count") >= n, 20) and \
+            wait(lambda evs, n=i + 2: count(evs, "plugins.display") >= n, 20)
     # Plugin displays are coalesced to one a second: wait until the log has been quiet for 2 s.
     logs, size, quiet = session_logs(home), -1, time.time()
     while ok and logs and time.time() - quiet < 2 and time.time() < end + 60:

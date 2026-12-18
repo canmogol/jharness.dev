@@ -18,6 +18,7 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | Fuzz tests | A parser that throws something other than its own error on hostile input | Jazzer `@FuzzTest` | seeds: `JVM tests`; fuzzing: nightly `fuzz (…)`, 5 minutes each | `JAZZER_FUZZ=1 mvn -pl jharness-config test -Dtest=SettingsFuzzTest` | 103; D-136 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
 | Mutation testing | Tests that run code without checking it, in the security modules | PIT, `scripts/mutation-summary.py` | nightly `mutation`; fails under each module's `mutation.threshold` | `mvn -Pmutation -pl jharness-security,jharness-net,jharness-process org.pitest:pitest-maven:mutationCoverage` | 103, 155; D-136, D-191 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
 | Coverage | Per module, nothing fails: a report of tested lines and branches. The aggregate fails when `sandbox`, `process`, `net` or `security` drops below its floor in `scripts/coverage-floors.txt` | JaCoCo, `scripts/coverage-summary.py` | `JVM tests` on linux-amd64, in the job summary | `mvn -Pcoverage install && scripts/coverage-summary.py --floors scripts/coverage-floors.txt` | 103, 193; D-136, D-225 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
+| Flaky test report | A test that failed and then passed in one run, when a job was run again (tests are never retried); a pom or workflow that turns Surefire's reruns on | `scripts/flaky-report.py`, its cases `scripts/flaky-report-test.py` | `JVM tests` on a job's later attempt, every target, in the job summary; `no-retries` and the cases in `lint` | `python3 -I scripts/flaky-report-test.py && python3 -I scripts/flaky-report.py no-retries .`; `python3 -I scripts/flaky-report.py report --earlier DIR --now .` | 202 | [#flaky-tests](#flaky-tests) |
 | Sandbox skips | A test that needs the OS sandbox skipped on a runner that has one; a module with tests but no reports | `scripts/sandbox-skips.py`, the gates' cases `scripts/test-gates-test.py` | `JVM tests` on every Linux and macOS target; cases in `lint` | `python3 -I scripts/test-gates-test.py && python3 -I scripts/sandbox-skips.py .` after `mvn test` | 193; D-225 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
 | Compiler and style checks | Warnings, Error Prone bugs, tabs, unused imports, long lines | javac `-Xlint:all`, Error Prone, Checkstyle | every compile, so every Maven job | `mvn -B -ntp -DskipTests verify` | 102, 107; D-135, D-141 | [static-analysis.md](static-analysis.md) |
 | SpotBugs | Bug and security patterns in the bytecode | SpotBugs with FindSecBugs, `scripts/spotbugs-summary.py` | `spotbugs`, every pull request | `mvn -DskipTests package spotbugs:check && scripts/spotbugs-summary.py` | 107, 160; D-141, D-196 | [static-analysis.md](static-analysis.md) |
@@ -66,14 +67,14 @@ here or a row names one that is gone.
 
 | Workflow | Job | Name | When | Runs |
 | --- | --- | --- | --- | --- |
-| `ci.yml` | `lint` | lint | pull requests, `master` | script and workflow lint, action pins, benchmark, soak, load and differential analysis, install, Maven pins, reproducible-check, plugin version, metadata guard, test gate, third-party notices, macOS watchdog, website, demo video scripts and testing docs checks |
+| `ci.yml` | `lint` | lint | pull requests, `master` | script and workflow lint, action pins, benchmark, soak, load and differential analysis, install, Maven pins, reproducible-check, plugin version, metadata guard, test gate, flaky test report and no retries, third-party notices, macOS watchdog, website, demo video scripts and testing docs checks |
 | `ci.yml` | `maven-pins` | Maven pins | pull requests, `master` | Maven pins and their self-test, third-party notices, reproducible jars; saves the Linux x64 Maven cache |
 | `ci.yml` | `spotbugs` | spotbugs | pull requests, `master` | SpotBugs |
 | `ci.yml` | `build` | build (linux-amd64), build (linux-aarch64) | pull requests, `master` | `build.yml` for each Linux target |
 | `ci-macos.yml` | `build` | build (macos-aarch64) | pull requests, `master` | `build.yml` for macOS |
 | `ci-macos.yml` | `watchdog` | macOS runner watchdog | pull requests | cancels a run no macOS runner takes in 5 minutes (`scripts/macos-watchdog.sh`) |
 | `ci-macos-rerun.yml` | `rerun` | rerun a macOS run that got no runner | after `ci-macos` | `scripts/macos-rerun.sh`, twice at most |
-| `build.yml` | `tests` | JVM tests | each target | unit, architecture, docs, property, fuzz seed, security suite, threat model, chaos, contract and session log golden tests; Ubuntu npm 9 on Linux; sandbox skips; coverage and its floors on linux-amd64 |
+| `build.yml` | `tests` | JVM tests | each target | unit, architecture, docs, property, fuzz seed, security suite, threat model, chaos, contract and session log golden tests; Ubuntu npm 9 on Linux; sandbox skips; coverage and its floors on linux-amd64; on a later attempt, the tests that failed before and pass now |
 | `build.yml` | `smoke` | native smoke | each target | native smoke, security suites in the binary, isolate benchmarks |
 | `build.yml` | `jharness` | native jharness | each target | benchmarks, native end-to-end runs, evals replay, P3 gate, TUI pseudo-terminal check, chaos check, JVM vs native differential |
 | `build.yml` | `helper` | native model helper | each target | local reviewer case sets |
@@ -93,6 +94,26 @@ here or a row names one that is gone.
 | `release.yml` | `homebrew` | update the Homebrew tap | a version tag | the formula; not a test |
 | `spike.yml` | `native` | native (…) | changes under `spike/` | the P0 spike's native probes ([p0-results.md](p0-results.md)) |
 | `spike.yml` | `model` | model | on request | the P0 spike's model probes |
+
+## Flaky tests
+
+A test that fails and then passes is fixed at its cause, never retried (spec 202): no Surefire reruns (the lint job's
+`no-retries` fails on any), and a test waits on an event, a latch or the fake's own timestamps, not on a sleep or a
+millisecond bound. When a job is run again, its later attempt lists in the job summary, with a warning, each test that
+failed in an earlier attempt and passed now: that list is the work. Spec 202's causes and fixes:
+
+| Test | Cause | Fix |
+| --- | --- | --- |
+| `EgressProxyTest.closingEndsOpenConnectionsAndLogsNothingAfter` | The proxy's close cut the upstream socket first and the relay answered the client with a 502 | No answer once closing; upstream sockets close before the clients' (`EgressProxy`) |
+| `PortForwardTest.closeStopsListening`, `BackgroundProcessesTest.aServedPortReachesTheServer` | The accepting virtual thread held the socket open after close until it ran again | Close waits for that thread (`PortForward`) |
+| `LanguageServersTest.aServerThatNeverAnswersFailsItsStart` ("Failed to close extension context") | The failed start's restart was still running after close and made the cache folder in the deleted home | Close waits for a running start; a server stopped while starting kills its process (`LanguageServers`, `LspServer`) |
+| `ModelHelperTest.theStartingThreadLivesAsLongAsTheHelper`, `tellsHowLongAReviewWaitedForTheOneBefore` | The fake's `PipedInputStream` failed once the thread that wrote a request ended | The fake uses OS pipes |
+| `ModelHelperTest.tellsHowLongAReviewWaitedForTheLoad` and the other timing checks | Bounds came from the fake's sleeps (786 ms measured for 800) | Bounds come from the fake's timestamps and the order of requests |
+| The differential sessions (spec 170) | See [differential-tests.md](differential-tests.md#timing-in-the-sessions-spec-202) | |
+
+Seen on CI and fixed before spec 202: `TuiEventLevelsTest.followAllShowsEveryAgentTagged`, `SessionChaosTest.refusedConnection`.
+Still open: the macOS benchmark's replayed turn (about 3.3× its baseline on some runners), the load test's typed-key
+echo bound on macOS, and the tests in spec 202's open questions.
 
 ## Not done, and why
 
@@ -125,6 +146,7 @@ A spec that adds a kind of test writes its doc into `docs/testing/` and its rows
 | 182 | An unused-code check, a formatter gate and golden tests for the event stream and TUI frames | planned |
 | 183 | Deterministic simulation: a controllable clock and scheduler for session and TUI tests | planned |
 | 184 | The macOS keychain blocked in the sandbox: tested first, then shipped | done |
+| 202 | Flaky tests fixed at the cause, not retried; a report of tests that failed and then passed in one run | done ([#flaky-tests](#flaky-tests)) |
 
 ## Related
 

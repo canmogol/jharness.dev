@@ -1,6 +1,6 @@
 # Spec 202 — Flaky tests fixed at the cause
 
-Status: Ready · Phase: After v0.1 · Created: 2026-12-18
+Status: Done · Phase: After v0.1 · Created: 2026-12-18
 
 ## Summary
 
