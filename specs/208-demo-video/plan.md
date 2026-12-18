@@ -55,7 +55,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-18
 | Risk | Response |
 | --- | --- |
 | Model output varies | The end check throws a take away and retries, at most 3 times, then stops with the reasons; the tape and the page wait on text, not on time |
-| Claude Sonnet 5.5's first reply in this setting carried `<invoke name="js">` markup before its code block (5 of 5 takes), which the TUI and the page print as text | The end check rejects stray tool markup. The kept takes were recorded with `DEMO_MODEL=claude-opus-5-5`, which answered cleanly; `make.sh` knows both models' prices. The default stays `claude-sonnet-5-5` (D-237) until the markup is handled |
+| Claude Sonnet 5.5's first reply in this setting carried `<invoke name="js">` markup before its code block (5 of 5 takes), which the TUI and the page print as text | The end check rejects stray tool markup. The kept takes were recorded with `DEMO_MODEL=claude-opus-5-5`, which answered cleanly; `make.sh` knows both models' prices. D-241 then made `claude-opus-5-5` the default; the markup gets its own spec |
 | The status line is cut at 960 px (`turn 1 · s…`) | The tape's wait for the turn's end matches the cut line too |
 | The project's permission file is keyed by a hash of the project path | `make.sh` computes it as `SessionLog.projectFolder` does; a change there shows as a second question and a failed take |
 | `/tmp` on macOS is `/private/tmp` | The trust entry and the permission file use the real path; the screen then shows `/private/tmp/jharness-demo/shop`, still neutral |

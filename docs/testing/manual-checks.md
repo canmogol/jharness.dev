@@ -240,7 +240,7 @@ Spec 208, D-237, D-238. The two videos on jharness.dev (`website/media/demo-tui.
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `DEMO_MODEL` | `claude-sonnet-5-5` | The model. Its first reply in this setting carries `<invoke name="js">` markup the UIs print as text, so takes fail the end check; the current videos were made with `claude-opus-5-5` |
+| `DEMO_MODEL` | `claude-opus-5-5` (D-241) | The model. `claude-sonnet-5-5` also works once its stray `<invoke name="js">` markup is handled (roadmap); until then its takes fail the end check |
 | `DEMO_PRICE` | known for Sonnet 5.5 and Opus 5.5 | The price `jharness usage` reports the cost with |
 | `DEMO_CRF` | `40,30` | VP9 and H.264 quality; raise it when `make.sh` says a take is over 1.5 MB |
 | `DEMO_FPS` | `15` | Frames per second of the output |
