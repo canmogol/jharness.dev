@@ -98,6 +98,10 @@ public final class EgressProxy implements AutoCloseable {
     private volatile boolean closed;
     /** Spec 185: the sockets of connections still open, closed with the proxy so their threads end with it. */
     private final Set<Closeable> live = ConcurrentHashMap.newKeySet();
+    /** Spec 202: the sockets to upstream servers, closed before {@link #live}: the outside is cut first. */
+    private final Set<Closeable> upstreams = ConcurrentHashMap.newKeySet();
+    /** Runs in {@link #close} between closing the upstream sockets and the clients'; tests order against it (spec 202). */
+    volatile Runnable afterUpstreamsClosed = () -> { };
 
     private EgressProxy(ServerSocket server, RulesSource source, NetworkRules rules, Prompter prompter, EventBus bus,
             Supplier<Origin> origin, Path projectRules, Resolver resolver) {
@@ -286,7 +290,13 @@ public final class EgressProxy implements AutoCloseable {
             }
         }
         acceptor.interrupt();
-        for (Closeable c : live) {
+        closeAll(upstreams);
+        afterUpstreamsClosed.run();
+        closeAll(live);
+    }
+
+    private static void closeAll(Set<Closeable> sockets) {
+        for (Closeable c : sockets) {
             try {
                 c.close();
             } catch (IOException e) {
@@ -297,12 +307,16 @@ public final class EgressProxy implements AutoCloseable {
 
     /** The connections still open, for tests (spec 185). */
     int openConnections() {
-        return live.size();
+        return live.size() + upstreams.size();
     }
 
     /** Spec 185: a connection's socket, closed by {@link #close} if it's still open then (and at once if that's past). */
     private <T extends Closeable> T track(T socket) throws IOException {
-        live.add(socket);
+        return track(socket, live);
+    }
+
+    private <T extends Closeable> T track(T socket, Set<Closeable> in) throws IOException {
+        in.add(socket);
         if (closed) {
             socket.close();
         }
@@ -429,14 +443,14 @@ public final class EgressProxy implements AutoCloseable {
             respond(out, 403, "Forbidden", DENIED_HEADER);
             return;
         }
-        Socket up = track(new Socket());
+        Socket up = track(new Socket(), upstreams);
         try (up) {
             try {
                 up.connect(new InetSocketAddress(ip, hp.port()), CONNECT_TIMEOUT_MS);
             } catch (IOException e) {
                 // Spec 185: only a failure to reach the host is the host's; the client's own failures below aren't logged as it.
                 failed(caller, hp.host(), hp.port(), e);
-                if (!client.isClosed()) {
+                if (!closed && !client.isClosed()) {
                     badGateway(out, hp.host() + ":" + hp.port(), e);
                 }
                 return;
@@ -452,7 +466,7 @@ public final class EgressProxy implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            live.remove(up);
+            upstreams.remove(up);
         }
     }
 
@@ -512,7 +526,7 @@ public final class EgressProxy implements AutoCloseable {
         if (u.getRawQuery() != null) {
             path += "?" + u.getRawQuery();
         }
-        Socket up = track(new Socket());
+        Socket up = track(new Socket(), upstreams);
         boolean relayed = false;
         boolean toClient = false;
         try (up) {
@@ -558,7 +572,7 @@ public final class EgressProxy implements AutoCloseable {
             out.flush();
         } catch (ClientSide e) {
             // Spec 185: the client's body ended early or stalled; the host did nothing wrong, so no network.failed.
-            if (!client.isClosed()) {
+            if (!closed && !client.isClosed()) {
                 refuse(out, caller, 400, "Bad Request", e.getMessage(), method + " " + target, "");
             }
         } catch (IOException e) {
@@ -567,7 +581,10 @@ public final class EgressProxy implements AutoCloseable {
             if (!relayed && !toClient) {
                 failed(caller, host, port, e);
             }
-            if (!relayed && !toClient && !client.isClosed()) {
+            // Spec 202: once the proxy is closing, its connections are cut, not answered. close() closes the open sockets in
+            // no set order, so the upstream one can go first and fail this read while the client's is still open; a 502
+            // written then reached a client that should only see its connection end.
+            if (!relayed && !toClient && !closed && !client.isClosed()) {
                 try {
                     badGateway(out, host + ":" + port, e);
                 } catch (IOException ignored) {
@@ -575,7 +592,7 @@ public final class EgressProxy implements AutoCloseable {
                 }
             }
         } finally {
-            live.remove(up);
+            upstreams.remove(up);
         }
     }
 

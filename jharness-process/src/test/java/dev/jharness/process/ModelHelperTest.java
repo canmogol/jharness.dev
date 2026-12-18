@@ -7,8 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.Pipe;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -58,15 +58,24 @@ class ModelHelperTest {
         }
     }
 
-    /** A process whose stdout answers each request line with a noul of 0.7, echoing its id. */
+    /**
+     * A process whose stdout answers each request line with a noul of 0.7, echoing its id. Spec 202: its pipes are OS pipes
+     * ({@link Pipe}), not {@code PipedInputStream}, which fails a read once the thread that last wrote to it has ended
+     * ("Write end dead"): a request written by a short-lived thread then killed the fake, and the next request failed
+     * with "Pipe closed".
+     */
     static final class FakeProcess extends Process {
-        final PipedOutputStream toChild = new PipedOutputStream();
-        final PipedInputStream fromChild = new PipedInputStream(1 << 16);
-        final PipedOutputStream childOut = new PipedOutputStream();
+        final OutputStream toChild;
+        final InputStream fromChild;
+        final OutputStream childOut;
         volatile boolean alive = true;
         final Thread thread;
         /** When each request line arrived, in nanoTime: tests wait on it instead of guessing with sleeps. */
         final java.util.concurrent.BlockingQueue<Long> received = new java.util.concurrent.LinkedBlockingQueue<>();
+        /** Spec 202: when the load line went out, and when each answer did, in nanoTime: timing checks use these, not the sleeps. */
+        volatile long loadSentAt;
+        final List<Long> answeredAt = new CopyOnWriteArrayList<>();
+        final List<Long> receivedAt = new CopyOnWriteArrayList<>();
         final Script script;
         volatile boolean killed;
         /** Each request the fake answered, in order. */
@@ -74,20 +83,27 @@ class ModelHelperTest {
 
         FakeProcess(Script s) throws IOException {
             script = s;
-            PipedInputStream childIn = new PipedInputStream(toChild, 1 << 16);
-            fromChild.connect(childOut);
+            Pipe in = Pipe.open();
+            Pipe out = Pipe.open();
+            toChild = Channels.newOutputStream(in.sink());
+            InputStream childIn = Channels.newInputStream(in.source());
+            fromChild = Channels.newInputStream(out.source());
+            childOut = Channels.newOutputStream(out.sink());
             thread = Thread.ofPlatform().daemon().start(() -> {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(childIn, StandardCharsets.UTF_8)); OutputStream o = childOut) {
                     Thread.sleep(s.loadDelayMs()); // real time: the fake helper loading slowly
                     if (s.load() == null) {
                         return;
                     }
+                    loadSentAt = System.nanoTime();
                     o.write((s.load() + "\n").getBytes(StandardCharsets.UTF_8));
                     o.flush();
                     int n = 0;
                     String line;
                     while (alive && (line = r.readLine()) != null) {
-                        received.add(System.nanoTime());
+                        long got = System.nanoTime();
+                        receivedAt.add(got);
+                        received.add(got);
                         if (s.dieAfter() >= 0 && n++ >= s.dieAfter()) {
                             return;
                         }
@@ -96,6 +112,7 @@ class ModelHelperTest {
                         long took = req.path("state").path("delayMs").asLong(s.answerDelayMs());
                         lines.add(req);
                         String a = "{\"id\":" + req.path("id").asLong() + ",\"answers\":{\"fits\":{\"noul\":0.7}},\"ms\":" + took + "}";
+                        answeredAt.add(System.nanoTime());
                         o.write((a + "\n").getBytes(StandardCharsets.UTF_8));
                         o.flush();
                     }
@@ -222,7 +239,13 @@ class ModelHelperTest {
             h.start();
             long t0 = System.nanoTime();
             assertNotNull(h.ask(REQUEST, Duration.ofMillis(500)));
-            assertTrue((System.nanoTime() - t0) / 1_000_000 >= 1000, "waited for the load, then the answer");
+            long end = System.nanoTime();
+            FakeProcess p = processes.getFirst();
+            // Spec 202: from the fake's own times, not its sleeps: the request went after the load line, and the call took
+            // longer than its 500 ms timeout because the load didn't count against it.
+            assertTrue(p.receivedAt.getFirst() > p.loadSentAt, "the request waited for the load");
+            assertTrue(p.answeredAt.getFirst() - t0 > Duration.ofMillis(500).toNanos(), "the answer came after 500 ms from the call");
+            assertTrue(end >= p.answeredAt.getFirst(), "waited for the load, then the answer");
         }
     }
 
@@ -230,16 +253,33 @@ class ModelHelperTest {
     @Test
     void tellsHowLongAReviewWaitedForTheLoad() throws Exception {
         try (ModelHelper h = helper(new Script(Script.ok().load(), 800, 300, -1))) {
-            long started = System.nanoTime();
             h.start();
             long[] waited = {-1};
+            long[] inCall = {0};
+            String[] answer = {null};
             long t0 = System.nanoTime();
-            assertNotNull(h.ask(REQUEST, Duration.ofSeconds(10), w -> waited[0] = w));
+            Thread asker = Thread.ofPlatform().start(() -> {
+                try {
+                    answer[0] = h.ask(REQUEST, Duration.ofSeconds(10), w -> waited[0] = w);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            boolean[] queued = {false};
+            Await.until("the review to wait in the helper", () -> (queued[0] = h.pendingRequests() == 1) || !asker.isAlive());
+            inCall[0] = System.nanoTime();
+            asker.join();
             long total = (System.nanoTime() - t0) / 1_000_000;
-            // The load ends 800 ms after the launch, which comes after start(); the answer 300 ms after the request.
-            long atLeast = 800 - (t0 - started) / 1_000_000 - 5;
+            assertNotNull(answer[0]);
+            FakeProcess p = processes.getFirst();
+            // Spec 202: bounds from the fake's own times, not from its sleeps (CI once measured 786 ms for an 800 ms one).
+            // The call began before inCall and its request went after the load line; the answer's own time is what the
+            // fake spent on it.
+            assertTrue(queued[0], "the review was waiting in the helper");
+            long atLeast = Math.max(0, (p.loadSentAt - inCall[0]) / 1_000_000);
             assertTrue(waited[0] >= atLeast, "waited for the load: " + waited[0] + " < " + atLeast);
-            assertTrue(total - waited[0] >= 295, "the answer's own time is apart: " + (total - waited[0]));
+            long own = (p.answeredAt.getFirst() - p.receivedAt.getFirst()) / 1_000_000;
+            assertTrue(total - waited[0] >= own, "the answer's own time is apart: " + (total - waited[0]) + " < " + own);
         }
     }
 
@@ -262,12 +302,24 @@ class ModelHelperTest {
             });
             Long got = p.received.poll(10, TimeUnit.SECONDS);
             assertNotNull(got, "the helper got the first request");
-            long t1 = System.nanoTime();
-            h.ask(REQUEST, Duration.ofSeconds(10), w -> second[0] = w);
+            Thread b = Thread.ofPlatform().start(() -> {
+                try {
+                    h.ask(REQUEST, Duration.ofSeconds(10), w -> second[0] = w);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            boolean[] queued = {false};
+            Await.until("the second review to wait in the helper", () -> (queued[0] = h.pendingRequests() == 2) || !a.isAlive());
+            assertTrue(queued[0], "the second was waiting in the helper behind the first");
+            long inCall = System.nanoTime();
             a.join();
-            // The second is written only after the first's answer, 400 ms after the helper got the first.
-            long atLeast = 400 - (t1 - got) / 1_000_000 - 5;
+            b.join();
+            // Spec 202: the second began before inCall and is written only after the fake sent the first's answer; from
+            // the fake's own times, not its 400 ms sleep.
+            long atLeast = Math.max(0, (p.answeredAt.get(1) - inCall) / 1_000_000);
             assertTrue(second[0] >= atLeast, "the second waited for the first: " + second[0] + " < " + atLeast);
+            assertTrue(p.receivedAt.get(2) > p.answeredAt.get(1), "the second went only after the first's answer");
             assertTrue(first[0] >= 0, "the first was told too");
         }
     }
@@ -314,7 +366,9 @@ class ModelHelperTest {
             String a = h.ask(request(50), Duration.ofSeconds(2), w -> waited[0] = w);
             long total = (System.nanoTime() - t0) / 1_000_000;
             assertEquals(0.7, Json.parse(a).path("answers").path("fits").path("noul").asDouble());
-            assertTrue(total < 2_000, "the small review didn't wait behind the slow one: " + total + " ms");
+            // Spec 202: by what happened, not by a time bound: the new helper answered it, the busy one never did.
+            assertEquals(50, processes.get(1).lines.getFirst().at("/state/delayMs").asLong(), "the restarted helper answered it");
+            assertTrue(processes.getFirst().lines.isEmpty(), "the slow review was never answered: " + processes.getFirst().lines);
             assertTrue(waited[0] >= 0 && waited[0] <= total, "the reload counts as its wait: " + waited[0]);
             assertEquals(2, launches.get(), "restarted once, for the timeout");
             assertTrue(processes.getFirst().killed, "the busy helper was stopped");
@@ -434,13 +488,15 @@ class ModelHelperTest {
             long[] waited = {-1};
             long t0 = System.nanoTime();
             assertNotNull(h.ask(request(10), Duration.ofSeconds(5), w -> waited[0] = w));
-            long total = (System.nanoTime() - t0) / 1_000_000;
-            assertTrue(total < 1_200, "waited for one calibration review (600 ms), not two: " + total);
-            assertTrue(waited[0] >= 0 && waited[0] < 1_200, "its wait is that review's rest (600 ms), with room for a slow runner: " + waited[0]);
             waitFor(() -> events.stream().anyMatch(e -> e.type().equals("reviewer.helper.calibrated")));
             List<JsonNode> sent = p.lines;
             assertEquals(3, sent.size());
             assertEquals(10, sent.get(1).at("/state/delayMs").asLong(), "the review went second, before the longer calibration: " + sent);
+            // Spec 202: its wait is the running calibration review's rest, by the fake's own times rather than a bound in
+            // milliseconds: it was written after the first calibration's answer and before the second calibration.
+            assertTrue(p.receivedAt.get(1) > p.answeredAt.getFirst() && p.receivedAt.get(2) > p.answeredAt.get(1), "one at a time, in order");
+            long atMost = (p.receivedAt.get(1) - t0) / 1_000_000 + 1;
+            assertTrue(waited[0] >= 0 && waited[0] <= atMost, "its wait ended when it was written: " + waited[0] + " > " + atMost);
         }
     }
 
@@ -528,7 +584,10 @@ class ModelHelperTest {
         }, List.of("serve"), bus, () -> Origin.main(1))) {
             h.start();
             assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
-            Thread.sleep(200); // real time: the starting thread must still be alive a while later
+            // Spec 202: a while later, by events: the calibration ran and the thread that wrote its requests has ended.
+            Await.until("the calibration", () -> events.stream().anyMatch(e -> e.type().equals("reviewer.helper.calibrated")));
+            Await.until("the load thread to end", () -> Thread.getAllStackTraces().keySet().stream()
+                    .noneMatch(x -> x.getName().equals("model-helper-load")));
             assertTrue(starters.getFirst().isAlive(), "the starting thread ended while the helper runs");
             assertNotNull(h.ask(REQUEST, Duration.ofSeconds(5)));
         }

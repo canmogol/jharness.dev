@@ -459,7 +459,45 @@ class EgressProxyTest {
         for (Socket a : accepted) {
             a.close();
         }
-        Thread.sleep(300); // real time: lets a relay thread that would log a late failure run
+        // Spec 202: every connection's thread has ended, so none can log anything later.
+        Await.until("the connections' threads to end", Duration.ofSeconds(10), () -> proxy.openConnections() == 0);
+        assertEquals(before, events.size(), "nothing logged after close: " + events.subList(before, events.size()));
+    }
+
+    /**
+     * Spec 202: CI read 72 ('H', a 502's first byte) instead of the end of the connection above. close() closed the open
+     * sockets in no set order; when the upstream one went first, the relay's failed read wrote a 502 to the client before
+     * its socket closed. Here the upstream sockets close, the relay handles that, and only then the client's closes.
+     * The old order was random, so this pins the fix's guard under the new order; it doesn't replay the old race.
+     */
+    @Test
+    void closingNeverAnswersTheConnectionsItCuts() throws Exception {
+        ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        closing.add(silent);
+        java.util.concurrent.BlockingQueue<Socket> accepted = new java.util.concurrent.LinkedBlockingQueue<>();
+        Thread.ofVirtual().start(() -> {
+            try {
+                while (true) {
+                    accepted.add(silent.accept());
+                }
+            } catch (IOException e) {
+                // closed
+            }
+        });
+        start("allow upstream.test:" + silent.getLocalPort(), true, null);
+        Socket c = client();
+        c.getOutputStream().write(("GET http://upstream.test:" + silent.getLocalPort() + "/ HTTP/1.1\r\n" + auth() + "\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        Socket up = accepted.poll(10, TimeUnit.SECONDS);
+        assertNotNull(up, "the request reached the upstream");
+        closing.add(up);
+        Await.until("the client and upstream connections", () -> proxy.openConnections() == 2);
+        proxy.afterUpstreamsClosed = () -> Await.until("the relay to handle the cut upstream", () -> proxy.openConnections() <= 1);
+        int before = events.size();
+        proxy.close();
+        proxy.afterUpstreamsClosed = () -> { };
+        assertEquals(-1, c.getInputStream().read(), "the client's connection only ended");
+        Await.until("the connection's thread to end", () -> proxy.openConnections() == 0);
         assertEquals(before, events.size(), "nothing logged after close: " + events.subList(before, events.size()));
     }
 

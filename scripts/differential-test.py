@@ -80,6 +80,7 @@ class NormaliseTest(unittest.TestCase):
     def test_commit_hashes(self):
         self.assertEqual("[main <HASH>] notes\n<HASH> start", self.n.text("[main 1a2b3c4] notes\n9f8e7d6 start"))
         self.assertEqual("[main <HASH>] notes\n<HASH> start", self.n.text("[main 1234567] notes\n7654321 start"))
+        self.assertEqual("[main <HASH>] notes\n<HASH> start", self.n.text("[main ecdadba] notes\nfacebad start"))
         self.assertEqual("size 1234567", self.n.text("size 1234567"))
 
     def test_commit_hashes_inside_a_json_encoded_result(self):

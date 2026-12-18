@@ -260,6 +260,15 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+      # Spec 202: git runs with the user's global config, and the runner images differ there (macOS sets git-lfs's filter
+      # driver globally); the filter check's output named it on macOS only. The streams compare JHarness, not the images.
+      - name: Clear the runner's global git filters
+        if: always() && steps.native.outcome == 'success'
+        run: |
+          { git config --global --name-only --get-regexp '^filter\.' || true; } | sed 's/\.[^.]*$//' | sort -u | while read -r section; do
+            git config --global --remove-section "$section"
+          done
+
       # Spec 170, D-206: this binary's normalised event stream of the differential sessions, for differential-os below.
       - name: Differential stream
         if: always() && steps.native.outcome == 'success'
@@ -289,10 +298,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Spec 202: one download per stream, each into its own folder. With a pattern, a single matching artifact was
+      # unpacked straight into the path, so a missing macOS stream was reported as a missing Linux one.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
         with:
-          pattern: differential-stream-*
-          path: ${{ runner.temp }}/streams
+          name: differential-stream-linux-amd64
+          path: ${{ runner.temp }}/streams/differential-stream-linux-amd64
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: differential-stream-macos-aarch64
+          path: ${{ runner.temp }}/streams/differential-stream-macos-aarch64
 
       - name: Compare
         run: |

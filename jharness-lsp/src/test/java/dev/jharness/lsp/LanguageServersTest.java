@@ -222,6 +222,41 @@ class LanguageServersTest {
                 of("lsp.stopped").toString());
     }
 
+    /**
+     * Spec 202: CI's "Failed to close extension context" after {@link #aServerThatNeverAnswersFailsItsStart}: the failed
+     * start restarts the server, and that start was still running when close returned. It went on to make the server's
+     * cache folder in the test's home while JUnit deleted it, and its process outlived the close. Here the start waits
+     * until close has stopped the server; close must not return before the start is over and its process gone.
+     */
+    @Test
+    void aStartStillRunningWhenTheSessionClosesLeavesNothing() throws Exception {
+        LanguageServers l = servers("", true);
+        java.util.concurrent.CountDownLatch starting = new java.util.concurrent.CountDownLatch(1);
+        l.beforeStart = () -> {
+            starting.countDown();
+            long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+            // Spins rather than Await: the old close interrupted this thread, and the start must still go on.
+            while (of("lsp.stopped").stream().noneMatch(e -> e.body().path("reason").asText().equals("exit")) && System.nanoTime() < end) {
+                Thread.onSpinWait();
+            }
+        };
+        Thread edit = Thread.ofPlatform().start(() -> {
+            try {
+                step(l, 1, "a.fake", "x\n");
+            } catch (Exception e) {
+                // the close ends the step's wait
+            }
+        });
+        assertTrue(starting.await(20, java.util.concurrent.TimeUnit.SECONDS), "the start began");
+        l.close();
+        List<Event> started = of("process.started");
+        assertFalse(started.isEmpty(), "the start had run by the time close returned");
+        assertEquals(started.size(), of("process.completed").size(), "every process it started is gone: " + events);
+        assertTrue(ProcessHandle.current().descendants().noneMatch(p -> p.info().commandLine().orElse("").contains("fake_lsp_server.py")),
+                "no language server outlives the close");
+        edit.join(Duration.ofSeconds(20));
+    }
+
     /** AC-02: a server over its memory limit is killed and reported; idle servers stop and start again on the next edit. */
     @Test
     void limitsAndIdle() throws Exception {

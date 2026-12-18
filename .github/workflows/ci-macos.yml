@@ -22,6 +22,10 @@ concurrency:
 jobs:
   build:
     name: build (macos-aarch64)
+    # Spec 202: the JVM tests job reads its earlier attempts' test reports.
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/build.yml
     with:
       target: macos-aarch64

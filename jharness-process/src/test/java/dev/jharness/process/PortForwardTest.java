@@ -16,6 +16,8 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
+import dev.jharness.testing.Await;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -150,6 +152,54 @@ class PortForwardTest {
             int port = taken.getLocalPort();
             OperationException e = assertThrows(OperationException.class, () -> PortForward.checkFree(port), address);
             assertTrue(e.getMessage().startsWith("port " + port + " on this computer is in use"), e.getMessage());
+        }
+    }
+
+    /**
+     * Spec 202: CI saw the port still taken right after {@code close} (BindException; and in BackgroundProcessesTest a
+     * connection that still got in). The accepting virtual thread holds the socket until it runs again, so with every
+     * carrier thread busy the old close returned with the port still listening. Here every carrier spins until the test
+     * thread waits inside close; close must not return before the port is free.
+     */
+    @Test
+    void closeReturnsOnlyOnceThePortIsFree() throws Exception {
+        int port = freePort();
+        Path socket = tmp.resolve("busy.sock");
+        try (ServerSocketChannel l = listen(socket)) {
+            echo(l);
+            PortForward f = PortForward.open(port, socket);
+            assertEquals("echo: ready\n", ask(port, "ready"), "the forward accepts");
+            Thread acceptor = f.acceptor();
+            Await.until("the acceptor to wait in accept again", () -> acceptor.getState() == Thread.State.WAITING);
+            java.util.concurrent.atomic.AtomicBoolean spin = new java.util.concurrent.atomic.AtomicBoolean(true);
+            int carriers = Runtime.getRuntime().availableProcessors();
+            java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(carriers);
+            for (int i = 0; i < carriers; i++) {
+                Thread.ofVirtual().start(() -> {
+                    busy.countDown();
+                    while (spin.get()) {
+                        Thread.onSpinWait();
+                    }
+                });
+            }
+            Thread closer = Thread.currentThread();
+            java.util.concurrent.atomic.AtomicBoolean closing = new java.util.concurrent.atomic.AtomicBoolean();
+            Thread release = Thread.ofPlatform().daemon().start(() -> {
+                while (!(closing.get() && closer.getState() == Thread.State.TIMED_WAITING) && spin.get()) {
+                    Thread.onSpinWait();
+                }
+                spin.set(false);
+            });
+            try {
+                assertTrue(busy.await(5, java.util.concurrent.TimeUnit.SECONDS), "every carrier is busy");
+                closing.set(true);
+                f.close();
+                assertDoesNotThrow(() -> new ServerSocket(port, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1})).close(),
+                        "the port is free when close returns");
+            } finally {
+                spin.set(false);
+                release.join();
+            }
         }
     }
 

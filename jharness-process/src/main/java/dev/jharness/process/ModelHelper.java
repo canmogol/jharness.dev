@@ -549,6 +549,11 @@ public final class ModelHelper implements AutoCloseable {
         }
     }
 
+    /** Reviews inside {@link #ask} now, waiting or being answered; for tests (spec 202). */
+    int pendingRequests() {
+        return pending.get();
+    }
+
     /** Whether the model is loaded and answering. */
     public boolean ready() {
         synchronized (lock) {
