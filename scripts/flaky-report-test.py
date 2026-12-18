@@ -97,7 +97,10 @@ def main():
         ]
         for rel, text in cases:
             path = os.path.join(d, *rel.split("/"))
-            kept = open(path).read() if os.path.exists(path) else None
+            kept = None
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    kept = f.read()
             write(path, text)
             code, _, err = run("no-retries", d)
             check(f"no-retries fails on {rel}: {text.strip()!r}", code == 1 and f"{rel}:1" in err, err)
@@ -110,7 +113,7 @@ def main():
         check("no-retries skips build output", code == 0, err)
 
     code, _, err = run("no-retries", os.path.dirname(HERE))
-    check("this repository turns no reruns on", code == 0, err)
+    check("this repository names no reruns", code == 0, err)
 
 
 if __name__ == "__main__":
