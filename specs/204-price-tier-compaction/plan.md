@@ -16,6 +16,8 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-18
 - `AgentLoop.ContextUsage` carries the first tier and the opt-out; `threshold()` is the lower of D-077's and the tier
   less 5%, and `reason()` says which. The check stays where D-077 has it, before every model call. The compaction
   request's transcript budget is the same bound (AC-04).
+- After a failed or unhelpful compaction under a tier, the next try waits the tier's margin and at most until the next
+  turn; the current turn is kept whole only below a quarter of the tier's limit (#329 review F1, F2).
 - The one-time line is the terminal's and the browser view's, from `model.completed`'s `priceTier`; the event also
   carries `priceTierAbove` past a tier so both can name it without the profile.
 
@@ -81,5 +83,6 @@ Linux x86-64, Java 25 (Oracle GraalVM 25).
 | Risk | Response |
 | --- | --- |
 | The estimate between counts runs low and a request passes the tier anyway | The estimate errs high (D-077); the 5% margin covers the rest; the one-time line says so when it happens |
-| A turn larger than the tier on its own | D-077 keeps it (under a quarter of the window); the request passes the tier and the line says so |
+| A turn larger than the tier on its own | Under a tier the current turn is kept whole only below a quarter of the tier's limit, else summarized with its prompt kept (#329 review F2); a prompt larger than the tier still passes it, and the line says so |
+| A failed compaction's wait passes the tier | Under a tier the wait is the tier's 5% margin, not a tenth of the window, and ends at the next turn; a model switch ends it for any profile (#329 review F1); without a tier D-077's wait stays |
 | A provider prices only the tokens past the line | Out of scope; AC-02's `"marginal": true` would add it |

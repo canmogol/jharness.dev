@@ -207,4 +207,83 @@ class PriceTierCompactionTest {
         assertNotEquals("main", compacted.getFirst().get("agent").asText());
         assertEquals("priceTier", compacted.getFirst().get("reason").asText());
     }
+
+    static JsonNode error(String m) {
+        return Json.object().put("error", m);
+    }
+
+    private long compactions(String by) {
+        return of("context.compacted").stream().filter(e -> e.get("by").asText().equals(by)).count();
+    }
+
+    /**
+     * #329 review F1: after a failed compaction under a tier, the next try waits only the tier's margin, not a tenth of the
+     * window (100,000 here, more than the 95,000 limit), so a later step of the same turn compacts again.
+     */
+    @Test
+    void aFailedCompactionUnderTheTierIsTriedAgainAfterTheMargin() throws Exception {
+        session(Settings.defaults(), List.of(counted("hello", 96_000), error("overloaded"), counted(js("'a'"), 97_000),
+                counted(js("'b'"), 103_000), reply("Summary."), reply("done")), r -> r.price(HAIKU), s -> {
+                    s.loop().turn("hi", d -> {});
+                    assertEquals("done", s.loop().turn("go", d -> {}).reply());
+                    assertEquals(6, replay.requests().size());
+                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(4).system(), "tried again once past 96,000 + 5,000");
+                    assertNotEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(3).system(), "not at 97,000, inside the margin");
+                });
+        assertEquals(1, of("context.compact_failed").size());
+        assertEquals(1, compactions("auto"));
+    }
+
+    /** #329 review F1: under a tier, a new turn tries again, since the last turn's messages can now be summarized. */
+    @Test
+    void underTheTierANewTurnTriesAgain() throws Exception {
+        session(Settings.defaults(), List.of(counted("hello", 96_000), error("overloaded"), counted("ok", 97_000),
+                reply("Summary."), reply("done")), r -> r.price(HAIKU), s -> {
+                    s.loop().turn("hi", d -> {});
+                    s.loop().turn("go", d -> {});
+                    assertEquals("done", s.loop().turn("more", d -> {}).reply());
+                    assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(3).system());
+                });
+        assertEquals(1, compactions("auto"));
+    }
+
+    /** #329 review F1: a model switch starts the wait afresh; without a tier D-077's tenth of the window still applies. */
+    @Test
+    void aModelSwitchTriesAgainAndD077sWaitStays() throws Exception {
+        for (boolean switched : List.of(false, true)) {
+            session(Settings.defaults(), List.of(counted("hello", 810_000), error("overloaded"), counted("ok", 811_000),
+                    reply("Summary."), reply("done")), r -> r, s -> {
+                        s.loop().turn("hi", d -> {});
+                        s.loop().turn("go", d -> {});
+                        if (switched) {
+                            s.loop().useProvider(s.loop().provider());
+                        }
+                        s.loop().turn("more", d -> {});
+                        assertEquals(switched, AgentLoop.COMPACT_SYSTEM.equals(replay.requests().get(3).system()),
+                                switched ? "the switch starts the wait afresh" : "D-077: waits for a tenth of the window");
+                    });
+            try (var all = Files.walk(tmp)) {
+                all.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    /**
+     * #329 review F2: under a tier, a current turn larger than a quarter of the tier's limit is summarized too (its prompt
+     * kept, cut), so the compaction gets the context under the tier; a quarter of the window would keep a 98,000-token turn.
+     */
+    @Test
+    void aLargeCurrentTurnIsSummarizedUnderTheTier() throws Exception {
+        String big = "word ".repeat(68_600);
+        session(Settings.defaults(), List.of(counted("hello", 5_000), reply("Summary."), reply("done")), r -> r.price(HAIKU), s -> {
+            s.loop().turn("hi", d -> {});
+            s.loop().turn(big, d -> {});
+            assertEquals(AgentLoop.COMPACT_SYSTEM, replay.requests().get(1).system());
+            ChatRequest next = replay.requests().get(2);
+            assertTrue(next.messages().getLast().content().length() < 10_000, "the turn's prompt is cut, not kept whole");
+        });
+        JsonNode c = of("context.compacted").getFirst();
+        assertTrue(c.get("tokensBefore").asInt() >= 95_000, c.toString());
+        assertTrue(c.get("tokensAfter").asInt() < 95_000, "under the tier after compacting: " + c.get("tokensAfter"));
+    }
 }

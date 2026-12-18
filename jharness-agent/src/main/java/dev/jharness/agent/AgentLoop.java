@@ -84,8 +84,12 @@ public final class AgentLoop {
     private int knownSize;
     /** Turns up to this one live only in a summary; {@code /rewind} can't go back before it. */
     private int compactedThrough;
-    /** After a failed or unhelpful automatic compaction, the next one waits until the context has grown past this. */
-    private int retryAbove;
+    /**
+     * After a failed or unhelpful automatic compaction, the next one waits until the context has grown past this: a tenth
+     * of the window (D-077), or under a price tier the tier's 5% margin, and then also only until the next turn (spec 204).
+     * A model switch clears it.
+     */
+    private volatile int retryAbove;
     /** Turns up to this one came from a resumed or forked session; their files can't be undone (spec 043). */
     private int restoredThrough;
     /** The last turn before a {@code /clear} (spec 064): undo and rewind stop there. */
@@ -362,6 +366,10 @@ public final class AgentLoop {
         Integer startIdx = inTurn ? liveTurns.get(turns.current()) : null;
         int start = startIdx == null ? size : startIdx;
         int budget = Math.max(window() - provider.maxTokens(), window() / 2);
+        if (usage.tierLimit() > 0) {
+            // Spec 204 (#329 review F2): a turn kept whole must leave room under the tier, not only under the window.
+            budget = Math.min(budget, usage.tierLimit());
+        }
         List<ChatMessage> tail = new ArrayList<>(conversation.subList(start, size));
         List<ChatMessage> summarized;
         if (!tail.isEmpty() && (estimate(tail) > budget / 4 || start == 0)) {
@@ -655,6 +663,8 @@ public final class AgentLoop {
     /** Switches the model between turns (and before the next step of a running turn). */
     public void useProvider(ModelProvider next) {
         provider = next;
+        // Spec 204: the new profile's threshold and tier decide when to compact again.
+        retryAbove = 0;
     }
 
     /** Spec 171: guards {@link #switched}, so a switch and the stream's end are seen in order. */
@@ -672,6 +682,7 @@ public final class AgentLoop {
         synchronized (switchLock) {
             ModelProvider old = provider;
             provider = next;
+            retryAbove = 0;
             if (old.abandonRetry()) {
                 switched = true;
                 return true;
@@ -798,11 +809,17 @@ public final class AgentLoop {
             onDelta.accept(d);
         };
         takeSwitch();
+        if ("priceTier".equals(context().reason())) {
+            // Spec 204 (#329 review F1): the last turn's messages can be summarized now, so try again under the tier.
+            retryAbove = 0;
+        }
         while (true) {
             ChatReply reply;
-            int threshold = context().threshold();
+            ContextUsage usage = context();
+            int threshold = usage.threshold();
             if (autoCompact && tokensNow() >= Math.max(threshold, retryAbove)) {
-                int grow = Math.max(window() / 10, 256);
+                // Spec 204: under a price tier the wait is the tier's margin; a tenth of the window would pass the tier.
+                int grow = Math.max("priceTier".equals(usage.reason()) ? (int) (usage.priceTier() - threshold) : window() / 10, 256);
                 String done = compact("auto", true);
                 int now = tokensNow();
                 retryAbove = done == null || now >= threshold ? now + grow : 0;
