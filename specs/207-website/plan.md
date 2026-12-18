@@ -51,4 +51,4 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-17
 | Whole font files instead of subsets | Three files, 318 KB; the page is 365 KB in all, under the 400 KB budget, and the check holds it there |
 | Weights 500 and 600 and JetBrains Mono bold aren't shipped | The page uses Inter 400 and 700; the mono labels (brand, step boxes, folder names) are drawn bold by the browser. Adding JetBrains Mono Bold (95 KB) would break the budget |
 | `website/` changes run the whole CI | Accepted: the website check runs in `lint`; spec 199's `paths` list keeps Markdown alone out |
-| The default theme has no file | The check takes its keyword, string and function colors from github-light, as the user guide says |
+| The default theme has no file | Its swatch shows the Web UI's light default (background, text and syntax colors from the first `:root` of `jharness-web`'s `app.css`), and the check reads them from there |

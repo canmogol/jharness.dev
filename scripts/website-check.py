@@ -6,14 +6,16 @@ Fails, naming the difference, when:
 - the install command on the page differs from the README's (its Install section's `curl ... install.sh` line);
 - the themes differ from the built-in ones: `default` first, then each theme file in
   jharness-config/src/main/resources/dev/jharness/config/themes/, with its background, heading, keyword, string and
-  function colors (the default theme has no file: its keyword, string and function colors are github-light's);
-  the "N themes" heading counts them;
+  function colors (the default theme has no file: its colors are the Web UI's light default, the first `:root` of
+  jharness-web's app.css); the "N themes" heading counts them;
+- the install note (id install-verify) claims the build attestation without saying it needs the GitHub CLI, or the
+  page's `--require-attestation` line isn't the README's command with `sh -s -- --require-attestation`;
 - a line of the `network.rules` example isn't a rule the user guide describes;
-- the page loads anything from another host: a `src`, `poster`, `srcset`, `data`, a `<link href>`, a CSS `url()` or
-  `@import`; or has an iframe, object, embed, form, base, inline style or inline event handler;
+- the page loads anything from another host: a `src`, `poster`, `srcset`, `data`, an `href` or `xlink:href` on
+  anything but a link (`<link>`, SVG `<image>` and `<use>` included), a CSS `url()` or `@import`; or has an iframe, object, embed, form, base, inline style or inline event handler;
 - a local file the page loads is missing;
 - the Content-Security-Policy `<meta>` isn't `default-src 'self'` with only 'self', 'none' and the inline scripts'
-  sha256 hashes, or a hash doesn't match an inline script;
+  sha256 hashes, names a directive twice (browsers obey the first), or a hash doesn't match an inline script;
 - the demo video slot (spec 208) is shown without its files, or hidden with them;
 - the page is over 150 KB without fonts, or over 400 KB with them (website/media/ has spec 208's own limits).
 Run by the lint job: `python3 -I scripts/website-check.py [ROOT]`.
@@ -29,6 +31,10 @@ from html.parser import HTMLParser
 
 SITE = "website"
 THEMES = "jharness-config/src/main/resources/dev/jharness/config/themes"
+APP_CSS = "jharness-web/src/main/resources/dev/jharness/web/app.css"
+APP_VARS = {"background": "--bg", "heading": "--fg", "keyword": "--tok-keyword", "string": "--tok-string",
+            "function": "--tok-function"}
+REQUIRE = " -s -- --require-attestation"
 MENU = ["features", "security", "reviewer", "models", "extend", "install"]
 ROLES = ["background", "heading", "keyword", "string", "function"]
 PAGE_BUDGET = 150 * 1024
@@ -105,19 +111,32 @@ def parse(text):
 
 
 def readme_install(root):
-    """The install command from README.md's Install section, or None."""
+    """(the install command, the whole Install section) from README.md; the command is None when missing."""
     path = os.path.join(root, "README.md")
     if not os.path.isfile(path):
-        return None
+        return None, ""
     with open(path, encoding="utf-8") as f:
         text = f.read()
     m = re.search(r"^## Install\n(.*?)(?=^## )", text + "\n## end", re.S | re.M)
     if not m:
-        return None
+        return None, ""
     for line in m.group(1).splitlines():
         if line.startswith("curl ") and "install.sh" in line:
-            return line.strip()
-    return None
+            return line.strip(), m.group(1)
+    return None, m.group(1)
+
+
+def web_default(root):
+    """{role: color} of the Web UI's light default theme (app.css's first :root), or None."""
+    path = os.path.join(root, APP_CSS)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        m = re.search(r":root\s*\{([^}]*)\}", f.read())
+    if not m:
+        return None
+    found = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", m.group(1)))
+    return {role: found.get(var, "").strip().lower() for role, var in APP_VARS.items()}
 
 
 def theme_files(root):
@@ -153,8 +172,13 @@ def csp_problems(doc, page):
     directives = {}
     for part in (metas[0].attrs.get("content") or "").split(";"):
         words = part.split()
-        if words:
-            directives[words[0].lower()] = words[1:]
+        if not words:
+            continue
+        name = words[0].lower()
+        if name in directives:
+            out.append(f"{page}: the CSP's {name} appears more than once; browsers obey only the first")
+            continue
+        directives[name] = words[1:]
     if directives.get("default-src") != ["'self'"]:
         out.append(f"{page}: the CSP's default-src must be 'self' alone, is {' '.join(directives.get('default-src', []))!r}")
     hashes = set()
@@ -202,7 +226,7 @@ def page_problems(root):
             out.append(f"{page}: section #{sid} is missing")
 
     # The install command.
-    want = readme_install(root)
+    want, section = readme_install(root)
     if want is None:
         out.append("README.md: no `curl ... install.sh` line in its Install section")
     else:
@@ -214,8 +238,20 @@ def page_problems(root):
         for n in nodes:
             if n.tag == "pre":
                 for line in n.all_text().splitlines():
-                    if line.startswith("curl ") and "install.sh" in line and line.strip() != want:
-                        out.append(f"{page}:{n.line}: the install command {line.strip()!r} differs from README.md's {want!r}")
+                    line = line.strip()
+                    if not (line.startswith("curl ") and "install.sh" in line):
+                        continue
+                    if line == want + REQUIRE:
+                        if "sh" + REQUIRE not in section:
+                            out.append(f"{page}:{n.line}: shows --require-attestation, which README.md's Install section doesn't")
+                    elif line != want:
+                        out.append(f"{page}:{n.line}: the install command {line!r} differs from README.md's {want!r}")
+    verify = [n for n in nodes if n.attrs.get("id") == "install-verify"]
+    if not verify:
+        out.append(f"{page}: no element with id install-verify (what install.sh checks)")
+    elif "GitHub CLI" in section and "GitHub CLI" not in verify[0].all_text():
+        out.append(f"{page}:{verify[0].line}: #install-verify must say the build attestation is checked only with the "
+                   "GitHub CLI, as README.md does")
 
     # Themes.
     files = theme_files(root)
@@ -244,10 +280,13 @@ def page_problems(root):
             if not HEX.match(colors.get(role, "")):
                 out.append(f"{page}:{line}: theme {name} has no {role} color (a <rect class=\"{role}\" fill=\"#rrggbb\">)")
         if name == "default":
-            ref = files.get("github-light", {})
-            for role in ("keyword", "string", "function"):
-                if ref and colors.get(role) != ref.get(role):
-                    out.append(f"{page}:{line}: theme default's {role} is {colors.get(role)}, github-light's is {ref.get(role)}")
+            ref = web_default(root)
+            if ref is None:
+                out.append(f"{APP_CSS}: missing, or without a :root block; it holds the default theme's colors")
+                continue
+            for role in ROLES:
+                if colors.get(role) != ref.get(role):
+                    out.append(f"{page}:{line}: theme default's {role} is {colors.get(role)}, app.css says {ref.get(role)}")
         elif name in files:
             for role in ROLES:
                 if colors.get(role) != files[name][role]:
@@ -276,7 +315,9 @@ def page_problems(root):
                 out.append(f"{page}:{n.line}: inline style on <{n.tag}>; put it in style.css")
             if k.startswith("on"):
                 out.append(f"{page}:{n.line}: inline handler {k} on <{n.tag}>; put it in site.js")
-            loads = k in LOADS or (k == "href" and n.tag == "link")
+            loads = k in LOADS or (k in ("href", "xlink:href") and n.tag not in ("a", "area"))
+            if loads and v.startswith("#"):
+                continue
             if k == "srcset":
                 urls = [u.split()[0] for u in v.split(",") if u.split()]
             else:
