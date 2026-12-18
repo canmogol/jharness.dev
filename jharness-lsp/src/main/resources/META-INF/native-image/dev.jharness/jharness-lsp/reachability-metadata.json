@@ -1,5 +1,5 @@
 {
-  "comment": "Spec 166: a language server's resident memory on macOS through proc_pid_rusage, with the foreign function API.",
+  "comment": "Spec 166: a language server's resident memory on macOS through proc_pid_rusage. Spec 203: non-blocking opens (openat, fstat, fchmod, pread and the variadic fcntl with errno captured; close) on Linux and macOS. Both with the foreign function API.",
   "foreign": {
     "downcalls": [
       {
@@ -9,6 +9,67 @@
           "int",
           "void*"
         ]
+      },
+      {
+        "returnType": "int",
+        "parameterTypes": [
+          "int",
+          "void*",
+          "int"
+        ],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "int",
+        "parameterTypes": [
+          "int",
+          "void*"
+        ],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "int",
+        "parameterTypes": [
+          "int",
+          "int"
+        ],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "long long",
+        "parameterTypes": [
+          "int",
+          "void*",
+          "long long",
+          "long long"
+        ],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "int",
+        "parameterTypes": [
+          "int"
+        ]
+      },
+      {
+        "returnType": "int",
+        "parameterTypes": [
+          "int",
+          "int",
+          "int"
+        ],
+        "options": {
+          "firstVariadicArg": 2,
+          "captureCallState": true
+        }
       }
     ]
   }

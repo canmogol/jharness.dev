@@ -214,40 +214,15 @@ class CheckpointsTest {
         assertEquals(20, r.conflicts().size(), r.message());
     }
 
-    /** C3: /diff and /undo each run as one pass of bounded opens. */
-    @Test
-    void diffAndUndoRunAsOnePass() throws Exception {
-        Files.writeString(ws.resolve("a.txt"), "v0");
-        agentWrites(1, "a.txt", "v1");
-        List<Boolean> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
-        Thread me = Thread.currentThread();
-        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
-            if (Thread.currentThread() == me) {
-                seen.add(inPass);
-            }
-        });
-        try {
-            cp.diff(1);
-            assertFalse(seen.isEmpty(), "/diff opens through BoundedOpen");
-            assertTrue(seen.stream().allMatch(b -> b), "/diff: " + seen);
-            seen.clear();
-            assertTrue(cp.restore(0, false).done());
-            assertFalse(seen.isEmpty(), "/undo opens through BoundedOpen");
-            assertTrue(seen.stream().allMatch(b -> b), "/undo: " + seen);
-        } finally {
-            dev.jharness.lsp.BoundedOpen.watchCalls(null);
-        }
-    }
-
     /**
-     * Holds {@code src/} for a race: once {@code src/<after>} is back to {@code v0}, at the next bounded open (the next
-     * file's folder) the folder is renamed away and a FIFO takes its name, so that open can't finish; {@link #release}
-     * puts the folder back.
+     * Holds {@code src/} for a race: once {@code src/<after>} is back to {@code v0}, at the next open (the next file's
+     * folder, after its type was read) the folder is renamed away and a FIFO takes its name, so that open is refused;
+     * {@link #release} puts the folder back.
      */
     private void holdSrcOnce(String after) {
         Thread me = Thread.currentThread();
         boolean[] done = {false};
-        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+        dev.jharness.lsp.NonBlockingFolder.watchOpens(() -> {
             try {
                 if (Thread.currentThread() == me && !done[0] && Files.readString(ws.resolve("src/" + after)).equals("v0")) {
                     done[0] = true;
@@ -268,20 +243,20 @@ class CheckpointsTest {
     private Checkpoints.Restore restoreHeld(int keep, boolean force, String after) {
         holdSrcOnce(after);
         try {
-            return cp.restore(keep, force);
+            return assertTimeout(java.time.Duration.ofSeconds(3), () -> cp.restore(keep, force));
         } finally {
-            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+            dev.jharness.lsp.NonBlockingFolder.watchOpens(null);
         }
     }
 
     /**
-     * Spec 180 re-reviews D1 and G (the simple rule): a folder of the turn held by a race while /undo writes. /undo
-     * restores the files before it, never drops the turn while a file wasn't restored, and keeps the turn exactly as it
-     * was; it names the file it couldn't open, not "not a plain folder". The same /undo again, not forced, finishes it
-     * (H1: restored files count as restored).
+     * Spec 180 re-reviews D1 and G (the simple rule), spec 203: a folder of the turn swapped for a FIFO by a race while
+     * /undo writes. The open is refused at once; /undo restores the files before it, never drops the turn while a file
+     * wasn't restored, keeps the turn exactly as it was, and names what is in the way. The same /undo again, not forced,
+     * finishes it (H1: restored files count as restored).
      */
     @Test
-    void aStuckOpenInUndoKeepsTheTurnAsItWas() throws Exception {
+    void aFifoSwappedInForAFolderDuringUndoKeepsTheTurnAsItWas() throws Exception {
         Files.createDirectories(ws.resolve("src"));
         List<String> names = List.of("a.txt", "b.txt", "c.txt", "d.txt", "e.txt");
         for (String n : names) {
@@ -294,8 +269,7 @@ class CheckpointsTest {
         assertEquals(List.of("src/c.txt", "src/d.txt", "src/e.txt"), r.again(), r.message());
         assertTrue(r.message().contains("run the same command again") && r.message().contains("kept as they were"), r.message());
         assertFalse(r.message().contains("--force"), r.message());
-        assertTrue(r.message().contains("src/d.txt wasn't opened this time"), r.message());
-        assertFalse(r.message().contains("isn't a plain folder"), r.message());
+        assertTrue(r.message().contains("src/d.txt: move away what is now at src (it isn't a plain file)"), r.message());
         assertEquals(List.of(1), cp.turns());
         release();
 
@@ -436,7 +410,7 @@ class CheckpointsTest {
         }
         Thread me = Thread.currentThread();
         int[] calls = {0};
-        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+        dev.jharness.lsp.NonBlockingFolder.watchOpens(() -> {
             try {
                 if (Thread.currentThread() == me && ++calls[0] == 2) {
                     Files.delete(ws.resolve("a.txt"));
@@ -450,7 +424,7 @@ class CheckpointsTest {
         try {
             r = cp.restore(0, false);
         } finally {
-            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+            dev.jharness.lsp.NonBlockingFolder.watchOpens(null);
         }
         assertFalse(r.done(), r.message());
         assertEquals(List.of("a.txt"), r.again(), r.message());

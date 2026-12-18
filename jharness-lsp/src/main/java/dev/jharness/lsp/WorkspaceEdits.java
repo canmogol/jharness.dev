@@ -107,12 +107,6 @@ public final class WorkspaceEdits {
      */
     static Plan plan(JsonNode edit, Path workspace, Function<Path, LspServer.Sent> sent, LanguageServerSettings.Edits limits, long deadlineNanos)
             throws Refused {
-        // Re-review B1: one pass, so files swapped for FIFOs cost one full wait, not one each.
-        return BoundedOpen.inOnePass(() -> planInPass(edit, workspace, sent, limits, deadlineNanos));
-    }
-
-    private static Plan planInPass(JsonNode edit, Path workspace, Function<Path, LspServer.Sent> sent, LanguageServerSettings.Edits limits,
-            long deadlineNanos) throws Refused {
         if (edit == null || edit.isNull() || edit.isMissingNode()) {
             return Plan.NONE;
         }
@@ -283,36 +277,38 @@ public final class WorkspaceEdits {
 
     /**
      * The plain file {@code p} opened for reading through folders opened from {@code workspace} without following a link;
-     * null when it or a folder on the way doesn't exist. Every open is bounded ({@link BoundedOpen}), so a FIFO swapped in
-     * at any moment is refused within {@link BoundedOpen#WAIT} and the folder streams still close at once.
+     * null when it or a folder on the way doesn't exist. Spec 203: every open is non-blocking ({@link NonBlockingFolder}),
+     * so a FIFO, a device or a socket swapped in at any moment is refused at once, never read.
      */
     static java.nio.channels.SeekableByteChannel openPlain(Path workspace, Path p, Runnable beforeOpen) throws IOException, Refused {
         Path rel = workspace.relativize(p);
         if (!p.startsWith(workspace) || p.equals(workspace) || !p.normalize().equals(p)) {
             throw new Refused(p + " is outside the workspace");
         }
-        List<java.nio.file.DirectoryStream<Path>> open = new ArrayList<>();
-        try (java.nio.file.DirectoryStream<Path> top = Files.newDirectoryStream(workspace)) {
-            if (!(top instanceof java.nio.file.SecureDirectoryStream<Path> dir)) {
-                throw new Refused("this system can't read a file without following links (no SecureDirectoryStream), so api.code doesn't edit here");
-            }
+        if (!NonBlockingFolder.supported()) {
+            throw new Refused("this system can't read a file without following links or blocking (no non-blocking open), so api.code doesn't edit here");
+        }
+        List<NonBlockingFolder> open = new ArrayList<>();
+        try {
+            NonBlockingFolder dir = NonBlockingFolder.open(workspace);
+            open.add(dir);
             for (int i = 0; i < rel.getNameCount() - 1; i++) {
                 try {
-                    // Re-review A1: bounded, on a copy of the folder, so a FIFO swapped in for it can't block this or its close.
-                    dir = BoundedOpen.folder(dir, rel.getName(i));
+                    dir = dir.folder(rel.getName(i));
                 } catch (java.nio.file.NoSuchFileException e) {
                     return null;
-                } catch (BoundedOpen.NotTried e) {
-                    throw new Refused(e.getMessage());
                 } catch (IOException e) {
                     throw new Refused(workspace.resolve(rel.subpath(0, i + 1)) + " isn't a plain folder (a link?); api.code edits only plain files");
                 }
                 open.add(dir);
             }
             Path name = rel.getFileName();
+            if (name == null) {
+                throw new Refused(p + " is outside the workspace");
+            }
             java.nio.file.attribute.BasicFileAttributes a;
             try {
-                a = dir.getFileAttributeView(name, java.nio.file.attribute.BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes();
+                a = dir.attributes(name);
             } catch (java.nio.file.NoSuchFileException e) {
                 return null;
             }
@@ -324,11 +320,11 @@ public final class WorkspaceEdits {
             }
             beforeOpen.run();
             try {
-                return BoundedOpen.forReading(dir, name);
-            } catch (BoundedOpen.NotTried e) {
-                throw new Refused(e.getMessage());
-            } catch (BoundedOpen.Stuck e) {
-                throw new Refused(p + " isn't a plain file (opening it didn't finish); api.code edits only files");
+                return dir.forReading(name, a.fileKey());
+            } catch (NonBlockingFolder.NotAFile e) {
+                throw new Refused(p + " isn't a plain file (" + e.kind() + " now); api.code edits only files");
+            } catch (NonBlockingFolder.NotTheFileChecked e) {
+                throw new Refused(p + " changed while it was read");
             }
         } finally {
             for (var d : open) {

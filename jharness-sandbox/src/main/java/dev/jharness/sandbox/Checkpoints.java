@@ -266,19 +266,8 @@ public final class Checkpoints {
      */
     private String hashOf(Path p) throws IOException {
         try {
-            return hashOrBusy(p);
-        } catch (PlainFiles.Busy e) {
-            return "not a plain file";
-        }
-    }
-
-    /** As {@link #hashOf}, but an open that didn't finish or wasn't tried is thrown (D1), not taken for a change. */
-    private String hashOrBusy(Path p) throws IOException {
-        try {
             byte[] b = PlainFiles.read(workspace, p);
             return b == null ? "absent" : sha(b);
-        } catch (PlainFiles.Busy e) {
-            throw e;
         } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException e) {
             return "not a plain file";
         }
@@ -403,8 +392,7 @@ public final class Checkpoints {
      * unless {@code force}.
      */
     public synchronized Restore restore(int keepThrough, boolean force) {
-        // Re-review B1: one pass, so files swapped for FIFOs cost one full wait, not one each, while this holds the lock.
-        return dev.jharness.lsp.BoundedOpen.inOnePass(() -> restoreInPass(keepThrough, force));
+        return restoreChecked(keepThrough, force);
     }
 
     /**
@@ -412,11 +400,11 @@ public final class Checkpoints {
      * fine when it holds what the agent left (the newest entry's "after", or that entry's "before" when its write never
      * happened, H3), so it is restored, or already holds the target text (restored by an earlier, partial run), so it
      * counts as restored without a write. Anything else changed since: a conflict, named, and nothing is written unless
-     * forced. A file that can't be read this time ({@link PlainFiles.Busy}) stops the undo with nothing written. A file
-     * that then isn't restored, for any reason, keeps the undone turns exactly as they were (D1, H2): running the same
+     * forced. A FIFO or anything else that isn't a plain file is refused at once without
+     * being read (spec 203) and counts as changed. A file that then isn't restored, for any reason, keeps the undone turns exactly as they were (D1, H2): running the same
      * command again finishes it. Only a file over 10 MB, which was never saved, doesn't hold a turn back.
      */
-    private Restore restoreInPass(int keepThrough, boolean force) {
+    private Restore restoreChecked(int keepThrough, boolean force) {
         List<Integer> undone = turns().stream().filter(t -> t > keepThrough).toList();
         // earliest entry per file (what to restore) and newest (what the agent left)
         Map<Path, Entry> firstOf = new LinkedHashMap<>();
@@ -444,14 +432,7 @@ public final class Checkpoints {
                 String target = before(e);
                 Entry last = lastOf.get(e.path());
                 String left = last.after() != null ? last.after() : last.tooLarge() ? null : before(last);
-                String now;
-                try {
-                    now = hashOrBusy(e.path());
-                } catch (PlainFiles.Busy b) {
-                    // D1: it couldn't be read now, which says nothing about a change; nothing is restored, all is kept.
-                    return new Restore(false, List.of(), List.of(), List.of(), gitOps, undone,
-                            List.of(why(e, b) + "; nothing was restored."), List.of(e.display()), List.of());
-                }
+                String now = hashOf(e.path());
                 if (now.equals(target)) {
                     already.add(e.path());
                 } else if (!now.equals(left)) {
@@ -499,9 +480,6 @@ public final class Checkpoints {
                     if (conflicts.contains(e.display())) {
                         overwrote.add(e.display());
                     }
-                } catch (PlainFiles.Busy x) {
-                    again.add(e.display());
-                    notes.add(why(e, x) + "; not restored this time.");
                 } catch (PlainFiles.NotPlain | dev.jharness.security.Workspace.PathException x) {
                     // H2: left as it is, for whatever reason (forced or a swap after its check): the turns stay too.
                     again.add(e.display());
@@ -622,10 +600,6 @@ public final class Checkpoints {
 
     /** The changes made in a turn, as unified diffs of saved versus current content. */
     public synchronized String diff(int turn) {
-        return dev.jharness.lsp.BoundedOpen.inOnePass(() -> diffInPass(turn));
-    }
-
-    private String diffInPass(int turn) {
         Map<Path, Entry> t = turns.get(turn);
         if (t == null) {
             return "";

@@ -7,7 +7,7 @@
 #
 # Settings, from the environment:
 #   JHARNESS             the jharness to record (default: jharness on PATH)
-#   DEMO_MODEL           the Claude model (default claude-sonnet-5-5)
+#   DEMO_MODEL           the Claude model (default claude-opus-5-5, D-241)
 #   DEMO_PRICE           the model's price as JSON (known for claude-sonnet-5-5 and claude-opus-5-5)
 #   DEMO_CRF             VP9 and H.264 quality, higher is smaller (default 40 and 30; set as "VP9,H264")
 #   DEMO_FPS             frames per second of the output (default 15)
@@ -24,7 +24,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 MEDIA="$REPO/website/media"
 ROOT=/tmp/jharness-demo
 TRIES=3
-MODEL=${DEMO_MODEL:-claude-sonnet-5-5}
+MODEL=${DEMO_MODEL:-claude-opus-5-5}
 FPS=${DEMO_FPS:-15}
 CRF=${DEMO_CRF:-40,30}
 CRF_VP9=${CRF%,*}
