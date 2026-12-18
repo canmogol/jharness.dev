@@ -219,11 +219,12 @@ class PlainFilesTest {
         }
     }
 
-    private static final java.time.Duration IN_TIME = dev.jharness.lsp.BoundedOpen.WAIT.plusSeconds(10);
+    /** Spec 203: far less than the 5 s a bounded open waited before it gave up, and far more than a refusal takes. */
+    private static final java.time.Duration IN_TIME = java.time.Duration.ofSeconds(3);
 
     /**
-     * Spec 180 re-review A1: a FIFO swapped in after the checks, right before the file or a folder on the way is opened
-     * through the folder streams, is refused within the wait; nothing hangs closing those streams, and the next call works.
+     * Spec 180 re-review A1, spec 203: a FIFO swapped in after the checks, right before the file or a folder on the way is
+     * opened, is refused at once, never waited on; the next call works.
      */
     @Test
     void aFifoSwappedInRightBeforeAnOpenIsRefusedInTime() throws Exception {
@@ -259,7 +260,30 @@ class PlainFilesTest {
         assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> assertArrayEquals(b("g\n"), PlainFiles.read(root, g)));
     }
 
-    /** Re-review A3: the temporary file swapped for a FIFO right before its mode is set again: refused in time, the file kept. */
+    /**
+     * Spec 203, #312 review D2: a racer swaps a FIFO in right before each open and then renames a plain file over it, so no
+     * one ever writes to that FIFO. Bounded opens parked a thread each time, for good, and after 32 every write and read
+     * failed until a restart. Now each is refused at once, nothing is left parked, and writes and reads still work.
+     */
+    @Test
+    void fifosSwappedInAndRenamedOverNeverUseAnythingUp() throws Exception {
+        Path f = root.resolve("d2.txt");
+        for (int i = 0; i < 40; i++) {
+            Files.writeString(f, "v" + i + "\n");
+            Path fifo = mkfifo(outside.resolve("d2-" + i));
+            Path plain = Files.writeString(outside.resolve("d2-plain-" + i), "p\n");
+            int round = i;
+            assertTimeoutPreemptively(IN_TIME, () -> assertThrows(PlainFiles.NotPlain.class,
+                    () -> PlainFiles.read(root, f, s -> { if (s.equals("open")) moveOver(fifo, f); })), "round " + round);
+            moveOver(plain, f);
+        }
+        assertTimeoutPreemptively(IN_TIME, () -> {
+            PlainFiles.write(root, f, b("after\n"), false);
+            assertArrayEquals(b("after\n"), PlainFiles.read(root, f));
+        });
+    }
+
+    /** Re-review A3: the temporary file swapped for a FIFO right before its mode is set again: refused at once, the file kept. */
     @Test
     void aTemporaryFileSwappedForAFifoBeforeItsModeIsSetIsRefusedInTime() throws Exception {
         Path f = root.resolve("m.txt");
