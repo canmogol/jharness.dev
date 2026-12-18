@@ -16,6 +16,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -225,7 +226,13 @@ final class Posix {
      */
     static byte[] pathBytes(Path path) {
         String s = path.toString();
-        if (s.indexOf('\0') >= 0 || !path.getFileSystem().getPath(s).equals(path)) {
+        try {
+            if (s.indexOf('\0') >= 0 || !path.getFileSystem().getPath(s).equals(path)) {
+                return null;
+            }
+        } catch (InvalidPathException e) {
+            // #325 re-review R1: under an ASCII path encoding (a C locale) a non-ASCII name doesn't map back; refuse it
+            // as any other name that doesn't round-trip, so callers get their FileSystemException, not a runtime error.
             return null;
         }
         return s.getBytes(PATH_CHARSET);
