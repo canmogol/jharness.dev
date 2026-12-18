@@ -20,7 +20,10 @@ Fails, naming the difference, when:
 - a local file the page loads is missing;
 - the Content-Security-Policy `<meta>` isn't `default-src 'self'` with only 'self', 'none' and the inline scripts'
   sha256 hashes, names a directive twice (browsers obey the first), or a hash doesn't match an inline script;
-- the demo video slot (spec 208) is shown without its files, or hidden with them;
+- the demo video slot (spec 208) is shown without its files, or hidden with them; once shown (D-238): each take's
+  WebM and MP4 together are over 1.5 MB or its WebP poster over 60 KB; a tab's video isn't
+  `<video muted playsinline controls preload="none" poster="media/demo-TAKE.webp">` with the WebM source first, then
+  the MP4; a video autoplays; or the CSP's media-src isn't 'self';
 - the page is over 150 KB without fonts, or over 400 KB with them (website/media/ has spec 208's own limits).
 Run by the lint job: `python3 -I scripts/website-check.py [ROOT]`.
 """
@@ -49,6 +52,10 @@ ROLES = ["background", "heading", "keyword", "string", "function"]
 PAGE_BUDGET = 150 * 1024
 TOTAL_BUDGET = 400 * 1024
 MEDIA = ["media/demo-tui.webm", "media/demo-web.webm"]
+# Spec 208 (D-237, D-238): each take's WebM and MP4 together, and its poster; scripts/demo/check.py holds the same limits.
+TAKES = ["tui", "web"]
+VIDEO_LIMIT = 1_500_000
+POSTER_LIMIT = 60_000
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 LOADS = {"src", "poster", "srcset", "data", "background"}
 OUTSIDE = re.compile(r"^\s*(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)")
@@ -268,6 +275,48 @@ def csp_problems(doc, page):
     return out
 
 
+def demo_problems(site, page, slot, doc):
+    """Spec 208, D-238: the shown demo slot's two videos, their files and sizes, and the CSP's media-src."""
+    out = []
+    for take in TAKES:
+        files = {ext: os.path.join(site, "media", f"demo-{take}.{ext}") for ext in ("webm", "mp4", "webp")}
+        for ext, f in files.items():
+            if not os.path.isfile(f):
+                out.append(f"{SITE}/media/demo-{take}.{ext} is missing")
+        if all(os.path.isfile(files[e]) for e in ("webm", "mp4")):
+            size = os.path.getsize(files["webm"]) + os.path.getsize(files["mp4"])
+            if size > VIDEO_LIMIT:
+                out.append(f"{SITE}/media/demo-{take}.webm and .mp4 are {size} bytes together, over {VIDEO_LIMIT}")
+        if os.path.isfile(files["webp"]) and os.path.getsize(files["webp"]) > POSTER_LIMIT:
+            out.append(f"{SITE}/media/demo-{take}.webp is {os.path.getsize(files['webp'])} bytes, over {POSTER_LIMIT}")
+        panels = [n for n in slot.walk() if n.attrs.get("id") == f"panel-{take}"]
+        videos = [v for p in panels for v in p.walk() if v.tag == "video"]
+        if len(videos) != 1:
+            out.append(f"{page}: #panel-{take} needs exactly one <video>")
+            continue
+        v = videos[0]
+        for attr in ("muted", "playsinline", "controls"):
+            if attr not in v.attrs:
+                out.append(f"{page}:{v.line}: the {take} video lacks {attr}")
+        if "autoplay" in v.attrs:
+            out.append(f"{page}:{v.line}: the {take} video autoplays; it plays only when clicked (D-238)")
+        if v.attrs.get("preload") != "none":
+            out.append(f"{page}:{v.line}: the {take} video needs preload=\"none\"")
+        if v.attrs.get("poster") != f"media/demo-{take}.webp":
+            out.append(f"{page}:{v.line}: the {take} video's poster isn't media/demo-{take}.webp")
+        sources = [(c.attrs.get("src"), c.attrs.get("type")) for c in v.walk() if c.tag == "source"]
+        want = [(f"media/demo-{take}.webm", "video/webm"), (f"media/demo-{take}.mp4", "video/mp4")]
+        if sources != want:
+            out.append(f"{page}:{v.line}: the {take} video's sources must be the WebM, then the MP4: {sources}")
+    for n in doc.walk():
+        if n.tag == "meta" and (n.attrs.get("http-equiv") or "").lower() == "content-security-policy":
+            parts = [d.split() for d in (n.attrs.get("content") or "").split(";") if d.split()]
+            media = next((d[1:] for d in parts if d[0] == "media-src"), None)
+            if media != ["'self'"]:
+                out.append(f"{page}: the CSP's media-src must be 'self' alone for the demo videos, is {media}")
+    return out
+
+
 def page_problems(root):
     site = os.path.join(root, SITE)
     page = f"{SITE}/index.html"
@@ -419,6 +468,8 @@ def page_problems(root):
         out.append(f"{page}: {' and '.join(MEDIA)} exist but the demo slot is hidden")
     elif not have and "hidden" not in demo[0].attrs:
         out.append(f"{page}: the demo slot is shown but {' or '.join(MEDIA)} is missing; keep it hidden")
+    if demo and "hidden" not in demo[0].attrs:
+        out += demo_problems(site, page, demo[0], doc)
 
     # Size.
     page_bytes = total = 0

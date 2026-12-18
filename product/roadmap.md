@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 ---
 
@@ -280,7 +280,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [ ] One-hour prompt cache: a profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a small table of Anthropic's multipliers instead of a flat tenth (D-234, spec 205; after spec 204)
 - [ ] Logging model-call bodies: a profile's `logBodies` or `--log-model-bodies` writes each model request and its raw streamed response, secret headers removed, to `<session>.bodies.jsonl` (mode 0600) beside the session log; size caps; `jharness log --bodies` shows them beside their events; off by default (D-235, spec 206; after spec 205)
 - [x] The jharness.dev website: one static page in `website/` (HTML, CSS, a little JavaScript, no build), black and white with light and dark, sections for the binary, sandboxing, the proxy, the reviewer, models, extensions and themes, kept in step with the repository by a CI check (D-236, spec 207)
-- [ ] A video of the terminal UI and the Web UI doing the same task, in two tabs on jharness.dev, made by scripts kept in the repository (`scripts/demo/`, Claude as the model, on request, never in CI) (D-237, D-238, spec 208; after spec 207)
+- [x] A video of the terminal UI and the Web UI doing the same task, in two tabs on jharness.dev, made by scripts kept in the repository (`scripts/demo/`, Claude as the model, on request, never in CI) (D-237, D-238, spec 208; after spec 207)
 - [ ] Rootless containers on Linux: Podman through `ProcessRunner`, `podman unshare` as an Article IV exception, the user-namespace step in spec 201's helper, typed `api` operations (pull, build, run, ps, logs, stop) with events, memory, CPU and PID limits, refused in LXC/Incus (D-232, after the current queue)
 - [ ] Compose on Linux: JHarness's own Compose parser, an allow-list check of every field and bind, services run as typed Podman commands (D-232, after the Linux runtime)
 - [ ] Rootless containers on macOS: a user-installed Podman machine, one VM per session on first use, `gvproxy` under Seatbelt reaching only the proxy (D-232, after Compose)

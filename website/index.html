@@ -49,20 +49,24 @@
 </div>
 </section>
 
-<section class="demo" id="demo" aria-label="Demo videos" hidden>
+<section class="demo" id="demo" aria-label="Demo videos">
 <div class="tabs" role="tablist" aria-label="Demo videos">
 <button type="button" role="tab" id="tab-tui" aria-selected="true" aria-controls="panel-tui">TUI</button>
 <button type="button" role="tab" id="tab-web" aria-selected="false" aria-controls="panel-web" tabindex="-1">Web UI</button>
 </div>
 <div role="tabpanel" id="panel-tui" aria-labelledby="tab-tui">
-<!-- Spec 208 adds poster="media/demo-tui.webp" and <source src="media/demo-tui.webm"> then .mp4, and removes the slot's hidden. -->
-<video muted playsinline controls preload="none" aria-describedby="caption-tui"></video>
-<p class="caption" id="caption-tui">In the terminal: asked to fix the failing test, the agent reads the code, asks before its edit, runs the test in the OS sandbox until it passes, shows <code>/diff</code>, then <code>/undo</code> puts the file back.</p>
+<video muted playsinline controls loop preload="none" poster="media/demo-tui.webp" width="960" height="600" aria-describedby="caption-tui">
+<source src="media/demo-tui.webm" type="video/webm">
+<source src="media/demo-tui.mp4" type="video/mp4">
+</video>
+<p class="caption" id="caption-tui">In the terminal: asked to fix the failing test, the agent reads the code, asks before its edit, and runs the test in the OS sandbox until it passes; then <code>/diff</code> shows the change and <code>/undo</code> puts the file back.</p>
 </div>
 <div role="tabpanel" id="panel-web" aria-labelledby="tab-web" hidden>
-<!-- Spec 208 adds poster="media/demo-web.webp" and <source src="media/demo-web.webm"> then .mp4, and removes the slot's hidden. -->
-<video muted playsinline controls preload="none" aria-describedby="caption-web"></video>
-<p class="caption" id="caption-web">In the Web UI: the same prompt from the control link; the same question for the edit, the passing test, the diff and <b>Undo turn</b>.</p>
+<video muted playsinline controls loop preload="none" poster="media/demo-web.webp" width="960" height="600" aria-describedby="caption-web">
+<source src="media/demo-web.webm" type="video/webm">
+<source src="media/demo-web.mp4" type="video/mp4">
+</video>
+<p class="caption" id="caption-web">In the Web UI: the same prompt sent from the control link, the same question for the edit, answered <b>Once</b>, the passing test, then <b>Last diff</b> and <b>Undo turn</b>.</p>
 </div>
 </section>
 

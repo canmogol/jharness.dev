@@ -60,7 +60,7 @@ jobs:
           echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
 
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh
+        run: shellcheck -S warning scripts/*.sh scripts/demo/*.sh
 
       - name: actionlint
         env:
@@ -68,7 +68,7 @@ jobs:
         run: actionlint
 
       - name: ruff
-        run: ruff check scripts/*.py
+        run: ruff check scripts/*.py scripts/demo/*.py
 
       # Spec 156, D-192: every uses: outside this repository is pinned to a full commit SHA with its release as a
       # comment; the checker's own cases run first.
@@ -133,6 +133,11 @@ jobs:
         run: |
           python3 -I scripts/website-check-test.py
           python3 -I scripts/website-check.py .
+
+      # Spec 208, D-237: the demo video scripts' own cases (the clean setting, the end check, the size and key checks);
+      # nothing is recorded and no model is called. Recording runs on request only (docs/testing/manual-checks.md).
+      - name: demo video scripts check
+        run: python3 -I scripts/demo/demo-test.py
 
       # Spec 162, D-198: docs/testing/README.md names every CI job, scripts/*-check* script and test doc, and
       # nothing that is gone; the checker's own cases run first.

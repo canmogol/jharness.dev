@@ -1,6 +1,6 @@
 # Spec 208 — A video of the terminal UI and the Web UI
 
-Status: Ready · Phase: After v0.1 · Created: 2026-12-17
+Status: Done · Phase: After v0.1 · Created: 2026-12-17
 
 ## Summary
 
@@ -35,7 +35,7 @@ when the UI changes. Recording costs a few cents of model use a take, so it runs
 | A take that went wrong | Model output varies, so `make.sh` checks each take's end: the test passes after the edit, and the file is back as it was after the undo, from the session log. A take that fails the check is thrown away and tried again, at most 3 times; it then stops and says why. It prints each take's cost from `/usage` |
 | Tools | VHS from its release, pinned with its SHA-256 in `scripts/demo/tools.sh`; ffmpeg and Node from the system (their versions printed); Playwright as `viewer-check.mjs` already uses it. Nothing new joins the build or the binary |
 | On the site | Spec 207's slot under the hero: two tabs, **TUI** and **Web UI** (real buttons in a tab list, arrow keys move between them), TUI first; the chosen tab shows its `<video muted playsinline controls preload="none" poster>`, WebM first, then MP4. Nothing plays by itself: a video plays when the visitor clicks it, and switching tabs pauses the other. A short text under it says what happens in it, for anyone who can't see it. The CSP gains `media-src 'self'`; `website-check.py` checks the files exist and the size limits hold (D-238) |
-| When to remake | On request, and before a release whose UI changed; listed in `docs/manual-checks.md` with the command and the rough cost |
+| When to remake | On request, and before a release whose UI changed; listed in `docs/testing/manual-checks.md` with the command and the rough cost |
 
 ## Acceptance criteria
 
@@ -49,7 +49,7 @@ when the UI changes. Recording costs a few cents of model use a take, so it runs
 | AC-06 | VHS is downloaded at a pinned version and checked against its SHA-256; no other tool is downloaded by the scripts. |
 | AC-07 | The site shows the two videos in two tabs, TUI and Web UI; only the chosen tab's video shows, nothing plays until the visitor clicks it, switching tabs pauses the other, and each has a poster and a short text description; `website-check.py` checks the files and limits, and the CSP allows only the site's own media. |
 | AC-08 | The scripts' own tests (the clean environment, the end check, the size check) run in CI's lint job without recording anything or calling a model. |
-| AC-09 | `docs/manual-checks.md` says when and how to remake the video and its rough cost; the roadmap row is ticked. |
+| AC-09 | `docs/testing/manual-checks.md` says when and how to remake the video and its rough cost; the roadmap row is ticked. |
 
 ## Out of scope
 

@@ -359,7 +359,7 @@ pre .c {
   opacity: 0.85;
 }
 
-/* Demo video slot (spec 208 fills it; hidden until its files exist) */
+/* Demo videos (spec 208, D-238): two tabs, a video plays only when clicked */
 
 .demo {
   padding: 0 0 72px;

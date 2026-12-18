@@ -222,6 +222,32 @@ Spec 207, D-236. The jharness.dev page in `website/` has no build: open `website
 4. Tab through the page: every link and button shows its focus.
 5. The browser's console has no error, and its network panel shows no request to another host.
 
+## The demo videos
+
+Spec 208, D-237, D-238. The two videos on jharness.dev (`website/media/demo-tui.*` and `demo-web.*`) show the same task in the terminal UI and in the Web UI. Remake them on request and before a release whose UI changed, never in CI: a take calls Claude and costs money.
+
+1. Have JHarness (or a build of it as `JHARNESS`), ffmpeg, ttyd, tmux, Node and Playwright with Chromium (see [Setup](#setup)). VHS is downloaded once by `scripts/demo/tools.sh`, pinned by SHA-256; nothing else is downloaded.
+2. Put the key in the shell's environment only, and run:
+
+   ```
+   ANTHROPIC_API_KEY=… scripts/demo/make.sh            # both takes
+   ANTHROPIC_API_KEY=… scripts/demo/make.sh web        # one take
+   ```
+
+   Each take starts from a fresh copy of `scripts/demo/project/` in `/tmp/jharness-demo/shop` with a fresh `HOME`; scratch files go to `~/.cache/jharness-demo/`.
+3. A take whose end check fails (the question answered yes, the test passing, the file back after the undo, no stray tool markup, no key in the log) is thrown away and tried again, at most 3 times. The output names each reason and each take's cost.
+4. Watch both videos before committing them: the question, the passing test, the diff and the undo show and read well, and nothing private is on screen. Then `python3 -I scripts/website-check.py .` and the browser check above.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `DEMO_MODEL` | `claude-sonnet-5-5` | The model. Its first reply in this setting carries `<invoke name="js">` markup the UIs print as text, so takes fail the end check; the current videos were made with `claude-opus-5-5` |
+| `DEMO_PRICE` | known for Sonnet 5.5 and Opus 5.5 | The price `jharness usage` reports the cost with |
+| `DEMO_CRF` | `40,30` | VP9 and H.264 quality; raise it when `make.sh` says a take is over 1.5 MB |
+| `DEMO_FPS` | `15` | Frames per second of the output |
+| `DEMO_POSTER_QUALITY` | `70` | The WebP poster; lower it when a poster is over 60 KB |
+
+Cost: about $0.01 to $0.07 a take, depending on the model and the steps it takes; with Opus 5.5 the two kept takes cost $0.07 and $0.02 (2026-12-18). A full run with retries stays well under a dollar.
+
 ## Ubuntu's npm through the proxy
 
 Spec 185, D-221. Ubuntu's and Debian's own npm 9 never sends its proxy URL's credentials; on Linux the sandbox's bridge adds them. CI's npm comes from nodejs.org and sends them, so CI's Linux JVM tests run the npm build tool tests again with Ubuntu 24.04's npm 9.2.0 (the `Ubuntu npm 9 cases` step). To run the same by hand on Linux x86-64 or arm64:

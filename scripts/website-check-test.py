@@ -45,6 +45,17 @@ GITHUB = {"background": "#ffffff", "heading": "#005cc5", "keyword": "#d73a49", "
 DRACULA = {"background": "#282a36", "heading": "#bd93f9", "keyword": "#ff79c6", "string": "#f1fa8c", "function": "#50fa7b"}
 
 
+def demo_video(take, attrs='muted playsinline controls preload="none"', poster=None, sources=None):
+    poster = f"media/demo-{take}.webp" if poster is None else poster
+    if sources is None:
+        sources = f'<source src="media/demo-{take}.webm" type="video/webm"><source src="media/demo-{take}.mp4" type="video/mp4">'
+    return f'<div id="panel-{take}"><video {attrs} poster="{poster}">{sources}</video></div>'
+
+
+DEMO_SLOT = demo_video("tui") + demo_video("web")
+MEDIA = {f"website/media/demo-{t}.{e}": b"v" for t in ("tui", "web") for e in ("webm", "mp4", "webp")}
+
+
 def theme_li(name, c):
     rects = "".join(f'<rect class="{r}" fill="{c[r]}"/>' for r in ("background", "keyword", "string", "heading", "function"))
     return f'<li data-theme-name="{name}"><svg>{rects}</svg><span>{name}</span></li>'
@@ -52,7 +63,8 @@ def theme_li(name, c):
 
 def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "reviewer", "models", "extend", "install"),
          themes=None, count=3, rules="default ask\nallow *.npmjs.org\ndeny 10.0.0.0/8\nallow pypi.org:443",
-         extra_head="", extra_body="", demo_hidden=True, csp_extra="", csp_prefix="", verify=VERIFY,
+         extra_head="", extra_body="", demo_hidden=True, demo=DEMO_SLOT, csp_media="; media-src 'self'", csp_extra="",
+         csp_prefix="", verify=VERIFY,
          install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT):
     if themes is None:
         themes = [("default", WEB_DEFAULT), ("dracula", DRACULA), ("github-light", GITHUB)]
@@ -61,14 +73,14 @@ def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "r
     sections = "".join(f'<section id="{m}"></section>' for m in ("features", "security", "reviewer", "models", "extend", "install"))
     lis = "".join(theme_li(n, c) for n, c in themes)
     return f"""<!doctype html><html lang="en"><head>
-<meta http-equiv="Content-Security-Policy" content="{csp_prefix}default-src 'self'; script-src 'self' 'sha256-{h}'; style-src 'self'{csp_extra}">
+<meta http-equiv="Content-Security-Policy" content="{csp_prefix}default-src 'self'; script-src 'self' 'sha256-{h}'; style-src 'self'{csp_media}{csp_extra}">
 <link rel="stylesheet" href="style.css">
 <script>{inline}</script>
 <script src="site.js" defer></script>{extra_head}
 </head><body>
 <ul class="menu">{links}</ul>
 <code id="install-cmd">{cmd}</code>
-<section id="demo"{' hidden' if demo_hidden else ''}></section>
+<section id="demo"{' hidden' if demo_hidden else ''}>{'' if demo_hidden else demo}</section>
 {sections}
 <pre id="network-rules"># comment
 {rules}</pre>
@@ -305,8 +317,49 @@ class WebsiteCheckTest(unittest.TestCase):
         self.fails(run(tree), "exist but the demo slot is hidden")
 
     def test_a_shown_demo_with_videos_passes(self):
+        self.ok(run(MEDIA, index=page(demo_hidden=False)))
+
+    # Spec 208 (D-237, D-238): the shown slot's files, sizes and video elements, and the CSP's media-src.
+    def test_a_shown_demo_without_its_mp4_and_poster_fails(self):
         tree = {"website/media/demo-tui.webm": b"v", "website/media/demo-web.webm": b"v"}
+        self.fails(run(tree, index=page(demo_hidden=False)), "website/media/demo-tui.mp4 is missing",
+                   "website/media/demo-web.webp is missing")
+
+    def test_videos_over_their_limit_fail(self):
+        tree = dict(MEDIA, **{"website/media/demo-web.webm": b"0" * 800_000, "website/media/demo-web.mp4": b"0" * 700_001})
+        self.fails(run(tree, index=page(demo_hidden=False)), "demo-web.webm and .mp4 are 1500001 bytes together, over 1500000")
+
+    def test_videos_at_their_limit_pass(self):
+        tree = dict(MEDIA, **{"website/media/demo-web.webm": b"0" * 800_000, "website/media/demo-web.mp4": b"0" * 700_000})
         self.ok(run(tree, index=page(demo_hidden=False)))
+
+    def test_a_poster_over_60_kb_fails(self):
+        tree = dict(MEDIA, **{"website/media/demo-tui.webp": b"0" * 60_001})
+        self.fails(run(tree, index=page(demo_hidden=False)), "demo-tui.webp is 60001 bytes, over 60000")
+
+    def test_an_autoplaying_video_fails(self):
+        demo = demo_video("tui", 'muted playsinline controls autoplay preload="none"') + demo_video("web")
+        self.fails(run(MEDIA, index=page(demo_hidden=False, demo=demo)), "the tui video autoplays")
+
+    def test_a_video_without_controls_or_preload_none_fails(self):
+        demo = demo_video("tui", 'muted playsinline preload="auto"') + demo_video("web")
+        self.fails(run(MEDIA, index=page(demo_hidden=False, demo=demo)), "the tui video lacks controls",
+                   'the tui video needs preload="none"')
+
+    def test_a_wrong_poster_fails(self):
+        demo = demo_video("tui") + demo_video("web", poster="media/demo-tui.webp")
+        self.fails(run(MEDIA, index=page(demo_hidden=False, demo=demo)), "the web video's poster isn't media/demo-web.webp")
+
+    def test_the_mp4_before_the_webm_fails(self):
+        swapped = '<source src="media/demo-tui.mp4" type="video/mp4"><source src="media/demo-tui.webm" type="video/webm">'
+        demo = demo_video("tui", sources=swapped) + demo_video("web")
+        self.fails(run(MEDIA, index=page(demo_hidden=False, demo=demo)), "the tui video's sources must be the WebM, then the MP4")
+
+    def test_a_panel_without_its_video_fails(self):
+        self.fails(run(MEDIA, index=page(demo_hidden=False, demo=demo_video("tui"))), "#panel-web needs exactly one <video>")
+
+    def test_a_shown_demo_without_media_src_fails(self):
+        self.fails(run(MEDIA, index=page(demo_hidden=False, csp_media="")), "the CSP's media-src must be 'self' alone")
 
     def test_the_page_budget_fails_over_150_kb(self):
         self.fails(run({"website/big.js": "x" * (150 * 1024)}), "without fonts, over the 153600-byte budget")
@@ -319,7 +372,7 @@ class WebsiteCheckTest(unittest.TestCase):
         self.assertNotIn("without fonts", out)
 
     def test_media_is_left_to_its_own_limits(self):
-        tree = {"website/media/demo-tui.webm": b"0" * (500 * 1024), "website/media/demo-web.webm": b"v"}
+        tree = dict(MEDIA, **{"website/media/demo-tui.webm": b"0" * (500 * 1024)})
         self.ok(run(tree, index=page(demo_hidden=False)))
 
     def test_a_missing_page_fails(self):
