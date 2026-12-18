@@ -70,6 +70,14 @@ function jharnessTierNotice(ev) {
   return "this request passed the " + above + "-token price tier; it costs the tier's price";
 }
 
+// Spec 204: the tier line the first time in a session (state.noticed records it), else null.
+function jharnessTierOnce(state, ev) {
+  const line = jharnessTierNotice(ev);
+  if (!line || state.noticed) return null;
+  state.noticed = true;
+  return line;
+}
+
 // Spec 166: one language server's diagnostics after a step, as the TUI writes it: "lsp go: 1 error, 0 warnings in 1 file (0.4 s)".
 function jharnessLspLine(ev) {
   const head = "lsp " + ev.server + ": ";
@@ -1039,7 +1047,7 @@ function jharnessFollowing(following, y, lastY, gap) {
   let placed = { workspace: "", branch: null, trusted: false, offline: false };
   let serverStatus = false;
   // Spec 204: the browser view shows the price tier line once, as the terminal does.
-  let tierNoticed = false;
+  const tierState = { noticed: false };
   function watchStatus() {
     if (serverStatus) return;
     statusLine.textContent = [watched.model, watched.turn > 0 ? "turn " + watched.turn : ""].filter(Boolean).join(" · ");
@@ -1114,11 +1122,8 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "model.completed": {
         setReply(reply(ev), ev.text || "");
         replies.delete(ev.agent);
-        const tier = jharnessTierNotice(ev);
-        if (tier && !tierNoticed) {
-          tierNoticed = true;
-          step(ev, tier);
-        }
+        const tier = jharnessTierOnce(tierState, ev);
+        if (tier) step(ev, tier);
         if (ev.thinking) {
           const d = el("details", "think");
           d.appendChild(el("summary", null, "thinking"));

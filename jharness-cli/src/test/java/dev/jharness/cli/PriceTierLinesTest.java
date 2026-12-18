@@ -79,21 +79,32 @@ class PriceTierLinesTest {
         }
         Matcher m = Pattern.compile("(?s)\nfunction jharnessTierNotice\\(ev\\) \\{.*?\n}\n").matcher(app);
         assertTrue(m.find(), "app.js defines jharnessTierNotice at the top level");
+        Matcher once = Pattern.compile("(?s)\nfunction jharnessTierOnce\\(state, ev\\) \\{.*?\n}\n").matcher(app);
+        assertTrue(once.find(), "app.js defines jharnessTierOnce at the top level");
         try (Engine engine = Engine.newBuilder("js").option("engine.SpawnIsolate", "true").out(OutputStream.nullOutputStream())
                 .err(OutputStream.nullOutputStream()).build(); Context js = Context.newBuilder("js").engine(engine).build()) {
-            js.eval(Source.create("js", m.group()));
+            js.eval(Source.create("js", m.group() + once.group()));
             Value line = js.eval("js", "(e) => jharnessTierNotice(JSON.parse(e))");
             for (int tier : List.of(0, 1)) {
-                ObjectNode ev = completed(tier).body().deepCopy().put("type", "model.completed");
-                Value v = line.execute(Json.write(ev));
+                Value v = line.execute(json(tier));
                 if (tier == 0) {
                     assertTrue(v.isNull());
                 } else {
                     assertEquals(LINE.substring(2), v.asString(), "the browser's step() adds the ▸");
                 }
             }
+            // #329 review F3: once a session, as the terminal does; a request under the tier doesn't use it up.
+            Value seen = js.eval("js", "(() => { const st = { noticed: false }; return (e) => jharnessTierOnce(st, JSON.parse(e)); })()");
+            assertTrue(seen.execute(json(0)).isNull());
+            assertEquals(LINE.substring(2), seen.execute(json(1)).asString());
+            assertTrue(seen.execute(json(1)).isNull(), "the second time");
+            assertTrue(seen.execute(json(2)).isNull(), "a later tier too");
         }
-        assertTrue(app.contains("if (tier && !tierNoticed)"), "shown once");
+        assertTrue(app.contains("jharnessTierOnce(tierState, ev)"), "the view uses it");
+    }
+
+    private static String json(int tier) {
+        return Json.write(completed(tier).body().deepCopy().put("type", "model.completed"));
     }
 
     @Test
