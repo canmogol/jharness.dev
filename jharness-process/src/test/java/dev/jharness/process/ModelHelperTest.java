@@ -275,7 +275,7 @@ class ModelHelperTest {
             // Spec 202: bounds from the fake's own times, not from its sleeps (CI once measured 786 ms for an 800 ms one).
             // The call began before inCall and its request went after the load line; the answer's own time is what the
             // fake spent on it.
-            assertTrue(queued[0], "the review was waiting in the helper before the load");
+            assertTrue(queued[0], "the review was waiting in the helper");
             long atLeast = Math.max(0, (p.loadSentAt - inCall[0]) / 1_000_000);
             assertTrue(waited[0] >= atLeast, "waited for the load: " + waited[0] + " < " + atLeast);
             long own = (p.answeredAt.getFirst() - p.receivedAt.getFirst()) / 1_000_000;

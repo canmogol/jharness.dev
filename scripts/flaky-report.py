@@ -12,7 +12,7 @@ there and passed now. The job doesn't fail on it: the run is green, and the repo
 report: DIR holds one folder per earlier attempt (test-reports-TARGET-attempt-N, as download-artifact writes them);
 ROOT is where this attempt's */target/surefire-reports/TEST-*.xml are. Prints Markdown for the job summary and a
 ::warning:: line for each test; reports Surefire's own flakyFailure and flakyError entries too, should reruns ever be
-turned on. no-retries fails when a pom or a workflow turns Surefire's reruns on, since a rerun hides a flaky test.
+turned on. no-retries fails when a pom, .mvn/ or .github/ names Surefire's reruns at all, since a rerun hides a flaky test.
 """
 import argparse
 import glob
@@ -22,7 +22,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ATTEMPT_DIR = re.compile(r"-attempt-(\d+)$")
-RERUN = re.compile(r"rerunFailingTestsCount\s*[>=]\s*[\"']?\s*([0-9]+|\$\{?[^\s<\"']*)")
+RERUN = re.compile(r"rerunFailingTestsCount", re.IGNORECASE)
 SKIP_DIRS = {".git", "target", "node_modules"}
 
 
@@ -108,23 +108,23 @@ def report(args):
 
 
 def no_retries(args):
-    """Every pom.xml at any depth, .mvn/*.config and the workflows. A value that isn't a number (a ${property}) counts
-    too: the lint can't tell what it turns into."""
+    """Fails on any mention of Surefire's rerunFailingTestsCount, whatever its value or form: in every pom.xml at any
+    depth, in .mvn/ and in every file under .github/ (workflows, actions, the Maven settings CI installs). Nothing needs
+    to name it, since reruns are off by default, so the lint doesn't try to read values."""
     root = args.root
-    paths = glob.glob(os.path.join(root, ".mvn", "*.config")) + glob.glob(os.path.join(root, ".github", "workflows", "*.y*ml"))
-    for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        paths += [os.path.join(folder, f) for f in files if f == "pom.xml"]
+    paths = []
+    for top, only_poms in ((root, True), (os.path.join(root, ".mvn"), False), (os.path.join(root, ".github"), False)):
+        for folder, dirs, files in os.walk(top):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            paths += [os.path.join(folder, f) for f in files if f == "pom.xml" or not only_poms]
     bad = []
     for path in sorted(set(paths)):
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for i, line in enumerate(f, 1):
-                for m in RERUN.finditer(line):
-                    value = m.group(1)
-                    if not value.isdigit() or int(value) > 0:
-                        bad.append(f"{os.path.relpath(path, root)}:{i}: {line.strip()}")
+                if RERUN.search(line):
+                    bad.append(f"{os.path.relpath(path, root)}:{i}: {line.strip()}")
     for b in bad:
-        print(f"{b}\n  turns Surefire's reruns on; a rerun hides a flaky test instead of fixing it (spec 202)", file=sys.stderr)
+        print(f"{b}\n  names Surefire's reruns; a rerun hides a flaky test instead of fixing it (spec 202)", file=sys.stderr)
     return 1 if bad else 0
 
 

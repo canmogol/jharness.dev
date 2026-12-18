@@ -51,7 +51,7 @@ Found from CI's history (`gh run list`, the jobs of every run with more than one
 | Differential `tui` | Plugin displays are held to one a second. The driver sent the next turn before the last display was shown, so a faster build merged two displays into one | Each turn waits for its own `plugins.display` before the next prompt |
 | Differential `limits` | The heap step pushed 64 KB strings and grew so slowly that on a slow runner the 2 s CPU limit tripped first | It pushes 4 MB arrays, past 64 MB in a few steps |
 | Nightly Linux vs macOS | git reads the runner's global config, and the macOS image sets git-lfs's filter driver there; with one stream missing, a pattern download unpacked the other into the path itself and the check named the wrong target | The soak job removes the runners' global `filter.*` sections before the stream; one download per stream into its own folder |
-| CI report | Surefire reports flakes only when it reruns tests, which this spec forbids | Each JVM tests attempt uploads its Surefire XML reports; a later attempt of the same run downloads the earlier ones (`actions: read`) and `scripts/flaky-report.py report` lists, in the job summary and as warnings, each test that failed or erred before and passes now. `no-retries` in lint fails when a pom or workflow turns Surefire's reruns on |
+| CI report | Surefire reports flakes only when it reruns tests, which this spec forbids | Each JVM tests attempt uploads its Surefire XML reports; a later attempt of the same run downloads the earlier ones (`actions: read`) and `scripts/flaky-report.py report` lists, in the job summary and as warnings, each test that failed or erred before and passes now. `no-retries` in lint fails when a pom, `.mvn/` or `.github/` file names Surefire's reruns at all |
 
 ## Acceptance criteria
 
@@ -63,7 +63,7 @@ Found from CI's history (`gh run list`, the jobs of every run with more than one
 | AC-04 | `ModelHelperTest`'s fake runs on OS pipes, and its timing checks use the fake's stamps and the order of requests, not its sleeps or millisecond limits. No sleep is added. Proof: the whole class repeated under load, recorded in the plan (two failures in 40 runs before). |
 | AC-05 | The differential sessions wait for each turn's plugin display; the `limits` heap step can't lose to the CPU limit; the nightly removes the runners' global git filters and downloads each stream into its own folder. `scripts/differential-test.py` passes; CI's `native jharness` job passes on every target. |
 | AC-06 | A JVM tests job run again lists in its summary each test that failed in an earlier attempt of the run and passes now, with a warning each; nothing is retried to find them. `scripts/flaky-report-test.py` covers the report and `no-retries`; lint runs both. |
-| AC-07 | No retry and no new sleep: no Surefire `rerunFailingTestsCount` above 0 (`no-retries`), `ArchitectureTest`'s sleep rule passes, and every wait added is on an event, a latch or a thread's state. |
+| AC-07 | No retry and no new sleep: no pom, `.mvn/` or `.github/` file names Surefire's `rerunFailingTestsCount` at all (`no-retries`), `ArchitectureTest`'s sleep rule passes, and every wait added is on an event, a latch or a thread's state. |
 | AC-08 | `docs/testing/README.md` has the flaky test report row, the CI jobs' updates and a "Flaky tests" section with each cause; `docs/testing/differential-tests.md` says how the sessions wait; the roadmap row is ticked. |
 
 ## Out of scope

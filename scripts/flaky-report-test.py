@@ -81,29 +81,30 @@ def main():
         check("Surefire's own reruns are named", "`X.a`: flakyFailure" in out, out)
 
     with tempfile.TemporaryDirectory() as d:
-        write(os.path.join(d, "pom.xml"), "<rerunFailingTestsCount>0</rerunFailingTestsCount>\n")
-        write(os.path.join(d, ".github", "workflows", "ci.yml"), "run: mvn test -Dsurefire.rerunFailingTestsCount=0\n")
-        code, _, err = run("no-retries", d)
-        check("no-retries passes with reruns off", code == 0, err)
-        write(os.path.join(d, "jharness-x", "pom.xml"), "  <rerunFailingTestsCount>2</rerunFailingTestsCount>\n")
-        code, _, err = run("no-retries", d)
-        check("no-retries fails on a pom that turns them on", code == 1 and "jharness-x/pom.xml:1" in err, err)
-        os.remove(os.path.join(d, "jharness-x", "pom.xml"))
-        write(os.path.join(d, ".github", "workflows", "ci.yml"), "run: mvn test -Dsurefire.rerunFailingTestsCount=3\n")
-        code, _, err = run("no-retries", d)
-        check("no-retries fails on a workflow that turns them on", code == 1 and ".github/workflows/ci.yml:1" in err, err)
+        write(os.path.join(d, "pom.xml"), "<project/>\n")
         write(os.path.join(d, ".github", "workflows", "ci.yml"), "run: mvn test\n")
-        write(os.path.join(d, ".mvn", "maven.config"), "-Dsurefire.rerunFailingTestsCount=2\n")
         code, _, err = run("no-retries", d)
-        check("no-retries fails on .mvn/maven.config", code == 1 and ".mvn/maven.config:1" in err, err)
-        os.remove(os.path.join(d, ".mvn", "maven.config"))
-        write(os.path.join(d, "a", "b", "pom.xml"), "<rerunFailingTestsCount>3</rerunFailingTestsCount>\n")
-        code, _, err = run("no-retries", d)
-        check("no-retries fails on a nested pom", code == 1 and "a/b/pom.xml:1" in err, err)
-        write(os.path.join(d, "a", "b", "pom.xml"), "<rerunFailingTestsCount>${n}</rerunFailingTestsCount>\n")
-        code, _, err = run("no-retries", d)
-        check("no-retries fails on a property value", code == 1 and "a/b/pom.xml:1" in err, err)
-        os.remove(os.path.join(d, "a", "b", "pom.xml"))
+        check("no-retries passes when nothing names reruns", code == 0, err)
+        cases = [
+            ("jharness-x/pom.xml", "  <rerunFailingTestsCount>2</rerunFailingTestsCount>\n"),
+            ("a/b/pom.xml", "<rerunFailingTestsCount>\n  3\n</rerunFailingTestsCount>\n"),
+            ("a/b/pom.xml", "<rerunFailingTestsCount>${n}</rerunFailingTestsCount>\n"),
+            ("pom.xml", "<rerunFailingTestsCount>0</rerunFailingTestsCount>\n"),
+            (".mvn/maven.config", "-Dsurefire.rerunFailingTestsCount=+1\n"),
+            (".github/workflows/ci.yml", "run: mvn test -Dsurefire.rerunFailingTestsCount=3\n"),
+            (".github/maven-settings.xml", "<surefire.rerunFailingTestsCount>2</surefire.rerunFailingTestsCount>\n"),
+            (".github/actions/host-setup/action.yml", "  MAVEN_OPTS: -Dsurefire.rerunFailingTestsCount=2\n"),
+        ]
+        for rel, text in cases:
+            path = os.path.join(d, *rel.split("/"))
+            kept = open(path).read() if os.path.exists(path) else None
+            write(path, text)
+            code, _, err = run("no-retries", d)
+            check(f"no-retries fails on {rel}: {text.strip()!r}", code == 1 and f"{rel}:1" in err, err)
+            if kept is None:
+                os.remove(path)
+            else:
+                write(path, kept)
         write(os.path.join(d, "target", "pom.xml"), "<rerunFailingTestsCount>3</rerunFailingTestsCount>\n")
         code, _, err = run("no-retries", d)
         check("no-retries skips build output", code == 0, err)
