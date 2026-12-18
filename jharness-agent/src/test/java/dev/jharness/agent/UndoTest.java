@@ -117,7 +117,7 @@ class UndoTest {
         Path real = ws.toRealPath();
         Thread me = Thread.currentThread();
         boolean[] held = {false};
-        dev.jharness.lsp.BoundedOpen.watchCalls(inPass -> {
+        dev.jharness.lsp.NonBlockingFolder.watchOpens(() -> {
             try {
                 if (Thread.currentThread() == me && !held[0] && Files.readString(real.resolve("src/a.txt")).equals("v0")) {
                     held[0] = true;
@@ -132,7 +132,7 @@ class UndoTest {
         try {
             r = s.loop().rewind(0, false);
         } finally {
-            dev.jharness.lsp.BoundedOpen.watchCalls(null);
+            dev.jharness.lsp.NonBlockingFolder.watchOpens(null);
         }
         assertFalse(r.done(), r.message());
         assertEquals(List.of("src/" + z), r.again(), r.message());

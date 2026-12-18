@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -223,6 +222,31 @@ class WorkspaceEditsTest {
         assertEquals("x\n", WorkspaceEdits.read(ws, ro, 1 << 20));
     }
 
+    /**
+     * #325 review F1: a server's {@code file:} URI with a byte that isn't valid text ({@code %E9}) names its own file;
+     * planning never reads the decoy its decoded string names instead.
+     */
+    @Test
+    void aUriWithABadByteIsNeverReadAsAnotherFile() throws Exception {
+        Path a = Path.of(new java.net.URI(ws.toUri() + "%E9.txt"));
+        try {
+            Files.writeString(a, "real\n");
+        } catch (java.nio.file.FileSystemException e) {
+            // macOS (APFS) takes only valid UTF-8 names ("Illegal byte sequence"), so no such file can exist there.
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "this file system refuses the name: " + e.getMessage());
+        }
+        Path decoy = ws.resolve(a.getFileName().toString());
+        assertNotEquals(a, decoy);
+        Files.writeString(decoy, "decoy\n");
+        String got;
+        try {
+            got = WorkspaceEdits.read(ws, a, 1 << 20);
+        } catch (WorkspaceEdits.Refused refused) {
+            got = null;
+        }
+        assertNotEquals("decoy\n", got);
+    }
+
     /** Spec 180 re-review S1: a folder on the way swapped for a link is refused, never read through. */
     @Test
     void aFolderSwappedForALinkIsNotReadThrough() throws Exception {
@@ -244,9 +268,8 @@ class WorkspaceEditsTest {
     }
 
     /**
-     * Spec 180 re-review A1, A2: a FIFO swapped in after the plain-file check, right before the read's own open through
-     * the folder streams, is refused within the wait; closing those streams afterwards doesn't wait for the open, and the
-     * next read works.
+     * Spec 180 re-review A1, A2, spec 203: a FIFO swapped in after the plain-file check, right before the read's own open
+     * through the folders, is refused at once (not after a wait), and the next read works.
      */
     @Test
     void aFifoSwappedInRightBeforeTheOpenIsRefusedInTime() throws Exception {
@@ -254,22 +277,22 @@ class WorkspaceEditsTest {
         Path f = ws.resolve("sub/a.txt");
         Files.writeString(f, "x\n");
         Path fifo = mkfifo(tmp.resolve("pipe"));
-        assertTimeoutPreemptively(BoundedOpen.WAIT.plusSeconds(10), () -> assertTrue(assertThrows(WorkspaceEdits.Refused.class,
+        assertTimeoutPreemptively(Duration.ofSeconds(3), () -> assertTrue(assertThrows(WorkspaceEdits.Refused.class,
                 () -> WorkspaceEdits.read(ws, f, 1 << 20, () -> {
                     try {
                         Files.move(fifo, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                     } catch (java.io.IOException e) {
                         throw new java.io.UncheckedIOException(e);
                     }
-                })).getMessage().contains("didn't finish")));
+                })).getMessage().contains("a FIFO")));
         Files.delete(f);
         Files.writeString(f, "y\n");
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals("y\n", WorkspaceEdits.read(ws, f, 1 << 20)));
     }
 
     /**
-     * Re-review A2: a file swapped between a plain file and a FIFO by renames as fast as it goes, while it is read: every
-     * read ends within the wait (with the text or refused), until one meets the FIFO at its open.
+     * Re-review A2, spec 203: a file swapped between a plain file and a FIFO by renames as fast as it goes, while it is
+     * read: every read ends at once (with the text or refused), until one meets the FIFO at its open.
      */
     @Test
     void readsRacedWithAFifoNeverHang() throws Exception {
@@ -303,8 +326,8 @@ class WorkspaceEditsTest {
                     } catch (WorkspaceEdits.Refused r) {
                         why = r.getMessage();
                     }
-                    assertTrue(System.nanoTime() - t0 < BoundedOpen.WAIT.plusSeconds(5).toNanos(), "read " + n + " took too long");
-                    if (why.contains("didn't finish")) {
+                    assertTrue(System.nanoTime() - t0 < Duration.ofSeconds(2).toNanos(), "read " + n + " took too long");
+                    if (why.contains("a FIFO now")) {
                         return;
                     }
                 }
@@ -313,24 +336,5 @@ class WorkspaceEditsTest {
             stop.set(true);
             swapper.join();
         }
-    }
-
-    /** Spec 180 re-review C3: planning is one pass, so after one stuck open the rest are refused at once. */
-    @Test
-    void planningRunsAsOnePass() throws Exception {
-        List<Boolean> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
-        Thread me = Thread.currentThread();
-        BoundedOpen.watchCalls(inPass -> {
-            if (Thread.currentThread() == me) {
-                seen.add(inPass);
-            }
-        });
-        try {
-            plan("{\"changes\": {\"{ws}/a.txt\": [" + edit(0, 4, 0, 7, "2") + "], \"{ws}/b.txt\": [" + edit(0, 0, 0, 3, "x") + "]}}");
-        } finally {
-            BoundedOpen.watchCalls(null);
-        }
-        assertFalse(seen.isEmpty(), "planning opens files through BoundedOpen");
-        assertTrue(seen.stream().allMatch(b -> b), "every open in one pass: " + seen);
     }
 }
