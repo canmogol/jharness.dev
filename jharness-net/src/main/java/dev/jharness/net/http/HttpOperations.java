@@ -129,9 +129,12 @@ public final class HttpOperations {
         return new GitHubPulls(client, GitHubPulls.API);
     }
 
-    /** Spec 172: every git host's pull request API ({@link dev.jharness.net.forge.Forges}), through this session's client. */
+    /**
+     * Spec 172: every git host's pull request API ({@link dev.jharness.net.forge.Forges}), through this session's client.
+     * Spec 200: answers are read up to {@code http.maxResponseBytes}, and a client built for one call is shut down after it.
+     */
     public dev.jharness.net.forge.ForgeClient forges() {
-        return new dev.jharness.net.forge.ForgeClient(client, api -> api);
+        return new dev.jharness.net.forge.ForgeClient(client, api -> api, settings.maxResponseBytes(), ownsClients);
     }
 
     // --- Checking (AC-01, AC-02) ---------------------------------------------------------------

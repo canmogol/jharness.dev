@@ -166,4 +166,14 @@ public final class BitbucketDataCenterForge implements Forge {
         };
         return "Bitbucket Data Center refused the pull request (HTTP " + status + "): " + text + hint;
     }
+
+    @Override
+    public PullReader reader() {
+        return BitbucketDataCenterReader.INSTANCE;
+    }
+
+    @Override
+    public String reason(JsonNode answer, String raw) {
+        return BitbucketDataCenterForge.words(answer, raw);
+    }
 }

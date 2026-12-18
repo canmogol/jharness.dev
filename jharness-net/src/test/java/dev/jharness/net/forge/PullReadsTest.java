@@ -1,0 +1,436 @@
+package dev.jharness.net.forge;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import dev.jharness.events.Json;
+import dev.jharness.net.http.HttpClients;
+import dev.jharness.net.http.HttpException;
+import dev.jharness.testing.Contracts;
+
+/**
+ * Spec 200: {@code prList} and {@code prView} on every adapter against a fake server whose answers are the contracts'
+ * fixtures ({@link ForgeContracts#answer}): the paths, queries and token header sent, the states read, follow-up calls
+ * that fail, and the security rules (the token stays on the read base and out of messages; answers are capped; an
+ * answer's SHA is checked before it goes into a path).
+ */
+class PullReadsTest {
+
+    static final String TOKEN = "tok-sEcReT-123";
+    static final String SOURCE = "the token in FORGE_TOKEN (git.credentials key \"forge\")";
+    static final Duration T = Duration.ofSeconds(10);
+
+    static final ForgeRepo GITHUB = new ForgeRepo("github.com", List.of("octocat", "Hello-World"));
+    static final ForgeRepo GHES = new ForgeRepo("ghe.example.com", List.of("octocat", "Hello-World"));
+    static final ForgeRepo GITLAB = new ForgeRepo("gitlab.example.com", List.of("my-group", "my-project"));
+    static final ForgeRepo GITEA = new ForgeRepo("gitea.example.com", List.of("octo", "demo"));
+    static final ForgeRepo CODEBERG = new ForgeRepo("codeberg.org", List.of("octo", "demo"));
+    static final ForgeRepo CLOUD = new ForgeRepo("bitbucket.org", List.of("octo-workspace", "hello-world"));
+    static final ForgeRepo DC = new ForgeRepo("bitbucket.example.com", List.of("PRJ", "my-repo"));
+    static final String SHA = "6dcb09b5b57875f334f61aebed695e2e4193db5e";
+
+    FakeForge fake;
+
+    @BeforeEach
+    void start() throws IOException {
+        fake = new FakeForge();
+        fake.status = 404;
+        fake.answer = "{\"message\": \"Not Found\"}";
+    }
+
+    @AfterEach
+    void stop() {
+        fake.close();
+    }
+
+    /** A contract operation's fixture body, checked against the contract as every fake's answer is. */
+    static String fixture(String forge, String operation, int index) {
+        JsonNode c = Contracts.json(Contracts.path("forges", forge, "contract.json"));
+        JsonNode fx = c.path("operations").path(operation).path("fixtures").get(index);
+        String body = fx.has("file") ? Contracts.text(Contracts.path("forges", forge, fx.get("file").asText())) : Json.write(fx.get("body"));
+        return ForgeContracts.answer(forge, operation, fx.get("status").asInt(), body);
+    }
+
+    private void on(String path, String forge, String operation, int index) {
+        JsonNode c = Contracts.json(Contracts.path("forges", forge, "contract.json"));
+        fake.on(path, c.path("operations").path(operation).path("fixtures").get(index).get("status").asInt(), fixture(forge, operation, index));
+    }
+
+    private FakeForge.Seen only(String path) {
+        List<FakeForge.Seen> s = fake.seen.stream().filter(x -> x.rawPath().equals(path)).toList();
+        assertEquals(1, s.size(), path + " in " + fake.seen);
+        return s.getFirst();
+    }
+
+    // --- AC-01: lists ---------------------------------------------------------------------------------
+
+    @Test
+    void gitHubListsOpenPullRequestsNewestFirst() {
+        on("/repos/octocat/Hello-World/pulls", "github", "pulls.list", 0);
+        ObjectNode r = fake.client().list(GitHubForge.INSTANCE, GITHUB, 5, TOKEN, SOURCE, T);
+        assertEquals(1, r.get("count").asInt());
+        assertFalse(r.get("truncated").asBoolean());
+        JsonNode pr = r.at("/pullRequests/0");
+        assertEquals(1347, pr.get("number").asInt());
+        assertEquals("open", pr.get("state").asText());
+        assertEquals("https://github.com/octocat/Hello-World/pull/1347", pr.get("url").asText());
+        assertEquals("#1347 new-topic → master: Amazing new feature\n", r.get("output").asText());
+        assertEquals(0, r.get("exitCode").asInt());
+        assertEquals("github", r.get("provider").asText());
+        FakeForge.Seen s = only("/repos/octocat/Hello-World/pulls");
+        assertEquals("GET", s.method());
+        assertEquals("state=open&sort=created&direction=desc&per_page=5", s.rawQuery());
+        assertEquals("Bearer " + TOKEN, s.header("authorization"));
+        assertEquals(List.of(GitHubForge.API), fake.routed);
+    }
+
+    @Test
+    void enterpriseServerReadsUnderApiV3() {
+        on("/api/v3/repos/octocat/Hello-World/pulls", "github", "pulls.list", 0);
+        assertEquals(1, fake.client().list(GitHubForge.INSTANCE, GHES, 20, TOKEN, SOURCE, T).get("count").asInt());
+        assertEquals("https://ghe.example.com/api/v3", fake.routed.getFirst().toString());
+    }
+
+    @Test
+    void gitLabListsMergeRequestsByTheEncodedPath() {
+        on("/api/v4/projects/my-group%2Fmy-project/merge_requests", "gitlab", "merge_requests.list", 0);
+        ObjectNode r = fake.client().list(GitLabForge.INSTANCE, GITLAB, 20, TOKEN, SOURCE, T);
+        assertEquals("!1 test1 → main: test1\n", r.get("output").asText());
+        FakeForge.Seen s = only("/api/v4/projects/my-group%2Fmy-project/merge_requests");
+        assertEquals(TOKEN, s.header("private-token"));
+        assertNull(s.header("authorization"));
+    }
+
+    @Test
+    void giteaAndForgejoListTheSameWay() {
+        for (var f : List.of(GiteaForge.GITEA, GiteaForge.FORGEJO)) {
+            fake.seen.clear();
+            on("/api/v1/repos/octo/demo/pulls", "gitea", "repoListPullRequests", 0);
+            ObjectNode r = fake.client().list(f, f == GiteaForge.GITEA ? GITEA : CODEBERG, 20, TOKEN, SOURCE, T);
+            assertEquals(3, r.at("/pullRequests/0/number").asInt(), f.kind());
+            assertEquals("token " + TOKEN, only("/api/v1/repos/octo/demo/pulls").header("authorization"));
+        }
+    }
+
+    @Test
+    void bitbucketCloudListsOnItsApiHost() {
+        on("/2.0/repositories/octo-workspace/hello-world/pullrequests", "bitbucket", "pullrequests.list", 0);
+        ObjectNode r = fake.client().list(BitbucketCloudForge.INSTANCE, CLOUD, 20, TOKEN, SOURCE, T);
+        assertEquals(42, r.at("/pullRequests/0/number").asInt());
+        assertEquals("state=OPEN&sort=-created_on&pagelen=20", only("/2.0/repositories/octo-workspace/hello-world/pullrequests").rawQuery());
+        assertEquals(List.of(BitbucketCloudForge.API), fake.routed);
+    }
+
+    @Test
+    void bitbucketDataCenterReadsUnderRest() {
+        on("/rest/api/latest/projects/PRJ/repos/my-repo/pull-requests", "bitbucket-datacenter", "pull-requests.list", 0);
+        ObjectNode r = fake.client().list(BitbucketDataCenterForge.INSTANCE, DC, 20, TOKEN, SOURCE, T);
+        assertEquals(101, r.at("/pullRequests/0/number").asInt());
+        assertEquals("1970-01-16T17:31:15.920Z", r.at("/pullRequests/0/updatedAt").asText()); // updatedDate is epoch milliseconds
+        assertEquals("https://bitbucket.example.com/rest", fake.routed.getFirst().toString());
+    }
+
+    @Test
+    void aFullPageIsTruncatedAndAnEmptyOneSaysSo() {
+        String one = fixture("github", "pulls.list", 0);
+        ArrayNode two = (ArrayNode) Json.parse(one);
+        two.add(two.get(0).deepCopy());
+        fake.on("/repos/octocat/Hello-World/pulls", 200, Json.write(two));
+        ObjectNode r = fake.client().list(GitHubForge.INSTANCE, GITHUB, 2, TOKEN, SOURCE, T);
+        assertTrue(r.get("truncated").asBoolean());
+        assertTrue(r.get("output").asText().endsWith("(the first 2; there may be more)\n"), r.get("output").asText());
+        fake.on("/repos/octocat/Hello-World/pulls", 200, "[]");
+        assertEquals("no open pull requests on octocat/Hello-World\n",
+                fake.client().list(GitHubForge.INSTANCE, GITHUB, 2, TOKEN, SOURCE, T).get("output").asText());
+        assertThrows(IllegalArgumentException.class, () -> fake.client().list(GitHubForge.INSTANCE, GITHUB, 51, TOKEN, SOURCE, T));
+        assertThrows(IllegalArgumentException.class, () -> fake.client().list(GitHubForge.INSTANCE, GITHUB, 0, TOKEN, SOURCE, T));
+    }
+
+    // --- AC-02: views ---------------------------------------------------------------------------------
+
+    @Test
+    void gitHubViewReadsStateChecksAndReviews() {
+        String repo = "/repos/octocat/Hello-World";
+        on(repo + "/pulls/1347", "github", "pulls.get", 0);
+        on(repo + "/commits/" + SHA + "/check-runs", "github", "checks.listForRef", 0);
+        on(repo + "/commits/" + SHA + "/status", "github", "repos.getCombinedStatusForRef", 0);
+        on(repo + "/pulls/1347/reviews", "github", "pulls.listReviews", 0);
+        ObjectNode r = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertEquals("open", r.get("state").asText());
+        assertEquals(SHA, r.get("headSha").asText());
+        assertTrue(r.get("mergeable").asBoolean());
+        assertEquals("failing", r.at("/checks/state").asText());
+        assertEquals(4, r.at("/checks/total").asInt());
+        assertEquals(2, r.at("/checks/passed").asInt());
+        assertEquals(1, r.at("/checks/failed").asInt());
+        assertEquals(1, r.at("/checks/pending").asInt());
+        assertEquals("approved", r.at("/review/state").asText());
+        assertEquals("other_user", r.at("/review/reviewers/0/name").asText());
+        assertEquals(0, r.get("notes").size(), r.toString());
+        assertEquals("""
+                #1347 open: Amazing new feature (new-topic → master)
+                https://github.com/octocat/Hello-World/pull/1347
+                checks: failing (2 passed, 1 failed, 1 pending)
+                review: approved (1 approval)
+                """, r.get("output").asText());
+        fake.seen.forEach(s -> assertEquals("Bearer " + TOKEN, s.header("authorization"), s.rawPath()));
+        assertEquals(4, fake.seen.size());
+    }
+
+    @Test
+    void gitLabViewReadsThePipelinesJobsAndTheReviewers() {
+        String p = "/api/v4/projects/my-group%2Fmy-project";
+        on(p + "/merge_requests/1", "gitlab", "merge_requests.get", 0);
+        on(p + "/pipelines/33/jobs", "gitlab", "pipelines.jobs", 0);
+        on(p + "/merge_requests/1/reviewers", "gitlab", "merge_requests.reviewers", 0);
+        ObjectNode r = fake.client().view(GitLabForge.INSTANCE, GITLAB, 1, TOKEN, SOURCE, T);
+        assertEquals("failing", r.at("/checks/state").asText());
+        assertEquals(1, r.at("/checks/skipped").asInt()); // failed, but allowed to fail
+        assertEquals("changes_requested", r.at("/review/state").asText());
+        // the merge request's reviewer list comes first; the reviewers call gives each one's state
+        assertEquals("kenyatta_oconnell", r.at("/review/reviewers/0/name").asText());
+        assertEquals("pending", r.at("/review/reviewers/0/state").asText());
+        assertTrue(r.get("output").asText().startsWith("!1 open: test1 (test1 → main)\n"), r.get("output").asText());
+    }
+
+    @Test
+    void giteaViewLeavesOutDismissedReviews() {
+        String p = "/api/v1/repos/octo/demo";
+        on(p + "/pulls/3", "gitea", "repoGetPullRequest", 0);
+        on(p + "/commits/a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e/status", "gitea", "repoGetCombinedStatusByRef", 0);
+        on(p + "/pulls/3/reviews", "gitea", "repoListPullReviews", 0);
+        ObjectNode r = fake.client().view(GiteaForge.FORGEJO, CODEBERG, 3, TOKEN, SOURCE, T);
+        assertFalse(r.get("mergeable").asBoolean());
+        assertEquals("pending", r.at("/checks/state").asText());
+        assertEquals("changes_requested", r.at("/review/state").asText());
+        assertEquals(0, r.at("/review/approvals").asInt());
+    }
+
+    @Test
+    void bitbucketCloudViewReadsParticipantsAndStatuses() {
+        String p = "/2.0/repositories/octo-workspace/hello-world/pullrequests/42";
+        on(p, "bitbucket", "pullrequests.get", 0);
+        on(p + "/statuses", "bitbucket", "pullrequests.statuses", 0);
+        ObjectNode r = fake.client().view(BitbucketCloudForge.INSTANCE, CLOUD, 42, TOKEN, SOURCE, T);
+        assertTrue(r.get("mergeable").isNull());
+        assertEquals("failing", r.at("/checks/state").asText());
+        assertEquals("approved", r.at("/review/state").asText());
+        assertEquals("hubot", r.at("/review/reviewers/1/name").asText());
+    }
+
+    @Test
+    void bitbucketDataCenterViewReadsMergeabilityAndBuilds() {
+        String p = "/rest/api/latest/projects/PRJ/repos/my-repo/pull-requests/101";
+        on(p, "bitbucket-datacenter", "pull-requests.get", 0);
+        on(p + "/merge", "bitbucket-datacenter", "pull-requests.merge", 0);
+        on("/rest/build-status/latest/commits/babecafebabecafebabecafebabecafebabecafe", "bitbucket-datacenter", "build-status.commits", 0);
+        ObjectNode r = fake.client().view(BitbucketDataCenterForge.INSTANCE, DC, 101, TOKEN, SOURCE, T);
+        assertFalse(r.get("mergeable").asBoolean());
+        assertEquals("pending", r.at("/checks/state").asText());
+        assertEquals("changes_requested", r.at("/review/state").asText());
+        assertEquals(1, r.at("/review/approvals").asInt());
+        assertEquals("limit=100", only("/rest/build-status/latest/commits/babecafebabecafebabecafebabecafebabecafe").rawQuery());
+    }
+
+    @Test
+    void mergedAndClosedStatesAreTheSameWords() {
+        ObjectNode pr = (ObjectNode) Json.parse(fixture("github", "pulls.get", 0));
+        pr.put("state", "closed").put("merged", true);
+        fake.on("/repos/octocat/Hello-World/pulls/1347", 200, ForgeContracts.answer("github", "pulls.get", 200, Json.write(pr)));
+        assertEquals("merged", fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T).get("state").asText());
+        ObjectNode mr = (ObjectNode) Json.parse(fixture("gitlab", "merge_requests.get", 0));
+        mr.put("state", "locked");
+        fake.on("/api/v4/projects/my-group%2Fmy-project/merge_requests/1", 200, ForgeContracts.answer("gitlab", "merge_requests.get", 200, Json.write(mr)));
+        assertEquals("closed", fake.client().view(GitLabForge.INSTANCE, GITLAB, 1, TOKEN, SOURCE, T).get("state").asText());
+    }
+
+    @Test
+    void aViewOfAnotherNumberIsRefused() {
+        on("/repos/octocat/Hello-World/pulls/7", "github", "pulls.get", 0); // answers #1347
+        HttpException e = assertThrows(HttpException.class, () -> fake.client().view(GitHubForge.INSTANCE, GITHUB, 7, TOKEN, SOURCE, T));
+        assertTrue(e.getMessage().contains("#1347, not #7"), e.getMessage());
+    }
+
+    // --- AC-03: refusals ---------------------------------------------------------------------------------
+
+    @Test
+    void aRefusedFollowUpLeavesTheViewStanding() {
+        String repo = "/repos/octocat/Hello-World";
+        on(repo + "/pulls/1347", "github", "pulls.get", 0);
+        on(repo + "/commits/" + SHA + "/check-runs", "github", "checks.listForRef", 1); // 403
+        fake.on(repo + "/commits/" + SHA + "/status", 500, "oops " + TOKEN);
+        on(repo + "/pulls/1347/reviews", "github", "pulls.listReviews", 0);
+        ObjectNode r = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertEquals("unknown", r.at("/checks/state").asText());
+        assertEquals("approved", r.at("/review/state").asText());
+        assertEquals(2, r.get("notes").size(), r.toString());
+        assertTrue(r.at("/notes/0").asText().contains("GitHub refused the checks call (HTTP 403): Resource not accessible"), r.toString());
+        assertFalse(r.toString().contains(TOKEN));
+        assertTrue(r.get("output").asText().contains("note: GitHub refused the statuses call (HTTP 500): oops ***"), r.get("output").asText());
+    }
+
+    @Test
+    void refusedReadsSayWhatToDoAndNeverCarryTheToken() {
+        fake.on("/repos/octocat/Hello-World/pulls", 401, "{\"message\": \"Bad credentials " + TOKEN + "\"}");
+        HttpException e = assertThrows(HttpException.class, () -> fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T));
+        assertEquals(401, e.status());
+        assertFalse(e.getMessage().contains(TOKEN), e.getMessage());
+        assertTrue(e.getMessage().startsWith("GitHub refused reading the pull requests on octocat/Hello-World (HTTP 401): Bad credentials ***"),
+                e.getMessage());
+        assertTrue(e.getMessage().contains(SOURCE + " was refused"), e.getMessage());
+        on("/api/v4/projects/my-group%2Fmy-project/merge_requests/1", "gitlab", "merge_requests.get", 1); // 404
+        e = assertThrows(HttpException.class, () -> fake.client().view(GitLabForge.INSTANCE, GITLAB, 1, TOKEN, SOURCE, T));
+        assertTrue(e.getMessage().contains("no repository my-group/my-project or merge request !1 the token can see on gitlab.example.com"), e.getMessage());
+    }
+
+    // --- AC-04: tokens ---------------------------------------------------------------------------------
+
+    @Test
+    void withoutATokenNoAuthHeaderIsSent() {
+        for (var f : Forges.ADAPTERS) {
+            for (String v : f.reader().headers(null).values()) {
+                assertFalse(v.startsWith("Bearer") || v.startsWith("token"), f.kind());
+            }
+            assertFalse(f.reader().headers(null).containsKey("PRIVATE-TOKEN"), f.kind());
+            assertTrue(f.reader().headers(TOKEN).values().stream().anyMatch(v -> v.contains(TOKEN)), f.kind());
+        }
+        fake.on("/repos/octocat/Hello-World/pulls", 404, "{\"message\": \"Not Found\"}");
+        HttpException e = assertThrows(HttpException.class, () -> fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, null, "no token", T));
+        assertNull(fake.seen.getFirst().header("authorization"));
+        assertTrue(e.getMessage().contains("no public repository or pull request there; for a private one the user (not the agent) maps one to"
+                + " github.com/octocat/Hello-World in git.credentials"), e.getMessage());
+    }
+
+    @Test
+    void everyRequestStaysOnTheReadBase() {
+        // A path that would climb out of the API's base is never sent: the token would go to another path on the host.
+        ForgeRepo climb = new ForgeRepo("ghe.example.com", List.of("..", ".."));
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> fake.client().list(GitHubForge.INSTANCE, climb, 20, TOKEN, SOURCE, T));
+        assertTrue(e.getMessage().contains("not under"), e.getMessage());
+        assertTrue(fake.seen.isEmpty());
+        // Bitbucket Cloud's reads are on api.bitbucket.org only, for bitbucket.org only.
+        assertThrows(IllegalArgumentException.class, () -> fake.client().list(BitbucketCloudForge.INSTANCE,
+                new ForgeRepo("evil.example.com", List.of("a", "b")), 20, TOKEN, SOURCE, T));
+        assertTrue(fake.seen.isEmpty());
+        // Data Center's read base is its git host's /rest, never another host.
+        assertEquals("https://bitbucket.example.com/rest", BitbucketDataCenterReader.INSTANCE.base(BitbucketDataCenterForge.INSTANCE, DC).toString());
+    }
+
+    // --- AC-05: values from answers -------------------------------------------------------------------
+
+    @Test
+    void aShaThatIsntHexIsNotSent() {
+        ObjectNode pr = (ObjectNode) Json.parse(fixture("github", "pulls.get", 0));
+        ((ObjectNode) pr.get("head")).put("sha", "../../../user/keys?x=");
+        fake.on("/repos/octocat/Hello-World/pulls/1347", 200, ForgeContracts.answer("github", "pulls.get", 200, Json.write(pr)));
+        ObjectNode r = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertTrue(r.get("headSha").isNull());
+        assertEquals("unknown", r.at("/checks/state").asText());
+        assertTrue(r.at("/notes/0").asText().contains("no head commit"), r.toString());
+        assertEquals(List.of("/repos/octocat/Hello-World/pulls/1347", "/repos/octocat/Hello-World/pulls/1347/reviews"),
+                fake.seen.stream().map(FakeForge.Seen::rawPath).toList());
+        ObjectNode mr = (ObjectNode) Json.parse(fixture("gitlab", "merge_requests.get", 0));
+        ((ObjectNode) mr.get("head_pipeline")).put("id", -33);
+        fake.on("/api/v4/projects/my-group%2Fmy-project/merge_requests/1", 200, ForgeContracts.answer("gitlab", "merge_requests.get", 200, Json.write(mr)));
+        fake.seen.clear();
+        fake.client().view(GitLabForge.INSTANCE, GITLAB, 1, TOKEN, SOURCE, T);
+        assertTrue(fake.seen.stream().noneMatch(s -> s.rawPath().contains("pipelines")), fake.seen.toString());
+    }
+
+    // --- AC-06: bounds ---------------------------------------------------------------------------------
+
+    @Test
+    void anAnswerOverTheCapFails() {
+        fake.on("/repos/octocat/Hello-World/pulls", 200, "[" + "{}, ".repeat(5_000) + "{}]");
+        ForgeClient small = new ForgeClient(HttpClients::create, api -> java.net.URI.create(fake.base() + (api.getRawPath() == null ? "" : api.getRawPath())),
+                1_000, false);
+        HttpException e = assertThrows(HttpException.class, () -> small.list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T));
+        assertTrue(e.getMessage().contains("is over http.maxResponseBytes (1000 bytes)"), e.getMessage());
+    }
+
+    @Test
+    void manyChecksAndLongTextsAreCut() {
+        String repo = "/repos/octocat/Hello-World";
+        ObjectNode pr = (ObjectNode) Json.parse(fixture("github", "pulls.get", 0));
+        pr.put("title", "t".repeat(1_000)).put("body", "b".repeat(10_000));
+        fake.on(repo + "/pulls/1347", 200, ForgeContracts.answer("github", "pulls.get", 200, Json.write(pr)));
+        ObjectNode runs = (ObjectNode) Json.parse(fixture("github", "checks.listForRef", 0));
+        ArrayNode list = runs.putArray("check_runs");
+        JsonNode one = ((ArrayNode) Json.parse(fixture("github", "checks.listForRef", 0)).get("check_runs")).get(0);
+        for (int i = 0; i < 150; i++) {
+            list.add(one.deepCopy());
+        }
+        runs.put("total_count", 150);
+        fake.on(repo + "/commits/" + SHA + "/check-runs", 200, ForgeContracts.answer("github", "checks.listForRef", 200, Json.write(runs)));
+        ObjectNode r = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertEquals(PullView.TITLE_CHARS, r.get("title").asText().length());
+        assertEquals(PullView.BODY_CHARS, r.get("body").asText().length());
+        assertEquals(PullView.MAX_ITEMS, r.at("/checks/runs").size());
+        assertTrue(r.at("/checks/truncated").asBoolean());
+        assertTrue(r.get("truncated").asBoolean());
+    }
+
+    @Test
+    void aClientForOneCallIsShutDownAfterIt() {
+        on("/repos/octocat/Hello-World/pulls", "github", "pulls.list", 0);
+        AtomicReference<HttpClient> made = new AtomicReference<>();
+        ForgeClient owned = new ForgeClient(() -> {
+            made.set(HttpClients.create());
+            return made.get();
+        }, api -> java.net.URI.create(fake.base() + (api.getRawPath() == null ? "" : api.getRawPath())), ForgeClient.MAX_BYTES, true);
+        owned.list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T);
+        assertTrue(made.get().isTerminated() || awaitTerminated(made.get()));
+    }
+
+    private static boolean awaitTerminated(HttpClient c) {
+        try {
+            return c.awaitTermination(Duration.ofSeconds(5));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    // --- Mapping ---------------------------------------------------------------------------------------
+
+    @Test
+    void statesMapToTheSameWords() {
+        assertEquals("pending", GitHubReader.run(Json.parse("{\"status\": \"queued\"}")));
+        assertEquals("passed", GitHubReader.run(Json.parse("{\"status\": \"completed\", \"conclusion\": \"neutral\"}")));
+        assertEquals("skipped", GitHubReader.run(Json.parse("{\"status\": \"completed\", \"conclusion\": \"skipped\"}")));
+        assertEquals("failed", GitHubReader.run(Json.parse("{\"status\": \"completed\", \"conclusion\": \"timed_out\"}")));
+        assertEquals("failed", GitLabReader.job(Json.parse("{\"status\": \"canceled\"}")));
+        assertEquals("skipped", GitLabReader.job(Json.parse("{\"status\": \"manual\"}")));
+        assertEquals("pending", GitLabReader.job(Json.parse("{\"status\": \"running\"}")));
+        PullView v = new PullView();
+        assertEquals("none", v.checksState());
+        assertEquals("none", v.reviewState());
+        v.requested("a");
+        assertEquals("pending", v.reviewState());
+        v.reviewer("b", "approved");
+        assertEquals("approved", v.reviewState());
+        v.reviewer("a", "changes_requested");
+        assertEquals("changes_requested", v.reviewState());
+        v.check("x", "skipped", "");
+        assertEquals("passing", v.checksState());
+        assertEquals("abcdef0", PullReader.sha("abcdef0"));
+        assertNull(PullReader.sha("ABCDEF0"));
+        assertNull(PullReader.sha("abc"));
+        assertEquals(-1, PullReader.id(Json.parse("\"7\"")));
+        assertEquals(7, PullReader.id(Json.parse("7")));
+    }
+}

@@ -18,7 +18,7 @@ import dev.jharness.net.http.HttpClients;
 final class FakeForge implements AutoCloseable {
 
     /** One request as the server saw it: headers by lower-case name. */
-    record Seen(String method, String rawPath, Map<String, String> headers, String body) {
+    record Seen(String method, String rawPath, String rawQuery, Map<String, String> headers, String body) {
         String header(String name) {
             return headers.get(name.toLowerCase(java.util.Locale.ROOT));
         }
@@ -29,6 +29,8 @@ final class FakeForge implements AutoCloseable {
     final List<URI> routed = new CopyOnWriteArrayList<>();
     volatile int status = 201;
     volatile String answer = "{}";
+    /** Spec 200: answers by raw path (status and body); a path not here gets {@link #status} and {@link #answer}. */
+    final Map<String, Object[]> byPath = new java.util.concurrent.ConcurrentHashMap<>();
     private final HttpServer server;
 
     FakeForge() throws IOException {
@@ -38,16 +40,23 @@ final class FakeForge implements AutoCloseable {
         server.createContext("/", ex -> {
             Map<String, String> h = new TreeMap<>();
             ex.getRequestHeaders().forEach((k, v) -> h.put(k.toLowerCase(java.util.Locale.ROOT), String.join(",", v)));
-            seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().getRawPath(), h,
+            seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().getRawPath(), ex.getRequestURI().getRawQuery(), h,
                     new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
-            byte[] out = answer.getBytes(StandardCharsets.UTF_8);
-            ex.sendResponseHeaders(status, out.length == 0 ? -1 : out.length);
+            Object[] set = byPath.get(ex.getRequestURI().getRawPath());
+            int code = set == null ? status : (int) set[0];
+            byte[] out = (set == null ? answer : (String) set[1]).getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(code, out.length == 0 ? -1 : out.length);
             if (out.length > 0) {
                 ex.getResponseBody().write(out);
             }
             ex.close();
         });
         server.start();
+    }
+
+    /** Spec 200: {@code path} answers {@code status} with {@code body}. */
+    void on(String path, int status, String body) {
+        byPath.put(path, new Object[] {status, body});
     }
 
     URI base() {

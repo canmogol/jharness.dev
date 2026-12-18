@@ -101,6 +101,11 @@ class ForgeClientTest {
         public String refused(int status, JsonNode answer, String raw, ForgeRepo repo, Proposal p, String source) {
             return "Split refused (HTTP " + status + "): " + raw;
         }
+
+        @Override
+        public PullReader reader() {
+            return BitbucketCloudReader.INSTANCE;
+        }
     }
 
     private static final Proposal PR = new Proposal("T", null, "main", "work", false);

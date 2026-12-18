@@ -1,12 +1,15 @@
 package dev.jharness.net.forge;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -28,17 +31,37 @@ public final class ForgeClient {
     /** Error bodies are short; anything longer is cut. */
     private static final int ERROR_CHARS = 1_000;
 
+    /** Spec 200: the default cap on an answer, {@code http.maxResponseBytes}'s default. */
+    public static final long MAX_BYTES = 10L * 1024 * 1024;
+    /** Spec 200: the most pull requests one {@code prList} asks for. */
+    public static final int MAX_LIST = 50;
+
     private final Supplier<HttpClient> client;
     private final UnaryOperator<URI> route;
+    private final long maxBytes;
+    private final boolean ownsClients;
 
     /**
      * @param client the session's client ({@code HttpOperations}); tests pass a client for a local server
      * @param route sessions pass {@code u -> u}; tests map an adapter's API to a local stand-in, and can record it
      */
     public ForgeClient(Supplier<HttpClient> client, UnaryOperator<URI> route) {
+        this(client, route, MAX_BYTES, false);
+    }
+
+    /**
+     * @param maxBytes spec 200: the most of an answer that is read ({@code http.maxResponseBytes}); a longer one fails
+     * @param ownsClients whether each client from {@code client} is built for one call and shut down after it (the session's, spec 169)
+     */
+    public ForgeClient(Supplier<HttpClient> client, UnaryOperator<URI> route, long maxBytes, boolean ownsClients) {
         this.client = client;
         this.route = route;
+        this.maxBytes = maxBytes;
+        this.ownsClients = ownsClients;
     }
+
+    /** An answer: its status, its body as read (within the cap) and the body parsed, or an empty object. */
+    record Answer(int status, String raw, JsonNode json) {}
 
     /**
      * Opens the pull request.
@@ -63,21 +86,19 @@ public final class ForgeClient {
             // An adapter bug must never send the token anywhere else.
             throw new IllegalStateException(f.kind() + " built a request for " + req.uri().getHost() + ", not its API " + api.getHost());
         }
-        HttpResponse<String> res;
         long start = System.nanoTime();
+        HttpClient c = client.get();
+        Answer res;
         try {
-            res = client.get().send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new HttpException(redact(unanswered(f.product(), req.uri(), e), token));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new HttpException("interrupted while opening the " + f.noun());
+            res = send(c, f, req, token, "opening the " + f.noun());
+        } finally {
+            release(c);
         }
-        JsonNode answer = parse(res.body());
-        Forge.Opened o = f.opened(res.statusCode(), answer, repo, p);
+        JsonNode answer = res.json();
+        Forge.Opened o = f.opened(res.status(), answer, repo, p);
         if (o != null) {
             if (o.number() <= 0 || o.url() == null || !o.url().startsWith("https://")) {
-                throw new HttpException(f.product() + " answered " + res.statusCode() + " without a " + f.noun() + " number or URL");
+                throw new HttpException(f.product() + " answered " + res.status() + " without a " + f.noun() + " number or URL");
             }
             String ref = f.reference(o.number());
             return Json.object().put("number", o.number()).put("url", o.url()).put("repository", repo.fullName())
@@ -86,7 +107,190 @@ public final class ForgeClient {
                             + (p.draft() && !o.draft() ? "(" + f.draftDropped() + ")\n" : ""))
                     .put("truncated", false).put("timedOut", false).put("durationMs", (System.nanoTime() - start) / 1_000_000);
         }
-        throw new HttpException(redact(f.refused(res.statusCode(), answer, res.body(), repo, p, source), token), res.statusCode());
+        throw new HttpException(redact(f.refused(res.status(), answer, res.raw(), repo, p, source), token), res.status());
+    }
+
+    // --- Spec 200: reading pull requests ----------------------------------------------------------------
+
+    /**
+     * Lists the repository's open pull requests, newest first.
+     *
+     * @param max 1 to {@link #MAX_LIST}
+     * @param token the git host's token, or null to send none
+     * @param source where the token came from, for the 401 and 403 hints; never the token
+     * @return {@code {"pullRequests": [...], "count", "truncated", "repository", "provider", "host"}} and git's result fields
+     * @throws HttpException naming the product, the status and its reason when the host refuses
+     */
+    public ObjectNode list(Forge f, ForgeRepo repo, int max, String token, String source, Duration timeout) {
+        if (max < 1 || max > MAX_LIST) {
+            throw new IllegalArgumentException("max must be from 1 to " + MAX_LIST);
+        }
+        long start = System.nanoTime();
+        PullReader r = f.reader();
+        URI base = route.apply(r.base(f, repo));
+        HttpClient c = client.get();
+        try {
+            Answer a = get(c, f, base, r.list(repo, max), r.headers(token), token, timeout, f.noun() + "s");
+            if (a.status() != 200) {
+                throw refusal(f, repo, f.noun() + "s", a, token, source);
+            }
+            if (!a.json().isArray() && !a.json().path("values").isArray()) {
+                throw new HttpException(f.product() + " answered " + a.status() + " without a list of " + f.noun() + "s");
+            }
+            List<PullView.Listed> all = r.listed(a.json());
+            List<PullView.Listed> items = all.subList(0, Math.min(max, all.size()));
+            ObjectNode out = Json.object();
+            var arr = out.putArray("pullRequests");
+            StringBuilder lines = new StringBuilder();
+            for (PullView.Listed l : items) {
+                arr.add(l.json());
+                lines.append(f.reference(l.number())).append(' ').append(PullView.cut(l.head(), PullView.NAME_CHARS)).append(" → ")
+                        .append(PullView.cut(l.base(), PullView.NAME_CHARS)).append(": ").append(PullView.cut(l.title(), PullView.TITLE_CHARS))
+                        .append(l.draft() ? " (draft)" : "").append('\n');
+            }
+            boolean truncated = all.size() >= max;
+            if (items.isEmpty()) {
+                lines.append("no open ").append(f.noun()).append("s on ").append(repo.fullName()).append('\n');
+            } else if (truncated) {
+                lines.append("(the first ").append(max).append("; there may be more)\n");
+            }
+            return out.put("count", items.size()).put("truncated", truncated).put("repository", repo.fullName()).put("provider", f.kind())
+                    .put("host", repo.host()).put("exitCode", 0).put("output", lines.toString()).put("timedOut", false)
+                    .put("durationMs", (System.nanoTime() - start) / 1_000_000);
+        } finally {
+            release(c);
+        }
+    }
+
+    /**
+     * Shows one pull request: its state, checks and review status. The pull request is read first; a follow-up call
+     * (checks, reviews, mergeability) that fails leaves its part {@code unknown} with a note instead of failing the view.
+     *
+     * @return {@link PullView}'s fields, {@code repository}, {@code provider}, {@code host} and git's result fields
+     * @throws HttpException naming the product, the status and its reason when the host refuses the pull request
+     */
+    public ObjectNode view(Forge f, ForgeRepo repo, int number, String token, String source, Duration timeout) {
+        if (number < 1) {
+            throw new IllegalArgumentException("number must be a whole number from 1");
+        }
+        long start = System.nanoTime();
+        PullReader r = f.reader();
+        URI base = route.apply(r.base(f, repo));
+        HttpClient c = client.get();
+        try {
+            String what = f.noun() + " " + f.reference(number);
+            Answer a = get(c, f, base, r.view(repo, number), r.headers(token), token, timeout, what);
+            if (a.status() != 200) {
+                throw refusal(f, repo, what, a, token, source);
+            }
+            if (!a.json().isObject()) {
+                throw new HttpException(f.product() + " answered " + a.status() + " without a " + f.noun());
+            }
+            PullView v = new PullView();
+            r.viewed(a.json(), v);
+            if (v.number != number) {
+                throw new HttpException(f.product() + " answered with " + f.noun() + " " + f.reference(v.number) + ", not " + f.reference(number));
+            }
+            for (PullReader.Call call : r.more(repo, v)) {
+                step(c, f, base, r, call, v, token, timeout);
+            }
+            return v.json().put("repository", repo.fullName()).put("provider", f.kind()).put("host", repo.host()).put("exitCode", 0)
+                    .put("output", redact(v.output(f), token)).put("truncated", v.checksTruncated).put("timedOut", false)
+                    .put("durationMs", (System.nanoTime() - start) / 1_000_000);
+        } finally {
+            release(c);
+        }
+    }
+
+    /**
+     * One follow-up call of a view into {@code v}; a refusal or a failure becomes a note. For the contract tests, which
+     * check each call on its own; {@link #view} runs them all.
+     */
+    public void step(Forge f, ForgeRepo repo, PullReader.Call call, PullView v, String token, Duration timeout) {
+        PullReader r = f.reader();
+        URI base = route.apply(r.base(f, repo));
+        HttpClient c = client.get();
+        try {
+            step(c, f, base, r, call, v, token, timeout);
+        } finally {
+            release(c);
+        }
+    }
+
+    private void step(HttpClient c, Forge f, URI base, PullReader r, PullReader.Call call, PullView v, String token, Duration timeout) {
+        try {
+            Answer a = get(c, f, base, call.path(), r.headers(token), token, timeout, call.name());
+            if (a.status() == 200) {
+                r.read(call.name(), a.json(), v);
+            } else {
+                v.failed(call.name(), redact(f.product() + " refused the " + call.name() + " call (HTTP " + a.status() + "): " + f.reason(a.json(), a.raw()),
+                        token));
+            }
+        } catch (HttpException e) {
+            v.failed(call.name(), redact(e.getMessage(), token));
+        }
+    }
+
+    /** A GET of {@code path} under {@code base}, checked to stay under it. */
+    private Answer get(HttpClient c, Forge f, URI base, String path, Map<String, String> headers, String token, Duration timeout, String what) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path)).timeout(timeout).GET();
+        headers.forEach(b::header);
+        HttpRequest req = b.build();
+        if (!sameOrigin(req.uri(), base) || req.uri().getRawPath().contains("/../")) {
+            // A reader bug must never send the token anywhere else.
+            throw new IllegalStateException(f.kind() + " built a read for " + req.uri().getHost() + req.uri().getRawPath() + ", not under " + base);
+        }
+        return send(c, f, req, token, "reading the " + what);
+    }
+
+    /** Sends a request and reads its answer up to the cap; the token is redacted from any message. */
+    private Answer send(HttpClient c, Forge f, HttpRequest req, String token, String doing) {
+        HttpResponse<InputStream> res;
+        try {
+            res = c.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException e) {
+            throw new HttpException(redact(unanswered(f.product(), req.uri(), e), token));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new HttpException("interrupted while " + doing);
+        }
+        byte[] body;
+        try (InputStream in = res.body()) {
+            body = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8L, maxBytes + 1));
+        } catch (IOException e) {
+            throw new HttpException(redact(f.product() + "'s answer was cut off while " + doing + ": " + e.getMessage(), token));
+        }
+        if (body.length > maxBytes) {
+            throw new HttpException(f.product() + "'s answer while " + doing + " is over http.maxResponseBytes (" + maxBytes + " bytes)");
+        }
+        String raw = new String(body, StandardCharsets.UTF_8);
+        return new Answer(res.statusCode(), raw, parse(raw));
+    }
+
+    /** A refused read in the product's words, with what to do for the usual statuses. */
+    private static HttpException refusal(Forge f, ForgeRepo repo, String what, Answer a, String token, String source) {
+        String r = repo.fullName();
+        String key = repo.host() + "/" + r;
+        String setup = "the user (not the agent) maps one to " + key + " in git.credentials in ~/.jharness/settings.json, puts it in"
+                + " ~/.jharness/secrets (mode 0600) or the environment, and restarts JHarness";
+        String hint = switch (a.status()) {
+            case 401 -> token == null ? " (" + f.product() + " wants a token: " + setup + ")"
+                    : " (" + source + " was refused: it may have expired or been revoked; " + setup + ")";
+            case 403 -> token == null ? " (" + f.product() + " wants a token: " + setup + ")"
+                    : " (" + source + " can't read " + f.noun() + "s on " + r + ": it needs read access to the repository and its " + f.noun() + "s)";
+            case 404 -> token == null ? " (no public repository or " + f.noun() + " there; for a private one " + setup + ")"
+                    : " (no repository " + r + " or " + what + " the token can see on " + repo.host() + ")";
+            default -> "";
+        };
+        return new HttpException(redact(f.product() + " refused reading the " + what + " on " + r + " (HTTP " + a.status() + "): "
+                + f.reason(a.json(), a.raw()) + hint, token), a.status());
+    }
+
+    /** Spec 169: a client built for one call is shut down after it. */
+    private void release(HttpClient c) {
+        if (ownsClients) {
+            c.shutdownNow();
+        }
     }
 
     static boolean sameOrigin(URI a, URI b) {

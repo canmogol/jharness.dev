@@ -129,4 +129,9 @@ public final class GitHubForge implements Forge {
         };
         return "GitHub refused the pull request (HTTP " + status + "): " + text + hint;
     }
+
+    @Override
+    public PullReader reader() {
+        return GitHubReader.INSTANCE;
+    }
 }

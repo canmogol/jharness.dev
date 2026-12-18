@@ -1,5 +1,5 @@
 {
-  "$comment": "Spec 173: the Bitbucket Data Center REST call JHarness makes (BitbucketDataCenterForge). Written from Atlassian's OpenAPI description of the Data Center REST API (https://dac-static.atlassian.com/server/bitbucket/10.0.swagger.v3.json, info.version 10.0, read 2026-12-16; the 9.6 one is the same for this call) and the REST reference's examples (7.21). Paths are under the API base, https://HOST/rest/api/latest. pull-requests-create-201.json is the 7.21 reference's example answer with two changes: its placeholder links.self href (http://link/to/pullrequest) is an https URL on an example host, and draft (in RestPullRequest since 8.18) is added.",
+  "$comment": "Spec 173: the Bitbucket Data Center REST call JHarness makes (BitbucketDataCenterForge). Written from Atlassian's OpenAPI description of the Data Center REST API (https://dac-static.atlassian.com/server/bitbucket/10.0.swagger.v3.json, info.version 10.0, read 2026-12-16; the 9.6 one is the same for this call) and the REST reference's examples (7.21). Paths are under the API base, https://HOST/rest/api/latest. pull-requests-create-201.json is the 7.21 reference's example answer with two changes: its placeholder links.self href (http://link/to/pullrequest) is an https URL on an example host, and draft (in RestPullRequest since 8.18) is added. Spec 200 adds the read calls (BitbucketDataCenterReader), from the same 10.0 description on 2026-12-18. Their paths are under https://HOST/rest (each operation's base), as build statuses are under /rest/build-status/latest: the list, one pull request, its mergeability and its head commit's build statuses. pull-requests-get-200.json is the create fixture with two reviewers.",
   "contract": {
     "forge": "bitbucket-datacenter",
     "api": "https://HOST/rest/api/latest",
@@ -8,7 +8,8 @@
       "https://dac-static.atlassian.com/server/bitbucket/10.0.swagger.v3.json (paths./api/latest/projects/{projectKey}/repos/{repositorySlug}/pull-requests.post, components.schemas.RestPullRequest, RestErrorMessage)",
       "https://docs.atlassian.com/bitbucket-server/rest/7.21.0/bitbucket-rest.html (example request and answers of the same call)",
       "https://confluence.atlassian.com/bitbucketserver/http-access-tokens-939515499.html (Bearer for HTTP access tokens; Repository write for pull requests)",
-      "https://confluence.atlassian.com/bitbucketserver/bitbucket-data-center-8-18-release-notes-1333992708.html (draft pull requests)"
+      "https://confluence.atlassian.com/bitbucketserver/bitbucket-data-center-8-18-release-notes-1333992708.html (draft pull requests)",
+      "https://dac-static.atlassian.com/server/bitbucket/10.0.swagger.v3.json (spec 200: paths./api/latest/projects/{projectKey}/repos/{repositorySlug}/pull-requests.get, /pull-requests/{pullRequestId}.get, /pull-requests/{pullRequestId}/merge.get, /build-status/latest/commits/{commitId}.get; RestPullRequestParticipant, RestPullRequestMergeability, RestBuildStatus)"
     ]
   },
   "operations": {
@@ -41,6 +42,57 @@
         {"status": 404, "source": "the reference's 404 example",
           "body": {"errors": [{"context": null, "message": "A detailed error message.", "exceptionName": null}]},
           "expect": "no repository PRJ/my-repo the token can see"}
+      ]
+    },
+    "pull-requests.list": {
+      "base": "https://HOST/rest",
+      "method": "GET",
+      "path": "/api/latest/projects/{projectKey}/repos/{repositorySlug}/pull-requests",
+      "params": {"projectKey": "PRJ", "repositorySlug": "my-repo"},
+      "query": {"state": "OPEN", "order": "NEWEST", "limit": "20"},
+      "headers": {"equal": {"accept": "application/json"}, "bearer": "authorization"},
+      "responses": {"200": "/definitions/pullRequestPage", "401": "/definitions/errors"},
+      "fixtures": [
+        {"status": 200, "source": "a page holding the create fixture", "body": {"size": 1, "limit": 20, "isLastPage": true, "start": 0, "values": [{"id": 101, "version": 1, "title": "Talking Nerdy", "description": "It’s a kludge, but put the tuple from the database in the cache.", "state": "OPEN", "open": true, "closed": false, "draft": false, "createdDate": 1359075920, "updatedDate": 1359075920, "fromRef": {"id": "refs/heads/feature-ABC-123", "displayId": "feature-ABC-123", "latestCommit": "babecafebabecafebabecafebabecafebabecafe", "type": "BRANCH", "repository": {"slug": "my-repo", "id": 1, "name": "My repo", "description": "My repo description", "hierarchyId": "e3c939f9ef4a7fae272e", "scmId": "git", "state": "AVAILABLE", "statusMessage": "Available", "forkable": true, "project": {"key": "PRJ", "id": 1, "name": "My Cool Project", "description": "The description for my cool project.", "public": true, "type": "NORMAL", "links": {"self": [{"href": "http://link/to/project"}]}}, "public": true, "links": {"clone": [{"href": "ssh://git@<baseURL>/PRJ/my-repo.git", "name": "ssh"}, {"href": "https://<baseURL>/scm/PRJ/my-repo.git", "name": "http"}], "self": [{"href": "http://link/to/repository"}]}}}, "toRef": {"id": "refs/heads/master", "displayId": "master", "latestCommit": "cafebabecafebabecafebabecafebabecafebabe", "type": "BRANCH", "repository": {"slug": "my-repo", "id": 1, "name": "My repo", "description": "My repo description", "hierarchyId": "e3c939f9ef4a7fae272e", "scmId": "git", "state": "AVAILABLE", "statusMessage": "Available", "forkable": true, "project": {"key": "PRJ", "id": 1, "name": "My Cool Project", "description": "The description for my cool project.", "public": true, "type": "NORMAL", "links": {"self": [{"href": "http://link/to/project"}]}}, "public": true, "links": {"clone": [{"href": "ssh://git@<baseURL>/PRJ/my-repo.git", "name": "ssh"}, {"href": "https://<baseURL>/scm/PRJ/my-repo.git", "name": "http"}], "self": [{"href": "http://link/to/repository"}]}}}, "locked": false, "author": {"user": {"name": "alice", "emailAddress": "alice@example.com", "id": 92903040, "displayName": "Alice", "active": true, "slug": "alice", "type": "NORMAL"}, "role": "PARTICIPANT", "approved": false, "status": "UNAPPROVED"}, "reviewers": [{"user": {"name": "jcitizen", "emailAddress": "jane@example.com", "id": 101, "displayName": "Jane Citizen", "active": true, "slug": "jcitizen", "type": "NORMAL"}, "lastReviewedCommit": "7549846524f8aed2bd1c0249993ae1bf9d3c9998", "role": "REVIEWER", "approved": false, "status": "UNAPPROVED"}], "participants": [], "links": {"self": [{"href": "https://bitbucket.example.com/projects/PRJ/repos/my-repo/pull-requests/101"}]}}]}, "expect": {"/count": 1, "/pullRequests/0/number": 101, "/pullRequests/0/head": "feature-ABC-123", "/pullRequests/0/base": "master", "/pullRequests/0/author": "alice"}},
+        {"status": 401, "source": "the reference's 401 example", "body": {"errors": [{"context": null, "message": "A detailed error message.", "exceptionName": null}]}, "expect": "A detailed error message."}
+      ]
+    },
+    "pull-requests.get": {
+      "base": "https://HOST/rest",
+      "method": "GET",
+      "path": "/api/latest/projects/{projectKey}/repos/{repositorySlug}/pull-requests/{pullRequestId}",
+      "params": {"projectKey": "PRJ", "repositorySlug": "my-repo", "pullRequestId": "101"},
+      "headers": {"equal": {"accept": "application/json"}, "bearer": "authorization"},
+      "more": true,
+      "responses": {"200": "/definitions/pullRequest", "404": "/definitions/errors"},
+      "fixtures": [
+        {"status": 200, "file": "pull-requests-get-200.json", "source": "see $comment", "expect": {"/number": 101, "/state": "open", "/headSha": "babecafebabecafebabecafebabecafebabecafe", "/review/state": "changes_requested", "/review/approvals": 1}},
+        {"status": 404, "source": "the reference's 404 example", "body": {"errors": [{"context": null, "message": "A detailed error message.", "exceptionName": null}]}, "expect": "pull request #101 the token can see"}
+      ]
+    },
+    "pull-requests.merge": {
+      "base": "https://HOST/rest",
+      "method": "GET",
+      "path": "/api/latest/projects/{projectKey}/repos/{repositorySlug}/pull-requests/{pullRequestId}/merge",
+      "params": {"projectKey": "PRJ", "repositorySlug": "my-repo", "pullRequestId": "101"},
+      "headers": {"equal": {"accept": "application/json"}, "bearer": "authorization"},
+      "call": "merge",
+      "responses": {"200": "/definitions/mergeability"},
+      "fixtures": [
+        {"status": 200, "source": "built from RestPullRequestMergeability: conflicted", "body": {"canMerge": false, "conflicted": true, "outcome": "CONFLICTED", "vetoes": []}, "expect": {"/mergeable": false}}
+      ]
+    },
+    "build-status.commits": {
+      "base": "https://HOST/rest",
+      "method": "GET",
+      "path": "/build-status/latest/commits/{commitId}",
+      "params": {"commitId": "babecafebabecafebabecafebabecafebabecafe"},
+      "query": {"limit": "100"},
+      "headers": {"equal": {"accept": "application/json"}, "bearer": "authorization"},
+      "call": "builds",
+      "responses": {"200": "/definitions/buildPage"},
+      "fixtures": [
+        {"status": 200, "source": "a page of RestBuildStatus from its examples", "body": {"size": 2, "limit": 100, "isLastPage": true, "start": 0, "values": [{"key": "TEST-REP3", "name": "Database Matrix Tests", "state": "SUCCESSFUL", "url": "https://bamboo.example.com/browse/TEST-REP3", "buildNumber": "3", "description": "", "createdDate": 1587533099278, "updatedDate": 1587533699278, "ref": "refs/heads/feature-ABC-123", "projectKey": "PRJ", "repositorySlug": "my-repo"}, {"key": "TEST-REP4", "name": "Integration", "state": "INPROGRESS", "url": "https://bamboo.example.com/browse/TEST-REP4", "buildNumber": "3", "description": "", "createdDate": 1587533099278, "updatedDate": 1587533699278, "ref": "refs/heads/feature-ABC-123", "projectKey": "PRJ", "repositorySlug": "my-repo"}]}, "expect": {"/checks/state": "pending", "/checks/passed": 1, "/checks/pending": 1, "/checks/runs/0/name": "Database Matrix Tests"}}
       ]
     }
   },
@@ -98,7 +150,7 @@
           "properties": {
             "self": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["href"], "properties": {"href": {"type": "string", "pattern": "^https://"}}}}
           }
-        }
+        }, "reviewers": {"type": "array", "items": {"type": "object", "properties": {"status": {"enum": ["UNAPPROVED", "NEEDS_WORK", "APPROVED"]}, "approved": {"type": "boolean"}, "role": {"enum": ["AUTHOR", "REVIEWER", "PARTICIPANT"]}, "user": {"type": "object", "required": ["displayName", "name", "slug", "type"], "properties": {"name": {"type": "string"}, "displayName": {"type": "string"}}}}}}
       }
     },
     "ref": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "displayId": {"type": "string"}, "latestCommit": {"type": "string"}}},
@@ -113,6 +165,9 @@
           "items": {"type": "object", "properties": {"context": {"type": ["string", "null"]}, "message": {"type": "string"}, "exceptionName": {"type": ["string", "null"]}}}
         }
       }
-    }
+    },
+    "pullRequestPage": {"type": "object", "required": ["values"], "properties": {"isLastPage": {"type": "boolean"}, "values": {"type": "array", "items": {"$ref": "#/definitions/pullRequest"}}}},
+    "mergeability": {"type": "object", "properties": {"conflicted": {"type": "boolean"}, "outcome": {"enum": ["CLEAN", "CONFLICTED", "UNKNOWN"]}, "vetoes": {"type": "array"}}},
+    "buildPage": {"type": "object", "required": ["values"], "properties": {"isLastPage": {"type": "boolean"}, "values": {"type": "array", "items": {"type": "object", "required": ["key", "state"], "properties": {"key": {"type": "string"}, "name": {"type": "string"}, "url": {"type": "string"}, "state": {"enum": ["CANCELLED", "FAILED", "INPROGRESS", "SUCCESSFUL", "UNKNOWN"]}}}}}}
   }
 }

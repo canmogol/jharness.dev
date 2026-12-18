@@ -1,0 +1,72 @@
+{
+  "$comment": "Spec 200: the GitLab REST calls JHarness makes to read merge requests (GitLabReader). Written from GitLab's REST API docs on 2026-12-18. Paths are under the API base, https://HOST/api/v4; the project is its URL-encoded path. The 200 fixtures are the docs' example answers, trimmed to their documented fields, with the changes each fixture's source names. Creating merge requests (GitLabForge.request) has no operation here yet.",
+  "contract": {
+    "forge": "gitlab",
+    "api": "https://HOST/api/v4",
+    "checked": "2026-12-18",
+    "sources": [
+      "https://docs.gitlab.com/api/merge_requests/ (List project merge requests, Get single MR, Get single merge request reviewers, detailed_merge_status)",
+      "https://docs.gitlab.com/api/jobs/ (List pipeline jobs)",
+      "https://docs.gitlab.com/api/rest/authentication/ (PRIVATE-TOKEN)"
+    ]
+  },
+  "operations": {
+    "merge_requests.list": {
+      "method": "GET",
+      "path": "/projects/{id}/merge_requests",
+      "params": {"id": "my-group%2Fmy-project"},
+      "query": {"state": "opened", "order_by": "created_at", "sort": "desc", "per_page": "20"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "private-token", "value": "tok-123"}},
+      "responses": {"200": "/definitions/mergeRequestList", "401": "/definitions/error", "404": "/definitions/error"},
+      "fixtures": [
+        {"status": 200, "source": "a list of the single merge request example (merge-request-200.json)", "body": [{"id": 1, "iid": 1, "project_id": 3, "title": "test1", "description": "fixed login page css paddings", "state": "opened", "created_at": "2017-04-29T08:46:00Z", "updated_at": "2017-04-29T08:46:00Z", "target_branch": "main", "source_branch": "test1", "author": {"id": 1, "name": "Administrator", "username": "admin", "state": "active", "web_url": "https://gitlab.example.com/admin"}, "reviewers": [{"id": 2, "name": "Sam Bauch", "username": "kenyatta_oconnell", "state": "active", "web_url": "https://gitlab.example.com/kenyatta_oconnell"}], "draft": false, "work_in_progress": false, "merge_status": "can_be_merged", "detailed_merge_status": "mergeable", "has_conflicts": false, "sha": "8888888888888888888888888888888888888888", "web_url": "https://gitlab.example.com/my-group/my-project/merge_requests/1", "head_pipeline": {"id": 33, "iid": 3, "project_id": 3, "sha": "8888888888888888888888888888888888888888", "ref": "test1", "status": "failed", "web_url": "https://gitlab.example.com/my-group/my-project/-/pipelines/33"}}], "expect": {"/count": 1, "/pullRequests/0/number": 1, "/pullRequests/0/head": "test1", "/pullRequests/0/base": "main", "/pullRequests/0/author": "admin", "/pullRequests/0/state": "open"}},
+        {"status": 401, "source": "GitLab's answer to a bad token", "body": {"message": "401 Unauthorized"}, "expect": "401 Unauthorized"},
+        {"status": 404, "source": "GitLab's answer for a project the token can't see", "body": {"message": "404 Project Not Found"}, "expect": "no repository my-group/my-project or merge requests the token can see"}
+      ]
+    },
+    "merge_requests.get": {
+      "method": "GET",
+      "path": "/projects/{id}/merge_requests/{merge_request_iid}",
+      "params": {"id": "my-group%2Fmy-project", "merge_request_iid": "1"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "private-token", "value": "tok-123"}},
+      "more": true,
+      "responses": {"200": "/definitions/mergeRequest", "404": "/definitions/error"},
+      "fixtures": [
+        {"status": 200, "file": "merge-request-200.json", "source": "the docs' Get single MR example, trimmed, with an https web_url and a failed head pipeline", "expect": {"/number": 1, "/state": "open", "/headSha": "8888888888888888888888888888888888888888", "/mergeable": true, "/body": "fixed login page css paddings", "/review/reviewers/0/name": "kenyatta_oconnell"}},
+        {"status": 404, "source": "GitLab's answer for a missing merge request", "body": {"message": "404 Not found"}, "expect": "no repository my-group/my-project or merge request !1"}
+      ]
+    },
+    "pipelines.jobs": {
+      "method": "GET",
+      "path": "/projects/{id}/pipelines/{pipeline_id}/jobs",
+      "params": {"id": "my-group%2Fmy-project", "pipeline_id": "33"},
+      "query": {"per_page": "100"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "private-token", "value": "tok-123"}},
+      "call": "jobs",
+      "responses": {"200": "/definitions/jobs", "403": "/definitions/error"},
+      "fixtures": [
+        {"status": 200, "source": "the docs' List pipeline jobs example, trimmed, with three jobs: failed, failed but allowed to fail, and passed", "body": [{"id": 7, "status": "failed", "stage": "test", "name": "rspec:other", "ref": "test1", "allow_failure": false, "created_at": "2017-04-29T08:46:00Z", "web_url": "https://gitlab.example.com/my-group/my-project/-/jobs/7", "pipeline": {"id": 33, "project_id": 3, "ref": "test1", "sha": "8888888888888888888888888888888888888888", "status": "failed"}}, {"id": 8, "status": "failed", "stage": "test", "name": "lint", "ref": "test1", "allow_failure": true, "created_at": "2017-04-29T08:46:00Z", "web_url": "https://gitlab.example.com/my-group/my-project/-/jobs/8", "pipeline": {"id": 33, "project_id": 3, "ref": "test1", "sha": "8888888888888888888888888888888888888888", "status": "failed"}}, {"id": 6, "status": "success", "stage": "test", "name": "build", "ref": "test1", "allow_failure": false, "created_at": "2017-04-29T08:46:00Z", "web_url": "https://gitlab.example.com/my-group/my-project/-/jobs/6", "pipeline": {"id": 33, "project_id": 3, "ref": "test1", "sha": "8888888888888888888888888888888888888888", "status": "failed"}}], "expect": {"/checks/state": "failing", "/checks/failed": 1, "/checks/skipped": 1, "/checks/passed": 1, "/checks/runs/0/url": "https://gitlab.example.com/my-group/my-project/-/jobs/7"}},
+        {"status": 403, "source": "GitLab's answer without access to the pipeline", "body": {"message": "403 Forbidden"}, "expect": "403 Forbidden"}
+      ]
+    },
+    "merge_requests.reviewers": {
+      "method": "GET",
+      "path": "/projects/{id}/merge_requests/{merge_request_iid}/reviewers",
+      "params": {"id": "my-group%2Fmy-project", "merge_request_iid": "1"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "private-token", "value": "tok-123"}},
+      "call": "reviewers",
+      "responses": {"200": "/definitions/reviewers"},
+      "fixtures": [
+        {"status": 200, "source": "the docs' Get single merge request reviewers example, with the second reviewer's state requested_changes", "body": [{"user": {"id": 1, "name": "John Doe1", "username": "user1", "state": "active", "web_url": "https://gitlab.example.com/user1"}, "state": "unreviewed", "created_at": "2022-07-27T17:03:27.684Z"}, {"user": {"id": 2, "name": "John Doe2", "username": "user2", "state": "active", "web_url": "https://gitlab.example.com/user2"}, "state": "requested_changes", "created_at": "2022-07-27T17:03:27.684Z"}], "expect": {"/review/state": "changes_requested", "/review/changesRequested": 1, "/review/reviewers/1/name": "user1"}}
+      ]
+    }
+  },
+  "definitions": {
+    "mergeRequestList": {"type": "array", "items": {"$ref": "#/definitions/mergeRequest"}},
+    "mergeRequest": {"$comment": "The documented fields JHarness reads.", "type": "object", "required": ["id", "iid", "title", "state", "source_branch", "target_branch", "author", "web_url", "updated_at"], "properties": {"iid": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "description": {"type": ["string", "null"]}, "state": {"enum": ["opened", "closed", "locked", "merged"]}, "draft": {"type": "boolean"}, "work_in_progress": {"type": "boolean"}, "source_branch": {"type": "string"}, "target_branch": {"type": "string"}, "author": {"$ref": "#/definitions/user"}, "reviewers": {"type": "array", "items": {"$ref": "#/definitions/user"}}, "sha": {"type": "string"}, "has_conflicts": {"type": "boolean"}, "detailed_merge_status": {"type": "string"}, "web_url": {"type": "string"}, "updated_at": {"type": "string"}, "head_pipeline": {"type": ["object", "null"], "properties": {"id": {"type": "integer"}, "status": {"type": "string"}}}}},
+    "user": {"type": "object", "required": ["username"], "properties": {"username": {"type": "string"}, "name": {"type": "string"}}},
+    "jobs": {"type": "array", "items": {"type": "object", "required": ["id", "name", "status", "web_url"], "properties": {"name": {"type": "string"}, "status": {"enum": ["created", "pending", "running", "failed", "success", "canceled", "skipped", "waiting_for_resource", "manual", "preparing", "scheduled", "canceling"]}, "allow_failure": {"type": "boolean"}, "web_url": {"type": "string"}}}},
+    "reviewers": {"type": "array", "items": {"type": "object", "required": ["user", "state"], "properties": {"user": {"$ref": "#/definitions/user"}, "state": {"enum": ["unreviewed", "review_started", "reviewed", "requested_changes", "approved", "unapproved", "review_failed"]}}}},
+    "error": {"type": "object", "properties": {"message": {}, "error": {"type": "string"}}}
+  }
+}

@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.config.GitCredentials;
 import dev.jharness.net.forge.BitbucketDataCenterForge;
 import dev.jharness.net.forge.Forge;
+import dev.jharness.net.forge.ForgeClient;
 import dev.jharness.net.forge.ForgeRepo;
 import dev.jharness.net.forge.Forges;
 import dev.jharness.net.forge.GitHubForge;
@@ -87,7 +88,14 @@ public final class GitOperations {
             Map.entry("push", Set.of("remote", "ref", "setUpstream")),
             Map.entry("clone", Set.of("url", "dir")),
             Map.entry("switch", Set.of("branch", "create", "update")),
-            Map.entry("pr", Set.of("title", "body", "base", "head", "draft", "remote")));
+            Map.entry("pr", Set.of("title", "body", "base", "head", "draft", "remote")),
+            Map.entry("prList", Set.of("remote", "max")),
+            Map.entry("prView", Set.of("remote", "number")));
+
+    /** Spec 200: ops that read a pull request through the host's API, not git. */
+    static final Set<String> PULL_READS = Set.of("prList", "prView");
+    /** Spec 200: {@code prList}'s default {@code max}. */
+    static final int LIST_DEFAULT = 20;
 
     private static final Set<String> WRITES = Set.of("add", "commit", "restore", "pull", "push", "clone", "switch", "pr");
 
@@ -339,9 +347,78 @@ public final class GitOperations {
                 bool(req, "draft");
                 remote(req);
             }
+            case "prList" -> {
+                listMax(req);
+                remote(req);
+            }
+            case "prView" -> {
+                number(req);
+                remote(req);
+            }
             default -> throw new AssertionError(op);
         }
         return a;
+    }
+
+    /** Spec 200: {@code prList}'s {@code max}, a whole number from 1 to 50 (default 20). */
+    static int listMax(ObjectNode req) {
+        JsonNode m = req.get("max");
+        if (m == null) {
+            return LIST_DEFAULT;
+        }
+        if (!m.isIntegralNumber() || !m.canConvertToInt() || m.asInt() < 1 || m.asInt() > ForgeClient.MAX_LIST) {
+            throw new OperationException("git prList max must be a whole number from 1 to " + ForgeClient.MAX_LIST);
+        }
+        return m.asInt();
+    }
+
+    /** Spec 200: {@code prView}'s {@code number}, a whole number from 1. */
+    static int number(ObjectNode req) {
+        JsonNode n = req.get("number");
+        if (n == null) {
+            throw new OperationException("git prView needs \"number\", the pull request's number such as 12");
+        }
+        if (!n.isIntegralNumber() || !n.canConvertToInt() || n.asInt() < 1) {
+            throw new OperationException("git prView number must be a whole number from 1");
+        }
+        return n.asInt();
+    }
+
+    /** Spec 200: the repository a {@code prList} or {@code prView} reads, and its op's {@code max} or {@code number}. */
+    public record PullTarget(String op, Forge forge, ForgeRepo where, int max, int number) {
+
+        /** The repository as the summary names it: with its host unless the host is built in. */
+        public String shown() {
+            return forge.builtInHosts().contains(where.host()) ? where.fullName() : where.host() + "/" + where.fullName();
+        }
+    }
+
+    /**
+     * Spec 200: checks a {@code prList} or {@code prView} request and finds its repository from the remote's push URL, as
+     * {@link #pullRequest} does. No token is needed: without one the read goes without it.
+     */
+    public PullTarget pullTarget(ObjectNode req) {
+        String op = op(req);
+        if (!PULL_READS.contains(op)) {
+            throw new IllegalArgumentException("not a pull request read");
+        }
+        args(req);
+        refuseOffline(op);
+        Duration t = CallTimeout.of(req, timeout, max);
+        String remote = remote(req);
+        String raw = pullRequestUrl(remote, t);
+        Forges.Found found;
+        try {
+            found = forges.find(GitRemote.parse(raw));
+        } catch (IllegalArgumentException e) {
+            throw new OperationException("remote \"" + remote + "\" is " + withoutUserInfo(raw) + "; " + e.getMessage());
+        }
+        return new PullTarget(op, found.forge(), found.repo(), op.equals("prList") ? listMax(req) : 0, op.equals("prView") ? number(req) : 0);
+    }
+
+    /** Spec 200: whether the op reads pull requests through the host's API. */
+    public static boolean pullRead(ObjectNode req) {
+        return PULL_READS.contains(op(req));
     }
 
     /** Spec 114: a branch name such as {@code docs-move} or {@code feature/x}; never an option or a refspec. */
@@ -729,8 +806,19 @@ public final class GitOperations {
      * {@code HOST/OWNER}, then {@code HOST}), for its adapter's API only; null without one.
      */
     public String token(PullRequest p) {
-        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, p.where().target());
+        return token(p.where());
+    }
+
+    /** Spec 200: the token for a repository by its git host's keys, for its adapter's API only; null without one. */
+    public String token(ForgeRepo where) {
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, where.target());
         return e == null ? null : e.getValue();
+    }
+
+    /** Spec 200: which secret and key gave a repository's token, for messages; never the token. */
+    public String tokenSource(ForgeRepo where) {
+        Map.Entry<GitCredentials.Key, String> e = GitCredentials.best(byKey, where.target());
+        return e == null ? "no token" : source(e.getKey());
     }
 
     /** Spec 172: which secret and key gave this pull request's token, for the 401 and 403 messages; never the token. */
@@ -963,6 +1051,14 @@ public final class GitOperations {
                 yield p.forge().product() + " " + p.forge().noun() + " on " + p.shown() + ": " + p.head() + " → " + p.base() + (p.draft() ? " (draft)" : "")
                         + ": " + p.title();
             }
+            case "prList" -> {
+                PullTarget p = pullTarget(req);
+                yield "list open " + p.forge().product() + " " + p.forge().noun() + "s on " + p.shown() + " (up to " + p.max() + ")";
+            }
+            case "prView" -> {
+                PullTarget p = pullTarget(req);
+                yield "view " + p.forge().product() + " " + p.forge().noun() + " " + p.forge().reference(p.number()) + " on " + p.shown();
+            }
             default -> "git " + op;
         };
     }
@@ -1172,6 +1268,9 @@ public final class GitOperations {
     public ProcessResult run(ObjectNode req) {
         if (op(req).equals("pr")) {
             throw new OperationException("git pr opens a pull request through GitHub, not git");
+        }
+        if (PULL_READS.contains(op(req))) {
+            throw new OperationException("git " + op(req) + " reads pull requests through the host's API, not git");
         }
         List<String> args = args(req);
         if (op(req).equals("pull")) {
