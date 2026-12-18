@@ -251,6 +251,7 @@ Last updated: 2026-12-18
 | D-241 | Amends D-237's model row: the demo videos use `claude-opus-5-5` by default; Sonnet 5.5's stray `<invoke>` markup in a first reply gets a spec of its own in JHarness | Accepted |
 | D-242 | Non-blocking file opens (spec 203): replaces D-229's timed opens (the 5 s wait, the 32 stuck-open slots and the known risk of filling them); an open returns at once and refuses a FIFO, device or socket before any read; a name is opened as the exact bytes checked and the opened file must be the one checked; network and FUSE file systems may still block, a device raced in may be opened but never read, and Linux without `/proc` refuses these opens; missing folders made the same way in a follow-up spec | Accepted |
 | D-243 | Price-tier defaults (spec 204): a tier's `above` is checked against `contextWindow` only when the profile sets one, otherwise bounded by the largest window (10,000,000); a tier at or past the window found at start never moves compaction; `context.compacted` has a `reason` only on automatic compactions, and `/compact` (`by: user`) has none | Accepted |
+| D-244 | Editors through the Agent Client Protocol (spec 209), after v0.1: `jharness acp` over stdio, no port; the agent, sandbox, proxy, reviewer and rules stay in JHarness and the editor only shows and asks; the editor's workspace trust never stands in for project trust (D-011); a VS Code extension later, on top of it | Accepted |
 
 ---
 
@@ -4441,6 +4442,24 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-18: kept spec 204's Q-4 and Q-5 defaults.
 
+## D-244 — Editors through the Agent Client Protocol
+
+**Decision.** After v0.1, JHarness works in editors through the Agent Client Protocol (ACP), spec 209, rather than through an extension per editor.
+
+| Part | Choice |
+| --- | --- |
+| Protocol | ACP, JSON-RPC over stdio: `jharness acp`, started by the editor; no port is opened |
+| What stays in JHarness | The agent loop, sandbox, proxy, reviewer, rules, file writes and undo; the editor shows the conversation, tool calls and diffs and asks the user JHarness's questions |
+| Trust | JHarness asks its own project trust question (D-011) through the editor; the editor's workspace trust never counts as JHarness trust |
+| VS Code | A thin extension later, on top of `jharness acp`, with nothing of the agent in it |
+| Review | Deep, as a new way to give the agent prompts and answers |
+
+**Why.** People read and approve an agent's edits in their editor. One protocol reaches Zed, JetBrains editors, Neovim and Emacs at once, and keeps the extension upkeep out of JHarness. The event stream already separates the agent from what shows it.
+
+**Rejected.** A VS Code extension first (one editor, its own upkeep); an editor connection over a local port (a new listener to defend); letting the editor's trust or rules decide for JHarness.
+
+**Source.** User, 2026-12-18: asked whether to integrate with editors such as VS Code, then asked for a roadmap row and a spec for ACP support after v0.1.
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4695,6 +4714,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q252 | Which model should the demo videos use by default? | `claude-opus-5-5`; Sonnet 5.5's stray markup gets its own spec | The user, 2026-12-18, after spec 208 | D-241 |
 | Q253 | Do non-blocking opens replace D-229's timed opens, and are the cases they leave (network and FUSE file systems, a raced device, Linux without `/proc`) acceptable? | Yes to all; missing folders and the `/proc` bridge get follow-up specs | The user, 2026-12-18, after spec 203 | D-242 |
 | Q254 | Keep spec 204's defaults: check a tier against `contextWindow` only when the profile sets one, and no `reason` on `/compact`? | Yes to both | The user, 2026-12-18, after spec 204 | D-243 |
+| Q255 | Should JHarness integrate with editors such as VS Code, and how? | Yes, after v0.1, through the Agent Client Protocol (`jharness acp`, spec 209); a VS Code extension later on top of it | The user, 2026-12-18 | D-244 |
 
 ---
 
