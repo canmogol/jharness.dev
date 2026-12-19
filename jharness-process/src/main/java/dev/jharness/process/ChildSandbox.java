@@ -1431,7 +1431,10 @@ public final class ChildSandbox {
         // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
         // Spec 197, D-227: bubblewrap's own empty root, holding only the allowlist, in place of a read-only view of /.
         List<String> a = new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all"));
-        a.addAll(root.args(userHome(), f -> fds != null && root.readable().contains(f) && (root.reads().contains(f) || descriptorBindsUnsupported().isEmpty()) ? fds.bind(f, f) : List.of("--ro-bind", f.toString(), f.toString())));
+        // Review F2: where bubblewrap can't take descriptors, processes.readable alone is bound by path; a tool's reads never is.
+        java.util.function.Predicate<Path> byDescriptor = f -> fds != null && root.readable().contains(f)
+                && (root.reads().contains(f) || descriptorBindsUnsupported().isEmpty());
+        a.addAll(root.args(userHome(), f -> byDescriptor.test(f) ? fds.bind(f, f) : List.of("--ro-bind", f.toString(), f.toString())));
         a.addAll(List.of("--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"));
         // Spec 194, D-226: the folders where services keep their sockets are empty too (a read-only bind doesn't stop a
         // connect), with the few things builds read there put back; before the binds below, which may lie inside them.
