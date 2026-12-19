@@ -70,7 +70,7 @@ public final class ForgeClient {
     }
 
     /** An answer: its status, its body as read (within the cap) and the body parsed, or an empty object. */
-    record Answer(int status, String raw, JsonNode json) {}
+    record Answer(int status, String raw, JsonNode json, String link) {}
 
     /**
      * Opens the pull request.
@@ -260,6 +260,10 @@ public final class ForgeClient {
             Answer a = get(c, f, repo, base, call.path(), r.headers(token), token, d, call.name());
             if (a.status() == 200) {
                 r.read(call.name(), a.json(), v);
+                PullReader.Call then = r.next(call, a.json(), a.link(), repo, v);
+                if (then != null) {
+                    return d.left() > 0 ? step(c, f, repo, base, r, then, v, token, d) : false;
+                }
             } else {
                 v.failed(call.name(), redact(f.product() + " refused the " + call.name() + " call (HTTP " + a.status() + "): " + f.reason(a.json(), a.raw()),
                         token));
@@ -387,7 +391,7 @@ public final class ForgeClient {
             throw new HttpException(f.product() + "'s answer while " + doing + " is over http.maxResponseBytes (" + cap + " bytes)");
         }
         String raw = new String(body, StandardCharsets.UTF_8);
-        return new Answer(res.statusCode(), raw, parse(raw));
+        return new Answer(res.statusCode(), raw, parse(raw), res.headers().firstValue("link").orElse(null));
     }
 
     /** A refused read in the product's words, with what to do for the usual statuses. */

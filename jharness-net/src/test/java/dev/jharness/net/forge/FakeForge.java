@@ -31,6 +31,10 @@ final class FakeForge implements AutoCloseable {
     volatile String answer = "{}";
     /** Spec 200: answers by raw path (status and body); a path not here gets {@link #status} and {@link #answer}. */
     final Map<String, Object[]> byPath = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Review F8: response headers by raw path, such as GitHub's Link. */
+    final Map<String, Map<String, String>> headersByPath = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Review F8: answers by raw path and query, before {@link #byPath}. */
+    final Map<String, Object[]> byQuery = new java.util.concurrent.ConcurrentHashMap<>();
     /** Review F2: milliseconds between each byte of a body, 0 for all at once. */
     volatile int trickleMs;
     /** With either set, only paths that start with {@link #slowPrefix} or equal {@link #slowAlso} trickle. */
@@ -47,7 +51,9 @@ final class FakeForge implements AutoCloseable {
             ex.getRequestHeaders().forEach((k, v) -> h.put(k.toLowerCase(java.util.Locale.ROOT), String.join(",", v)));
             seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().getRawPath(), ex.getRequestURI().getRawQuery(), h,
                     new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
-            Object[] set = byPath.get(ex.getRequestURI().getRawPath());
+            Object[] set = byQuery.getOrDefault(ex.getRequestURI().getRawPath() + "?" + ex.getRequestURI().getRawQuery(),
+                    byPath.get(ex.getRequestURI().getRawPath()));
+            headersByPath.getOrDefault(ex.getRequestURI().getRawPath(), Map.of()).forEach((k, v) -> ex.getResponseHeaders().add(k, v));
             int code = set == null ? status : (int) set[0];
             byte[] out = (set == null ? answer : (String) set[1]).getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(code, out.length == 0 ? -1 : out.length);

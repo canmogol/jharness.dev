@@ -62,6 +62,10 @@ public final class PullView {
     /** Reviewer to state, in the order first seen. */
     final Map<String, String> reviewers = new LinkedHashMap<>();
     boolean reviewUnknown;
+    /** Review F8: reviews or reviewers the host has beyond the ones read. */
+    boolean reviewTruncated;
+    /** Review F8: GitLab's head pipeline status, the checks' overall state when set; null elsewhere. */
+    String pipelineStatus;
     final List<String> notes = new ArrayList<>();
 
     public PullView() {}
@@ -94,6 +98,7 @@ public final class PullView {
             return;
         }
         if (!reviewers.containsKey(name) && reviewers.size() >= MAX_ITEMS) {
+            reviewTruncated = true;
             return;
         }
         reviewers.put(cut(name, NAME_CHARS), state);
@@ -142,6 +147,15 @@ public final class PullView {
      * else {@code pending}, {@code passing} or {@code none}.
      */
     String checksState() {
+        if (pipelineStatus != null) {
+            // Review F8: the pipeline's own status counts downstream pipelines and manual jobs the job list doesn't show.
+            return switch (pipelineStatus) {
+                case "success" -> "passing";
+                case "failed", "canceled" -> "failing";
+                case "skipped" -> "none";
+                default -> "pending";
+            };
+        }
         if (checks.stream().anyMatch(c -> c.state().equals("failed"))) {
             return "failing";
         }
@@ -206,6 +220,7 @@ public final class PullView {
                 .put("approvals", reviewers("approved")).put("changesRequested", reviewers("changes_requested"));
         ArrayNode who = r.putArray("reviewers");
         reviewers.forEach((k, v) -> who.addObject().put("name", k).put("state", v));
+        r.put("truncated", reviewTruncated);
         ArrayNode n = o.putArray("notes");
         notes.forEach(n::add);
         return o;

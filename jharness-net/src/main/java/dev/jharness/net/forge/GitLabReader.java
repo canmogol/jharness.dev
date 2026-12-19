@@ -88,6 +88,14 @@ final class GitLabReader implements PullReader {
         v.mergeable = UNDECIDED.contains(mr.path("detailed_merge_status").asText("")) || !mr.path("has_conflicts").isBoolean() ? null
                 : !mr.get("has_conflicts").asBoolean();
         v.pipeline = PullReader.id(mr.path("head_pipeline").get("id"));
+        String status = PullView.text(mr.path("head_pipeline").get("status"));
+        if (status.isEmpty()) {
+            // Review F8: no head pipeline (none ran, or the token can't see it) says nothing of the checks.
+            v.checksUnknown = true;
+            v.notes.add("GitLab names no head pipeline for this merge request");
+        } else {
+            v.pipelineStatus = status;
+        }
         for (JsonNode u : mr.path("reviewers")) {
             v.requested(PullView.text(u.get("username")));
         }

@@ -55,6 +55,14 @@ public interface PullReader {
     /** Reads a follow-up answer into {@code v}. */
     void read(String call, JsonNode answer, PullView v);
 
+    /**
+     * Review F8: a call to make after {@code done}, read from its answer and its {@code Link} header (GitHub's last page
+     * of reviews), or null. The path is the reader's own; only a page number is taken from the header.
+     */
+    default Call next(Call done, JsonNode answer, String link, ForgeRepo repo, PullView v) {
+        return null;
+    }
+
     /** {@code s} if it is a commit SHA, else null: an answer's value never goes into a path unchecked. */
     static String sha(String s) {
         return s != null && SHA.matcher(s).matches() ? s : null;

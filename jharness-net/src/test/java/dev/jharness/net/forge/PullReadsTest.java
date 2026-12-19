@@ -553,6 +553,69 @@ class PullReadsTest {
         assertThrows(HttpException.class, () -> small.view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T));
     }
 
+    /**
+     * Review F8: GitHub lists reviews oldest first, so with a full first page the last page is read too (newest wins) and
+     * the review says it was cut; a combined status with more statuses than it gave is cut too.
+     */
+    @Test
+    void theNewestReviewsAreReadAndCutsAreSaid() {
+        String repo = "/repos/octocat/Hello-World";
+        on(repo + "/pulls/1347", "github", "pulls.get", 0);
+        JsonNode one = Json.parse(fixture("github", "pulls.listReviews", 0)).get(0);
+        ArrayNode first = Json.array();
+        for (int i = 0; i < 100; i++) {
+            ObjectNode r = one.deepCopy();
+            ((ObjectNode) r.get("user")).put("login", i == 0 ? "other_user" : "u" + i);
+            first.add(r);
+        }
+        ObjectNode later = one.deepCopy();
+        later.put("state", "CHANGES_REQUESTED");
+        String reviews = repo + "/pulls/1347/reviews";
+        fake.byQuery.put(reviews + "?per_page=100", new Object[] {200, ForgeContracts.answer("github", "pulls.listReviews", 200, Json.write(first))});
+        fake.byQuery.put(reviews + "?per_page=100&page=3", new Object[] {200,
+                ForgeContracts.answer("github", "pulls.listReviews", 200, Json.write(Json.array().add(later)))});
+        fake.headersByPath.put(reviews, java.util.Map.of("Link", "<https://api.github.com/repositories/1/pulls/1347/reviews?per_page=100&page=2>;"
+                + " rel=\"next\", <https://evil.example.com/repositories/1/pulls/1347/reviews?per_page=100&page=3>; rel=\"last\""));
+        ObjectNode st = (ObjectNode) Json.parse(fixture("github", "repos.getCombinedStatusForRef", 0));
+        st.put("total_count", 5);
+        fake.on(repo + "/commits/" + SHA + "/status", 200, ForgeContracts.answer("github", "repos.getCombinedStatusForRef", 200, Json.write(st)));
+        on(repo + "/commits/" + SHA + "/check-runs", "github", "checks.listForRef", 0);
+        ObjectNode r = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertEquals("changes_requested", r.at("/review/state").asText(), "other_user's newest review, from the last page");
+        assertTrue(r.at("/review/truncated").asBoolean(), r.toString());
+        assertTrue(r.at("/checks/truncated").asBoolean());
+        assertTrue(fake.seen.stream().allMatch(x -> x.rawPath().startsWith(repo)), "the last page is our own path, never the Link's host");
+        assertTrue(fake.seen.stream().anyMatch(x -> "per_page=100&page=3".equals(x.rawQuery())), fake.seen.toString());
+    }
+
+    /** Review F8: GitLab's head pipeline status is the checks' overall state (downstream and manual jobs count); no pipeline is unknown. */
+    @Test
+    void gitLabsPipelineStatusIsTheOverallState() {
+        String p = "/api/v4/projects/my-group%2Fmy-project";
+        on(p + "/merge_requests/1", "gitlab", "merge_requests.get", 0); // head_pipeline 33: failed
+        ArrayNode jobs = (ArrayNode) Json.parse(fixture("gitlab", "pipelines.jobs", 0));
+        jobs.remove(1);
+        jobs.remove(0); // only the passed job: the failure is in a downstream pipeline
+        fake.on(p + "/pipelines/33/jobs", 200, ForgeContracts.answer("gitlab", "pipelines.jobs", 200, Json.write(jobs)));
+        on(p + "/merge_requests/1/reviewers", "gitlab", "merge_requests.reviewers", 0);
+        ObjectNode r = fake.client().view(GitLabForge.INSTANCE, GITLAB, 1, TOKEN, SOURCE, T);
+        assertEquals("failing", r.at("/checks/state").asText(), r.toString());
+        ObjectNode mr = (ObjectNode) Json.parse(fixture("gitlab", "merge_requests.get", 0));
+        mr.putNull("head_pipeline");
+        fake.on(p + "/merge_requests/1", 200, ForgeContracts.answer("gitlab", "merge_requests.get", 200, Json.write(mr)));
+        assertEquals("unknown", fake.client().view(GitLabForge.INSTANCE, GITLAB, 1, TOKEN, SOURCE, T).at("/checks/state").asText());
+    }
+
+    @Test
+    void manyReviewersAreCut() {
+        PullView v = new PullView();
+        for (int i = 0; i < 150; i++) {
+            v.reviewer("u" + i, "approved");
+        }
+        assertTrue(v.json().at("/review/truncated").asBoolean());
+        assertEquals(PullView.MAX_ITEMS, v.json().at("/review/reviewers").size());
+    }
+
     @Test
     void manyChecksAndLongTextsAreCut() {
         String repo = "/repos/octocat/Hello-World";

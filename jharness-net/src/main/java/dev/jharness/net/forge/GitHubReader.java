@@ -85,6 +85,25 @@ final class GitHubReader implements PullReader {
         return calls;
     }
 
+    /** The last page's number in a Link header, or -1. */
+    private static final java.util.regex.Pattern LAST = java.util.regex.Pattern.compile("<[^>]*[?&]page=(\\d{1,6})(?:&[^>]*)?>\\s*;\\s*rel=\"last\"");
+
+    /** Review F8: reviews come oldest first; with a full first page, the last page holds the newest. Pages between are skipped. */
+    @Override
+    public Call next(Call done, JsonNode answer, String link, ForgeRepo repo, PullView v) {
+        if (!done.name().equals("reviews") || done.path().contains("&page=") || answer.size() < 100) {
+            return null;
+        }
+        java.util.regex.Matcher m = LAST.matcher(link == null ? "" : link);
+        int last = m.find() ? Integer.parseInt(m.group(1)) : -1;
+        if (last < 2) {
+            v.reviewTruncated = last < 0; // a full page and no last page named: there may be more
+            return null;
+        }
+        v.reviewTruncated = last > 2;
+        return new Call("reviews", done.path() + "&page=" + last);
+    }
+
     /** A check run's state from its status and conclusion. */
     static String run(JsonNode r) {
         if (!r.path("status").asText("").equals("completed")) {
@@ -111,6 +130,9 @@ final class GitHubReader implements PullReader {
                 }
             }
             case "statuses" -> {
+                if (answer.path("total_count").asInt(0) > answer.path("statuses").size()) {
+                    v.checksTruncated = true;
+                }
                 for (JsonNode s : answer.path("statuses")) {
                     String st = switch (s.path("state").asText("")) {
                         case "success" -> "passed";
