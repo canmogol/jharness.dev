@@ -893,9 +893,15 @@ public final class ChildSandbox {
      * D-247): the folders between a folder the run may write and each of those paths, which the run can't rename, remove
      * or change, so it can't move a hidden file out of its own or another run's sight.
      */
-    record Hidden(List<Path> paths, List<Path> back, List<Path> readOnly, List<Path> pins) {
+    record Hidden(List<Path> paths, List<Path> back, List<Path> readOnly, List<Path> pins, List<Path> writable) {
         Hidden(List<Path> paths, List<Path> back, List<Path> readOnly) {
-            this(paths, back, readOnly, List.of());
+            this(paths, back, readOnly, List.of(), List.of());
+        }
+
+        /** Whether {@code h} lies in a folder the run may write, where another child can change it as the run starts. */
+        boolean inWritable(Path h) {
+            Path hn = h.toAbsolutePath().normalize();
+            return writable.stream().map(w -> w.toAbsolutePath().normalize()).anyMatch(w -> hn.startsWith(w) && !hn.equals(w));
         }
     }
 
@@ -941,7 +947,7 @@ public final class ChildSandbox {
                     + " folders on the way to them in place, more than " + MAX_HIDDEN_FILES + " in all; the OS sandbox can't hide them all"
                     + " safely, so nothing runs. Narrow files.deny, or move the files out of the workspace");
         }
-        return new Hidden(List.copyOf(paths), List.copyOf(back), List.copyOf(readOnly), pins);
+        return new Hidden(List.copyOf(paths), List.copyOf(back), List.copyOf(readOnly), pins, List.copyOf(writable));
     }
 
     /**
@@ -1602,10 +1608,18 @@ public final class ChildSandbox {
                 // Spec 186 (D-222): an empty regular file, so the file reads as empty. /dev/null on a bind mount, which
                 // bubblewrap makes nodev, refused every read (EACCES), and tools that read the file at start failed.
                 a.addAll(List.of("--ro-bind", emptyFile(p).toString(), h.toString()));
-            } else if (!Files.notExists(h) && hidden.pins().contains(h.getParent())) {
+            } else if (Files.notExists(h)) {
+                // Gone: nothing to hide. No child can move it away (D-247), so it isn't elsewhere under another name.
+                continue;
+            } else if (hidden.pins().contains(h.getParent())) {
                 // Spec 210 (W-3): it can't be looked at now, because a child made its folder unreadable since the walk: the
-                // folder is hidden whole. One that is gone has nothing to hide.
+                // folder is hidden whole.
                 a.addAll(List.of("--tmpfs", h.getParent().toString()));
+            } else if (hidden.inWritable(h)) {
+                // Review F1 of PR #336: directly in a folder the run may write, whose mode a child can flip; it must not go
+                // unhidden, so the run is refused.
+                throw new OperationException("cannot hide " + h + " from this run: it can't be looked at now (its folder was made"
+                        + " unreadable), so nothing runs. Make the folder readable again");
             }
         }
         for (Path b : hidden.back()) {
