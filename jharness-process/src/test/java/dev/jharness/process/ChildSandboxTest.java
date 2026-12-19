@@ -794,6 +794,26 @@ class ChildSandboxTest {
         assertTrue(e.getMessage().contains("folders on the way"), e.getMessage());
     }
 
+    /** Review F6 of PR #336: paths read back inside a hidden folder count toward the cap too. */
+    @Test
+    void readBacksCountTowardTheCap() throws Exception {
+        Path ws = this.ws.toRealPath();
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home);
+        int listed = ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).paths().size();
+        for (int i = 0; i < ChildSandbox.MAX_HIDDEN_FILES - listed - 5; i++) {
+            Files.writeString(ws.resolve("k" + i + ".key"), "k");
+        }
+        Path gh = Files.createDirectories(home.resolve(".config/gh"));
+        List<Path> reads = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            reads.add(Files.writeString(gh.resolve("f" + i + ".yml"), "x"));
+        }
+        assertEquals(ChildSandbox.MAX_HIDDEN_FILES - 5, ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).paths().size());
+        var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(reads, List.of(), false));
+        OperationException e = assertThrows(OperationException.class, () -> ChildSandbox.hidden(p, g, false));
+        assertTrue(e.getMessage().contains("more than " + ChildSandbox.MAX_HIDDEN_FILES), e.getMessage());
+    }
+
     /** Spec 210 (D-247, F-17): a folder the deny-list walk can't list is hidden whole. */
     @Test
     void anUnreadableFolderIsHiddenWhole() throws Exception {
