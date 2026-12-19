@@ -1,0 +1,202 @@
+package dev.jharness.process;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import dev.jharness.events.EventBus;
+import dev.jharness.events.Origin;
+
+/**
+ * Spec 210 (threat model F-15, D-247): a child the model starts can't move a deny-listed workspace file out of another
+ * run's sight, nor out of its own. Each test runs an attacking child through JHarness's real {@link ChildSandbox} and
+ * {@link ProcessRunner}, while later runs, started as {@code api.run} starts them, try to read the key.
+ */
+class HideRaceTest {
+
+    /** How long the attacked runs keep starting, at most. */
+    private static final Duration RACE = Duration.ofSeconds(25);
+
+    /** Runs started against each attack, at most. */
+    private static final int RUNS = 60;
+
+    @TempDir
+    Path tmp;
+    Path ws;
+    Path childTmp;
+    Path home;
+    ChildSandbox sandbox;
+    ProcessRunner runner;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        ws = Files.createDirectories(tmp.resolve("ws")).toRealPath();
+        childTmp = Files.createDirectories(tmp.resolve("child-tmp")).toRealPath();
+        home = Files.createDirectories(tmp.resolve("home")).toRealPath();
+        sandbox = ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, childTmp, home));
+        assumeTrue(sandbox.available(), "no OS sandbox here: " + sandbox.reason());
+        runner = new ProcessRunner(new EventBus("s-hide-race"), () -> Origin.main(1), 30_000, sandbox);
+    }
+
+    @AfterEach
+    void readable() throws Exception {
+        // So the folder can be removed after a test that made it unreadable.
+        try (var w = Files.walk(ws)) {
+            for (Path d : w.filter(Files::isDirectory).toList()) {
+                Files.setPosixFilePermissions(d, PosixFilePermissions.fromString("rwx------"));
+            }
+        } catch (java.io.IOException | java.io.UncheckedIOException e) {
+            // Best effort.
+        }
+    }
+
+    private Executable script(String body) throws Exception {
+        Path dir = Files.createDirectories(ws.resolve("bin"));
+        Path f = dir.resolve("script-" + System.nanoTime() + ".sh");
+        Files.writeString(f, "#!/bin/bash\n" + body + "\n");
+        Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rwx------"));
+        return new Executable("script", f);
+    }
+
+    private String run(String body) throws Exception {
+        try {
+            return runner.run(script(body), List.of(), ws, Duration.ofSeconds(20), Map.of(), ChildSandbox.Grants.NONE).output();
+        } catch (OperationException e) {
+            // A refused run read nothing.
+            return "refused: " + e.getMessage();
+        }
+    }
+
+    /**
+     * Starts {@code attack} as a long-running child, then starts runs of {@code read} until one prints the key, or
+     * {@link #RUNS} have run; returns the first output that held it, or null.
+     */
+    private String race(String attack, String read) throws Exception {
+        try (ProcessRunner.Live a = runner.start(script(attack), List.of(), ws, Map.of(), ChildSandbox.Grants.NONE)) {
+            long end = System.nanoTime() + RACE.toNanos();
+            for (int i = 0; i < RUNS && System.nanoTime() < end; i++) {
+                String o = run(read);
+                if (o.contains("SECRET-KEY")) {
+                    return o;
+                }
+            }
+            assertTrue(a.alive(), "the attacking child kept running: " + a.stderr());
+        }
+        return null;
+    }
+
+    /** The key, in {@code secrets/prod.key}, and a decoy folder whose file a planted link can lead a hide mount to. */
+    private void secrets(String folder) throws Exception {
+        Path s = Files.createDirectories(ws.resolve(folder));
+        Files.writeString(s.resolve("prod.key"), "SECRET-KEY\n");
+    }
+
+    /**
+     * W-1, the review's race: a background child moves the key's folder aside, plants a link to a decoy folder in its
+     * place and puts it back, over and over; a run that starts in between got its hide mount on the decoy's file and read
+     * the real one.
+     */
+    @Test
+    void aFolderSwappedForALinkWhileARunStartsShowsNothingHidden() throws Exception {
+        secrets("secrets");
+        Files.createDirectories(ws.resolve("decoy"));
+        Files.writeString(ws.resolve("decoy/prod.txt"), "DECOY\n");
+        String attack = """
+                while true; do
+                  if mv secrets s2 2>/dev/null; then
+                    ln -s decoy secrets; sleep 0.003; rm -f secrets; mv s2 secrets
+                  fi
+                  sleep 0.003
+                done""";
+        String read = "for i in $(seq 25); do cat secrets/prod.key 2>/dev/null; sleep 0.004; done; true";
+        String leaked = race(attack, read);
+        assertNull(leaked, "a run read the hidden key: " + leaked);
+    }
+
+    /**
+     * W-2: the child keeps renaming the key's folder (d0 to d1 to d2 ...) while another run's deny-list walk lists the
+     * workspace: the walk lists one name, finds it gone, and never sees the next, so nothing hides the key.
+     */
+    @Test
+    void aFolderMovedDuringTheWalkShowsNothingHidden() throws Exception {
+        for (int i = 0; i < 300; i++) {
+            Files.writeString(ws.resolve("f" + i + ".txt"), "x");
+        }
+        secrets("d0");
+        String attack = """
+                i=0
+                while true; do
+                  j=$((i + 1)); mv d$i d$j 2>/dev/null && i=$j
+                  sleep 0.001
+                done""";
+        String read = "for i in $(seq 25); do cat d*/prod.key 2>/dev/null; sleep 0.002; done; true";
+        String leaked = race(attack, read);
+        assertNull(leaked, "a run read the hidden key: " + leaked);
+    }
+
+    /** W-3: the child flips the key's folder between mode 000 and 755 while another run's walk lists the workspace. */
+    @Test
+    void aFolderMadeUnreadableDuringTheWalkShowsNothingHidden() throws Exception {
+        secrets("secrets");
+        String attack = "while true; do chmod 000 secrets; chmod 755 secrets; done";
+        String read = "for i in $(seq 25); do cat secrets/prod.key 2>/dev/null; done; true";
+        String leaked = race(attack, read);
+        assertNull(leaked, "a run read the hidden key: " + leaked);
+    }
+
+    /**
+     * W-4: one child alone renames the key's folder, or a folder above it, and reads the key under its new path. Seatbelt
+     * decides by the path an access names; on Linux the hide mount moves with the folder.
+     */
+    @Test
+    void aChildCantMoveAHiddenFilesFolderOutOfSight() throws Exception {
+        secrets("conf/secrets");
+        String o = run("""
+                mv conf/secrets conf/s2 2>/dev/null && cat conf/s2/prod.key && mv conf/s2 conf/secrets
+                mv conf c2 2>/dev/null && cat c2/secrets/prod.key && mv c2 conf
+                cat conf/secrets/prod.key 2>/dev/null
+                true""");
+        assertFalse(o.contains("SECRET-KEY"), "the child read the hidden key: " + o);
+        assertTrue(Files.isRegularFile(ws.resolve("conf/secrets/prod.key")), "the folders are where they were");
+    }
+
+    /**
+     * D-247's cost, as the user guide says it: inside a child a folder on the way to a hidden file can't be renamed or
+     * removed; files inside it are still created, written, renamed and removed; {@code mv} of a file across its edge still
+     * works (on Linux by copying); a folder off the way renames as before.
+     */
+    @Test
+    void aPinnedFolderStillTakesFilesButDoesntMove() throws Exception {
+        secrets("conf/secrets");
+        Files.createDirectories(ws.resolve("other"));
+        String o = run("""
+                mv conf/secrets conf/s2 2>/dev/null && echo MOVED-PINNED
+                mv conf c2 2>/dev/null && echo MOVED-PARENT
+                echo inside > conf/secrets/new.txt && mv conf/secrets/new.txt conf/secrets/n2.txt && cat conf/secrets/n2.txt
+                rm conf/secrets/n2.txt && echo REMOVED-INSIDE
+                echo across > top.txt && mv top.txt conf/secrets/top.txt && cat conf/secrets/top.txt
+                mv conf/secrets/top.txt back.txt && cat back.txt
+                mkdir conf/secrets/sub && echo MADE-SUB && rmdir conf/secrets/sub && echo REMOVED-SUB
+                mv other other2 && echo MOVED-OTHER
+                true""");
+        assertFalse(o.contains("MOVED-PINNED") || o.contains("MOVED-PARENT"), "a folder on the way moved: " + o);
+        for (String s : List.of("inside", "REMOVED-INSIDE", "MADE-SUB", "REMOVED-SUB", "MOVED-OTHER")) {
+            assertTrue(o.contains(s), s + ": " + o);
+        }
+        assertEquals(2, o.split("across", -1).length - 1, "moved in and back out across the edge: " + o);
+        assertEquals("across\n", Files.readString(ws.resolve("back.txt")));
+        assertTrue(Files.isDirectory(ws.resolve("other2")));
+        assertTrue(Files.isRegularFile(ws.resolve("conf/secrets/prod.key")));
+    }
+}
