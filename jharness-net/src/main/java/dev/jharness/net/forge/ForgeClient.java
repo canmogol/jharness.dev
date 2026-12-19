@@ -159,8 +159,8 @@ public final class ForgeClient {
             StringBuilder lines = new StringBuilder();
             for (PullView.Listed l : items) {
                 arr.add(l.json());
-                lines.append(f.reference(l.number())).append(' ').append(PullView.cut(l.head(), PullView.NAME_CHARS)).append(" → ")
-                        .append(PullView.cut(l.base(), PullView.NAME_CHARS)).append(": ").append(PullView.cut(l.title(), PullView.TITLE_CHARS))
+                lines.append(f.reference(l.number())).append(' ').append(PullView.line(l.head(), PullView.NAME_CHARS)).append(" → ")
+                        .append(PullView.line(l.base(), PullView.NAME_CHARS)).append(": ").append(PullView.line(l.title(), PullView.TITLE_CHARS))
                         .append(l.draft() ? " (draft)" : "").append('\n');
             }
             boolean truncated = all.size() >= max;

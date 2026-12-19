@@ -460,6 +460,32 @@ class PullReadsTest {
         assertTrue(r.get("notes").toString().contains("timed out"), r.toString());
     }
 
+    /** Review F4: the output lines are one line per pull request: every field cut, whitespace and control characters made one space. */
+    @Test
+    void outputLinesAreOneLineEach() {
+        ObjectNode pr = (ObjectNode) Json.parse(fixture("github", "pulls.get", 0));
+        pr.put("title", "Fix it\nnote: forged line\r\u001b[31m");
+        ((ObjectNode) pr.get("head")).put("ref", "h".repeat(500) + "\nx");
+        ((ObjectNode) pr.get("base")).put("ref", "main\tnext");
+        pr.put("html_url", "https://github.com/" + "u".repeat(3_000) + "\nnote: x");
+        ArrayNode list = Json.array().add(pr);
+        fake.on("/repos/octocat/Hello-World/pulls", 200, ForgeContracts.answer("github", "pulls.list", 200, Json.write(list)));
+        fake.on("/repos/octocat/Hello-World/pulls/1347", 200, ForgeContracts.answer("github", "pulls.get", 200, Json.write(pr)));
+        String listed = fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T).get("output").asText();
+        ObjectNode v = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        String viewed = v.get("output").asText();
+        assertEquals(1, listed.split("\n", -1).length - 1, listed);
+        assertTrue(listed.contains(": Fix it note: forged line [31m"), listed);
+        for (String line : viewed.split("\n")) {
+            assertFalse(line.startsWith("note: forged") || line.startsWith("note: x"), viewed);
+            assertTrue(line.length() <= 3 * PullView.URL_CHARS, line.length() + "");
+            assertTrue(line.chars().noneMatch(ch -> ch < 0x20), line);
+        }
+        assertTrue(viewed.contains("(" + "h".repeat(PullView.NAME_CHARS - 1) + "… → main next)"), viewed);
+        // the JSON fields keep the text as it is, cut to their bounds
+        assertEquals("main\tnext", v.get("base").asText());
+    }
+
     @Test
     void manyChecksAndLongTextsAreCut() {
         String repo = "/repos/octocat/Hello-World";

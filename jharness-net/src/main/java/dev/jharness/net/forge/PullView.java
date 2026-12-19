@@ -217,9 +217,9 @@ public final class PullView {
         int approvals = reviewers("approved");
         int changes = reviewers("changes_requested");
         StringBuilder b = new StringBuilder();
-        b.append(f.reference(number)).append(' ').append(state).append(draft ? " (draft)" : "").append(": ").append(cut(title, TITLE_CHARS))
-                .append(" (").append(head).append(" → ").append(base).append(")\n");
-        b.append(url).append('\n');
+        b.append(f.reference(number)).append(' ').append(state).append(draft ? " (draft)" : "").append(": ").append(line(title, TITLE_CHARS))
+                .append(" (").append(line(head, NAME_CHARS)).append(" → ").append(line(base, NAME_CHARS)).append(")\n");
+        b.append(line(url, URL_CHARS)).append('\n');
         b.append("checks: ").append(checksState());
         if (!checks.isEmpty()) {
             b.append(" (").append(passed).append(" passed, ").append(failed).append(" failed, ").append(pending).append(" pending)");
@@ -233,8 +233,13 @@ public final class PullView {
             b.append(')');
         }
         b.append('\n');
-        notes.forEach(x -> b.append("note: ").append(x).append('\n'));
+        notes.forEach(x -> b.append("note: ").append(line(x, BODY_CHARS)).append('\n'));
         return b.toString();
+    }
+
+    /** Review F4: {@code s} for an output line: whitespace and control characters made one space, then cut to {@code max}. */
+    static String line(String s, int max) {
+        return cut(s == null ? "" : s.replaceAll("[\\s\\p{Cntrl}\\u0085\\u2028\\u2029]+", " ").strip(), max);
     }
 
     /** {@code s} cut to {@code max} characters, never null; a cut ends in "…". */
