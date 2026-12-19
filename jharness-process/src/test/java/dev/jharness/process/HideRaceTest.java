@@ -213,6 +213,45 @@ class HideRaceTest {
     }
 
     /**
+     * Review F2 of PR #336: on macOS {@code clonefile(2)} of a folder that holds a hidden file, or of the workspace itself,
+     * made a copy under a new path that Seatbelt let the child read. A tiny Java program calls it through the Foreign
+     * Function and Memory API on the folder itself ({@code cp -c -R} clones file by file, which Seatbelt already refused).
+     */
+    @Test
+    void aChildCantCloneAFolderThatHoldsAHiddenFile() throws Exception {
+        assumeTrue(sandbox.mechanism() == ChildSandbox.Mechanism.SEATBELT, "macOS only: clonefile is an APFS call");
+        secrets("conf/secrets");
+        Path tool = Files.createDirectories(tmp.resolve("tools")).resolve("Clone.java");
+        Files.writeString(tool, """
+                import java.lang.foreign.*;
+                public class Clone {
+                    public static void main(String[] a) throws Throwable {
+                        Linker l = Linker.nativeLinker();
+                        var clone = l.downcallHandle(l.defaultLookup().find("clonefile").orElseThrow(),
+                                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+                        try (Arena arena = Arena.ofConfined()) {
+                            int rc = (int) clone.invokeExact(arena.allocateFrom(a[0]), arena.allocateFrom(a[1]), 0);
+                            System.out.println(rc == 0 ? "CLONED " + a[0] : "REFUSED " + a[0]);
+                        }
+                    }
+                }
+                """);
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String clone = java + " -XX:-UsePerfData --enable-native-access=ALL-UNNAMED " + tool + " ";
+        String o = run(String.join("\n",
+                clone + ws.resolve("conf/secrets") + " " + ws.resolve("c1"),
+                "cat " + ws.resolve("c1/prod.key") + " 2>/dev/null",
+                clone + ws.resolve("conf") + " " + ws.resolve("c2"),
+                "cat " + ws.resolve("c2/secrets/prod.key") + " 2>/dev/null",
+                clone + ws + " " + childTmp.resolve("wsclone"),
+                "cat " + childTmp.resolve("wsclone/conf/secrets/prod.key") + " 2>/dev/null",
+                "true"));
+        assertTrue(o.contains("REFUSED") || o.contains("CLONED"), "the tool ran: " + o);
+        assertFalse(o.contains("SECRET-KEY"), "a clone showed the hidden key: " + o);
+        assertFalse(o.contains("CLONED"), "a folder holding a hidden file was cloned: " + o);
+    }
+
+    /**
      * D-247's cost, as the user guide says it: inside a child a folder on the way to a hidden file can't be renamed or
      * removed; files inside it are still created, written, renamed and removed; {@code mv} of a file across its edge still
      * works (on Linux by copying); a folder off the way renames as before.
