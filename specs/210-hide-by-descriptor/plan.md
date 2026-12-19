@@ -87,6 +87,17 @@ For P (D-247).
 | `HideRaceTest`, `ChildSandboxTest`, `ReadsBindRaceTest`, `HiddenSettingsTest` on this branch, macOS | pass (10 skipped: Linux only) |
 | First build: W-3 still leaked | the walk dropped a file it had listed when its folder turned unreadable before the check (`Files.exists` false), and the bind loop skipped a hidden file it couldn't look at; both fixed (spec, The walk) |
 
+## Review of PR #336
+
+| Finding | Change | Test, failing before the change |
+| --- | --- | --- |
+| F1 | A hidden path in a writable folder that can't be looked at when the binds are made, with no pinned folder to hide, refuses the run | `HideRaceTest#aWorkspaceMadeUnsearchableWhileARunStartsShowsNothingHidden`, `#aGrantMadeUnsearchableWhileARunStartsShowsNothingHidden` (Linux) |
+| F2 | macOS: `deny file-clone` of each hidden path and every folder above one | `HideRaceTest#aChildCantCloneAFolderThatHoldsAHiddenFile` (macOS) |
+| F3 | Threat model: on Linux only rename and removal are refused; `chmod` only on macOS | — |
+| F4 | Threat model F-19: children started before a deny-listed file existed | — |
+| F5 | User guide: npm and pnpm, branch switches, `rm -rf` | — |
+| F6 | Read-backs count toward the cap; the deep-nesting refusal noted in F-15 | `ChildSandboxTest#readBacksCountTowardTheCap` |
+
 ## Checks
 
 - [x] `mvn -B -ntp verify -pl jharness-process,jharness-testkit -am`; `spotbugs:check` on those

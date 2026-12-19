@@ -21,8 +21,8 @@ worse form of the gap on macOS:
 
 A post-setup check (below, design V) closes W-1 without changing what children may do, but not W-2, W-3 or W-4. What
 closes all four is to make every folder on the way from the workspace to a hidden file immovable inside every child, and
-to hide whatever the walk can't read. That changes what children may do: a child can no longer rename, remove or
-`chmod` those folders, and on Linux a file renamed or hard-linked across such a folder's edge gets `EXDEV`. The user
+to hide whatever the walk can't read. That changes what children may do: a child can no longer rename or remove those
+folders (nor `chmod` them on macOS), and on Linux a file renamed or hard-linked across such a folder's edge gets `EXDEV`. The user
 accepted that trade-off (D-247, Q258), and this spec builds it.
 
 ## Roadmap items
@@ -45,7 +45,9 @@ accepted that trade-off (D-247, Q258), and this spec builds it.
 | macOS | `(deny file-write* (literal D))` for each such folder. Measured: renaming it or its parents and `chmod` are refused; creating, writing and moving files inside it still work |
 | The walk | A folder it can't list is hidden whole (an empty folder on Linux, denied on macOS); an entry it can't read the type of hides its folder; a file it listed is kept even when it can't be checked again; a hidden file that can't be looked at when the child starts hides its pinned folder. The workspace itself can't be hidden, so a walk that can't read it refuses the run. Before, all of these were skipped (W-3) |
 | Why it holds | A hidden file and its folders can only be moved by a process in whose view they are not pinned. Every child that started while the file existed pins them; one that started before the file existed doesn't hide it either, so it reads the file directly today (recorded, out of scope). The bind of each pin goes by path, but no child can move a pinned folder while it is made |
-| Limits | Pins count toward `MAX_HIDDEN_FILES` with the hidden paths (Q-3) |
+| Limits | Pins count toward `MAX_HIDDEN_FILES` with the hidden and read-back paths (Q-3, review F6) |
+| Fail closed (review F1) | A hidden file directly in a folder the run may write (the workspace's root, a grant), which can't be looked at when the binds are made, refuses the run instead of going unhidden |
+| Clones (review F2) | macOS: `(deny file-clone ...)` for each hidden path and every folder above one, up to `/`, so `clonefile(2)` can't copy a hidden file to a new path |
 | Events | No new action: the same `process.started`, and `process.refused` for a run the walk refuses |
 
 ### Rejected alternatives
