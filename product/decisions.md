@@ -254,6 +254,7 @@ Last updated: 2026-12-19
 | D-244 | Editors through the Agent Client Protocol (spec 209), after v0.1: `jharness acp` over stdio, no port; the agent, sandbox, proxy, reviewer and rules stay in JHarness and the editor only shows and asks; the editor's workspace trust never stands in for project trust (D-011); a VS Code extension later, on top of it | Accepted |
 | D-245 | Amends D-234 (spec 205): only Fable and Mythos 5.1 and later read the cache at 0.025 × input, plain Fable 5 and Mythos 5 at 0.1 ×; a 1-hour write has its own price (`cacheWrite1h`, default 2 × that price's own input even when `cacheWrite` is set); the model family is matched anywhere in the id, else 0.1; the TTL shows in events, the banner and `/model`; writes a reply doesn't split by TTL are priced at the TTL asked for | Accepted |
 | D-246 | Spec 201's defaults: on bubblewrap older than 0.8 or glibc older than 2.34, `processes.readable` folders are bound by path with one start-up notice naming the F-13 risk, while a tool's `reads` and deny-list read-backs are refused, reported at start; D-232's user-namespace step is left to the containers spec; only `reads`, `processes.readable` and read-back binds go by descriptor for now (the rest is gap F-14) | Accepted |
+| D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted |
 
 ---
 
@@ -4497,6 +4498,23 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-19: kept spec 201's four defaults.
 
+## D-247 — Hidden files a child can't move out of sight
+
+**Decision.** Spec 210 closes gap F-15 and the three ways past the deny list its measurements found.
+
+| Part | Choice |
+| --- | --- |
+| Linux | Each folder between the workspace (or temp folder or grant) and a hidden path is bound onto itself (`--bind D D`), so a child can't rename or remove it (`EBUSY`) |
+| macOS | Each such folder gets `(deny file-write* (literal D))`: it can't be renamed, removed or `chmod`ed, while files inside are still created, written and moved |
+| Walk | A folder the deny-list walk can't list is hidden whole instead of skipped |
+| Cost | Inside a child, those folders can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across their edge fails with `EXDEV` (`mv` falls back to copying) |
+
+**Why.** Measured on spec 210's prototypes: a child racing another run's hide binds read the key in 74 of 300 runs; moving the folder during the walk hid nothing in 1871 of 2000 walks; `chmod 000` during the walk in 1304 of 2000; on macOS one child could `mv` the folder and read the key every time. Pinning the folders closes all four.
+
+**Rejected.** A host check before each run starts (closes only the first way, Linux only). Binding the workspace or the stand-ins by descriptor, an empty folder over the parent, an overlay, Landlock, and a filtering helper or FUSE layer (a new process type).
+
+**Source.** User, 2026-12-19: "build the full fix and accept its trade-off".
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4754,6 +4772,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q255 | Should JHarness integrate with editors such as VS Code, and how? | Yes, after v0.1, through the Agent Client Protocol (`jharness acp`, spec 209); a VS Code extension later on top of it | The user, 2026-12-18 | D-244 |
 | Q256 | Keep spec 205's defaults, and correct D-234's cache-read multiplier for plain Fable 5 and Mythos 5? | Yes to all five; plain Fable 5 and Mythos 5 read at 0.1 × | The user, 2026-12-19, after spec 205's price check | D-245 |
 | Q257 | Keep spec 201's defaults for older bubblewrap and glibc, D-232's helper wording and the binds left by path? | Yes to all four | The user, 2026-12-19, after spec 201 | D-246 |
+| Q258 | Close the deny-list gaps by pinning the folders on the way to hidden files, accepting that a child can't rename or `chmod` them and that a direct `rename(2)` across them fails on Linux? | Yes, the full fix | The user, 2026-12-19, after spec 210's measurements | D-247 |
 
 ---
 
