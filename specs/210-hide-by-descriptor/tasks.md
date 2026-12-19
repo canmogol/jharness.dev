@@ -18,7 +18,7 @@ The user chose P (D-247).
 ## Group 3 — Docs and checks
 - [x] T007 `docs/testing/threat-model.md` (T-20, F-15 fixed, F-16 to F-18, the late-file note), the user guide's deny list, roadmap row (AC-07)
 - [x] T008 `mvn verify` on `jharness-process`, `jharness-testkit`; SpotBugs; the race tests on macOS (AC-01–AC-07)
-- [ ] T009 CI green
+- [x] T009 CI green
 
 ## Traceability
 

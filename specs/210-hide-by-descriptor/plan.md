@@ -92,4 +92,4 @@ For P (D-247).
 - [x] `mvn -B -ntp verify -pl jharness-process,jharness-testkit -am`; `spotbugs:check` on those
 - [x] `ThreatModelTest`
 - [x] The race tests on macOS
-- [ ] CI green
+- [x] CI green
