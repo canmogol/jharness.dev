@@ -97,6 +97,9 @@ For P (D-247).
 | F4 | Threat model F-19: children started before a deny-listed file existed | — |
 | F5 | User guide: npm and pnpm, branch switches, `rm -rf` | — |
 | F6 | Read-backs count toward the cap; the deep-nesting refusal noted in F-15 | `ChildSandboxTest#readBacksCountTowardTheCap` |
+| N1 | macOS: writes denied to the workspace, the run's temp folder, each grant and the user temp folder themselves (literal), so none can be renamed; threat model F-21 | `HideRaceTest#aChildCantMoveTheWorkspaceOrAGrantOutOfSight` (macOS; passes on Linux, which refuses with `EBUSY`) |
+| N2 | The walk's and the bind's refusals say a running process may be changing the folder's permissions and point at `/processes` | `ChildSandboxTest#refusalsForAnUnreadableFolderPointAtRunningProcesses` |
+| N3 | `HideRaceTest.race` runs a control run with no attacker first, and needs 5 runs under the attack that weren't refused | — |
 
 ## Checks
 
