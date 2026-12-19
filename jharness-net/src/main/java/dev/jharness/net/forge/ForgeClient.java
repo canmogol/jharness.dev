@@ -169,9 +169,9 @@ public final class ForgeClient {
             } else if (truncated) {
                 lines.append("(the first ").append(max).append("; there may be more)\n");
             }
-            return out.put("count", items.size()).put("truncated", truncated).put("repository", repo.fullName()).put("provider", f.kind())
+            return redacted(out.put("count", items.size()).put("truncated", truncated).put("repository", repo.fullName()).put("provider", f.kind())
                     .put("host", repo.host()).put("exitCode", 0).put("output", lines.toString()).put("timedOut", false)
-                    .put("durationMs", (System.nanoTime() - start) / 1_000_000);
+                    .put("durationMs", (System.nanoTime() - start) / 1_000_000), token);
         } finally {
             release(c);
         }
@@ -217,12 +217,26 @@ public final class ForgeClient {
                 }
                 timedOut |= !step(c, f, base, r, call, v, token, d);
             }
-            return v.json().put("repository", repo.fullName()).put("provider", f.kind()).put("host", repo.host()).put("exitCode", 0)
-                    .put("output", redact(v.output(f), token)).put("truncated", v.checksTruncated).put("timedOut", timedOut)
-                    .put("durationMs", (System.nanoTime() - start) / 1_000_000);
+            return redacted(v.json().put("repository", repo.fullName()).put("provider", f.kind()).put("host", repo.host()).put("exitCode", 0)
+                    .put("output", v.output(f)).put("truncated", v.checksTruncated).put("timedOut", timedOut)
+                    .put("durationMs", (System.nanoTime() - start) / 1_000_000), token);
         } finally {
             release(c);
         }
+    }
+
+    /**
+     * Review F5: the whole result with the token redacted, once, after it is built: a host can echo the token in any field.
+     * The token is matched as it is written in JSON.
+     */
+    static ObjectNode redacted(ObjectNode result, String token) {
+        if (token == null || token.isEmpty()) {
+            return result;
+        }
+        String quoted = Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(token));
+        String text = Json.write(result);
+        String inJson = quoted.substring(1, quoted.length() - 1);
+        return text.contains(inJson) ? (ObjectNode) Json.parse(text.replace(inJson, "***")) : result;
     }
 
     /**

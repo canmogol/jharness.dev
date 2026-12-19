@@ -305,6 +305,28 @@ class PullReadsTest {
         assertEquals("failing", fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T).at("/checks/state").asText());
     }
 
+    /** Review F5: a host that echoes the token in any field of its answer never gets it into the result, for list or view. */
+    @Test
+    void anEchoedTokenIsRedactedEverywhere() {
+        String repo = "/repos/octocat/Hello-World";
+        ObjectNode pr = (ObjectNode) Json.parse(fixture("github", "pulls.get", 0));
+        pr.put("title", "t " + TOKEN).put("body", "b " + TOKEN);
+        ((ObjectNode) pr.get("head")).put("ref", "h-" + TOKEN);
+        ((ObjectNode) pr.get("user")).put("login", TOKEN);
+        fake.on(repo + "/pulls", 200, ForgeContracts.answer("github", "pulls.list", 200, Json.write(Json.array().add(pr))));
+        fake.on(repo + "/pulls/1347", 200, ForgeContracts.answer("github", "pulls.get", 200, Json.write(pr)));
+        ObjectNode runs = (ObjectNode) Json.parse(fixture("github", "checks.listForRef", 0));
+        ((ObjectNode) runs.get("check_runs").get(0)).put("name", TOKEN).put("html_url", "https://ci.example.com/?t=" + TOKEN);
+        fake.on(repo + "/commits/" + SHA + "/check-runs", 200, ForgeContracts.answer("github", "checks.listForRef", 200, Json.write(runs)));
+        ObjectNode l = fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T);
+        ObjectNode v = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertFalse(Json.write(l).contains(TOKEN), Json.write(l));
+        assertFalse(Json.write(v).contains(TOKEN), Json.write(v));
+        assertEquals("t ***", v.get("title").asText());
+        assertEquals("***", v.at("/checks/runs/0/name").asText());
+        assertEquals("h-***", l.at("/pullRequests/0/head").asText());
+    }
+
     @Test
     void refusedReadsSayWhatToDoAndNeverCarryTheToken() {
         fake.on("/repos/octocat/Hello-World/pulls", 401, "{\"message\": \"Bad credentials " + TOKEN + "\"}");
