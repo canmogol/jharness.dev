@@ -942,8 +942,9 @@ public final class ChildSandbox {
         all.addAll(back);
         all.addAll(readOnly);
         List<Path> pins = pins(all, writable, p.workspace().resolve(".jharness"));
-        if (paths.size() + readOnly.size() + pins.size() > MAX_HIDDEN_FILES) {
-            throw new OperationException("this run would hide " + (paths.size() + readOnly.size()) + " paths and keep " + pins.size()
+        // Review F6 of PR #336: every bind counts, the paths read back inside hidden folders too.
+        if (paths.size() + back.size() + readOnly.size() + pins.size() > MAX_HIDDEN_FILES) {
+            throw new OperationException("this run would hide or read back " + (paths.size() + back.size() + readOnly.size()) + " paths and keep " + pins.size()
                     + " folders on the way to them in place, more than " + MAX_HIDDEN_FILES + " in all; the OS sandbox can't hide them all"
                     + " safely, so nothing runs. Narrow files.deny, or move the files out of the workspace");
         }
