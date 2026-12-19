@@ -24,6 +24,9 @@ final class DescriptorSpawn {
 
     private DescriptorSpawn() {}
 
+    /** Tests only: runs with the child's pid right after it started, before it is tracked (review F7). */
+    static volatile java.util.function.IntConsumer afterSpawn = pid -> { };
+
     /** Why runs with descriptors can't start here, or empty. */
     static java.util.Optional<String> unsupported() {
         return Libc.unsupported();
@@ -67,14 +70,14 @@ final class DescriptorSpawn {
             mine.add(out[0]);
             mine.add(out[1]);
             // Opened through /proc while JHarness still holds both ends, so no open waits for the other end.
-            InputStream stdout = add(streams, new FileInputStream(proc(out[0])));
+            PipeInputStream stdout = add(streams, new PipeInputStream(new FileInputStream(proc(out[0]))));
             int[] err = null;
-            InputStream stderr = InputStream.nullInputStream();
+            PipeInputStream stderr = new PipeInputStream(InputStream.nullInputStream());
             if (!mergeStderr) {
                 err = Libc.pipe();
                 mine.add(err[0]);
                 mine.add(err[1]);
-                stderr = add(streams, new FileInputStream(proc(err[0])));
+                stderr = add(streams, new PipeInputStream(new FileInputStream(proc(err[0]))));
             }
             Libc.Stdin in = new Libc.NullStdin();
             OutputStream stdin = OutputStream.nullOutputStream();
@@ -86,8 +89,21 @@ final class DescriptorSpawn {
                 in = new Libc.PipeStdin(p[0]);
             }
             int pid = Libc.spawn(args[0], args, envp.toArray(new byte[0][]), bytes(cwd.toString()), in, out[1], err == null ? out[1] : err[1], from);
-            streams.clear();
-            return new SpawnedProcess(pid, stdin, stdout, stderr);
+            try {
+                afterSpawn.accept(pid);
+                SpawnedProcess p = new SpawnedProcess(pid, stdin, stdout, stderr);
+                streams.clear();
+                return p;
+            } catch (RuntimeException | Error e) {
+                // Review F7: nothing would wait for it or stop it; the streams close below.
+                try {
+                    Libc.kill(pid, Libc.SIGKILL);
+                    Libc.reap(pid);
+                } catch (IOException ignored) {
+                    // Gone already, or not ours to reap.
+                }
+                throw e;
+            }
         } finally {
             mine.forEach(Libc::close);
             for (AutoCloseable c : streams) {
@@ -103,6 +119,85 @@ final class DescriptorSpawn {
     private static <T extends AutoCloseable> T add(List<AutoCloseable> streams, T c) {
         streams.add(c);
         return c;
+    }
+
+    /**
+     * Review F5: a pipe from the child, as the JDK's: once the child ended, what it wrote and nobody read yet is kept and the
+     * pipe closed, so a grandchild that still holds it doesn't hold a reader; {@link #close} makes reads fail.
+     */
+    static final class PipeInputStream extends InputStream {
+        private final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
+        private volatile InputStream in;
+        private volatile boolean closed;
+
+        PipeInputStream(InputStream in) {
+            this.in = in;
+        }
+
+        private InputStream open() throws IOException {
+            if (closed) {
+                throw new IOException("Stream closed");
+            }
+            return in;
+        }
+
+        @Override
+        public int read() throws IOException {
+            lock.lock();
+            try {
+                return open().read();
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            lock.lock();
+            try {
+                return open().read(b, off, len);
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        @Override
+        public int available() throws IOException {
+            return open().available();
+        }
+
+        /** The child ended: keep what is waiting in the pipe, then close it; skipped while a reader is reading it. */
+        void processExited() {
+            if (closed || !lock.tryLock()) {
+                return;
+            }
+            try {
+                InputStream live = in;
+                java.io.ByteArrayOutputStream kept = new java.io.ByteArrayOutputStream();
+                try {
+                    int n;
+                    while ((n = live.available()) > 0) {
+                        byte[] b = live.readNBytes(n);
+                        if (b.length == 0) {
+                            break;
+                        }
+                        kept.write(b);
+                    }
+                    live.close();
+                } catch (IOException e) {
+                    return;
+                }
+                in = new java.io.ByteArrayInputStream(kept.toByteArray());
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            in.close();
+        }
     }
 
     private static File proc(int fd) {
@@ -123,14 +218,14 @@ final class DescriptorSpawn {
     static final class SpawnedProcess extends Process {
         private final int pid;
         private final OutputStream stdin;
-        private final InputStream stdout;
-        private final InputStream stderr;
+        private final PipeInputStream stdout;
+        private final PipeInputStream stderr;
         private final ProcessHandle handle;
         private final CompletableFuture<Process> exit = new CompletableFuture<>();
         private boolean reaped;
         private int code;
 
-        SpawnedProcess(int pid, OutputStream stdin, InputStream stdout, InputStream stderr) {
+        SpawnedProcess(int pid, OutputStream stdin, PipeInputStream stdout, PipeInputStream stderr) {
             this.pid = pid;
             this.stdin = stdin;
             this.stdout = stdout;
@@ -143,6 +238,9 @@ final class DescriptorSpawn {
             int status;
             try {
                 Libc.awaitEnd(pid);
+                // Before it counts as ended, so a read after waitFor gets what it wrote and then the end.
+                stdout.processExited();
+                stderr.processExited();
                 synchronized (this) {
                     status = Libc.reap(pid);
                     reaped = true;
@@ -227,12 +325,25 @@ final class DescriptorSpawn {
         @Override
         public void destroy() {
             signal(Libc.SIGTERM);
+            closeStreams();
         }
 
         @Override
         public Process destroyForcibly() {
             signal(Libc.SIGKILL);
+            closeStreams();
             return this;
+        }
+
+        /** Review F5: as the JDK's destroy does. */
+        private void closeStreams() {
+            for (java.io.Closeable c : new java.io.Closeable[] {stdin, stdout, stderr}) {
+                try {
+                    c.close();
+                } catch (IOException e) {
+                    // Closed either way.
+                }
+            }
         }
 
         @Override

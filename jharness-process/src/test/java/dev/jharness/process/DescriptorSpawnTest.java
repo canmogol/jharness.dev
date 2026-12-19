@@ -139,4 +139,44 @@ class DescriptorSpawnTest {
         assertSame(Libc.LINUX_AMD64, Libc.platform("Linux", "amd64"));
         assertSame(Libc.LINUX_AARCH64, Libc.platform("Linux", "aarch64"));
     }
+
+    /** Review F5: as the JDK does, what the child wrote is kept once it ended, and a grandchild holding the pipe doesn't hold the reader. */
+    @Test
+    void outputEndsWhenTheChildEnds() throws Exception {
+        Process p = sh("(sleep 3; echo late) & echo early", false, true);
+        assertEquals(0, p.waitFor());
+        long t0 = System.nanoTime();
+        assertEquals("early\n", out(p));
+        assertTrue(System.nanoTime() - t0 < TimeUnit.MILLISECONDS.toNanos(1500), "the read waited for the grandchild");
+    }
+
+    /** Review F5: destroying a child closes its streams, as the JDK's process does. */
+    @Test
+    void destroyClosesTheStreams() throws Exception {
+        Process cat = DescriptorSpawn.start(List.of("/bin/cat"), Path.of("/"), ENV, true, false, new int[0]);
+        cat.destroyForcibly();
+        assertThrows(java.io.IOException.class, () -> {
+            cat.getOutputStream().write('x');
+            cat.getOutputStream().flush();
+        });
+        assertThrows(java.io.IOException.class, () -> cat.getInputStream().read());
+        assertEquals(137, cat.waitFor());
+    }
+
+    /** Review F7: a child that can't be tracked once started is killed and reaped, not left running. */
+    @Test
+    void aChildThatCantBeTrackedIsKilled() throws Exception {
+        int[] started = {0};
+        DescriptorSpawn.afterSpawn = pid -> {
+            started[0] = pid;
+            throw new IllegalStateException("no thread");
+        };
+        try {
+            assertThrows(IllegalStateException.class, () -> sh("sleep 30", false, true));
+        } finally {
+            DescriptorSpawn.afterSpawn = pid -> { };
+        }
+        assertTrue(started[0] > 0);
+        assertTrue(ProcessHandle.of(started[0]).isEmpty(), "the child was killed and reaped");
+    }
 }
