@@ -1041,7 +1041,9 @@ public final class ChildSandbox {
                     Path folder = Files.isDirectory(f, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? f : f.getParent();
                     if (folder == null || folder.equals(ws) || !folder.startsWith(ws)) {
                         throw new OperationException("cannot list " + ws + " for its deny-listed files (" + e.getMessage() + "), and the OS"
-                                + " sandbox can't hide the workspace itself, so nothing runs. Make it readable again");
+                                + " sandbox can't hide the workspace itself, so nothing runs. A running process may be"
+                                + " changing the folder's permissions: check your background processes (/processes) and stop it, or"
+                                + " make it readable again");
                     }
                     if (!out.contains(folder)) {
                         out.add(folder);
@@ -1655,7 +1657,9 @@ public final class ChildSandbox {
                 // Review F1 of PR #336: directly in a folder the run may write, whose mode a child can flip; it must not go
                 // unhidden, so the run is refused.
                 throw new OperationException("cannot hide " + h + " from this run: it can't be looked at now (its folder was made"
-                        + " unreadable), so nothing runs. Make the folder readable again");
+                        + " unreadable), so nothing runs. A running process may be changing the folder's permissions: check your"
+                        + " background processes (/processes) and stop it, or"
+                        + " make the folder readable again");
             }
         }
         for (Path b : hidden.back()) {
