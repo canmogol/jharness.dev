@@ -85,8 +85,27 @@ final class GitHubReader implements PullReader {
         return calls;
     }
 
-    /** The last page's number in a Link header, or -1. */
-    private static final java.util.regex.Pattern LAST = java.util.regex.Pattern.compile("<[^>]*[?&]page=(\\d{1,6})(?:&[^>]*)?>\\s*;\\s*rel=\"last\"");
+    /** The last page's number in a Link header ({@code <URL?…&page=N>; rel="last"}), or -1; read without a regular expression. */
+    static int lastPage(String link) {
+        if (link == null || link.length() > 4_096) {
+            return -1;
+        }
+        for (String part : link.split(",")) {
+            int open = part.indexOf('<');
+            int close = part.indexOf('>', open + 1);
+            if (open < 0 || close < 0 || !part.substring(close + 1).replace(" ", "").contains(";rel=\"last\"")) {
+                continue;
+            }
+            String url = part.substring(open + 1, close);
+            int q = url.indexOf('?');
+            for (String kv : q < 0 ? new String[0] : url.substring(q + 1).split("&")) {
+                if (kv.startsWith("page=") && kv.length() > 5 && kv.length() <= 11 && kv.substring(5).chars().allMatch(Character::isDigit)) {
+                    return Integer.parseInt(kv.substring(5));
+                }
+            }
+        }
+        return -1;
+    }
 
     /** Review F8: reviews come oldest first; with a full first page, the last page holds the newest. Pages between are skipped. */
     @Override
@@ -94,8 +113,7 @@ final class GitHubReader implements PullReader {
         if (!done.name().equals("reviews") || done.path().contains("&page=") || answer.size() < 100) {
             return null;
         }
-        java.util.regex.Matcher m = LAST.matcher(link == null ? "" : link);
-        int last = m.find() ? Integer.parseInt(m.group(1)) : -1;
+        int last = lastPage(link);
         if (last < 2) {
             v.reviewTruncated = last < 0; // a full page and no last page named: there may be more
             return null;

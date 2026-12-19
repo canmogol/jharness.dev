@@ -607,6 +607,15 @@ class PullReadsTest {
     }
 
     @Test
+    void theLastPageIsReadFromTheLinkHeader() {
+        assertEquals(3, GitHubReader.lastPage("<https://x/r?per_page=100&page=2>; rel=\"next\", <https://x/r?per_page=100&page=3>; rel=\"last\""));
+        assertEquals(-1, GitHubReader.lastPage("<https://x/r?page=2>; rel=\"next\""));
+        assertEquals(-1, GitHubReader.lastPage("<https://x/r?page=99999999999>; rel=\"last\""));
+        assertEquals(-1, GitHubReader.lastPage(null));
+        assertEquals(-1, GitHubReader.lastPage("<".repeat(10_000)));
+    }
+
+    @Test
     void manyReviewersAreCut() {
         PullView v = new PullView();
         for (int i = 0; i < 150; i++) {
