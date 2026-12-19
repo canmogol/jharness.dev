@@ -81,7 +81,7 @@ public final class ForgeClient {
             throw new HttpException(f.noDrafts());
         }
         URI api = route.apply(f.api(repo));
-        HttpRequest req = f.request(api, repo, p, token, timeout);
+        HttpRequest req = build(() -> f.request(api, repo, p, token, timeout), f, token);
         if (!sameOrigin(req.uri(), api)) {
             // An adapter bug must never send the token anywhere else.
             throw new IllegalStateException(f.kind() + " built a request for " + req.uri().getHost() + ", not its API " + api.getHost());
@@ -233,14 +233,30 @@ public final class ForgeClient {
 
     /** A GET of {@code path} under {@code base}, checked to stay under it. */
     private Answer get(HttpClient c, Forge f, URI base, String path, Map<String, String> headers, String token, Duration timeout, String what) {
-        HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path)).timeout(timeout).GET();
-        headers.forEach(b::header);
-        HttpRequest req = b.build();
+        HttpRequest req = build(() -> {
+            HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path)).timeout(timeout).GET();
+            headers.forEach(b::header);
+            return b.build();
+        }, f, token);
         if (!sameOrigin(req.uri(), base) || req.uri().getRawPath().contains("/../")) {
             // A reader bug must never send the token anywhere else.
             throw new IllegalStateException(f.kind() + " built a read for " + req.uri().getHost() + req.uri().getRawPath() + ", not under " + base);
         }
         return send(c, f, req, token, "reading the " + what);
+    }
+
+    /**
+     * Review F3: builds a request; the JDK's refusal of a header value quotes the value, token and all, so any exception
+     * here becomes an {@link HttpException} with the token redacted.
+     */
+    private static HttpRequest build(Supplier<HttpRequest> make, Forge f, String token) {
+        try {
+            return make.get();
+        } catch (HttpException e) {
+            throw new HttpException(redact(e.getMessage(), token), e.status());
+        } catch (RuntimeException e) {
+            throw new HttpException(redact(f.product() + " request couldn't be built: " + e.getMessage(), token));
+        }
     }
 
     /** Sends a request and reads its answer up to the cap; the token is redacted from any message. */
@@ -253,6 +269,8 @@ public final class ForgeClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new HttpException("interrupted while " + doing);
+        } catch (RuntimeException e) {
+            throw new HttpException(redact(f.product() + " request failed while " + doing + ": " + e.getMessage(), token));
         }
         byte[] body;
         try (InputStream in = res.body()) {

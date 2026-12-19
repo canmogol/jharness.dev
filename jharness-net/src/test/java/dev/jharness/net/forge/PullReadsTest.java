@@ -337,6 +337,25 @@ class PullReadsTest {
                 + " github.com/octocat/Hello-World in git.credentials"), e.getMessage());
     }
 
+    /** Review F3: whatever building or sending a request throws is redacted; a bad token never reaches the agent. */
+    @Test
+    void aTokenTheHeaderRefusesIsRedacted() {
+        String bad = TOKEN + "\r\nX-Evil: 1";
+        for (var f : Forges.ADAPTERS) {
+            ForgeRepo repo = f == BitbucketCloudForge.INSTANCE ? CLOUD : f == BitbucketDataCenterForge.INSTANCE ? DC : f == GitLabForge.INSTANCE ? GITLAB : GITHUB;
+            RuntimeException e = assertThrows(RuntimeException.class, () -> fake.client().list(f, repo, 20, bad, SOURCE, T), f.kind());
+            assertInstanceOf(HttpException.class, e, f.kind() + ": " + e);
+            assertFalse(e.getMessage().contains(TOKEN), e.getMessage());
+            e = assertThrows(RuntimeException.class, () -> fake.client().view(f, repo, 1, bad, SOURCE, T), f.kind());
+            assertInstanceOf(HttpException.class, e, f.kind() + ": " + e);
+            assertFalse(e.getMessage().contains(TOKEN), e.getMessage());
+            e = assertThrows(RuntimeException.class, () -> fake.client().open(f, repo, new Proposal("T", null, "main", "work", false), bad, SOURCE, T));
+            assertInstanceOf(HttpException.class, e, f.kind() + ": " + e);
+            assertFalse(e.getMessage().contains(TOKEN), e.getMessage());
+        }
+        assertTrue(fake.seen.isEmpty(), "nothing was sent");
+    }
+
     @Test
     void everyRequestStaysOnTheReadBase() {
         // A path that would climb out of the API's base is never sent: the token would go to another path on the host.
