@@ -65,7 +65,7 @@ final class FakeForge implements AutoCloseable {
                     for (byte b : out) {
                         ex.getResponseBody().write(b);
                         ex.getResponseBody().flush();
-                        Thread.sleep(trickleMs);
+                        Thread.sleep(trickleMs); // real time: a host that trickles its answer, which the client's deadline must cut off
                     }
                 } else if (out.length > 0) {
                     ex.getResponseBody().write(out);
