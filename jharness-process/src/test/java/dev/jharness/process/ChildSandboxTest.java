@@ -834,7 +834,7 @@ class ChildSandboxTest {
         } finally {
             Files.setPosixFilePermissions(m2, back);
         }
-        Files.setPosixFilePermissions(ws, perms);
+        Files.setPosixFilePermissions(ws, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
         try {
             OperationException walk = assertThrows(OperationException.class, () -> ChildSandbox.deniedInWorkspace(p, List.of()));
             assertTrue(walk.getMessage().contains("background processes"), walk.getMessage());
