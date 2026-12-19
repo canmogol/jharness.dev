@@ -62,7 +62,11 @@ class HideRaceTest {
     }
 
     private Executable script(String body) throws Exception {
-        Path dir = Files.createDirectories(ws.resolve("bin"));
+        return script(ws.resolve("bin"), body);
+    }
+
+    private Executable script(Path folder, String body) throws Exception {
+        Path dir = Files.createDirectories(folder);
         Path f = dir.resolve("script-" + System.nanoTime() + ".sh");
         Files.writeString(f, "#!/bin/bash\n" + body + "\n");
         Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rwx------"));
@@ -70,10 +74,14 @@ class HideRaceTest {
     }
 
     private String run(String body) throws Exception {
+        return run(script(body), ChildSandbox.Grants.NONE);
+    }
+
+    private String run(Executable exe, ChildSandbox.Grants g) {
         try {
-            return runner.run(script(body), List.of(), ws, Duration.ofSeconds(20), Map.of(), ChildSandbox.Grants.NONE).output();
-        } catch (OperationException e) {
-            // A refused run read nothing.
+            return runner.run(exe, List.of(), ws, Duration.ofSeconds(20), Map.of(), g).output();
+        } catch (RuntimeException e) {
+            // A refused run, or one that couldn't start in a folder made unreadable, read nothing.
             return "refused: " + e.getMessage();
         }
     }
@@ -83,10 +91,16 @@ class HideRaceTest {
      * {@link #RUNS} have run; returns the first output that held it, or null.
      */
     private String race(String attack, String read) throws Exception {
-        try (ProcessRunner.Live a = runner.start(script(attack), List.of(), ws, Map.of(), ChildSandbox.Grants.NONE)) {
+        return race(ws.resolve("bin"), attack, read, ChildSandbox.Grants.NONE);
+    }
+
+    /** As above, with the scripts in {@code scripts} and both children given {@code g}. */
+    private String race(Path scripts, String attack, String read, ChildSandbox.Grants g) throws Exception {
+        Executable reader = script(scripts, read);
+        try (ProcessRunner.Live a = runner.start(script(scripts, attack), List.of(), ws, Map.of(), g)) {
             long end = System.nanoTime() + RACE.toNanos();
-            for (int i = 0; i < RUNS && System.nanoTime() < end; i++) {
-                String o = run(read);
+            for (int i = 0; i < RUNS * 4 && System.nanoTime() < end; i++) {
+                String o = run(reader, g);
                 if (o.contains("SECRET-KEY")) {
                     return o;
                 }
@@ -153,6 +167,33 @@ class HideRaceTest {
         String read = "for i in $(seq 25); do cat secrets/prod.key 2>/dev/null; done; true";
         String leaked = race(attack, read);
         assertNull(leaked, "a run read the hidden key: " + leaked);
+    }
+
+    /**
+     * W-3 at the root (review F1 of PR #336): a hidden file directly in the workspace has no folder of its own to pin; a
+     * child flips the workspace's own mode, so the file can't be looked at when a run's binds are made. It must still get
+     * its hide mount, or the run is refused.
+     */
+    @Test
+    void aWorkspaceMadeUnsearchableWhileARunStartsShowsNothingHidden() throws Exception {
+        Files.writeString(ws.resolve("prod.key"), "SECRET-KEY\n");
+        Path scripts = tmp.resolve("scripts");
+        String attack = "while true; do chmod 644 " + ws + "; chmod 755 " + ws + "; done";
+        String read = "for i in $(seq 25); do cat " + ws.resolve("prod.key") + " 2>/dev/null; done; true";
+        String leaked = race(scripts, attack, read, ChildSandbox.Grants.NONE);
+        assertNull(leaked, "a run read the hidden key: " + leaked);
+    }
+
+    /** W-3 in a grant (review F1 of PR #336): a hidden home file directly in a folder the runs may write. */
+    @Test
+    void aGrantMadeUnsearchableWhileARunStartsShowsNothingHidden() throws Exception {
+        Path m2 = Files.createDirectories(home.resolve(".m2"));
+        Files.writeString(m2.resolve("settings.xml"), "SECRET-KEY\n");
+        var g = new ChildSandbox.Grants(List.of(m2), false);
+        String attack = "while true; do chmod 644 " + m2 + "; chmod 755 " + m2 + "; done";
+        String read = "for i in $(seq 25); do cat " + m2.resolve("settings.xml") + " 2>/dev/null; done; true";
+        String leaked = race(ws.resolve("bin"), attack, read, g);
+        assertNull(leaked, "a run read the hidden file: " + leaked);
     }
 
     /**
