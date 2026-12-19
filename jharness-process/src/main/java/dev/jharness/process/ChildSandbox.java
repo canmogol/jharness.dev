@@ -1202,6 +1202,24 @@ public final class ChildSandbox {
             }
             sb.append(")\n");
         }
+        if (!hidden.paths().isEmpty()) {
+            // Review F2 of PR #336: clonefile(2) of a folder copies everything below it under a new path, which no rule above
+            // names. No hidden path, and no folder above one (the pins, the workspace, a grant, the home, up to /), is cloned.
+            java.util.LinkedHashSet<Path> above = new java.util.LinkedHashSet<>();
+            for (Path h : hidden.paths()) {
+                for (Path d = h.toAbsolutePath().normalize().getParent(); d != null; d = d.getParent()) {
+                    above.add(d);
+                }
+            }
+            sb.append("(deny file-clone");
+            for (Path h : named) {
+                sb.append(" (subpath ").append(quote(h)).append(')');
+            }
+            for (Path d : seatbeltPaths(List.copyOf(above))) {
+                sb.append(" (literal ").append(quote(d)).append(')');
+            }
+            sb.append(")\n");
+        }
         List<Path> unwritable = new ArrayList<>(named);
         unwritable.addAll(seatbeltPaths(hidden.readOnly()));
         if (!unwritable.isEmpty()) {
