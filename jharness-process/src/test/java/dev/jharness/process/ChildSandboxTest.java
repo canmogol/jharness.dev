@@ -766,7 +766,7 @@ class ChildSandboxTest {
         assertEquals(-1, indexOfBind(b, "--bind", ws.resolve("other")), b.toString());
         assertEquals(List.of(conf, secrets), ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).pins());
         String profile = ChildSandbox.seatbeltProfile(p);
-        assertTrue(profile.contains("(deny file-write* (literal \"" + conf + "\") (literal \"" + secrets + "\"))"), profile);
+        assertTrue(profile.contains("(deny file-write-unlink file-write-mode (literal \"" + conf + "\") (literal \"" + secrets + "\"))"), profile);
         var readOnly = new ChildSandbox.Grants(List.of(), false).withoutWorkspace();
         assertEquals(List.of(), ChildSandbox.hidden(p, readOnly, false).pins(), "a run that can't write the workspace moves nothing there");
         assertEquals(List.of(), ChildSandbox.pins(List.of(ws.resolve(".jharness/x/a.key")), List.of(ws), ws.resolve(".jharness")));

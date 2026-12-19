@@ -311,9 +311,11 @@ class HideRaceTest {
                 mv conf/secrets/top.txt back.txt && cat back.txt
                 mkdir conf/secrets/sub && echo MADE-SUB && rmdir conf/secrets/sub && echo REMOVED-SUB
                 mv other other2 && echo MOVED-OTHER
+                test -w conf/secrets && test -w . && echo STILL-WRITABLE
                 true""");
         assertFalse(o.contains("MOVED-PINNED") || o.contains("MOVED-PARENT"), "a folder on the way moved: " + o);
-        for (String s : List.of("inside", "REMOVED-INSIDE", "MADE-SUB", "REMOVED-SUB", "MOVED-OTHER")) {
+        // access(W_OK) still says writable: Gradle refuses a project folder it thinks it can't write.
+        for (String s : List.of("inside", "REMOVED-INSIDE", "MADE-SUB", "REMOVED-SUB", "MOVED-OTHER", "STILL-WRITABLE")) {
             assertTrue(o.contains(s), s + ": " + o);
         }
         assertEquals(2, o.split("across", -1).length - 1, "moved in and back out across the edge: " + o);

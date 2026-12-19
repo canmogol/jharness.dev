@@ -1197,7 +1197,9 @@ public final class ChildSandbox {
         {
             // Review N1 of PR #336: the folders the run may write can't be renamed themselves either, or a child could move
             // the workspace (or a grant) to a new path, read its hidden files there and write into its .jharness, as Linux
-            // already refuses (EBUSY). Files inside them are still created, written and moved.
+            // already refuses (EBUSY). Files inside them are still created, written and moved. Only the rename and removal
+            // (file-write-unlink): a deny of file-write* would make access(W_OK) on them fail, and Gradle refuses a project
+            // folder it thinks it can't write.
             List<Path> roots = new ArrayList<>();
             if (!g.noWorkspace()) {
                 roots.add(p.workspace());
@@ -1205,7 +1207,7 @@ public final class ChildSandbox {
             roots.add(p.tmp());
             roots.addAll(g.writable());
             userTemp.ifPresent(roots::add);
-            sb.append("(deny file-write*");
+            sb.append("(deny file-write-unlink");
             for (Path r : seatbeltPaths(roots)) {
                 sb.append(" (literal ").append(quote(r)).append(')');
             }
@@ -1213,9 +1215,9 @@ public final class ChildSandbox {
         }
         if (!hidden.pins().isEmpty()) {
             // Spec 210 (D-247, W-4): Seatbelt decides by the path an access names, so a child that renamed a hidden file's
-            // folder would read the file under its new path. The folders on the way can't be renamed, removed or changed;
-            // files inside them still can.
-            sb.append("(deny file-write*");
+            // folder would read the file under its new path. The folders on the way can't be renamed, removed or chmod-ed
+            // (file-write-unlink, file-write-mode); files inside them still can, and access(W_OK) still says writable.
+            sb.append("(deny file-write-unlink file-write-mode");
             for (Path d : seatbeltPaths(hidden.pins())) {
                 sb.append(" (literal ").append(quote(d)).append(')');
             }
