@@ -75,8 +75,10 @@ race test runs there too and must show nothing hidden.
 | `P_PID`, `WEXITED`, `WNOWAIT` | 1, 4, 0x01000000 | 1, 4, 0x01000000 |
 | `posix_spawn_file_actions_t`, `posix_spawnattr_t`, `sigset_t` | 80, 336, 128 bytes | 80, 336, 128 bytes |
 
-Buffers are allocated larger than these sizes. Descriptors to bind are moved to 1024 and up before the spawn, so the
-`dup2` of each to 3, 4, ... never overwrites another; at most 512 per run, more refuses it.
+Buffers are allocated larger than these sizes. Right before the spawn, each descriptor to bind that is numbered below
+3 + their count is copied (`F_DUPFD_CLOEXEC`) to that number or above, so the `dup2` of each to 3, 4, ... never
+overwrites one still to be copied. At most 2000 per run (`MAX_HIDDEN_FILES`), and only while 3 + 2 × count + 256 stays
+within the open files soft limit; more refuses the run with the reason (review F3).
 
 ## Proof runs
 
@@ -89,6 +91,19 @@ Linux x86-64 (Ubuntu 26.04, bubblewrap 0.11.1), Java 25; macOS on AArch64 for th
 | `ReadsBindRaceTest` on macOS (AArch64) | 7 pass, 1 skipped (Linux only); `ReadsDescriptorsTest` and `DescriptorSpawnTest` skip there |
 | `mvn verify -pl jharness-process,jharness-testkit -am` (Checkstyle, Error Prone, tests, `ThreatModelTest`, `ArchitectureTest`); `package spotbugs:check` on both | pass |
 | The smoke check on the JVM (`read-back by descriptor`) | pass |
+
+## Review of PR #334
+
+| Finding | Change |
+| --- | --- |
+| F1 | Threat model: F-13 fixed for read-backs and readable binds only; the hide binds by path in the writable workspace recorded as F-15; a roadmap row to bind them by descriptor |
+| F2 | The descriptor checks (bubblewrap 0.8, glibc's `addclosefrom_np`) run once at start; where they fail, `processes.readable` is bound by path with a start-up notice (`session.log_notice`), while a tool's `reads` and read-backs are refused; minimum versions in tech-stack and the user guide |
+| F3 | `MAX` = `MAX_HIDDEN_FILES` (2000); the open files soft limit checked (`getrlimit`) |
+| F4 | The last name opened with `O_DIRECTORY` first, without it again only on `ENOTDIR` |
+| F5 | `SpawnedProcess` closes its streams on `destroy`; when the child ends, what waits in its pipes is kept and the pipes closed, as the JDK does, unless a reader is in a read |
+| F6 | `ArchitectureTest`: `fork`, `vfork`, `clone`, `clone3`, `system`, `syscall` and `execveat` lookups refused everywhere; `nativeLinker(` matched with or without `Linker.` |
+| F7 | A child that can't be tracked once started is killed and reaped |
+| F8 | The descriptor numbering above, as the code does it |
 
 ## Checks
 

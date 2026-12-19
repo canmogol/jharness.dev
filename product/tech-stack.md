@@ -154,6 +154,10 @@ Process results return the exit code and the last 30,000 characters of output (c
   runs with `posix_spawn` (glibc 2.34+ for `addclosefrom_np`): the given descriptors as 3, 4, ..., every other one closed,
   signals at their defaults, and a named thread that waits for the child without reaping it until `kill` can no longer
   reach a reused pid. Other runs, and every macOS run, start through the `ProcessBuilder` as before.
+  Minimum versions for descriptor binds: bubblewrap 0.8 and glibc 2.34 (Ubuntu 22.04 ships bubblewrap 0.6.1, RHEL 9
+  and its rebuilds 0.4.1). Both are checked once at start; without them a start-up notice says so, `processes.readable`
+  folders are bound by path (F-13's risk), and a run with a tool's `reads` or a read-back file is refused. A run binds
+  at most 2000 paths, within the open files soft limit (`ulimit -n`).
 
 ## Build tools JHarness drives (v1)
 
