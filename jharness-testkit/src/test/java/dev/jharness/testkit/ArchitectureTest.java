@@ -77,13 +77,16 @@ class ArchitectureTest {
                     List.of()),
             // Spec 201: native calls only in the few files that make them, and a process started through libc only by
             // ProcessRunner's descriptor start path (Libc); fork, clone and system can't be looked up outside these files.
-            new Rule("native calls", Pattern.compile("Linker\\s*\\.\\s*nativeLinker\\b|SymbolLookup\\s*\\.\\s*(libraryLookup|loaderLookup)\\b"),
+            new Rule("native calls", Pattern.compile("\\bnativeLinker\\s*\\(|SymbolLookup\\s*\\.\\s*(libraryLookup|loaderLookup)\\b"),
                     List.of("jharness-process/src/main/java/dev/jharness/process/Libc.java", "jharness-lsp/src/main/java/dev/jharness/lsp/Posix.java",
                             "jharness-lsp/src/main/java/dev/jharness/lsp/ProcessUsage.java", "jharness-cli/src/main/java/dev/jharness/cli/AlsaRecorder.java",
                             "jharness-cli/src/main/java/dev/jharness/cli/MacRecorder.java", "jharness-model-helper/src/main/java/dev/jharness/helper/Rss.java",
                             "jharness-model-helper/src/main/java/dev/jharness/helper/Sysctl.java")),
             new Rule("libc process start", Pattern.compile("\"(posix_spawnp?|vfork|fexecve|popen|exec(l|lp|le|v|ve|vp|vpe))\""),
-                    List.of("jharness-process/src/main/java/dev/jharness/process/Libc.java")));
+                    List.of("jharness-process/src/main/java/dev/jharness/process/Libc.java")),
+            // Review F6 of PR #334: a symbol lookup of these is refused everywhere, Libc included.
+            new Rule("libc process start anywhere", Pattern.compile("\\b(find|lookup|plain|capturing|handle|downcallHandle)\\s*\\(\\s*"
+                    + "\"(fork|vfork|clone|clone3|system|syscall|execveat)\""), List.of()));
 
     static Path root() {
         Path p = Path.of("").toAbsolutePath();
@@ -143,6 +146,16 @@ class ArchitectureTest {
         assertTrue(RULES.stream().filter(r -> r.name().equals("native calls")).findFirst().orElseThrow().pattern()
                 .matcher("Linker.nativeLinker().defaultLookup()").find());
         assertFalse(libc.pattern().matcher("find(\"posix_spawn_file_actions_init\")").find());
+        // Review F6: these are refused everywhere, Libc included; a static import of nativeLinker is a native call too.
+        Rule never = RULES.stream().filter(r -> r.name().equals("libc process start anywhere")).findFirst().orElseThrow();
+        assertEquals(List.of(), never.allowedFiles());
+        for (String name : List.of("fork", "clone", "clone3", "system", "syscall", "execveat")) {
+            assertTrue(never.pattern().matcher("LINKER.defaultLookup().find(\"" + name + "\")").find(), name);
+            assertTrue(never.pattern().matcher("plain(\"" + name + "\", d)").find(), name);
+        }
+        assertFalse(never.pattern().matcher(".put(\"fork\", resume.fork())").find(), "an event field named fork is fine");
+        assertTrue(RULES.stream().filter(r -> r.name().equals("native calls")).findFirst().orElseThrow().pattern()
+                .matcher("var l = nativeLinker();").find());
         assertTrue(RULES.get(1).pattern().matcher("HttpClient.newHttpClient()").find());
         assertTrue(RULES.get(2).pattern().matcher("new Socket(\"h\", 80)").find());
         assertTrue(RULES.get(2).pattern().matcher("var s = new ServerSocket(0);").find());
