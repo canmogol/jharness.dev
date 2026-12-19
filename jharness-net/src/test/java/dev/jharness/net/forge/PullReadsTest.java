@@ -282,6 +282,29 @@ class PullReadsTest {
         assertTrue(r.get("output").asText().contains("note: GitHub refused the statuses call (HTTP 500): oops ***"), r.get("output").asText());
     }
 
+    /** Review F1: one source refused and another passing is unknown, not passing; a refused reviews call isn't pending. */
+    @Test
+    void oneSourceRefusedIsUnknownNotPassing() {
+        String repo = "/repos/octocat/Hello-World";
+        on(repo + "/pulls/1347", "github", "pulls.get", 0); // other_user is a requested reviewer
+        on(repo + "/commits/" + SHA + "/check-runs", "github", "checks.listForRef", 1); // 403: a token without Checks read
+        ObjectNode ok = (ObjectNode) Json.parse(fixture("github", "repos.getCombinedStatusForRef", 0));
+        ArrayNode statuses = (ArrayNode) ok.get("statuses");
+        statuses.remove(0); // only the success left
+        ok.put("total_count", 1).put("state", "success");
+        fake.on(repo + "/commits/" + SHA + "/status", 200, ForgeContracts.answer("github", "repos.getCombinedStatusForRef", 200, Json.write(ok)));
+        fake.on(repo + "/pulls/1347/reviews", 403, "{\"message\": \"Resource not accessible by personal access token\"}");
+        ObjectNode r = fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertEquals(1, r.at("/checks/passed").asInt());
+        assertEquals("unknown", r.at("/checks/state").asText(), r.toString());
+        assertEquals("unknown", r.at("/review/state").asText(), r.toString());
+        // a failure is known even when another source was refused
+        statuses.removeAll();
+        ObjectNode failed = (ObjectNode) Json.parse(fixture("github", "repos.getCombinedStatusForRef", 0));
+        fake.on(repo + "/commits/" + SHA + "/status", 200, Json.write(failed));
+        assertEquals("failing", fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T).at("/checks/state").asText());
+    }
+
     @Test
     void refusedReadsSayWhatToDoAndNeverCarryTheToken() {
         fake.on("/repos/octocat/Hello-World/pulls", 401, "{\"message\": \"Bad credentials " + TOKEN + "\"}");

@@ -137,32 +137,40 @@ public final class PullView {
 
     // --- Shared state words ------------------------------------------------------------------------
 
-    /** The overall state of the checks: {@code failing}, {@code pending}, {@code passing}, {@code none} or {@code unknown}. */
+    /**
+     * The overall state of the checks: {@code failing} if any run failed, else {@code unknown} if a source was refused,
+     * else {@code pending}, {@code passing} or {@code none}.
+     */
     String checksState() {
         if (checks.stream().anyMatch(c -> c.state().equals("failed"))) {
             return "failing";
         }
+        // Review F1: with a source refused, only a failure is known; anything else may hide one.
+        if (checksUnknown) {
+            return "unknown";
+        }
         if (checks.stream().anyMatch(c -> c.state().equals("pending"))) {
             return "pending";
         }
-        if (!checks.isEmpty()) {
-            return "passing";
-        }
-        return checksUnknown ? "unknown" : "none";
+        return checks.isEmpty() ? "none" : "passing";
     }
 
-    /** The overall review state: {@code changes_requested}, {@code approved}, {@code pending}, {@code none} or {@code unknown}. */
+    /**
+     * The overall review state: {@code changes_requested} if anyone asked for changes, else {@code unknown} if the reviews
+     * call was refused, else {@code approved}, {@code pending} or {@code none}.
+     */
     String reviewState() {
         if (reviewers.containsValue("changes_requested")) {
             return "changes_requested";
         }
+        // Review F1: a refused reviews call may hide a request for changes.
+        if (reviewUnknown) {
+            return "unknown";
+        }
         if (reviewers.containsValue("approved")) {
             return "approved";
         }
-        if (!reviewers.isEmpty()) {
-            return "pending";
-        }
-        return reviewUnknown ? "unknown" : "none";
+        return reviewers.isEmpty() ? "none" : "pending";
     }
 
     private int count(String s) {

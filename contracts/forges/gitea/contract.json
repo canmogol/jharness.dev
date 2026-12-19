@@ -30,7 +30,7 @@
       "more": true,
       "responses": {"200": "/definitions/pull", "404": "/definitions/apiError"},
       "fixtures": [
-        {"status": 200, "file": "pull-200.json", "source": "built from PullRequest", "expect": {"/number": 3, "/state": "open", "/mergeable": false, "/headSha": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "/review/state": "pending"}},
+        {"status": 200, "file": "pull-200.json", "source": "built from PullRequest", "expect": {"/number": 3, "/state": "open", "/mergeable": false, "/headSha": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "/review/reviewers/0/name": "rev1", "/review/reviewers/0/state": "pending"}},
         {"status": 404, "source": "built from APIError", "body": {"message": "The target couldn't be found.", "url": "https://gitea.example.com/api/swagger"}, "expect": "pull request #3 the token can see"}
       ]
     },
