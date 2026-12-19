@@ -100,8 +100,17 @@ final class ReadsDescriptors implements AutoCloseable {
                 + " of " + soft + " open files (ulimit -n) leaves room to bind safely, so nothing runs. Raise the limit, or read back fewer";
     }
 
+    /** {@code openat}, replaceable in tests. */
+    interface OpenAt {
+        int openat(int dirfd, byte[] name, int flags) throws IOException;
+    }
+
     /** Opens {@code path}, an absolute path, from {@code /} without following a link anywhere. */
     static int open(Path path) {
+        return open(path, Libc::openat);
+    }
+
+    static int open(Path path, OpenAt calls) {
         String why = "it changed after it was checked";
         Libc.Platform p = Libc.PLATFORM;
         if (p == null) {
@@ -113,11 +122,20 @@ final class ReadsDescriptors implements AutoCloseable {
         }
         int fd = -1;
         try {
-            fd = Libc.openat(Libc.AT_FDCWD, new byte[] {'/'}, Libc.O_PATH | p.oDirectory() | Libc.O_CLOEXEC);
+            fd = calls.openat(Libc.AT_FDCWD, new byte[] {'/'}, Libc.O_PATH | p.oDirectory() | Libc.O_CLOEXEC);
             for (int k = 0; k < names.size(); k++) {
                 boolean last = k == names.size() - 1;
-                int flags = Libc.O_PATH | p.oNofollow() | Libc.O_CLOEXEC | (last ? 0 : p.oDirectory());
-                int next = Libc.openat(fd, names.get(k), flags);
+                int flags = Libc.O_PATH | p.oNofollow() | Libc.O_CLOEXEC;
+                int next;
+                try {
+                    // Review F4: a folder, the last name too, is opened as one, so an automount point is mounted first.
+                    next = calls.openat(fd, names.get(k), flags | p.oDirectory());
+                } catch (Libc.Failed f) {
+                    if (!last || f.errno != Libc.ENOTDIR) {
+                        throw f;
+                    }
+                    next = calls.openat(fd, names.get(k), flags);
+                }
                 Libc.close(fd);
                 fd = next;
             }

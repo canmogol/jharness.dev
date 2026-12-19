@@ -105,4 +105,24 @@ class ReadsDescriptorsTest {
         assertTrue(ReadsDescriptors.tooFewDescriptors(600, 1024).contains("limit of 1024 open files (ulimit -n)"));
         assertEquals(ReadsDescriptors.MAX, ChildSandbox.MAX_HIDDEN_FILES, "as many as the deny list may hide");
     }
+
+    /**
+     * Review F4: a folder at the end of the path is opened with {@code O_DIRECTORY}, so an automount point there is
+     * mounted, not bound as its empty folder; a plain file falls back to an open without it.
+     */
+    @Test
+    void aFolderAtTheEndIsOpenedAsAFolder() throws Exception {
+        Path f = Files.writeString(dir.resolve("f.txt"), "x");
+        int oDirectory = Libc.PLATFORM.oDirectory();
+        List<Integer> flags = new java.util.ArrayList<>();
+        ReadsDescriptors.OpenAt recording = (d, n, fl) -> {
+            flags.add(fl);
+            return Libc.openat(d, n, fl);
+        };
+        assertTrue(Libc.close(ReadsDescriptors.open(dir, recording)));
+        assertTrue((flags.getLast() & oDirectory) != 0, "the last name opened as a folder: " + flags);
+        flags.clear();
+        assertTrue(Libc.close(ReadsDescriptors.open(f, recording)));
+        assertEquals(0, flags.getLast() & oDirectory, "a plain file opened again without O_DIRECTORY: " + flags);
+    }
 }
