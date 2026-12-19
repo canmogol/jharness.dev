@@ -1,6 +1,6 @@
 # Spec 210 — Hidden workspace files that a child can't move out of sight
 
-Status: Draft, waiting for the user (Q-1) · Phase: After v0.1 · Created: 2026-12-19
+Status: Done · Phase: After v0.1 · Created: 2026-12-19 · Decision: D-247
 
 ## Summary
 
@@ -22,8 +22,8 @@ worse form of the gap on macOS:
 A post-setup check (below, design V) closes W-1 without changing what children may do, but not W-2, W-3 or W-4. What
 closes all four is to make every folder on the way from the workspace to a hidden file immovable inside every child, and
 to hide whatever the walk can't read. That changes what children may do: a child can no longer rename, remove or
-`chmod` those folders, and on Linux a file renamed or hard-linked across such a folder's edge gets `EXDEV`. That is a
-user-visible trade-off, so this spec stops at the plan until the user chooses (Q-1).
+`chmod` those folders, and on Linux a file renamed or hard-linked across such a folder's edge gets `EXDEV`. The user
+accepted that trade-off (D-247, Q258), and this spec builds it.
 
 ## Roadmap items
 
@@ -36,14 +36,14 @@ user-visible trade-off, so this spec stops at the plan until the user chooses (Q
 | — | A build or background process the model starts can't rename folders so that a later run reads my `.env` or keys | Threat model F-15 |
 | — | On macOS a child can't reach a hidden file by moving its folder | This spec (W-4) |
 
-## Design (proposed: P, pinned folders)
+## Design (P, pinned folders; D-247)
 
 | Piece | What it does |
 | --- | --- |
 | Which folders | Every folder strictly between a writable root (the workspace, the session's temp folder, a grant) and a path the run hides or reads back there. Each once, as the walk found it (no link below the root, as spec 177 already requires) |
 | Linux | Each such folder is bound onto itself (`--bind D D`, or `--ro-bind D D` where the workspace is read-only to the run), after the workspace's bind and before the hide mounts. In the child's mount namespace it is then a mount point, and the kernel refuses a rename or removal of it (`EBUSY`), from that namespace and any it makes. Measured: `mv ws/secrets ws/s2` gives `Device or resource busy`; nested user namespaces are refused already |
 | macOS | `(deny file-write* (literal D))` for each such folder. Measured: renaming it or its parents and `chmod` are refused; creating, writing and moving files inside it still work |
-| The walk | A folder it can't list is hidden whole (an empty folder on Linux, denied on macOS); an entry it can't read the type of hides its folder. A folder that can't be hidden that way refuses the run. Today both are skipped (W-3) |
+| The walk | A folder it can't list is hidden whole (an empty folder on Linux, denied on macOS); an entry it can't read the type of hides its folder; a file it listed is kept even when it can't be checked again; a hidden file that can't be looked at when the child starts hides its pinned folder. The workspace itself can't be hidden, so a walk that can't read it refuses the run. Before, all of these were skipped (W-3) |
 | Why it holds | A hidden file and its folders can only be moved by a process in whose view they are not pinned. Every child that started while the file existed pins them; one that started before the file existed doesn't hide it either, so it reads the file directly today (recorded, out of scope). The bind of each pin goes by path, but no child can move a pinned folder while it is made |
 | Limits | Pins count toward `MAX_HIDDEN_FILES` with the hidden paths (Q-3) |
 | Events | No new action: the same `process.started`, and `process.refused` for a run the walk refuses |
@@ -64,13 +64,13 @@ user-visible trade-off, so this spec stops at the plan until the user chooses (Q
 
 | ID | Criterion |
 | --- | --- |
-| AC-01 | Regression, written first and failing on master: child A (a background process) runs the review's swap in a loop while runs B start; no B reads the key. Proof: `HideRaceTest#aFolderSwappedForALinkWhileARunStartsShowsNothingHidden` |
-| AC-02 | Regression, failing on master: a child moves the hidden file's folder back and forth, or flips its mode, while runs B start; no B reads the key. Proof: `HideRaceTest#aFolderMovedDuringTheWalkShowsNothingHidden`, `#aFolderMadeUnreadableDuringTheWalkShowsNothingHidden` |
-| AC-03 | Regression, failing on master: on macOS a child that renames the hidden file's folder, or a folder above it, is refused and reads nothing. Proof: `HideRaceTest#aChildCantMoveAHiddenFilesFolderOnMacOs`, `ChildSandboxTest#theSeatbeltProfileDeniesWritesToTheWayToAHiddenFile` |
-| AC-04 | A child still writes, creates and removes other files in a pinned folder, and a folder off the way to any hidden file renames as before. Proof: `ChildSandboxTest#aPinnedFolderIsStillWritable`, `#foldersOffTheWayStillRename` |
+| AC-01 | Regression, written first and failing on master: child A (a long-running child) runs the review's swap in a loop while runs B start as `api.run` starts them; no B reads the key. Proof: `HideRaceTest#aFolderSwappedForALinkWhileARunStartsShowsNothingHidden` |
+| AC-02 | Regression, failing on master: a child keeps renaming the hidden file's folder, or flips its mode, while runs B start; no B reads the key. Proof: `HideRaceTest#aFolderMovedDuringTheWalkShowsNothingHidden`, `#aFolderMadeUnreadableDuringTheWalkShowsNothingHidden` |
+| AC-03 | Regression, failing on master on macOS: a child that renames the hidden file's folder, or a folder above it, is refused and reads nothing (on Linux it passed before too: the hide mount moves with the folder). Proof: `HideRaceTest#aChildCantMoveAHiddenFilesFolderOutOfSight`, `ChildSandboxTest#foldersOnTheWayToAHiddenFileArePinned` |
+| AC-04 | A pinned folder can't be renamed; a child still creates, writes, renames and removes files and folders in it; `mv` of a file across its edge works (on Linux by copying); a folder off the way renames as before. Proof: `HideRaceTest#aPinnedFolderStillTakesFilesButDoesntMove` |
 | AC-05 | A folder the walk can't list is empty to the child (Linux) or denied (macOS); one it can't hide refuses the run with `process.refused`. Proof: `ChildSandboxTest#anUnreadableFolderIsHiddenWhole` |
 | AC-06 | Pins and hidden paths together over `MAX_HIDDEN_FILES` refuse the run with the reason. Proof: `ChildSandboxTest#tooManyPinsRefuseTheRun` |
-| AC-07 | `docs/testing/threat-model.md` marks F-15 fixed, records W-2 to W-4 under it, names the tests in T-20, and records what is still open (Q-2); the roadmap row is ticked; `ThreatModelTest` passes |
+| AC-07 | `docs/testing/threat-model.md` marks F-15 fixed, records W-2 to W-4 as found and fixed (F-16 to F-18), names the tests in T-20; the user guide says the trade-off where it describes the deny list; the roadmap row is ticked; `ThreatModelTest` passes |
 
 ## Out of scope
 
@@ -82,12 +82,14 @@ user-visible trade-off, so this spec stops at the plan until the user chooses (Q
 
 ## Open questions
 
-| ID | Question | Default meanwhile |
+All answered by the user (D-247, Q258).
+
+| ID | Question | Answer |
 | --- | --- | --- |
-| Q-1 | Accept P's trade-off (inside a child, the folders on the way to a hidden file can't be renamed, removed or `chmod`ed; on Linux a rename or hard link across their edge gets `EXDEV`, which `mv` and most tools handle by copying, but a tool that calls `rename(2)` directly fails), or build only V (closes the review's race on Linux; W-2 to W-4 recorded as open gaps)? | Nothing built; the spec waits. The recommendation is P, because W-2 and W-4 are easier than W-1 and V doesn't touch them |
-| Q-2 | P on macOS only (the denies have no `EXDEV` cost), and V on Linux? That leaves W-2 and W-3 open on Linux | Not chosen: P on both |
-| Q-3 | Count pins toward `MAX_HIDDEN_FILES` (2000), or give them their own cap? | Toward the same cap |
-| Q-4 | An unreadable folder hidden whole changes what a child sees there (an empty folder in place of `Permission denied`), for example a database volume owned by another user. Hide it, or refuse the run? | Hide it: the child couldn't read it anyway |
+| Q-1 | Accept P's trade-off (inside a child, the folders on the way to a hidden file can't be renamed, removed or `chmod`ed; on Linux a rename or hard link across their edge gets `EXDEV`, which `mv` handles by copying), or build only V? | P (D-247) |
+| Q-2 | P on macOS only, and V on Linux? | Not taken |
+| Q-3 | Count pins toward `MAX_HIDDEN_FILES` (2000), or give them their own cap? | Toward the same cap, with the hidden paths |
+| Q-4 | A folder the walk can't read: hide it whole, or refuse the run? | Hidden whole, as an empty folder |
 
 ## Dependencies and assumptions
 

@@ -743,6 +743,76 @@ class ChildSandboxTest {
         assertEquals("SECRET-ENV\n", Files.readString(ws.resolve(".env")));
     }
 
+    /**
+     * Spec 210 (D-247, F-15): each folder between the workspace and a hidden file is bound onto itself before the hide
+     * binds on Linux and denied writes on macOS; the workspace itself and its {@code .jharness} aren't, and a run that can't
+     * write the workspace pins nothing there.
+     */
+    @Test
+    void foldersOnTheWayToAHiddenFileArePinned() throws Exception {
+        Path ws = this.ws.toRealPath();
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home);
+        Files.createDirectories(ws.resolve("conf/secrets"));
+        Files.writeString(ws.resolve("conf/secrets/prod.key"), "SECRET-KEY\n");
+        Files.createDirectories(ws.resolve("other"));
+        Path conf = ws.resolve("conf");
+        Path secrets = ws.resolve("conf/secrets");
+        List<String> b = ChildSandbox.bubblewrapArgs(p, ws, ChildSandbox.Grants.NONE, null, List.of());
+        int pinConf = indexOfBind(b, "--bind", conf);
+        int pinSecrets = indexOfBind(b, "--bind", secrets);
+        int hide = b.indexOf(secrets.resolve("prod.key").toString());
+        assertTrue(pinConf > 0 && pinConf < pinSecrets && pinSecrets < hide, b.toString());
+        assertTrue(pinConf > indexOfBind(b, "--bind", ws), "after the workspace's bind: " + b);
+        assertEquals(-1, indexOfBind(b, "--bind", ws.resolve("other")), b.toString());
+        assertEquals(List.of(conf, secrets), ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false).pins());
+        String profile = ChildSandbox.seatbeltProfile(p);
+        assertTrue(profile.contains("(deny file-write* (literal \"" + conf + "\") (literal \"" + secrets + "\"))"), profile);
+        var readOnly = new ChildSandbox.Grants(List.of(), false).withoutWorkspace();
+        assertEquals(List.of(), ChildSandbox.hidden(p, readOnly, false).pins(), "a run that can't write the workspace moves nothing there");
+        assertEquals(List.of(), ChildSandbox.pins(List.of(ws.resolve(".jharness/x/a.key")), List.of(ws), ws.resolve(".jharness")));
+    }
+
+    private static int indexOfBind(List<String> args, String kind, Path p) {
+        for (int i = 0; i + 2 < args.size(); i++) {
+            if (args.get(i).equals(kind) && args.get(i + 1).equals(p.toString()) && args.get(i + 2).equals(p.toString())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Spec 210 (D-247): the folders held count toward {@code MAX_HIDDEN_FILES} with the hidden paths. */
+    @Test
+    void tooManyPinsRefuseTheRun() throws Exception {
+        Path ws = this.ws.toRealPath();
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home);
+        for (int i = 0; i < ChildSandbox.MAX_HIDDEN_FILES / 2 + 1; i++) {
+            Path d = Files.createDirectories(ws.resolve("d" + i));
+            Files.writeString(d.resolve("a.key"), "k");
+        }
+        OperationException e = assertThrows(OperationException.class, () -> ChildSandbox.hidden(p, ChildSandbox.Grants.NONE, false));
+        assertTrue(e.getMessage().contains("folders on the way"), e.getMessage());
+    }
+
+    /** Spec 210 (D-247, F-17): a folder the deny-list walk can't list is hidden whole. */
+    @Test
+    void anUnreadableFolderIsHiddenWhole() throws Exception {
+        Path ws = this.ws.toRealPath();
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home);
+        Path locked = Files.createDirectories(ws.resolve("data/locked"));
+        Files.writeString(locked.resolve("prod.key"), "k");
+        Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+        try {
+            assertEquals(List.of(locked), ChildSandbox.deniedInWorkspace(p, List.of()));
+            List<String> b = ChildSandbox.bubblewrapArgs(p, ws, ChildSandbox.Grants.NONE, null, List.of());
+            int t = b.indexOf(locked.toString());
+            assertEquals("--tmpfs", b.get(t - 1), b.toString());
+            assertTrue(ChildSandbox.seatbeltProfile(p).contains("(subpath \"" + locked + "\")"));
+        } finally {
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
     private ProcessResult run(ChildSandbox s, String body, ChildSandbox.Grants g) throws Exception {
         return new ProcessRunner(new EventBus("s-sb"), () -> Origin.main(1), 30_000, s).run(script(body), List.of(), ws,
                 Duration.ofSeconds(20), Map.of(), g);

@@ -1,6 +1,6 @@
 # Plan 210 — Hidden workspace files that a child can't move out of sight
 
-Spec: `spec.md` · Status: Stopped before building, waiting for the user (spec Q-1) · Created: 2026-12-19
+Spec: `spec.md` · Status: Done (D-247) · Created: 2026-12-19
 
 ## Approach
 
@@ -9,7 +9,9 @@ Spec: `spec.md` · Status: Stopped before building, waiting for the user (spec Q
   setup).
 - Prototype each option on the VPS (Ubuntu 26.04, kernel 7.0, bubblewrap 0.11.1) and on macOS 27.2 before choosing
   (proof runs below).
-- Stopped here: the design that holds (P) changes what children may do (spec Q-1). Building waits for the answer.
+- The design that holds (P) changes what children may do; the user chose it (D-247, Q258).
+- Regression tests first, through the real `ChildSandbox` and `ProcessRunner` (`HideRaceTest`), seen failing on master's
+  code; then the pins, the walk rules and the Seatbelt denies.
 
 ## Proof runs
 
@@ -39,7 +41,7 @@ Findings that matter for either design:
 
 | Option | W-1 | W-2 | W-3 | W-4 | Cost | Chosen |
 | --- | --- | --- | --- | --- | --- | --- |
-| P: pin the folders on the way (Linux self-binds, macOS literal write denies) and hide what the walk can't read | Yes | Yes | Yes | Yes | Children can't rename, remove or `chmod` those folders; on Linux `EXDEV` across their edge; more mounts per run | Proposed |
+| P: pin the folders on the way (Linux self-binds, macOS literal write denies) and hide what the walk can't read | Yes | Yes | Yes | Yes | Children can't rename, remove or `chmod` those folders; on Linux `EXDEV` across their edge; more mounts per run | Yes (D-247) |
 | V: `--block-fd` and a check of the child's view through `/proc/<pid>/root` | Yes | No | No | No | Every Linux run with a hidden file on spec 201's `posix_spawn` path; a race at start refuses the run; glibc before 2.34 falls back to no check | No |
 | V plus the walk rule | Yes | No | Yes | No | As V | No |
 | Workspace by descriptor, hide mounts below it | No | No | No | No | — | No |
@@ -49,7 +51,7 @@ Findings that matter for either design:
 
 ## Constitution check
 
-For P, as proposed.
+For P (D-247).
 
 | Article | Answer | Pass |
 | --- | --- | --- |
@@ -59,7 +61,7 @@ For P, as proposed.
 | IV No shell | `ProcessRunner` starts the same executables the same way; only the sandbox arguments change | Yes |
 | V Proxy | No network | Yes |
 | VI Strings | No boundary change | Yes |
-| VII Safe by default | Tighter: hidden files can't be moved out of sight; no approval, trust or secret change. But children lose renames they have today (spec Q-1), which is why this waits | Yes, pending Q-1 |
+| VII Safe by default | Tighter: hidden files can't be moved out of sight; no approval, trust or secret change. Children lose renames of the folders on the way, as the user accepted (D-247) | Yes |
 | VIII Events | No new action; a refused walk is `process.refused` | Yes |
 | IX Native first | No dependency, no new native call | Yes |
 | X Tested | Regression tests first, each failing on master (AC-01 to AC-03); `ThreatModelTest` | Yes |
@@ -72,8 +74,18 @@ For P, as proposed.
 | The folders on the way, the walk rule | `ChildSandbox.hidden`, `ChildSandbox.deniedInWorkspace` (`Hidden` gets `pins`) |
 | Linux binds | `ChildSandbox.bubblewrapArgs`: after the workspace, temp and grant binds, before the hide mounts; `--ro-bind` where the workspace is read-only to the run |
 | macOS rules | `ChildSandbox.seatbeltProfile`: one `(deny file-write* (literal ...))` with each pin, as written and resolved |
-| Tests | `HideRaceTest` (new, next to `ReadsBindRaceTest`), `ChildSandboxTest` |
-| Docs | `docs/testing/threat-model.md` (T-20, F-15, the late-file note), `product/roadmap.md` |
+| Tests | `HideRaceTest` (new, next to `ReadsBindRaceTest`), `ChildSandboxTest#foldersOnTheWayToAHiddenFileArePinned`, `#tooManyPinsRefuseTheRun`, `#anUnreadableFolderIsHiddenWhole` |
+| Docs | `docs/testing/threat-model.md` (T-20, F-15 to F-18, the late-file note), `docs/user-guide.md` (the deny list), `product/roadmap.md` |
+
+## Regression runs
+
+| Run | Result |
+| --- | --- |
+| `HideRaceTest` on master's code (commit `Add the F-15 hide race regression tests`), Linux | W-1, W-2, W-3 and the cost test fail: runs read `SECRET-KEY`; the pinned folder moved. W-4 passes on Linux (the mount moves with the folder); it is the macOS case |
+| The same on this branch, Linux | all pass |
+| `HideRaceTest` on master's code, macOS (AArch64) | all 5 fail: W-1 to W-4 read `SECRET-KEY` (W-1 too, since Seatbelt follows the planted link's path), the pinned folder moved |
+| `HideRaceTest`, `ChildSandboxTest`, `ReadsBindRaceTest`, `HiddenSettingsTest` on this branch, macOS | pass (10 skipped: Linux only) |
+| First build: W-3 still leaked | the walk dropped a file it had listed when its folder turned unreadable before the check (`Files.exists` false), and the bind loop skipped a hidden file it couldn't look at; both fixed (spec, The walk) |
 
 ## Checks
 
