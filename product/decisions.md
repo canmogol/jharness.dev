@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 ---
 
@@ -241,7 +241,7 @@ Last updated: 2026-12-18
 | D-230 | License notices for the release binaries (spec 199): `scripts/third-party-notices.py` writes the libraries part of `THIRD-PARTY-NOTICES.md` from Maven (`dependency:list`, runtime scope, `jharness` on each target and `jharness-model-helper`), with each POM's licenses, the jars' copyright lines and NOTICE files carried whole, and the jars' other license files plus the license texts in `third-party-licenses/`; Native Image's runtime (GFTC) listed by hand. CI's Maven pins job fails when they are out of date or a license isn't in `config/license-allowlist.json` (Apache-2.0, MIT, BSD-3-Clause, UPL-1.0, GFTC per D-020). Archives, `install.sh` and Homebrew ship them next to the binaries | Accepted |
 | D-232 | Rootless containers (after the current queue; specs to come): Podman without root, started through `ProcessRunner`, egress only through the proxy. Linux: `podman unshare` runs outside the OS sandbox as a written Article IV exception (fixed argv, execs bubblewrap at once, security-tested); the single-threaded user-namespace step goes in the native helper of spec 201, not a third binary; refused inside LXC/Incus. Compose: JHarness parses Compose files itself, accepts an allow list of fields and runs typed Podman commands (no `podman-compose`). macOS: Podman machine installed once by the user, one VM per session started on first use and stopped at session end, `gvproxy` under Seatbelt. Memory, CPU and PID limits are required. Apple `container` later | Accepted |
 | D-233 | Compaction below a price tier (spec 204): a profile's `price` may list up to four input-size tiers; a request is priced at the highest tier its input (cache tokens included) passed; with tiers, compaction keeps requests and the compaction request under the first tier less a fixed 5% margin unless the profile sets `compactBelowTier: false`; a profile may set its own `compactAt` | Accepted |
-| D-234 | One-hour prompt cache (spec 205): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
+| D-234 | One-hour prompt cache (spec 205; prices amended by D-245): a Claude profile's `promptCacheTtl` (`5m` default, `1h`) sets the TTL of both cache breakpoints; the default cache-write price follows it (1.25 or 2 times input); the default cache-read price comes from a table of Anthropic's multipliers per model family (0.05 for Opus and Sonnet 5.5, 0.025 for Fable and Mythos 5.x, else 0.1) | Accepted |
 | D-235 | Logging model-call bodies (spec 206): off by default; a profile's `logBodies` in the user's own settings or `--log-model-bodies` writes each model request and its raw response stream to `<session>.bodies.jsonl` (mode 0600) beside the session log, secret headers and the key redacted, 8 MiB per body and 256 MiB per file; the agent can't read it; the proxy still never decrypts HTTPS | Accepted |
 | D-236 | The jharness.dev website (spec 207): one static page in `website/` (HTML, CSS, a little JavaScript, no build); Inter and JetBrains Mono shipped as its own WOFF2 files under the SIL Open Font License, nothing loaded from another host; the light/dark switch remembered in `localStorage`; publishing left to a later spec | Accepted |
 | D-237 | The site's demo video (spec 208): the same task recorded on its own in the terminal UI and in the Web UI, with Claude (`claude-sonnet-5-5` by default), by scripts in `scripts/demo/` run on request, never in CI; shown side by side on a wide screen and as two tabs on a narrow one | Accepted (page layout amended by D-238, model by D-241) |
@@ -252,6 +252,9 @@ Last updated: 2026-12-18
 | D-242 | Non-blocking file opens (spec 203): replaces D-229's timed opens (the 5 s wait, the 32 stuck-open slots and the known risk of filling them); an open returns at once and refuses a FIFO, device or socket before any read; a name is opened as the exact bytes checked and the opened file must be the one checked; network and FUSE file systems may still block, a device raced in may be opened but never read, and Linux without `/proc` refuses these opens; missing folders made the same way in a follow-up spec | Accepted |
 | D-243 | Price-tier defaults (spec 204): a tier's `above` is checked against `contextWindow` only when the profile sets one, otherwise bounded by the largest window (10,000,000); a tier at or past the window found at start never moves compaction; `context.compacted` has a `reason` only on automatic compactions, and `/compact` (`by: user`) has none | Accepted |
 | D-244 | Editors through the Agent Client Protocol (spec 209), after v0.1: `jharness acp` over stdio, no port; the agent, sandbox, proxy, reviewer and rules stay in JHarness and the editor only shows and asks; the editor's workspace trust never stands in for project trust (D-011); a VS Code extension later, on top of it | Accepted |
+| D-245 | Amends D-234 (spec 205): only Fable and Mythos 5.1 and later read the cache at 0.025 × input, plain Fable 5 and Mythos 5 at 0.1 ×; a 1-hour write has its own price (`cacheWrite1h`, default 2 × that price's own input even when `cacheWrite` is set); the model family is matched anywhere in the id, else 0.1; the TTL shows in events, the banner and `/model`; writes a reply doesn't split by TTL are priced at the TTL asked for | Accepted |
+| D-246 | Spec 201's defaults: on bubblewrap older than 0.8 or glibc older than 2.34, `processes.readable` folders are bound by path with one start-up notice naming the F-13 risk, while a tool's `reads` and deny-list read-backs are refused, reported at start; D-232's user-namespace step is left to the containers spec; only `reads`, `processes.readable` and read-back binds go by descriptor for now (the rest is gap F-14) | Accepted |
+| D-247 | Hidden files stay hidden (spec 210, gap F-15): inside a child, each folder on the way to a deny-listed workspace file is mounted onto itself on Linux and write-protected in Seatbelt on macOS, so it can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across its edge fails (`mv` copies); a folder the deny-list walk can't read is hidden whole | Accepted |
 
 ---
 
@@ -4460,6 +4463,58 @@ The procedure is in `docs/adversarial-review.md`.
 
 **Source.** User, 2026-12-18: asked whether to integrate with editors such as VS Code, then asked for a roadmap row and a spec for ACP support after v0.1.
 
+## D-245 — Cache prices corrected after spec 205
+
+**Decision.** Amends D-234's write and read price rows, with spec 205's other defaults (its Q-4 to Q-8).
+
+| Part | Choice |
+| --- | --- |
+| Read price | Opus 5.5 and Sonnet 5.5: 0.05 × input; Fable and Mythos 5.1 and later: 0.025 ×; plain Fable 5, Mythos 5 and any other Claude model: 0.1 × |
+| 1-hour write price | Its own key, `cacheWrite1h`, on `price` and each tier; without it, 2 × that object's own input on anthropic profiles, even when `cacheWrite` is set; a tier never inherits the base level's value |
+| Model family | Matched anywhere in the id, ignoring case, so Bedrock, Vertex and dated ids work; anything unmatched reads at 0.1 (over-counts, never under-counts) |
+| Shown | `cacheTtl` on `model.request` and `model.completed` when the request marked the cache; the TTL in the banner, the `/model` rows and the session events; the browser view unchanged |
+| Unsplit writes | Writes a reply doesn't split by TTL are priced at the TTL the request asked for |
+
+**Why.** Anthropic's pricing page, checked 2026-12-18, prices plain Fable 5 and Mythos 5 cache reads at a tenth; D-234 said 0.025 for every 5.x. A copied price list sets `cacheWrite` to the 5-minute price, which under-counted 1-hour writes by 37.5%.
+
+**Rejected.** Pricing 1-hour writes at a set `cacheWrite`. Matching only exact model ids.
+
+**Source.** User, 2026-12-19: kept spec 205's five defaults and the D-234 correction.
+
+## D-246 — Spec 201's defaults
+
+**Decision.** Spec 201 binds `reads`, `processes.readable` and deny-list read-back paths by descriptor (`--ro-bind-fd`, started through `posix_spawn` inside `ProcessRunner`).
+
+| Part | Choice |
+| --- | --- |
+| Older bubblewrap | Below 0.8 (no `--ro-bind-fd`): `processes.readable` folders are bound by path, with one start-up notice naming the version and the F-13 risk; a tool's `reads` and deny-list read-backs are refused |
+| Older glibc | Below 2.34 (no `addclosefrom_np`): the same, reported once at start |
+| D-232 | Its user-namespace step in "spec 201's helper" is left to the containers spec, since spec 201 needed no helper |
+| Other binds | System, toolchain and home-default binds stay by path for now (gap F-14) |
+
+**Why.** Refusing every run on Ubuntu 22.04 and RHEL 9 whenever `processes.readable` is set would stop git, builds and language servers there; where hidden data is at stake (`reads`, read-backs) the run is still refused.
+
+**Rejected.** Refusing every run on older hosts. A native helper binary (Articles I and IV).
+
+**Source.** User, 2026-12-19: kept spec 201's four defaults.
+
+## D-247 — Hidden files a child can't move out of sight
+
+**Decision.** Spec 210 closes gap F-15 and the three ways past the deny list its measurements found.
+
+| Part | Choice |
+| --- | --- |
+| Linux | Each folder between the workspace (or temp folder or grant) and a hidden path is bound onto itself (`--bind D D`), so a child can't rename or remove it (`EBUSY`) |
+| macOS | Each such folder gets `(deny file-write* (literal D))`: it can't be renamed, removed or `chmod`ed, while files inside are still created, written and moved |
+| Walk | A folder the deny-list walk can't list is hidden whole instead of skipped |
+| Cost | Inside a child, those folders can't be renamed, removed or `chmod`ed; on Linux a direct `rename(2)` or hard link across their edge fails with `EXDEV` (`mv` falls back to copying) |
+
+**Why.** Measured on spec 210's prototypes: a child racing another run's hide binds read the key in 74 of 300 runs; moving the folder during the walk hid nothing in 1871 of 2000 walks; `chmod 000` during the walk in 1304 of 2000; on macOS one child could `mv` the folder and read the key every time. Pinning the folders closes all four.
+
+**Rejected.** A host check before each run starts (closes only the first way, Linux only). Binding the workspace or the stand-ins by descriptor, an empty folder over the parent, an overlay, Landlock, and a filtering helper or FUSE layer (a new process type).
+
+**Source.** User, 2026-12-19: "build the full fix and accept its trade-off".
+
 ## Questions and answers
 
 Questions raised during design, the answers given, and why each mattered.
@@ -4715,6 +4770,9 @@ Questions raised during design, the answers given, and why each mattered.
 | Q253 | Do non-blocking opens replace D-229's timed opens, and are the cases they leave (network and FUSE file systems, a raced device, Linux without `/proc`) acceptable? | Yes to all; missing folders and the `/proc` bridge get follow-up specs | The user, 2026-12-18, after spec 203 | D-242 |
 | Q254 | Keep spec 204's defaults: check a tier against `contextWindow` only when the profile sets one, and no `reason` on `/compact`? | Yes to both | The user, 2026-12-18, after spec 204 | D-243 |
 | Q255 | Should JHarness integrate with editors such as VS Code, and how? | Yes, after v0.1, through the Agent Client Protocol (`jharness acp`, spec 209); a VS Code extension later on top of it | The user, 2026-12-18 | D-244 |
+| Q256 | Keep spec 205's defaults, and correct D-234's cache-read multiplier for plain Fable 5 and Mythos 5? | Yes to all five; plain Fable 5 and Mythos 5 read at 0.1 × | The user, 2026-12-19, after spec 205's price check | D-245 |
+| Q257 | Keep spec 201's defaults for older bubblewrap and glibc, D-232's helper wording and the binds left by path? | Yes to all four | The user, 2026-12-19, after spec 201 | D-246 |
+| Q258 | Close the deny-list gaps by pinning the folders on the way to hidden files, accepting that a child can't rename or `chmod` them and that a direct `rename(2)` across them fails on Linux? | Yes, the full fix | The user, 2026-12-19, after spec 210's measurements | D-247 |
 
 ---
 
