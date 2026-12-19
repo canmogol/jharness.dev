@@ -1192,6 +1192,23 @@ public final class ChildSandbox {
         userTemp.ifPresent(t -> sb.append(" (subpath ").append(quote(t)).append(')'));
         sb.append(" (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n");
         sb.append("(deny file-write* (subpath ").append(quote(p.workspace().resolve(".jharness"))).append("))\n");
+        {
+            // Review N1 of PR #336: the folders the run may write can't be renamed themselves either, or a child could move
+            // the workspace (or a grant) to a new path, read its hidden files there and write into its .jharness, as Linux
+            // already refuses (EBUSY). Files inside them are still created, written and moved.
+            List<Path> roots = new ArrayList<>();
+            if (!g.noWorkspace()) {
+                roots.add(p.workspace());
+            }
+            roots.add(p.tmp());
+            roots.addAll(g.writable());
+            userTemp.ifPresent(roots::add);
+            sb.append("(deny file-write*");
+            for (Path r : seatbeltPaths(roots)) {
+                sb.append(" (literal ").append(quote(r)).append(')');
+            }
+            sb.append(")\n");
+        }
         if (!hidden.pins().isEmpty()) {
             // Spec 210 (D-247, W-4): Seatbelt decides by the path an access names, so a child that renamed a hidden file's
             // folder would read the file under its new path. The folders on the way can't be renamed, removed or changed;
