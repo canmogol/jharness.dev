@@ -541,6 +541,18 @@ class PullReadsTest {
         assertEquals("main\tnext", v.get("base").asText());
     }
 
+    /** Review F7: a create answer over http.maxResponseBytes still reports the pull request that was opened. */
+    @Test
+    void anOpenedPullRequestIsReportedWhateverTheReadCap() {
+        fake.on("/repos/octocat/Hello-World/pulls", 201, fixture("github", "pulls.create", 0)); // about 20 KB
+        ForgeClient small = new ForgeClient(HttpClients::create, api -> java.net.URI.create(fake.base() + (api.getRawPath() == null ? "" : api.getRawPath())),
+                1_000, false);
+        ObjectNode r = small.open(GitHubForge.INSTANCE, GITHUB, new Proposal("T", null, "master", "new-topic", false), TOKEN, SOURCE, T);
+        assertEquals(1347, r.get("number").asInt());
+        // reads still keep to the cap
+        assertThrows(HttpException.class, () -> small.view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T));
+    }
+
     @Test
     void manyChecksAndLongTextsAreCut() {
         String repo = "/repos/octocat/Hello-World";
