@@ -103,7 +103,7 @@ public final class ForgeClient {
             res = send(c, f, req, token, "opening the " + f.noun(), deadline, timeout, OPEN_BYTES);
         } catch (HttpException e) {
             // Review F2, N2: past the deadline the request may have gone, only its answer missing.
-            throw e.pastDeadline() ? new HttpException(e.getMessage() + "; the " + f.noun() + " may have been opened: check with"
+            throw e.pastDeadline() ? HttpException.deadline(e.getMessage() + "; the " + f.noun() + " may have been opened: check with"
                     + " api.git({op: \"prList\"}) before opening it again") : e;
         } finally {
             release(c);
@@ -382,6 +382,10 @@ public final class ForgeClient {
                 throw new HttpException(redact(unanswered(f.product(), req.uri(), (IOException) cause), token) + " (no connection was made, so"
                         + " nothing was " + (req.method().equals("GET") ? "read" : "sent") + (req.method().equals("POST") ? ": nothing was opened)" : ")"));
             }
+            if (cause instanceof java.net.http.HttpTimeoutException) {
+                // Review N3: the request's own timeout is about the time left; it firing first is the deadline too.
+                throw HttpException.deadline(f.product() + " timed out after " + timeout.toMillis() + " ms while " + doing);
+            }
             if (cause instanceof IOException io) {
                 throw new HttpException(redact(unanswered(f.product(), req.uri(), io), token));
             }
@@ -445,7 +449,8 @@ public final class ForgeClient {
 
     /** Spec 124: a refused tunnel is the network rules or the user's answer, not the host; say how to allow it. */
     static String unanswered(String product, URI uri, IOException e) {
-        String msg = String.valueOf(e.getMessage());
+        // Review N4: a refused connection may carry no message.
+        String msg = e.getMessage() != null ? e.getMessage() : e instanceof java.net.ConnectException ? "connection refused" : e.getClass().getSimpleName();
         if (REFUSED_TUNNEL.matcher(msg).find()) {
             String host = uri.getHost();
             return "the proxy refused " + host + ": the network rules don't allow it, or it was denied when asked; allow it with /network allow "

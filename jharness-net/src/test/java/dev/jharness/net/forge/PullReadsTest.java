@@ -671,6 +671,26 @@ class PullReadsTest {
         }
     }
 
+    /** Review N3: the request's own timeout (about the time left) firing first is the deadline too: a sent pr may have been opened. */
+    @Test
+    void theRequestsOwnTimeoutIsTheDeadline() {
+        ForgeClient late = new ForgeClient(() -> new FailingClient(new java.net.http.HttpTimeoutException("request timed out")), api -> api,
+                ForgeClient.MAX_BYTES, false);
+        HttpException e = assertThrows(HttpException.class, () -> late.open(GitHubForge.INSTANCE, GITHUB, new Proposal("T", null, "master",
+                "new-topic", false), TOKEN, SOURCE, T));
+        assertTrue(e.pastDeadline(), e.getMessage());
+        assertTrue(e.getMessage().contains("may have been opened"), e.getMessage());
+    }
+
+    /** Review N4: a refused connection without a message still says what happened. */
+    @Test
+    void aConnectFailureWithoutAMessageSaysSo() {
+        ForgeClient refused = new ForgeClient(() -> new FailingClient(new java.net.ConnectException()), api -> api, ForgeClient.MAX_BYTES, false);
+        HttpException e = assertThrows(HttpException.class, () -> refused.list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T));
+        assertFalse(e.getMessage().contains("null"), e.getMessage());
+        assertTrue(e.getMessage().contains("connection refused"), e.getMessage());
+    }
+
     @Test
     void manyChecksAndLongTextsAreCut() {
         String repo = "/repos/octocat/Hello-World";
