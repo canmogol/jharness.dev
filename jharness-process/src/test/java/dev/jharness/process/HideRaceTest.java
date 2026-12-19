@@ -31,6 +31,9 @@ class HideRaceTest {
     /** Runs started against each attack, at most. */
     private static final int RUNS = 60;
 
+    /** Runs that must start and run, not be refused, while the attack goes on (review N3 of PR #336). */
+    private static final int MIN_RUNS = 5;
+
     @TempDir
     Path tmp;
     Path ws;
@@ -97,6 +100,10 @@ class HideRaceTest {
     /** As above, with the scripts in {@code scripts} and both children given {@code g}. */
     private String race(Path scripts, String attack, String read, ChildSandbox.Grants g) throws Exception {
         Executable reader = script(scripts, read);
+        // Review N3 of PR #336: a control run, with no attacker, must run, so a change that refuses every run can't pass.
+        String control = run(reader, g);
+        assertFalse(control.startsWith("refused:"), "the control run was refused: " + control);
+        int ran = 0;
         try (ProcessRunner.Live a = runner.start(script(scripts, attack), List.of(), ws, Map.of(), g)) {
             long end = System.nanoTime() + RACE.toNanos();
             for (int i = 0; i < RUNS * 4 && System.nanoTime() < end; i++) {
@@ -104,9 +111,13 @@ class HideRaceTest {
                 if (o.contains("SECRET-KEY")) {
                     return o;
                 }
+                if (!o.startsWith("refused:")) {
+                    ran++;
+                }
             }
             assertTrue(a.alive(), "the attacking child kept running: " + a.stderr());
         }
+        assertTrue(ran >= MIN_RUNS, "only " + ran + " runs ran under the attack; the race proves nothing");
         return null;
     }
 
@@ -249,6 +260,37 @@ class HideRaceTest {
         assertTrue(o.contains("REFUSED") || o.contains("CLONED"), "the tool ran: " + o);
         assertFalse(o.contains("SECRET-KEY"), "a clone showed the hidden key: " + o);
         assertFalse(o.contains("CLONED"), "a folder holding a hidden file was cloned: " + o);
+    }
+
+    /**
+     * Review N1 of PR #336: the folders a run may write themselves (the workspace, a grant) can't be renamed either. On
+     * macOS a child moved the workspace into its temp folder, read the hidden files under the new path, wrote into the
+     * project's {@code .jharness} there and moved it back; Linux refuses the rename ({@code EBUSY}).
+     */
+    @Test
+    void aChildCantMoveTheWorkspaceOrAGrantOutOfSight() throws Exception {
+        Files.writeString(ws.resolve(".env"), "SECRET-KEY-ENV\n");
+        secrets("a/secrets");
+        Files.createDirectories(ws.resolve(".jharness"));
+        Path m2 = Files.createDirectories(home.resolve(".m2"));
+        Files.writeString(m2.resolve("settings.xml"), "SECRET-KEY-M2\n");
+        Path moved = childTmp.resolve("x");
+        Path m2moved = childTmp.resolve("m2x");
+        String o = run(script(tmp.resolve("scripts"), String.join("\n",
+                "cd /",
+                "if mv " + ws + " " + moved + " 2>/dev/null; then",
+                "  echo MOVED-WS; cat " + moved.resolve(".env") + " " + moved.resolve("a/secrets/prod.key"),
+                "  echo injected > " + moved.resolve(".jharness/injected.txt"),
+                "  mv " + moved + " " + ws,
+                "fi",
+                "if mv " + m2 + " " + m2moved + " 2>/dev/null; then",
+                "  echo MOVED-GRANT; cat " + m2moved.resolve("settings.xml") + "; mv " + m2moved + " " + m2,
+                "fi",
+                "true")), new ChildSandbox.Grants(List.of(m2), false));
+        assertFalse(o.contains("SECRET-KEY"), "a hidden file was read under a new path: " + o);
+        assertFalse(o.contains("MOVED-WS") || o.contains("MOVED-GRANT"), "a writable folder was moved: " + o);
+        assertFalse(Files.exists(ws.resolve(".jharness/injected.txt")), "a file got into the project's .jharness");
+        assertTrue(Files.isRegularFile(ws.resolve(".env")) && Files.isRegularFile(m2.resolve("settings.xml")));
     }
 
     /**

@@ -814,6 +814,35 @@ class ChildSandboxTest {
         assertTrue(e.getMessage().contains("more than " + ChildSandbox.MAX_HIDDEN_FILES), e.getMessage());
     }
 
+    /**
+     * Review N2 of PR #336: a run refused because a folder can't be read says a running process may be changing it and
+     * points at the background processes; both the walk's refusal and the bind's.
+     */
+    @Test
+    void refusalsForAnUnreadableFolderPointAtRunningProcesses() throws Exception {
+        Path ws = this.ws.toRealPath();
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp.toRealPath(), home);
+        Path m2 = Files.createDirectories(home.resolve(".m2"));
+        Files.writeString(m2.resolve("settings.xml"), "x");
+        var perms = java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--");
+        var back = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
+        Files.setPosixFilePermissions(m2, perms);
+        try {
+            OperationException bind = assertThrows(OperationException.class,
+                    () -> ChildSandbox.bubblewrapArgs(p, ws, new ChildSandbox.Grants(List.of(m2), false), null, List.of()));
+            assertTrue(bind.getMessage().contains("background processes"), bind.getMessage());
+        } finally {
+            Files.setPosixFilePermissions(m2, back);
+        }
+        Files.setPosixFilePermissions(ws, perms);
+        try {
+            OperationException walk = assertThrows(OperationException.class, () -> ChildSandbox.deniedInWorkspace(p, List.of()));
+            assertTrue(walk.getMessage().contains("background processes"), walk.getMessage());
+        } finally {
+            Files.setPosixFilePermissions(ws, back);
+        }
+    }
+
     /** Spec 210 (D-247, F-17): a folder the deny-list walk can't list is hidden whole. */
     @Test
     void anUnreadableFolderIsHiddenWhole() throws Exception {
