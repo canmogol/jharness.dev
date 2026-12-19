@@ -648,6 +648,48 @@ class PullReadsTest {
         }, api -> java.net.URI.create(fake.base() + (api.getRawPath() == null ? "" : api.getRawPath())), ForgeClient.MAX_BYTES, true);
         owned.list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T);
         assertTrue(made.get().isTerminated() || awaitTerminated(made.get()));
+        // Review F9: a view (with its follow-ups) and an open shut theirs down too, even when they fail.
+        on("/repos/octocat/Hello-World/pulls/1347", "github", "pulls.get", 0);
+        owned.view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertTrue(made.get().isTerminated() || awaitTerminated(made.get()), "view");
+        fake.on("/repos/octocat/Hello-World/pulls", 201, fixture("github", "pulls.create", 0));
+        owned.open(GitHubForge.INSTANCE, GITHUB, new Proposal("T", null, "master", "new-topic", false), TOKEN, SOURCE, T);
+        assertTrue(made.get().isTerminated() || awaitTerminated(made.get()), "open");
+        fake.on("/repos/octocat/Hello-World/pulls", 422, "{\"message\": \"Validation Failed\"}");
+        assertThrows(HttpException.class, () -> owned.open(GitHubForge.INSTANCE, GITHUB, new Proposal("T", null, "master", "new-topic", false), TOKEN,
+                SOURCE, T));
+        assertTrue(made.get().isTerminated() || awaitTerminated(made.get()), "a refused open");
+    }
+
+    /** Review F9: a redirect is never followed, for a list or a view: the token stays with the first request. */
+    @Test
+    void redirectsAreNotFollowed() {
+        for (String path : List.of("/repos/octocat/Hello-World/pulls", "/repos/octocat/Hello-World/pulls/1347")) {
+            fake.seen.clear();
+            fake.on(path, 302, "");
+            fake.headersByPath.put(path, java.util.Map.of("Location", fake.base() + "/steal"));
+            HttpException e = assertThrows(HttpException.class, () -> {
+                if (path.endsWith("/pulls")) {
+                    fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T);
+                } else {
+                    fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+                }
+            });
+            assertEquals(302, e.status(), e.getMessage());
+            assertEquals(1, fake.seen.size(), fake.seen.toString());
+            assertTrue(fake.seen.stream().noneMatch(x -> x.rawPath().equals("/steal")));
+        }
+    }
+
+    /** Review F9: a refusal of a view that echoes the token, and one of a list, carry ***. */
+    @Test
+    void echoedTokensInRefusalsAreRedacted() {
+        fake.on("/repos/octocat/Hello-World/pulls/1347", 404, "{\"message\": \"no " + TOKEN + " here\"}");
+        HttpException e = assertThrows(HttpException.class, () -> fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T));
+        assertTrue(e.getMessage().contains("no *** here"), e.getMessage());
+        fake.on("/repos/octocat/Hello-World/pulls", 500, "boom " + TOKEN);
+        e = assertThrows(HttpException.class, () -> fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T));
+        assertTrue(e.getMessage().contains("boom ***") && !e.getMessage().contains(TOKEN), e.getMessage());
     }
 
     private static boolean awaitTerminated(HttpClient c) {
