@@ -29,6 +29,11 @@ public interface PullReader {
         return f.api(repo);
     }
 
+    /** Review F6: the one percent-encoded part this reader puts in a path (GitLab's project id), or null for none. */
+    default String encoded(ForgeRepo repo) {
+        return null;
+    }
+
     /** The headers of a GET: Accept and the like, and the token's header when {@code token} isn't null. */
     Map<String, String> headers(String token);
 

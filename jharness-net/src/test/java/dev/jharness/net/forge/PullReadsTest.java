@@ -394,6 +394,39 @@ class PullReadsTest {
         assertEquals("https://bitbucket.example.com/rest", BitbucketDataCenterReader.INSTANCE.base(BitbucketDataCenterForge.INSTANCE, DC).toString());
     }
 
+    /**
+     * Review F6: a reader's base must be on its API's scheme, host and port; a path must stay under the base after
+     * normalizing, with no {@code .} or {@code ..} segment and no {@code %} but in GitLab's encoded project id.
+     */
+    @Test
+    void theReadBaseAndPathsAreCheckedStrictly() {
+        ForgeClientTest.SplitHost split = new ForgeClientTest.SplitHost();
+        ForgeRepo r = new ForgeRepo("split.test", List.of("a", "b"));
+        for (String other : List.of("https://evil.test/2.0", "http://api.split.test/2.0", "https://api.split.test:8443/2.0")) {
+            split.readBase = java.net.URI.create(other);
+            assertThrows(IllegalStateException.class, () -> new ForgeClient(HttpClients::create, api -> api).list(split, r, 20, TOKEN, SOURCE, T), other);
+        }
+        // A sibling of the base path ("/2.0x") isn't under it.
+        java.net.URI base = java.net.URI.create("https://api.split.test/2.0");
+        assertFalse(ForgeClient.under(java.net.URI.create("https://api.split.test/2.0x/steal"), base, null));
+        assertFalse(ForgeClient.under(java.net.URI.create("https://api.split.test/2.0/a/../../steal"), base, null));
+        assertFalse(ForgeClient.under(java.net.URI.create("https://api.split.test/2.0/a/%2e%2e/steal"), base, null));
+        assertTrue(ForgeClient.under(java.net.URI.create("https://api.split.test/2.0/a/b?x=1"), base, null));
+        for (List<String> bad : List.of(List.of("octocat", "."), List.of("%2e%2e", "x"), List.of("a%2Fb", "c"), List.of("a", "b%00"))) {
+            ForgeRepo repo = new ForgeRepo("github.com", bad);
+            assertThrows(IllegalStateException.class, () -> fake.client().list(GitHubForge.INSTANCE, repo, 20, TOKEN, SOURCE, T), bad.toString());
+        }
+        assertTrue(fake.seen.isEmpty(), fake.seen.toString());
+        // GitLab's id is its one encoded part.
+        on("/api/v4/projects/my-group%2Fmy-project/merge_requests", "gitlab", "merge_requests.list", 0);
+        assertEquals(1, fake.client().list(GitLabForge.INSTANCE, GITLAB, 20, TOKEN, SOURCE, T).get("count").asInt());
+        // GitLab's id is one encoded segment ("g%2F.."), never a path step; any other % is refused.
+        assertTrue(ForgeClient.under(java.net.URI.create("https://h/api/v4/projects/g%2F../merge_requests"), java.net.URI.create("https://h/api/v4"),
+                "g%2F.."));
+        assertFalse(ForgeClient.under(java.net.URI.create("https://h/api/v4/projects/g%2F../x%2F/merge_requests"), java.net.URI.create("https://h/api/v4"),
+                "g%2F.."));
+    }
+
     // --- AC-05: values from answers -------------------------------------------------------------------
 
     @Test

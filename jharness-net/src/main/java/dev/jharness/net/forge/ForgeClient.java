@@ -142,10 +142,10 @@ public final class ForgeClient {
         long start = System.nanoTime();
         Deadline d = Deadline.from(start, timeout);
         PullReader r = f.reader();
-        URI base = route.apply(r.base(f, repo));
+        URI base = route.apply(readBase(f, r, repo));
         HttpClient c = client.get();
         try {
-            Answer a = get(c, f, base, r.list(repo, max), r.headers(token), token, d, f.noun() + "s");
+            Answer a = get(c, f, repo, base, r.list(repo, max), r.headers(token), token, d, f.noun() + "s");
             if (a.status() != 200) {
                 throw refusal(f, repo, f.noun() + "s", a, token, source);
             }
@@ -191,11 +191,11 @@ public final class ForgeClient {
         long start = System.nanoTime();
         Deadline d = Deadline.from(start, timeout);
         PullReader r = f.reader();
-        URI base = route.apply(r.base(f, repo));
+        URI base = route.apply(readBase(f, r, repo));
         HttpClient c = client.get();
         try {
             String what = f.noun() + " " + f.reference(number);
-            Answer a = get(c, f, base, r.view(repo, number), r.headers(token), token, d, what);
+            Answer a = get(c, f, repo, base, r.view(repo, number), r.headers(token), token, d, what);
             if (a.status() != 200) {
                 throw refusal(f, repo, what, a, token, source);
             }
@@ -215,7 +215,7 @@ public final class ForgeClient {
                     timedOut = true;
                     continue;
                 }
-                timedOut |= !step(c, f, base, r, call, v, token, d);
+                timedOut |= !step(c, f, repo, base, r, call, v, token, d);
             }
             return redacted(v.json().put("repository", repo.fullName()).put("provider", f.kind()).put("host", repo.host()).put("exitCode", 0)
                     .put("output", v.output(f)).put("truncated", v.checksTruncated).put("timedOut", timedOut)
@@ -245,19 +245,19 @@ public final class ForgeClient {
      */
     public void step(Forge f, ForgeRepo repo, PullReader.Call call, PullView v, String token, Duration timeout) {
         PullReader r = f.reader();
-        URI base = route.apply(r.base(f, repo));
+        URI base = route.apply(readBase(f, r, repo));
         HttpClient c = client.get();
         try {
-            step(c, f, base, r, call, v, token, Deadline.from(System.nanoTime(), timeout));
+            step(c, f, repo, base, r, call, v, token, Deadline.from(System.nanoTime(), timeout));
         } finally {
             release(c);
         }
     }
 
     /** One follow-up call; false when it timed out. */
-    private boolean step(HttpClient c, Forge f, URI base, PullReader r, PullReader.Call call, PullView v, String token, Deadline d) {
+    private boolean step(HttpClient c, Forge f, ForgeRepo repo, URI base, PullReader r, PullReader.Call call, PullView v, String token, Deadline d) {
         try {
-            Answer a = get(c, f, base, call.path(), r.headers(token), token, d, call.name());
+            Answer a = get(c, f, repo, base, call.path(), r.headers(token), token, d, call.name());
             if (a.status() == 200) {
                 r.read(call.name(), a.json(), v);
             } else {
@@ -269,6 +269,40 @@ public final class ForgeClient {
             v.failed(call.name(), redact(e.getMessage(), token));
             return !e.getMessage().contains("timed out");
         }
+    }
+
+    /** Review F6: the reader's base, which must be on the adapter's API's scheme, host and port: the token's one destination. */
+    private static URI readBase(Forge f, PullReader r, ForgeRepo repo) {
+        URI base = r.base(f, repo);
+        URI api = f.api(repo);
+        if (!base.getScheme().equalsIgnoreCase(api.getScheme()) || !base.getHost().equalsIgnoreCase(api.getHost()) || port(base) != port(api)) {
+            throw new IllegalStateException(f.kind() + "'s read base " + base.getScheme() + "://" + base.getHost() + ":" + port(base)
+                    + " isn't its API's host " + api.getHost());
+        }
+        return base;
+    }
+
+    /**
+     * Review F6: a read's path is under the base after normalizing, has no {@code .} or {@code ..} segment, and has no
+     * {@code %} but in the reader's one encoded part.
+     */
+    static boolean under(URI req, URI base, String encoded) {
+        if (!req.getScheme().equalsIgnoreCase(base.getScheme()) || !req.getHost().equalsIgnoreCase(base.getHost()) || port(req) != port(base)) {
+            return false;
+        }
+        String raw = Objects.requireNonNullElse(req.getRawPath(), "");
+        String root = Objects.requireNonNullElse(base.normalize().getRawPath(), "").replaceAll("/+$", "") + "/";
+        for (String seg : raw.split("/", -1)) {
+            if (seg.equals(".") || seg.equals("..")) {
+                return false;
+            }
+        }
+        String plain = encoded == null ? raw : raw.replaceFirst(java.util.regex.Pattern.quote("/" + encoded + "/"), "/x/");
+        if (plain.contains("%")) {
+            return false;
+        }
+        String norm = Objects.requireNonNullElse(req.normalize().getRawPath(), "");
+        return norm.equals(raw) && norm.startsWith(root);
     }
 
     /** Review F2: one deadline for a whole call, every request of it and their bodies. */
@@ -283,14 +317,14 @@ public final class ForgeClient {
     }
 
     /** A GET of {@code path} under {@code base}, checked to stay under it. */
-    private Answer get(HttpClient c, Forge f, URI base, String path, Map<String, String> headers, String token, Deadline d, String what) {
+    private Answer get(HttpClient c, Forge f, ForgeRepo repo, URI base, String path, Map<String, String> headers, String token, Deadline d, String what) {
         long left = Math.max(1, d.left());
         HttpRequest req = build(() -> {
             HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path)).timeout(Duration.ofNanos(left)).GET();
             headers.forEach(b::header);
             return b.build();
         }, f, token);
-        if (!sameOrigin(req.uri(), base) || req.uri().getRawPath().contains("/../")) {
+        if (!under(req.uri(), base, f.reader().encoded(repo))) {
             // A reader bug must never send the token anywhere else.
             throw new IllegalStateException(f.kind() + " built a read for " + req.uri().getHost() + req.uri().getRawPath() + ", not under " + base);
         }

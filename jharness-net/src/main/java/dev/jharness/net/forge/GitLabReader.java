@@ -33,7 +33,16 @@ final class GitLabReader implements PullReader {
     }
 
     private static String project(ForgeRepo r) {
-        return "/projects/" + URLEncoder.encode(r.fullName(), StandardCharsets.UTF_8);
+        return "/projects/" + id(r);
+    }
+
+    private static String id(ForgeRepo r) {
+        return URLEncoder.encode(r.fullName(), StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public String encoded(ForgeRepo repo) {
+        return id(repo);
     }
 
     @Override

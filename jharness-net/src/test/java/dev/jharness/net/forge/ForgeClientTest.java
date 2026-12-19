@@ -102,9 +102,53 @@ class ForgeClientTest {
             return "Split refused (HTTP " + status + "): " + raw;
         }
 
+        /** Spec 200 review F6: a read base this adapter's reader gives instead of its API, or null. */
+        URI readBase;
+
         @Override
         public PullReader reader() {
-            return BitbucketCloudReader.INSTANCE;
+            PullReader r = BitbucketCloudReader.INSTANCE;
+            return readBase == null ? r : new PullReader() {
+                @Override
+                public URI base(Forge f, ForgeRepo repo) {
+                    return readBase;
+                }
+
+                @Override
+                public java.util.Map<String, String> headers(String token) {
+                    return r.headers(token);
+                }
+
+                @Override
+                public String list(ForgeRepo repo, int max) {
+                    return r.list(repo, max);
+                }
+
+                @Override
+                public java.util.List<PullView.Listed> listed(JsonNode answer) {
+                    return r.listed(answer);
+                }
+
+                @Override
+                public String view(ForgeRepo repo, int number) {
+                    return r.view(repo, number);
+                }
+
+                @Override
+                public void viewed(JsonNode answer, PullView v) {
+                    r.viewed(answer, v);
+                }
+
+                @Override
+                public java.util.List<Call> more(ForgeRepo repo, PullView v) {
+                    return r.more(repo, v);
+                }
+
+                @Override
+                public void read(String call, JsonNode answer, PullView v) {
+                    r.read(call, answer, v);
+                }
+            };
         }
     }
 
