@@ -44,6 +44,14 @@ public final class ProcessRunner {
         this.sandbox = java.util.Objects.requireNonNull(sandbox, "sandbox");
     }
 
+    /** Spec 201 test hook: runs after the sandbox's arguments are made and right before the child starts. */
+    private volatile Runnable beforeStart = ProcessRunner::nothing;
+
+    /** Spec 201: tests swap a checked path for a link here; not reachable from agent JavaScript or configuration. */
+    void beforeStart(Runnable r) {
+        beforeStart = java.util.Objects.requireNonNull(r, "r");
+    }
+
     /** The characters of output returned to the model (timeouts.outputChars). */
     public int outputChars() {
         return outputChars;
@@ -155,6 +163,7 @@ public final class ProcessRunner {
         long t0 = System.nanoTime();
         Process p;
         try {
+            beforeStart.run();
             p = pb.start();
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
@@ -390,6 +399,7 @@ public final class ProcessRunner {
             if (route != null) {
                 hidden.add(route.password());
             }
+            beforeStart.run();
             Live live = new Live(pb.start(), exe.name(), wrapsInBubblewrap(), hidden);
             live.unlisted = err -> {
                 var _ = unlisted(exe, argv, cwd, grants, childEnv, err);
@@ -592,6 +602,7 @@ public final class ProcessRunner {
         bus.publish(by, "process.started", started);
         Process p;
         try {
+            beforeStart.run();
             p = pb.start();
         } catch (IOException ex) {
             if (served != null) {
