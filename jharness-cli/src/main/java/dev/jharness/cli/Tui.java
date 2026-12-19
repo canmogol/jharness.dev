@@ -435,6 +435,7 @@ final class Tui {
         }
         screen.clearScreen();
         out.println("JHarness in " + session.workspace().root() + " · model " + CommandRouter.modelName(session)
+                + CommandRouter.cacheNote(session.loop().provider().cacheTtl())
                 + (session.agent() != null ? " · agent " + session.agent().name() : "")
                 + (session.offline() ? " · offline" : "") + " · /help for commands");
         raw.println(styler.dim("Session log: " + session.logPath()));

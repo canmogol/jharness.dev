@@ -20,6 +20,17 @@ final class CommandRouter {
         return s.profile() != null ? s.profile() : s.loop().provider().provider();
     }
 
+    /** One {@code /model} row; spec 205: a Claude profile with the cache on shows its TTL ({@code prompt cache 1h}). */
+    static String profileLine(String name, ModelProfile p, boolean current) {
+        return (current ? "* " : "  ") + name + "  " + p.provider() + "  " + p.model()
+                + (p.cacheTtl() != null ? "  prompt cache " + p.cacheTtl() : "");
+    }
+
+    /** Spec 205: the banner's note on the prompt cache, or empty when requests mark none. */
+    static String cacheNote(String ttl) {
+        return ttl != null ? " (prompt cache " + ttl + ")" : "";
+    }
+
     /** @return false to quit */
     boolean command(Session session, String line) {
         String[] parts = line.split("\\s+", 2);
@@ -127,8 +138,7 @@ final class CommandRouter {
                         tui.out.println("No model profiles in settings.json.");
                     }
                     for (Map.Entry<String, ModelProfile> e : session.models().all().entrySet()) {
-                        ModelProfile p = e.getValue();
-                        tui.out.println((e.getKey().equals(session.profile()) ? "* " : "  ") + e.getKey() + "  " + p.provider() + "  " + p.model());
+                        tui.out.println(profileLine(e.getKey(), e.getValue(), e.getKey().equals(session.profile())));
                     }
                 } else {
                     // Spec 171: during a retry wait it switches at once; during another part of a turn it is queued.

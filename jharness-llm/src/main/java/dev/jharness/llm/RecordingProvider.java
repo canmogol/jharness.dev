@@ -57,6 +57,11 @@ public final class RecordingProvider implements ModelProvider {
     }
 
     @Override
+    public String cacheTtl() {
+        return inner.cacheTtl();
+    }
+
+    @Override
     public String discoverContext() {
         return inner.discoverContext();
     }

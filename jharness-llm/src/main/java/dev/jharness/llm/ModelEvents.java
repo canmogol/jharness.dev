@@ -23,6 +23,14 @@ final class ModelEvents {
      *        {@code priceTierAbove} the size it passed
      */
     static ObjectNode completed(String provider, String model, ChatReply r, ModelPrice price) {
+        return completed(provider, model, r, price, null);
+    }
+
+    /**
+     * Spec 205: with the request's cache TTL ({@code cacheTtl}, when it marked the cache); writes to the 1-hour cache are
+     * {@code cacheWrite1hTokens} and priced at the 1-hour write price.
+     */
+    static ObjectNode completed(String provider, String model, ChatReply r, ModelPrice price, String cacheTtl) {
         ObjectNode b = Json.object().put("provider", provider).put("model", model).put("stopReason", r.stopReason())
                 .put("inputTokens", r.inputTokens()).put("outputTokens", r.outputTokens());
         if (r.cacheReadTokens() > 0) {
@@ -31,8 +39,14 @@ final class ModelEvents {
         if (r.cacheWriteTokens() > 0) {
             b.put("cacheWriteTokens", r.cacheWriteTokens());
         }
+        if (r.cacheWrite1hTokens() > 0) {
+            b.put("cacheWrite1hTokens", r.cacheWrite1hTokens());
+        }
+        if (cacheTtl != null) {
+            b.put("cacheTtl", cacheTtl);
+        }
         if (price != null) {
-            double c = price.cost(r.inputTokens(), r.outputTokens(), r.cacheReadTokens(), r.cacheWriteTokens());
+            double c = price.cost(r.inputTokens(), r.outputTokens(), r.cacheReadTokens(), r.cacheWriteTokens(), r.cacheWrite1hTokens());
             b.put("costUsd", Math.round(c * 1e8) / 1e8);
             if (!price.tiers().isEmpty()) {
                 int t = price.tier(r.inputTokens());
