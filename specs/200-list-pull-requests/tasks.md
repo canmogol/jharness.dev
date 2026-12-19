@@ -20,7 +20,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T008 `api.d.ts`, `docs/api.md`, `guide.md`, user guide, `docs/contract-tests.md` (AC-10)
 - [x] T009 `mvn verify` on the changed modules and a clean SpotBugs check
-- [ ] T010 CI green
+- [x] T010 CI green
 
 ## Traceability
 
