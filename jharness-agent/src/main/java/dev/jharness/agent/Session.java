@@ -267,6 +267,8 @@ public final class Session implements AutoCloseable {
             os.put("reason", sandbox.reason());
         }
         bus.publish(turns.get(), "sandbox.os", os);
+        // Spec 201 (review F2): bubblewrap or the C library too old to bind by descriptor, said once at start.
+        sandbox.descriptorBindNotice().ifPresent(n -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n)));
         ProcessRunner runner = new ProcessRunner(bus, turns, settings.timeouts().outputChars(), sandbox);
         ProcessRunner dictationRunner = new ProcessRunner(bus, () -> new dev.jharness.events.Origin("dictation", 0), settings.timeouts().outputChars(), sandbox);
         Optional<Executable> git = Executables.resolve("git", ws.root());

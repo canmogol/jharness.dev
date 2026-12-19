@@ -220,4 +220,34 @@ class ReadsBindRaceTest {
         assertEquals(3, bg.exitCode());
         assertTrue(bg.tail(1000).contains("PUBLIC-ENV"), bg.tail(1000));
     }
+
+    /**
+     * Review F2: where bubblewrap or the C library can't bind by descriptor, a {@code processes.readable} folder is bound by
+     * path (said in the start-up notice) so every run still works; a tool's {@code reads} and read-backs are refused.
+     */
+    @Test
+    void aReadableFolderIsBoundByPathWhereDescriptorsArentSupported() throws Exception {
+        Path data = Files.createDirectories(home.resolve("data"));
+        Files.writeString(data.resolve("a.txt"), "PUBLIC-DATA\n");
+        Files.writeString(ws.resolve(".env"), "PUBLIC-ENV\n");
+        ChildSandbox s = sandbox(data);
+        assumeTrue(s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP, "Linux only");
+        ChildSandbox.descriptorBindsForTests("bubblewrap 0.6 has no --ro-bind-fd");
+        try {
+            assertTrue(run(s, ChildSandbox.Grants.NONE, () -> { }, "cat " + data.resolve("a.txt")).contains("PUBLIC-DATA"));
+            try (ChildSandbox.Launch l = s.prepare(List.of("/usr/bin/true"), ws, ChildSandbox.Grants.NONE, Map.of(), () -> { })) {
+                assertFalse(l.byDescriptor(), l.argv().toString());
+            }
+            assertTrue(s.descriptorBindNotice().orElseThrow().contains("bubblewrap 0.6 has no --ro-bind-fd"));
+            assertTrue(s.descriptorBindNotice().orElseThrow().contains("F-13"));
+            var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(List.of(), List.of(".env"), false));
+            OperationException ex = assertThrows(OperationException.class, () -> run(s, g, () -> { }, "cat .env"));
+            assertTrue(ex.getMessage().contains("bubblewrap 0.6 has no --ro-bind-fd"), ex.getMessage());
+            var t = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(List.of(data), List.of(), false));
+            assertThrows(OperationException.class, () -> run(s, t, () -> { }, "cat " + data.resolve("a.txt")));
+        } finally {
+            ChildSandbox.descriptorBindsForTests(null);
+        }
+        assertTrue(s.descriptorBindNotice().isEmpty(), "this host binds by descriptor");
+    }
 }

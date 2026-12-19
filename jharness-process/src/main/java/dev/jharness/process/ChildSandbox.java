@@ -516,6 +516,10 @@ public final class ChildSandbox {
         Path outside = m == Mechanism.BUBBLEWRAP ? real.workspace().resolve(".jharness").resolve(probe) : real.tmp().getParent().resolve(probe);
         ProcessRunner.Probe w = ProcessRunner.probe(s.wrap(List.of(TOUCH.toString(), outside.toString()), real.workspace(), probing),
                 real.workspace(), Duration.ofSeconds(15));
+        if (m == Mechanism.BUBBLEWRAP) {
+            // Spec 201 (review F2): checked once, at start, so the session can say what it means.
+            var _ = descriptorBindsUnsupported();
+        }
         if (w.exitCode() == 0 || Files.exists(outside)) {
             try {
                 Files.deleteIfExists(outside);
@@ -631,7 +635,7 @@ public final class ChildSandbox {
         try {
             List<String> a = wrap(argv, cwd, g, env, fds);
             if (!fds.isEmpty()) {
-                java.util.Optional<String> why = DescriptorSpawn.unsupported().or(ChildSandbox::bubblewrapTooOld);
+                java.util.Optional<String> why = descriptorBindsUnsupported();
                 if (why.isPresent()) {
                     throw new OperationException("cannot run a program that reads back paths here: " + why.get());
                 }
@@ -662,6 +666,42 @@ public final class ChildSandbox {
                 descriptors.close();
             }
         }
+    }
+
+    /**
+     * Spec 201 (review F2): why this host can't bind by descriptor (bubblewrap before 0.8, a C library without
+     * {@code addclosefrom_np}), checked once, at the first sandbox's detection; empty when it can. Where it can't,
+     * {@code processes.readable} folders are bound by path (F-13's risk, said in a start-up notice) and a run with a
+     * tool's {@code reads} or a read-back workspace file is refused.
+     */
+    static java.util.Optional<String> descriptorBindsUnsupported() {
+        java.util.Optional<String> d = descriptorBinds;
+        if (d == null) {
+            d = DescriptorSpawn.unsupported().or(ChildSandbox::bubblewrapTooOld);
+            descriptorBinds = d;
+        }
+        return d;
+    }
+
+    private static volatile java.util.Optional<String> descriptorBinds;
+
+    /** Tests only: why {@link #descriptorBindsUnsupported} says it can't; null checks the host again. */
+    static void descriptorBindsForTests(String unsupported) {
+        descriptorBinds = unsupported == null ? null : java.util.Optional.of(unsupported);
+    }
+
+    /**
+     * Spec 201 (review F2): the start-up notice when this bubblewrap sandbox can't bind by descriptor, naming why and
+     * F-13's risk; empty otherwise.
+     */
+    public java.util.Optional<String> descriptorBindNotice() {
+        if (mechanism != Mechanism.BUBBLEWRAP || reason != null) {
+            return java.util.Optional.empty();
+        }
+        return descriptorBindsUnsupported().map(why -> "The OS sandbox can't bind paths by descriptor here: " + why + ". Folders in"
+                + " processes.readable are bound by path, so a process that swaps one for a link just as a run starts could show"
+                + " that run a hidden file (threat model F-13); a tool's reads entries and deny-listed files read back are refused."
+                + " Install bubblewrap 0.8 or later, with glibc 2.34 or later, to close this");
     }
 
     /** Why this host's bubblewrap has no {@code --ro-bind-fd}, read once; empty when it has it. */
@@ -736,10 +776,12 @@ public final class ChildSandbox {
      */
     static RootAllowlist allowlist(Policy p, Grants g, List<List<String>> commands, Map<String, String> env, List<Path> runtime) {
         List<Path> readable = new ArrayList<>(p.readable());
+        List<Path> toolReads = new ArrayList<>();
         for (Path r : g.reads().home()) {
             readable.add(r.toAbsolutePath().normalize());
+            toolReads.add(r.toAbsolutePath().normalize());
         }
-        return RootAllowlist.ofCommands(userHome(), p.tmp(), runtime, readable, commands, env, p.workspace(), g.confined());
+        return RootAllowlist.ofCommands(userHome(), p.tmp(), runtime, readable, toolReads, commands, env, p.workspace(), g.confined());
     }
 
     /** The real user's home, which every child gets as {@code HOME} ({@link ProcessRunner}). */
@@ -1389,7 +1431,7 @@ public final class ChildSandbox {
         // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
         // Spec 197, D-227: bubblewrap's own empty root, holding only the allowlist, in place of a read-only view of /.
         List<String> a = new ArrayList<>(List.of(BWRAP.toString(), "--die-with-parent", "--new-session", "--unshare-all"));
-        a.addAll(root.args(userHome(), f -> fds != null && root.readable().contains(f) ? fds.bind(f, f) : List.of("--ro-bind", f.toString(), f.toString())));
+        a.addAll(root.args(userHome(), f -> fds != null && root.readable().contains(f) && (root.reads().contains(f) || descriptorBindsUnsupported().isEmpty()) ? fds.bind(f, f) : List.of("--ro-bind", f.toString(), f.toString())));
         a.addAll(List.of("--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"));
         // Spec 194, D-226: the folders where services keep their sockets are empty too (a read-only bind doesn't stop a
         // connect), with the few things builds read there put back; before the binds below, which may lie inside them.

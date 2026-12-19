@@ -27,12 +27,14 @@ import java.util.TreeSet;
  * @param folders the real folders and files bound read-only, each outside the others
  * @param links host links on the way to them, put back as links: where each is, and its target as written
  * @param readable spec 201: those of {@code folders} that a {@code processes.readable} entry or a tool's own {@code reads}
- *     brought in, or that hold one; bound by descriptor
+ *     brought in, or that hold one; bound by descriptor where bubblewrap can (spec 201)
+ * @param reads those of {@code readable} that a tool's own {@code reads} brought in, or that hold one: bound by
+ *     descriptor or not at all (spec 201 review F2)
  */
-record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> readable) {
+record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> readable, List<Path> reads) {
 
     RootAllowlist(List<Path> folders, Map<Path, String> links) {
-        this(folders, links, List.of());
+        this(folders, links, List.of(), List.of());
     }
 
     static final Path ROOT = Path.of("/");
@@ -61,6 +63,7 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
         folders = List.copyOf(folders);
         links = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(links));
         readable = List.copyOf(readable);
+        reads = List.copyOf(reads);
     }
 
     /** How a path widens to what is bound. */
@@ -102,6 +105,12 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
      */
     static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<List<String>> commands,
             Map<String, String> env, Path workspace, ChildSandbox.Confined confined) {
+        return ofCommands(home, sessionTmp, runtime, readable, List.of(), commands, env, workspace, confined);
+    }
+
+    /** As above; {@code toolReads}, among {@code readable}, are a tool's own {@code reads} (spec 201). */
+    static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<Path> toolReads,
+            List<List<String>> commands, Map<String, String> env, Path workspace, ChildSandbox.Confined confined) {
         Builder b = new Builder(home, sessionTmp, runtime);
         for (Path s : SYSTEM) {
             b.add(s, Kind.SELF);
@@ -115,6 +124,9 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
             Path bound = b.add(r, Kind.SELF);
             if (bound != null) {
                 b.readable.add(bound);
+                if (toolReads.contains(r)) {
+                    b.reads.add(bound);
+                }
             }
         }
         Path ws = workspace == null ? null : Builder.real(workspace);
@@ -246,6 +258,7 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
         private final Map<Path, String> links = new LinkedHashMap<>();
         /** Spec 201: the folders bound for {@code readable} entries. */
         private final List<Path> readable = new ArrayList<>();
+        private final List<Path> reads = new ArrayList<>();
 
         Builder(Path home, Path sessionTmp, List<Path> runtime) {
             if (home != null) {
@@ -391,7 +404,8 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> rea
                 }
             }
             List<Path> byDescriptor = kept.stream().filter(f -> readable.stream().anyMatch(r -> r.startsWith(f))).toList();
-            return new RootAllowlist(kept, ls, byDescriptor);
+            List<Path> toolReads = kept.stream().filter(f -> reads.stream().anyMatch(r -> r.startsWith(f))).toList();
+            return new RootAllowlist(kept, ls, byDescriptor, toolReads);
         }
 
         static Path real(Path p) {
