@@ -26,8 +26,16 @@ import java.util.TreeSet;
  *
  * @param folders the real folders and files bound read-only, each outside the others
  * @param links host links on the way to them, put back as links: where each is, and its target as written
+ * @param readable spec 201: those of {@code folders} that a {@code processes.readable} entry or a tool's own {@code reads}
+ *     brought in, or that hold one; bound by descriptor where bubblewrap can (spec 201)
+ * @param reads those of {@code readable} that a tool's own {@code reads} brought in, or that hold one: bound by
+ *     descriptor or not at all (spec 201 review F2)
  */
-record RootAllowlist(List<Path> folders, Map<Path, String> links) {
+record RootAllowlist(List<Path> folders, Map<Path, String> links, List<Path> readable, List<Path> reads) {
+
+    RootAllowlist(List<Path> folders, Map<Path, String> links) {
+        this(folders, links, List.of(), List.of());
+    }
 
     static final Path ROOT = Path.of("/");
 
@@ -54,6 +62,8 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
     RootAllowlist {
         folders = List.copyOf(folders);
         links = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(links));
+        readable = List.copyOf(readable);
+        reads = List.copyOf(reads);
     }
 
     /** How a path widens to what is bound. */
@@ -95,6 +105,12 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
      */
     static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<List<String>> commands,
             Map<String, String> env, Path workspace, ChildSandbox.Confined confined) {
+        return ofCommands(home, sessionTmp, runtime, readable, List.of(), commands, env, workspace, confined);
+    }
+
+    /** As above; {@code toolReads}, among {@code readable}, are a tool's own {@code reads} (spec 201). */
+    static RootAllowlist ofCommands(Path home, Path sessionTmp, List<Path> runtime, List<Path> readable, List<Path> toolReads,
+            List<List<String>> commands, Map<String, String> env, Path workspace, ChildSandbox.Confined confined) {
         Builder b = new Builder(home, sessionTmp, runtime);
         for (Path s : SYSTEM) {
             b.add(s, Kind.SELF);
@@ -105,7 +121,13 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
             }
         }
         for (Path r : readable) {
-            b.add(r, Kind.SELF);
+            Path bound = b.add(r, Kind.SELF);
+            if (bound != null) {
+                b.readable.add(bound);
+                if (toolReads.contains(r)) {
+                    b.reads.add(bound);
+                }
+            }
         }
         Path ws = workspace == null ? null : Builder.real(workspace);
         for (List<String> argv : commands) {
@@ -207,9 +229,14 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
      * when nothing in it is bound, so it exists as it did.
      */
     List<String> args(Path home) {
+        return args(home, f -> List.of("--ro-bind", f.toString(), f.toString()));
+    }
+
+    /** As above, each folder bound by {@code bind}'s arguments (spec 201: some by descriptor). */
+    List<String> args(Path home, java.util.function.Function<Path, List<String>> bind) {
         List<String> a = new ArrayList<>();
         for (Path f : folders) {
-            a.addAll(List.of("--ro-bind", f.toString(), f.toString()));
+            a.addAll(bind.apply(f));
         }
         for (Map.Entry<Path, String> l : links.entrySet()) {
             a.addAll(List.of("--symlink", l.getValue(), l.getKey().toString()));
@@ -229,6 +256,9 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
         private final List<Path> own = new ArrayList<>(OWN);
         private final TreeSet<Path> folders = new TreeSet<>();
         private final Map<Path, String> links = new LinkedHashMap<>();
+        /** Spec 201: the folders bound for {@code readable} entries. */
+        private final List<Path> readable = new ArrayList<>();
+        private final List<Path> reads = new ArrayList<>();
 
         Builder(Path home, Path sessionTmp, List<Path> runtime) {
             if (home != null) {
@@ -254,26 +284,28 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
             }
         }
 
-        void add(Path p, Kind k) {
+        /** Adds what {@code p} brings in; returns the folder bound for it, or null. */
+        Path add(Path p, Kind k) {
             if (!p.isAbsolute()) {
-                return;
+                return null;
             }
             Map<Path, String> seen = new LinkedHashMap<>();
             Path r = walk(p.normalize(), seen);
             if (r == null) {
-                return;
+                return null;
             }
             if (HostSockets.underAny(r, own)) {
                 // Its own rule puts it there (a named path under /tmp, an emptied /run); a link on the way, such as /var/run, stays.
                 links.putAll(seen);
-                return;
+                return null;
             }
             Path bind = widen(r, k);
             if (bind == null || HostSockets.underAny(bind, forbidden) || forbidden.stream().anyMatch(f -> f.startsWith(bind))) {
-                return;
+                return null;
             }
             folders.add(bind);
             links.putAll(seen);
+            return bind;
         }
 
         /** What {@code r}, a real path, brings in; null when nothing may be bound for it. */
@@ -371,7 +403,9 @@ record RootAllowlist(List<Path> folders, Map<Path, String> links) {
                     ls.put(l.getKey(), l.getValue());
                 }
             }
-            return new RootAllowlist(kept, ls);
+            List<Path> byDescriptor = kept.stream().filter(f -> readable.stream().anyMatch(r -> r.startsWith(f))).toList();
+            List<Path> toolReads = kept.stream().filter(f -> reads.stream().anyMatch(r -> r.startsWith(f))).toList();
+            return new RootAllowlist(kept, ls, byDescriptor, toolReads);
         }
 
         static Path real(Path p) {

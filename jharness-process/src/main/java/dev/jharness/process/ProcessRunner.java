@@ -44,6 +44,55 @@ public final class ProcessRunner {
         this.sandbox = java.util.Objects.requireNonNull(sandbox, "sandbox");
     }
 
+    /** Spec 201 test hooks: right before each read-back path is opened, and after the sandbox's arguments are made, right before the child starts. */
+    private volatile Runnable beforeOpen = ProcessRunner::nothing;
+    private volatile Runnable beforeStart = ProcessRunner::nothing;
+
+    /** Spec 201: tests swap a checked path for a link here; not reachable from agent JavaScript or configuration. */
+    void beforeStart(Runnable r) {
+        beforeStart = java.util.Objects.requireNonNull(r, "r");
+    }
+
+    /** Spec 201: as {@link #beforeStart}, before each path the run reads back is opened. */
+    void beforeOpen(Runnable r) {
+        beforeOpen = java.util.Objects.requireNonNull(r, "r");
+    }
+
+    /** Spec 201: the sandbox's argv and descriptors for a run; a refusal is published as {@code process.refused}. */
+    private ChildSandbox.Launch prepare(Executable exe, List<String> argv, Path cwd, ChildSandbox.Grants grants, Map<String, String> childEnv) {
+        try {
+            return sandbox.prepare(argv, cwd, grants, childEnv, beforeOpen);
+        } catch (OperationException ex) {
+            bus.publish(origin.get(), "process.refused", Json.object().put("executable", exe.name())
+                    .put("path", exe.path().toString()).put("reason", ex.getMessage()));
+            throw ex;
+        }
+    }
+
+    /**
+     * Spec 201: starts a prepared run, through the {@code ProcessBuilder}, or through {@link DescriptorSpawn} when bubblewrap
+     * binds paths by descriptor; JHarness's copies of those are closed once the child has started.
+     *
+     * @param pipeStdin stdin as a pipe (a server), else {@code /dev/null}
+     * @param merge stderr into stdout
+     */
+    private Process launch(ChildSandbox.Launch launch, Path cwd, Map<String, String> env, boolean pipeStdin, boolean merge) throws IOException {
+        try (launch) {
+            beforeStart.run();
+            if (launch.byDescriptor()) {
+                return DescriptorSpawn.start(launch.argv(), cwd, env, pipeStdin, merge, launch.descriptors().descriptors());
+            }
+            ProcessBuilder pb = new ProcessBuilder(launch.argv()).directory(cwd.toFile()).redirectErrorStream(merge);
+            if (!pipeStdin) {
+                pb.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
+            }
+            Map<String, String> e = pb.environment();
+            e.clear();
+            e.putAll(env);
+            return pb.start();
+        }
+    }
+
     /** The characters of output returned to the model (timeouts.outputChars). */
     public int outputChars() {
         return outputChars;
@@ -134,13 +183,7 @@ public final class ProcessRunner {
         argv.add(exe.launchPath().toString());
         argv.addAll(args);
         Map<String, String> childEnv = childEnv(env);
-        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants, childEnv))
-                .directory(cwd.toFile())
-                .redirectErrorStream(true)
-                .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
-        Map<String, String> e = pb.environment();
-        e.clear();
-        e.putAll(childEnv);
+        ChildSandbox.Launch launch = prepare(exe, argv, cwd, grants, childEnv);
 
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
@@ -155,7 +198,7 @@ public final class ProcessRunner {
         long t0 = System.nanoTime();
         Process p;
         try {
-            p = pb.start();
+            p = launch(launch, cwd, childEnv, false, true);
         } catch (IOException ex) {
             throw startFailed(exe, ex, null);
         }
@@ -371,10 +414,7 @@ public final class ProcessRunner {
         argv.add(exe.launchPath().toString());
         argv.addAll(args);
         Map<String, String> childEnv = childEnv(env);
-        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(argv, cwd, grants, childEnv)).directory(cwd.toFile());
-        Map<String, String> e = pb.environment();
-        e.clear();
-        e.putAll(childEnv);
+        ChildSandbox.Launch launch = prepare(exe, argv, cwd, grants, childEnv);
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback());
@@ -390,7 +430,7 @@ public final class ProcessRunner {
             if (route != null) {
                 hidden.add(route.password());
             }
-            Live live = new Live(pb.start(), exe.name(), wrapsInBubblewrap(), hidden);
+            Live live = new Live(launch(launch, cwd, childEnv, true, false), exe.name(), wrapsInBubblewrap(), hidden);
             live.unlisted = err -> {
                 var _ = unlisted(exe, argv, cwd, grants, childEnv, err);
             };
@@ -562,21 +602,15 @@ public final class ProcessRunner {
         Served served = serve(grants);
         ChildSandbox.Grants g = served == null ? grants : served.grants();
         Map<String, String> childEnv = childEnv(env);
-        ProcessBuilder pb;
+        ChildSandbox.Launch launch;
         try {
-            pb = new ProcessBuilder(sandbox.wrap(argv, cwd, g, childEnv))
-                    .directory(cwd.toFile())
-                    .redirectErrorStream(true)
-                    .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
+            launch = prepare(exe, argv, cwd, g, childEnv);
         } catch (RuntimeException ex) {
             if (served != null) {
                 served.close();
             }
             throw ex;
         }
-        Map<String, String> e = pb.environment();
-        e.clear();
-        e.putAll(childEnv);
         var started = Json.object().put("executable", exe.name()).put("path", exe.path().toString())
                 .put("cwd", cwdShown(cwd)).put("sandbox", sandbox.mechanism().wire()).put("network", grants.network())
                 .put("loopback", grants.loopback()).put("process", id).put("background", true);
@@ -592,7 +626,7 @@ public final class ProcessRunner {
         bus.publish(by, "process.started", started);
         Process p;
         try {
-            p = pb.start();
+            p = launch(launch, cwd, childEnv, false, true);
         } catch (IOException ex) {
             if (served != null) {
                 served.close();
