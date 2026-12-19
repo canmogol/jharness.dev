@@ -95,4 +95,4 @@ Linux x86-64 (Ubuntu 26.04, bubblewrap 0.11.1), Java 25; macOS on AArch64 for th
 - [x] `mvn -B -ntp verify -pl jharness-process,jharness-testkit -am`; `spotbugs:check` on those
 - [x] `ThreatModelTest`, `ArchitectureTest`
 - [x] The race tests on macOS
-- [ ] CI green, the native jobs on all three targets
+- [x] CI green, the native jobs on all three targets

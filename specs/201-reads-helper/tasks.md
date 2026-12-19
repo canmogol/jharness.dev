@@ -21,7 +21,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T009 `docs/testing/threat-model.md` (T-20, F-13 fixed, F-14), `product/tech-stack.md`, roadmap row (AC-08)
 - [x] T010 `mvn verify` on `jharness-process`, `jharness-testkit` and their dependants; SpotBugs; the race tests on macOS (AC-01–AC-08)
-- [ ] T011 CI green, the native jobs on all three targets (AC-07)
+- [x] T011 CI green, the native jobs on all three targets (AC-07)
 
 ## Traceability
 
