@@ -118,10 +118,11 @@ public final class AnthropicProvider extends HttpProvider {
         o.put("model", profile.model());
         o.put("max_tokens", req.maxTokens() > 0 ? req.maxTokens() : profile.maxTokens());
         o.put("stream", true);
-        boolean cache = profile.promptCache() && req.cache();
+        String ttl = cacheTtl(req);
+        boolean cache = ttl != null;
         if (req.system() != null && !req.system().isEmpty()) {
             if (cache) {
-                cached(o.putArray("system").addObject().put("type", "text").put("text", req.system()));
+                cached(o.putArray("system").addObject().put("type", "text").put("text", req.system()), ttl);
             } else {
                 o.put("system", req.system());
             }
@@ -133,7 +134,7 @@ public final class AnthropicProvider extends HttpProvider {
             ObjectNode msg = m.addObject().put("role", c.role());
             if (cache && i == last) {
                 // The second breakpoint: the next request reads everything up to here from the cache (spec 040).
-                cached(msg.putArray("content").addObject().put("type", "text").put("text", c.content()));
+                cached(msg.putArray("content").addObject().put("type", "text").put("text", c.content()), ttl);
             } else {
                 msg.put("content", c.content());
             }
@@ -141,9 +142,29 @@ public final class AnthropicProvider extends HttpProvider {
         return o;
     }
 
-    /** Marks a block as the end of a cached prefix (5-minute cache). */
-    private static void cached(ObjectNode block) {
-        block.putObject("cache_control").put("type", "ephemeral");
+    /**
+     * Marks a block as the end of a cached prefix. Spec 205: the 5-minute cache sends no {@code ttl}, so its requests stay
+     * byte-for-byte what they were; both breakpoints share one TTL, so a longer one never follows a shorter one.
+     */
+    private static void cached(ObjectNode block, String ttl) {
+        ObjectNode c = block.putObject("cache_control").put("type", "ephemeral");
+        if (ModelProfile.TTL_1H.equals(ttl)) {
+            c.put("ttl", ttl);
+        }
+    }
+
+    @Override
+    String cacheTtl(ChatRequest req) {
+        return req.cache() ? profile.cacheTtl() : null;
+    }
+
+    /** Spec 205: writes the reply didn't split by TTL went to the cache this request asked for. */
+    @Override
+    ChatReply settle(ChatReply reply, ChatRequest req) {
+        if (reply.cacheWrite1hTokens() >= 0) {
+            return reply;
+        }
+        return reply.withCacheWrite1h(ModelProfile.TTL_1H.equals(cacheTtl(req)) ? reply.cacheWriteTokens() : 0);
     }
 
     @Override
@@ -151,7 +172,8 @@ public final class AnthropicProvider extends HttpProvider {
         StringBuilder text = new StringBuilder();
         StringBuilder thinking = new StringBuilder();
         String[] stop = {null};
-        int[] usage = {0, 0, 0, 0};
+        // input, output, cache read, cache write, 1-hour cache write (-1 until the reply splits writes by TTL)
+        int[] usage = {0, 0, 0, 0, -1};
         boolean[] stopped = {false};
         Sse.read(in, (event, data) -> {
             JsonNode j;
@@ -167,6 +189,7 @@ public final class AnthropicProvider extends HttpProvider {
                     usage[0] = u.path("input_tokens").asInt();
                     usage[2] = u.path("cache_read_input_tokens").asInt();
                     usage[3] = u.path("cache_creation_input_tokens").asInt();
+                    split(u, usage);
                 }
                 case "content_block_delta" -> {
                     JsonNode d = j.path("delta");
@@ -199,6 +222,7 @@ public final class AnthropicProvider extends HttpProvider {
                     if (u.hasNonNull("cache_creation_input_tokens")) {
                         usage[3] = u.get("cache_creation_input_tokens").asInt();
                     }
+                    split(u, usage);
                 }
                 case "message_stop" -> {
                     stopped[0] = true;
@@ -217,7 +241,15 @@ public final class AnthropicProvider extends HttpProvider {
             throw new ModelException("the stream from Anthropic ended before message_stop", null, true);
         }
         return new ChatReply(text.toString(), thinking.toString(), stop[0] == null ? "end_turn" : stop[0],
-                usage[0] + usage[2] + usage[3], usage[1], usage[2], usage[3]);
+                usage[0] + usage[2] + usage[3], usage[1], usage[2], usage[3], usage[4]);
+    }
+
+    /** Spec 205: {@code usage.cache_creation}'s per-TTL counts, when the reply has them. */
+    private static void split(JsonNode u, int[] usage) {
+        JsonNode c = u.path("cache_creation");
+        if (c.hasNonNull("ephemeral_1h_input_tokens") || c.hasNonNull("ephemeral_5m_input_tokens")) {
+            usage[4] = c.path("ephemeral_1h_input_tokens").asInt(0);
+        }
     }
 
     @Override

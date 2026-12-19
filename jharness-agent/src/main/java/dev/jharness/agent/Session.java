@@ -228,6 +228,10 @@ public final class Session implements AutoCloseable {
                 .put("provider", provider.provider()).put("model", provider.model()).put("trusted", access.trusted()).put("offline", settings.offline())
                 .put("customAgent", agent == null ? "default" : agent.name())
                 .put("theme", theme.theme().name());
+        // Spec 205: the prompt cache's TTL for a Claude profile with the cache on.
+        if (provider.cacheTtl() != null) {
+            started.put("promptCacheTtl", provider.cacheTtl());
+        }
         // Spec 121: the theme's colors, so the browser view can show a user's theme; checked #rrggbb values only.
         if (theme.theme().palette()) {
             started.set("themeColors", theme.theme().colorsJson());
@@ -835,6 +839,9 @@ public final class Session implements AutoCloseable {
             changed.put("priceTier", ctx.priceTier());
         } else {
             changed.putNull("priceTier");
+        }
+        if (provider.cacheTtl() != null) {
+            changed.put("promptCacheTtl", provider.cacheTtl());
         }
         if (retried) {
             changed.put("during", "retry");

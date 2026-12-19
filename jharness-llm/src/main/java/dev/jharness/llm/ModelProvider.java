@@ -47,6 +47,11 @@ public interface ModelProvider {
         return true;
     }
 
+    /** Spec 205 (D-234): the TTL this provider's requests mark the prompt cache with ({@code 5m}, {@code 1h}), or null for none. */
+    default String cacheTtl() {
+        return null;
+    }
+
     /**
      * Spec 066: asks the server once how much context it loaded the model with, publishes {@code model.context_window},
      * and returns a line for the user, or null when there is nothing to say. Providers that know their window do nothing.

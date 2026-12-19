@@ -45,6 +45,16 @@ class LogFormatTest {
         assertTrue(l.contains("hosts=[\"x20.test:443\",\"x21.test:443\"]"), l);
     }
 
+    /** Spec 205 (#332 review F3): a request's cache TTL and its 1-hour writes show in jharness log, after the writes. */
+    @Test
+    void aCompletedRequestShowsItsCacheTtl() {
+        var e = Json.object().put("ts", "2026-12-01T16:55:49Z").put("agent", "main").put("turn", 1).put("type", "model.completed")
+                .put("stopReason", "end_turn").put("inputTokens", 2000).put("outputTokens", 10).put("cacheWriteTokens", 1000)
+                .put("cacheWrite1hTokens", 700).put("cacheTtl", "1h").put("costUsd", 0.01);
+        String l = new LogFormat(ZoneOffset.UTC, false).line(e);
+        assertTrue(l.contains("cacheWriteTokens=1000 cacheWrite1hTokens=700 cacheTtl=1h costUsd=0.01"), l);
+    }
+
     /** Spec 073: which events count as failures. */
     @Test
     void failures() {

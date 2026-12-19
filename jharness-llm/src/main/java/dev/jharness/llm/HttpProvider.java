@@ -75,6 +75,21 @@ abstract class HttpProvider implements ModelProvider {
     }
 
     @Override
+    public String cacheTtl() {
+        return profile.cacheTtl();
+    }
+
+    /** Spec 205: the TTL this request's cache breakpoints carry, or null when it marks none. */
+    String cacheTtl(ChatRequest req) {
+        return null;
+    }
+
+    /** Spec 205: a parsed reply made whole with what only the request knows; the default changes nothing. */
+    ChatReply settle(ChatReply reply, ChatRequest req) {
+        return reply.cacheWrite1hTokens() < 0 ? reply.withCacheWrite1h(0) : reply;
+    }
+
+    @Override
     public void cancel() {
         cancelled = true;
         synchronized (waitLock) {
@@ -203,7 +218,7 @@ abstract class HttpProvider implements ModelProvider {
                 last = null;
                 try {
                     ChatReply reply = attempt(req, onDelta, n);
-                    bus.publish(origin.get(), "model.completed", ModelEvents.completed(provider(), model(), reply, profile.price()));
+                    bus.publish(origin.get(), "model.completed", ModelEvents.completed(provider(), model(), reply, profile.price(), cacheTtl(req)));
                     return reply;
                 } catch (Failure x) {
                     f = x;
@@ -308,8 +323,14 @@ abstract class HttpProvider implements ModelProvider {
 
     /** Sends the request once. Nothing that was streamed to the user is ever sent again. */
     private ChatReply attempt(ChatRequest req, Consumer<String> onDelta, int n) throws ModelException, Failure, InterruptedException {
-        bus.publish(origin.get(), "model.request", Json.object().put("provider", provider()).put("model", model())
-                .put("profile", profile.name()).put("messages", req.messages().size()).put("attempt", n));
+        var requested = Json.object().put("provider", provider()).put("model", model())
+                .put("profile", profile.name()).put("messages", req.messages().size()).put("attempt", n);
+        String ttl = cacheTtl(req);
+        if (ttl != null) {
+            // Spec 205: the TTL both cache breakpoints of this request carry.
+            requested.put("cacheTtl", ttl);
+        }
+        bus.publish(origin.get(), "model.request", requested);
         HttpRequest r = request(endpoint(), Json.write(body(req)))
                 .timeout(profile.responseTimeout())
                 .header("content-type", "application/json")
@@ -375,7 +396,7 @@ abstract class HttpProvider implements ModelProvider {
             if (watch.fired()) {
                 throw stalled();
             }
-            return reply;
+            return settle(reply, req);
         } catch (ModelException e) {
             if (watch.fired() && !cancelled) {
                 throw stalled();

@@ -1,6 +1,6 @@
 # Spec 205 — One-hour prompt cache
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-17
+Status: In progress · Phase: After v0.1 · Created: 2026-12-17
 
 ## Summary
 
@@ -33,6 +33,8 @@ From Anthropic's pricing and prompt-caching pages, read 2026-12-17:
 
 The same pages confirm spec 204's assumption: a request over a tier pays the higher prices for the whole request, and its prompt length counts cache reads and writes.
 
+Checked again on 2026-12-18 while building (the plan's Facts checked). Everything above holds, with one correction: the 0.025 × read applies to Fable and Mythos 5.1 and 5.2 only; Claude Fable 5 and Mythos 5 read at the usual 0.1 × ($1 on $10). See Q-5.
+
 ## Acceptance criteria
 
 | ID | Criterion |
@@ -60,7 +62,17 @@ The same pages confirm spec 204's assumption: a request over a tier pays the hig
 
 ## Open questions
 
-None. Answered by the user on 2026-12-17 (D-234, Q245):
+Found while building; each has a default until the lead and the user settle it:
+
+| ID | Question | Default meanwhile |
+| --- | --- | --- |
+| Q-4 | A profile that sets `cacheWrite` gives one write price, but a reply may split writes by TTL (AC-04). What do 1-hour writes cost then? | `price` and each tier take `cacheWrite1h`, the price list's "1h cache writes" line. Unset, it is 2 × that object's own input on `anthropic` profiles, whether or not `cacheWrite` is set, and the input price on `openai-compatible` ones; `cacheWrite` stays the 5-minute price (#332 review F1) |
+| Q-5 | AC-03 and D-234 say "Fable and Mythos 5.x: 0.025", but the pricing page (2026-12-18) gives 0.025 × for 5.1 and 5.2 only; Fable 5 and Mythos 5 read at 0.1 ×. Follow the page? | The page: Fable and Mythos 5.1 and later point releases 0.025; plain 5 falls to "any other Claude model", 0.1. D-234's wording needs the lead's correction |
+| Q-6 | How is a model id matched to a family, given Bedrock, Vertex and proxy forms (`anthropic.claude-opus-5-5`, `claude-sonnet-5-5@…`, `us.anthropic.…-v1:0`)? | The family anywhere in the id, case ignored: `opus-5-5` or `sonnet-5-5` (also `5.5`), and `fable-5-N` or `mythos-5-N` for N from 1 to 9, not followed by a digit. Anything else, a proxy's own name included, reads at 0.1 |
+| Q-7 | Which "request events" carry `cacheTtl`, and where else does the TTL show? | `model.request` and `model.completed`, only when the request marked the cache (a one-off request, `promptCache: false` and `openai-compatible` carry none). `model.completed` also gets `cacheWrite1hTokens` when above 0. `session.started` and `session.model_changed` get `promptCacheTtl`; the terminal shows it in the banner and each `/model` row. The browser view is unchanged |
+| Q-8 | A reply without `usage.cache_creation` (an older server or a proxy): which TTL did its writes use? | The TTL the request asked for |
+
+Answered by the user on 2026-12-17 (D-234, Q245):
 
 | ID | Question | Answer |
 | --- | --- | --- |

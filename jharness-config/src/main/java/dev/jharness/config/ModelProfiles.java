@@ -19,7 +19,7 @@ public final class ModelProfiles {
 
     private static final Set<String> KEYS = Set.of("provider", "baseUrl", "model", "apiKeyEnv", "maxTokens", "notes", "retries",
             "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens", "instructions",
-            "compactAt", "compactBelowTier");
+            "compactAt", "compactBelowTier", "promptCacheTtl");
 
     /** Spec 144: the instruction files read when no list is set; {@code JHARNESS.md} is always read after them. */
     public static final List<String> DEFAULT_INSTRUCTIONS = List.of("AGENTS.md");
@@ -251,7 +251,18 @@ public final class ModelProfiles {
             }
             cache = n.get("promptCache").asBoolean();
         }
-        ModelPrice price = n.has("price") ? price(n.get("price"), where + ".price", provider, n.has("contextWindow") ? window : 0) : null;
+        String ttl = ModelProfile.TTL_5M;
+        if (n.has("promptCacheTtl")) {
+            JsonNode v = n.get("promptCacheTtl");
+            if (!ModelProfile.ANTHROPIC.equals(provider)) {
+                throw new ConfigException(where + ".promptCacheTtl applies only to anthropic profiles; OpenAI-compatible servers cache prompts on their own");
+            }
+            if (!v.isTextual() || !v.asText().equals(ModelProfile.TTL_5M) && !v.asText().equals(ModelProfile.TTL_1H)) {
+                throw new ConfigException(where + ".promptCacheTtl=" + v.asText() + ": expected \"5m\" or \"1h\"");
+            }
+            ttl = v.asText();
+        }
+        ModelPrice price = n.has("price") ? price(n.get("price"), where + ".price", provider, model, n.has("contextWindow") ? window : 0) : null;
         double compactAt = 0;
         if (n.has("compactAt")) {
             JsonNode v = n.get("compactAt");
@@ -269,40 +280,46 @@ public final class ModelProfiles {
             belowTier = n.get("compactBelowTier").asBoolean();
         }
         return new ModelProfile(name, provider, baseUrl.replaceAll("/+$", ""), model, apiKeyEnv, maxTokens, notes,
-                retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"), compactAt, belowTier);
+                retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"), compactAt, belowTier, ttl);
     }
 
-    private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite", "tiers");
-    private static final Set<String> TIER_KEYS = Set.of("above", "input", "output", "cacheRead", "cacheWrite");
+    private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "tiers");
+    private static final Set<String> TIER_KEYS = Set.of("above", "input", "output", "cacheRead", "cacheWrite", "cacheWrite1h");
 
     /**
      * {@code {"input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75}}, US dollars per million tokens (spec 049).
-     * Without the cache prices, anthropic profiles use Anthropic's rates (a tenth of input to read, 1.25 times to write)
-     * and openai-compatible ones the input price. Spec 204 (D-233): {@code tiers} lists up to four higher prices, each from
+     * Without the cache prices, anthropic profiles use Anthropic's multipliers (spec 205, D-234: reads by the model's family,
+     * {@link CacheMultipliers#read}; writes 1.25 times input for the 5-minute cache and 2 times for the 1-hour one) and
+     * openai-compatible ones the input price. {@code cacheWrite} sets the 5-minute write price and {@code cacheWrite1h}
+     * the 1-hour one (#332 review F1); which TTL a request's writes used comes from the reply or the profile's
+     * {@code promptCacheTtl}. Spec 204 (D-233): {@code tiers} lists up to four higher prices, each from
      * {@code above} input tokens, strictly rising and below the profile's {@code contextWindow} when it sets one.
      *
+     * @param model the profile's model id, for the cache-read multiplier
      * @param window the profile's set {@code contextWindow}, or 0 when it sets none (the window is then found at start)
      */
-    static ModelPrice price(JsonNode p, String where, String provider, int window) throws ConfigException {
+    static ModelPrice price(JsonNode p, String where, String provider, String model, int window) throws ConfigException {
         if (!p.isObject()) {
             throw new ConfigException(where + ": expected an object such as {\"input\": 3, \"output\": 15}, in US dollars per million tokens");
         }
         for (Map.Entry<String, JsonNode> kv : p.properties()) {
             if (!PRICE_KEYS.contains(kv.getKey())) {
-                throw new ConfigException(where + "." + kv.getKey() + " is not a known price (known: input, output, cacheRead, cacheWrite, tiers)");
+                throw new ConfigException(where + "." + kv.getKey() + " is not a known price (known: input, output, cacheRead, cacheWrite, cacheWrite1h, tiers)");
             }
         }
         double input = dollars(p, "input", where, null);
         double output = dollars(p, "output", where, null);
         boolean anthropic = ModelProfile.ANTHROPIC.equals(provider);
-        double read = dollars(p, "cacheRead", where, anthropic ? input * 0.1 : input);
-        double write = dollars(p, "cacheWrite", where, anthropic ? input * 1.25 : input);
-        List<PriceTier> tiers = p.has("tiers") ? tiers(p.get("tiers"), where + ".tiers", anthropic, window) : List.of();
-        return new ModelPrice(input, output, read, write, tiers);
+        double readX = anthropic ? CacheMultipliers.read(model) : 1;
+        double read = dollars(p, "cacheRead", where, input * readX);
+        double write = dollars(p, "cacheWrite", where, anthropic ? input * CacheMultipliers.WRITE_5M : input);
+        double write1h = dollars(p, "cacheWrite1h", where, anthropic ? input * CacheMultipliers.WRITE_1H : input);
+        List<PriceTier> tiers = p.has("tiers") ? tiers(p.get("tiers"), where + ".tiers", anthropic, readX, window) : List.of();
+        return new ModelPrice(input, output, read, write, tiers, write1h);
     }
 
     /** Spec 204: {@code [{"above": 100000, "input": 0.5, "output": 2.5}]}; the cache prices default as the base price's do. */
-    private static List<PriceTier> tiers(JsonNode t, String where, boolean anthropic, int window) throws ConfigException {
+    private static List<PriceTier> tiers(JsonNode t, String where, boolean anthropic, double readX, int window) throws ConfigException {
         if (!t.isArray() || t.isEmpty()) {
             throw new ConfigException(where + ": expected a list of tiers such as [{\"above\": 100000, \"input\": 0.5, \"output\": 2.5}]");
         }
@@ -319,7 +336,7 @@ public final class ModelProfiles {
             }
             for (Map.Entry<String, JsonNode> kv : x.properties()) {
                 if (!TIER_KEYS.contains(kv.getKey())) {
-                    throw new ConfigException(at + "." + kv.getKey() + " is not a known tier setting (known: above, input, output, cacheRead, cacheWrite)");
+                    throw new ConfigException(at + "." + kv.getKey() + " is not a known tier setting (known: above, input, output, cacheRead, cacheWrite, cacheWrite1h)");
                 }
             }
             JsonNode a = x.get("above");
@@ -339,9 +356,10 @@ public final class ModelProfiles {
             last = above;
             double in = dollars(x, "input", at, null);
             double outp = dollars(x, "output", at, null);
-            double read = dollars(x, "cacheRead", at, anthropic ? in * 0.1 : in);
-            double write = dollars(x, "cacheWrite", at, anthropic ? in * 1.25 : in);
-            out.add(new PriceTier(above, in, outp, read, write));
+            double read = dollars(x, "cacheRead", at, in * readX);
+            double write = dollars(x, "cacheWrite", at, anthropic ? in * CacheMultipliers.WRITE_5M : in);
+            double write1h = dollars(x, "cacheWrite1h", at, anthropic ? in * CacheMultipliers.WRITE_1H : in);
+            out.add(new PriceTier(above, in, outp, read, write, write1h));
         }
         return List.copyOf(out);
     }
