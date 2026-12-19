@@ -41,7 +41,7 @@ public final class ForgeClient {
      * Review F7: a create answer is read up to this, whatever {@code http.maxResponseBytes} is, so a pull request that was
      * opened is never reported as failed for its answer's size.
      */
-    static final long OPEN_BYTES = 50L * 1024 * 1024;
+    static final long OPEN_BYTES = 16L * 1024 * 1024;
     /** Spec 200: the most pull requests one {@code prList} asks for. */
     public static final int MAX_LIST = 50;
 
@@ -102,8 +102,8 @@ public final class ForgeClient {
         try {
             res = send(c, f, req, token, "opening the " + f.noun(), deadline, timeout, OPEN_BYTES);
         } catch (HttpException e) {
-            // Review F2: the request went; only its answer is missing.
-            throw e.getMessage().contains("timed out") ? new HttpException(e.getMessage() + "; the " + f.noun() + " may have been opened: check with"
+            // Review F2, N2: past the deadline the request may have gone, only its answer missing.
+            throw e.pastDeadline() ? new HttpException(e.getMessage() + "; the " + f.noun() + " may have been opened: check with"
                     + " api.git({op: \"prList\"}) before opening it again") : e;
         } finally {
             release(c);
@@ -271,7 +271,7 @@ public final class ForgeClient {
             return true;
         } catch (HttpException e) {
             v.failed(call.name(), redact(e.getMessage(), token));
-            return !e.getMessage().contains("timed out");
+            return !e.pastDeadline();
         }
     }
 
@@ -370,13 +370,18 @@ public final class ForgeClient {
             res = pending.get(wait, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             pending.cancel(true);
-            throw new HttpException(f.product() + " timed out after " + timeout.toMillis() + " ms while " + doing);
+            throw HttpException.deadline(f.product() + " timed out after " + timeout.toMillis() + " ms while " + doing);
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
             throw new HttpException("interrupted while " + doing);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
+            if (cause instanceof java.net.ConnectException || cause instanceof java.net.http.HttpConnectTimeoutException) {
+                // Review N2: no connection, so nothing was sent.
+                throw new HttpException(redact(unanswered(f.product(), req.uri(), (IOException) cause), token) + " (no connection was made, so"
+                        + " nothing was " + (req.method().equals("GET") ? "read" : "sent") + (req.method().equals("POST") ? ": nothing was opened)" : ")"));
+            }
             if (cause instanceof IOException io) {
                 throw new HttpException(redact(unanswered(f.product(), req.uri(), io), token));
             }
@@ -390,7 +395,8 @@ public final class ForgeClient {
             }
             throw new HttpException(f.product() + "'s answer while " + doing + " is over http.maxResponseBytes (" + cap + " bytes)");
         }
-        String raw = new String(body, StandardCharsets.UTF_8);
+        // Review N1: the token is redacted before anything is parsed or cut, so a token across a field's bound leaves no prefix.
+        String raw = redact(new String(body, StandardCharsets.UTF_8), token);
         return new Answer(res.statusCode(), raw, parse(raw), res.headers().firstValue("link").orElse(null));
     }
 

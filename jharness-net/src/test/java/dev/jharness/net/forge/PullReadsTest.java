@@ -625,6 +625,52 @@ class PullReadsTest {
         assertEquals(PullView.MAX_ITEMS, v.json().at("/review/reviewers").size());
     }
 
+    /** Review N1: the token is redacted before any cut, so a token across a field's bound leaves no prefix behind. */
+    @Test
+    void aTokenAcrossACutLeavesNoPrefix() {
+        String prefix = TOKEN.substring(0, 8);
+        ObjectNode pr = (ObjectNode) Json.parse(fixture("github", "pulls.get", 0));
+        pr.put("body", "b".repeat(PullView.BODY_CHARS - 5) + TOKEN).put("title", "t".repeat(PullView.TITLE_CHARS - 4) + TOKEN);
+        ((ObjectNode) pr.get("head")).put("ref", "h".repeat(PullView.NAME_CHARS - 3) + TOKEN);
+        fake.on("/repos/octocat/Hello-World/pulls", 200, ForgeContracts.answer("github", "pulls.list", 200, Json.write(Json.array().add(pr))));
+        fake.on("/repos/octocat/Hello-World/pulls/1347", 200, ForgeContracts.answer("github", "pulls.get", 200, Json.write(pr)));
+        String v = Json.write(fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T));
+        String l = Json.write(fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE, T));
+        for (String r : List.of(v, l)) {
+            for (String filler : List.of("b", "t", "h")) {
+                assertFalse(r.contains(filler.repeat(10) + TOKEN.substring(0, 3)), filler + ": a cut token's prefix is left");
+            }
+            assertFalse(r.contains(prefix));
+        }
+        assertTrue(v.contains("b***\""), "the body ends with the redacted token, under its bound");
+    }
+
+    /** Review N2: a follow-up that fails with words about a timeout is not the call's own deadline: timedOut stays false. */
+    @Test
+    void onlyTheDeadlineSetsTimedOut() {
+        String repo = "/repos/octocat/Hello-World";
+        on(repo + "/pulls/1347", "github", "pulls.get", 0);
+        ForgeClient c = new ForgeClient(() -> new FailingClient(new java.net.SocketTimeoutException("Read timed out"), HttpClients.create(), 1),
+                api -> java.net.URI.create(fake.base() + (api.getRawPath() == null ? "" : api.getRawPath())), ForgeClient.MAX_BYTES, false);
+        ObjectNode r = c.view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, T);
+        assertTrue(r.get("notes").toString().contains("Read timed out"), r.toString());
+        assertFalse(r.get("timedOut").asBoolean(), r.toString());
+        assertEquals(3, r.get("notes").size(), "every follow-up was still tried: " + r);
+    }
+
+    /** Review N2: a connection that never opened sent nothing, so pr says nothing was opened; only the deadline says it may have been. */
+    @Test
+    void aConnectFailureSaysNothingWasOpened() {
+        Proposal p = new Proposal("T", null, "master", "new-topic", false);
+        for (java.io.IOException cause : List.of(new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"),
+                new java.net.ConnectException("Connection refused"))) {
+            ForgeClient broken = new ForgeClient(() -> new FailingClient(cause), api -> api, ForgeClient.MAX_BYTES, false);
+            HttpException e = assertThrows(HttpException.class, () -> broken.open(GitHubForge.INSTANCE, GITHUB, p, TOKEN, SOURCE, T));
+            assertFalse(e.getMessage().contains("may have been opened"), e.getMessage());
+            assertTrue(e.getMessage().contains("nothing was opened"), e.getMessage());
+        }
+    }
+
     @Test
     void manyChecksAndLongTextsAreCut() {
         String repo = "/repos/octocat/Hello-World";

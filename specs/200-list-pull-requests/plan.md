@@ -64,7 +64,7 @@ Paths are under the read base.
 
 | Limit | Value |
 | --- | --- |
-| Each answer | `http.maxResponseBytes` (default 10 MB); over it, the call fails naming the setting. `pr`'s create answer: 50 MB (review F7) |
+| Each answer | `http.maxResponseBytes` (default 10 MB); over it, the call fails naming the setting. `pr`'s create answer: 16 MB (review F7; lowered in the re-review) |
 | Time | One deadline from `timeoutMs` for the whole call: headers, bodies and every follow-up (review F2) |
 | `max` | 1 to 50, default 20 (Bitbucket Cloud pages hold at most 50) |
 | Check runs, reviewers | 100 each in the result; `checks.truncated` set when the host has more |
