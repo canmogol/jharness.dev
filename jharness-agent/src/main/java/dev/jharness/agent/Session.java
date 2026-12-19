@@ -637,7 +637,14 @@ public final class Session implements AutoCloseable {
                         + e.getValue() + "=<the token> in ~/.jharness/secrets (mode 0600) or in the environment, or remove the key from"
                         + " ~/.jharness/settings.json");
             }
-            tokens.put(e.getKey(), v.strip());
+            String token = v.strip();
+            // Spec 200 review F3: a token goes into an HTTP header; one that can't be a header value would make the JDK's error carry it.
+            if (!token.chars().allMatch(ch -> ch > 0x20 && ch < 0x7f)) {
+                throw new ConfigException("git.credentials." + e.getKey() + ": secret " + e.getValue() + " has a character a token can't have:"
+                        + " tokens are printable ASCII with no spaces or control characters. Put the token alone in ~/.jharness/secrets (mode 0600)"
+                        + " or the environment");
+            }
+            tokens.put(e.getKey(), token);
         }
         return tokens;
     }

@@ -102,6 +102,15 @@ public interface Forge {
         return java.util.Base64.getEncoder().encodeToString((user + ":" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
+    /** Spec 200: how this product's pull requests are read ({@code prList}, {@code prView}). */
+    PullReader reader();
+
+    /** Spec 200: the product's words in a refusal's answer: its message, or the body cut short. */
+    default String reason(JsonNode answer, String raw) {
+        String m = answer.path("message").asText("");
+        return m.isBlank() ? ForgeClient.cut(raw) : ForgeClient.cut(m);
+    }
+
     /** A pull request that was opened. */
     record Opened(int number, String url, boolean draft) {}
 }

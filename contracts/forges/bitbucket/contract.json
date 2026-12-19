@@ -1,5 +1,5 @@
 {
-  "$comment": "Spec 173: the Bitbucket Cloud REST call JHarness makes (BitbucketCloudForge). Written from Atlassian's OpenAPI description of the Bitbucket Cloud API (https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json, info.version 2.0, read 2026-12-16) and the API token page. Paths are under the API base, https://api.bitbucket.org/2.0. The OpenAPI description has no example answer for this call: pullrequests-create-201.json is built from components.schemas.pullrequest.",
+  "$comment": "Spec 173: the Bitbucket Cloud REST call JHarness makes (BitbucketCloudForge). Written from Atlassian's OpenAPI description of the Bitbucket Cloud API (https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json, info.version 2.0, read 2026-12-16) and the API token page. Paths are under the API base, https://api.bitbucket.org/2.0. The OpenAPI description has no example answer for this call: pullrequests-create-201.json is built from components.schemas.pullrequest. Spec 200 adds the read calls (BitbucketCloudReader), from the same description on 2026-12-18: the list, one pull request and its commit statuses; pullrequests-get-200.json is the 201 fixture with two reviewing participants.",
   "contract": {
     "forge": "bitbucket",
     "api": "https://api.bitbucket.org/2.0",
@@ -8,7 +8,8 @@
       "https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json (paths./repositories/{workspace}/{repo_slug}/pullrequests.post, components.schemas.pullrequest, pullrequest_endpoint, error)",
       "https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-post",
       "https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/ (Bearer authentication needs no account email)",
-      "https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/ (write:pullrequest:bitbucket)"
+      "https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/ (write:pullrequest:bitbucket)",
+      "https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json (spec 200: paths./repositories/{workspace}/{repo_slug}/pullrequests.get, /pullrequests/{pull_request_id}.get, /pullrequests/{pull_request_id}/statuses.get; components.schemas.paginated_pullrequests, participant, paginated_commitstatuses, commitstatus)"
     ]
   },
   "operations": {
@@ -35,6 +36,42 @@
         {"status": 401, "source": "built from components.schemas.error; the message is not from the docs",
           "body": {"type": "error", "error": {"message": "Token is invalid, expired, or not supported for this endpoint."}},
           "expect": "was refused: it may have expired or been revoked"}
+      ]
+    },
+    "pullrequests.list": {
+      "method": "GET",
+      "path": "/repositories/{workspace}/{repo_slug}/pullrequests",
+      "params": {"workspace": "octo-workspace", "repo_slug": "hello-world"},
+      "query": {"state": "OPEN", "sort": "-created_on", "pagelen": "20"},
+      "headers": {"equal": {"accept": "application/json"}, "bearer": "authorization"},
+      "responses": {"200": "/definitions/paginatedPullrequests", "404": "/definitions/error"},
+      "fixtures": [
+        {"status": 200, "source": "paginated_pullrequests holding the 201 fixture", "body": {"pagelen": 20, "page": 1, "size": 1, "values": [{"type": "pullrequest", "id": 42, "title": "Amazing new feature", "description": "Please pull these awesome changes in!", "state": "OPEN", "draft": false, "author": {"type": "user", "display_name": "Octo Cat", "uuid": "{504c3b62-8120-4f0c-a7bc-87800b9d6f70}"}, "source": {"branch": {"name": "new-topic"}, "commit": {"type": "commit", "hash": "6dcb09b5b578"}, "repository": {"type": "repository", "full_name": "octo-workspace/hello-world", "name": "hello-world"}}, "destination": {"branch": {"name": "main"}, "commit": {"type": "commit", "hash": "c5b97d5ae6c1"}, "repository": {"type": "repository", "full_name": "octo-workspace/hello-world", "name": "hello-world"}}, "close_source_branch": false, "comment_count": 0, "task_count": 0, "created_on": "2026-12-16T07:00:00.000000+00:00", "updated_on": "2026-12-16T07:00:00.000000+00:00", "reviewers": [], "participants": [], "links": {"self": {"href": "https://api.bitbucket.org/2.0/repositories/octo-workspace/hello-world/pullrequests/42"}, "html": {"href": "https://bitbucket.org/octo-workspace/hello-world/pull-requests/42"}}}]}, "expect": {"/count": 1, "/pullRequests/0/number": 42, "/pullRequests/0/head": "new-topic", "/pullRequests/0/base": "main", "/pullRequests/0/author": "Octo Cat", "/truncated": false}},
+        {"status": 404, "source": "built from components.schemas.error", "body": {"type": "error", "error": {"message": "Repository octo-workspace/hello-world not found"}}, "expect": "Repository octo-workspace/hello-world not found"}
+      ]
+    },
+    "pullrequests.get": {
+      "method": "GET",
+      "path": "/repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}",
+      "params": {"workspace": "octo-workspace", "repo_slug": "hello-world", "pull_request_id": "42"},
+      "headers": {"equal": {"accept": "application/json"}, "bearer": "authorization"},
+      "more": true,
+      "responses": {"200": "/definitions/pullrequest", "401": "/definitions/error"},
+      "fixtures": [
+        {"status": 200, "file": "pullrequests-get-200.json", "source": "see $comment", "expect": {"/number": 42, "/state": "open", "/headSha": "6dcb09b5b578", "/mergeable": null, "/review/state": "approved", "/review/reviewers/1/state": "pending"}},
+        {"status": 401, "source": "built from components.schemas.error", "body": {"type": "error", "error": {"message": "Token is invalid, expired, or not supported for this endpoint."}}, "expect": "was refused"}
+      ]
+    },
+    "pullrequests.statuses": {
+      "method": "GET",
+      "path": "/repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/statuses",
+      "params": {"workspace": "octo-workspace", "repo_slug": "hello-world", "pull_request_id": "42"},
+      "query": {"pagelen": "100"},
+      "headers": {"equal": {"accept": "application/json"}, "bearer": "authorization"},
+      "call": "statuses",
+      "responses": {"200": "/definitions/paginatedCommitstatuses"},
+      "fixtures": [
+        {"status": 200, "source": "paginated_commitstatuses built from commitstatus", "body": {"pagelen": 100, "page": 1, "size": 2, "values": [{"type": "build", "key": "BUILD", "name": "Build", "state": "SUCCESSFUL", "url": "https://ci.example.com/BUILD", "refname": "new-topic", "created_on": "2026-12-16T07:10:00.000000+00:00", "updated_on": "2026-12-16T07:20:00.000000+00:00", "links": {"self": {"href": "https://api.bitbucket.org/2.0/repositories/octo-workspace/hello-world/commit/6dcb09b5b578/statuses/build/BUILD"}}}, {"type": "build", "key": "TEST", "name": "Tests", "state": "FAILED", "url": "https://ci.example.com/TEST", "refname": "new-topic", "created_on": "2026-12-16T07:10:00.000000+00:00", "updated_on": "2026-12-16T07:20:00.000000+00:00", "links": {"self": {"href": "https://api.bitbucket.org/2.0/repositories/octo-workspace/hello-world/commit/6dcb09b5b578/statuses/build/TEST"}}}]}, "expect": {"/checks/state": "failing", "/checks/passed": 1, "/checks/failed": 1, "/checks/runs/1/url": "https://ci.example.com/TEST"}}
       ]
     }
   },
@@ -83,7 +120,7 @@
             "html": {"$ref": "#/definitions/link"},
             "self": {"$ref": "#/definitions/link"}
           }
-        }
+        }, "participants": {"type": "array", "items": {"type": "object", "properties": {"role": {"enum": ["PARTICIPANT", "REVIEWER"]}, "approved": {"type": "boolean"}, "state": {"enum": ["approved", "changes_requested", null]}, "user": {"type": "object"}}}}
       }
     },
     "link": {"type": "object", "required": ["href"], "properties": {"href": {"type": "string", "pattern": "^https://"}, "name": {"type": "string"}}},
@@ -99,6 +136,8 @@
           "properties": {"message": {"type": "string"}, "detail": {"type": "string"}, "data": {"type": "object"}}
         }
       }
-    }
+    },
+    "paginatedPullrequests": {"type": "object", "required": ["values"], "properties": {"values": {"type": "array", "items": {"$ref": "#/definitions/pullrequest"}}, "next": {"type": "string"}, "pagelen": {"type": "integer"}}},
+    "paginatedCommitstatuses": {"type": "object", "required": ["values"], "properties": {"next": {"type": "string"}, "values": {"type": "array", "items": {"type": "object", "required": ["type", "key", "state"], "properties": {"key": {"type": "string"}, "name": {"type": "string"}, "url": {"type": "string"}, "state": {"enum": ["FAILED", "INPROGRESS", "STOPPED", "SUCCESSFUL"]}}}}}}
   }
 }

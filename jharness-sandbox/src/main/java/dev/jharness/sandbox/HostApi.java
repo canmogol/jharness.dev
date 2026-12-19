@@ -794,6 +794,9 @@ public final class HostApi {
         if (op.equals("pr")) {
             return pullRequest(a, kind, summary);
         }
+        if (GitOperations.pullRead(a)) {
+            return pullRead(a, kind, summary);
+        }
         return call("git", kind, summary, a, () -> {
             List<Path> restored = new java.util.ArrayList<>();
             if (s.checkpoints() != null && kind == Operation.Kind.GIT_WRITE) {
@@ -858,6 +861,49 @@ public final class HostApi {
             } else {
                 // Spec 172: every other host, with its kind and host.
                 s.bus().publish(s.origin().get(), "git.pr_created", created.put("provider", p.forge().kind()).put("host", p.where().host()));
+            }
+            return Json.write(r);
+        });
+    }
+
+    /**
+     * Spec 200: {@code api.git({op: "prList"})} and {@code api.git({op: "prView"})} read pull requests through the remote's
+     * host's API with the git host's token (none if the user mapped none). Git reads: they don't ask, and plan mode allows
+     * them; offline mode refuses them. Each emits {@code git.pr_listed} or {@code git.pr_viewed}.
+     */
+    private String pullRead(ObjectNode a, Operation.Kind kind, String summary) {
+        GitOperations.PullTarget p;
+        try {
+            if (s.http() == null) {
+                throw new IllegalArgumentException("reading pull requests needs network access, which this session doesn't have");
+            }
+            p = s.git().pullTarget(a);
+        } catch (RuntimeException e) {
+            return reject("git", e);
+        }
+        return call("git", kind, summary, a, () -> {
+            String token = s.git().token(p.where());
+            String source = s.git().tokenSource(p.where());
+            ObjectNode r;
+            try {
+                r = outsideRunClock(() -> p.op().equals("prList")
+                        ? s.http().forges().list(p.forge(), p.where(), p.max(), token, source, s.git().timeout(a))
+                        : s.http().forges().view(p.forge(), p.where(), p.number(), token, source, s.git().timeout(a)));
+            } catch (HttpException e) {
+                if (e.status() == 401 || e.status() == 403) {
+                    credentialsNeeded(p.op(), p.where().host() + "/" + p.where().fullName(), null, null, token != null, p.forge().product()
+                            + " refused reading " + p.forge().noun() + "s on " + p.where().fullName() + " (HTTP " + e.status() + ") with " + source
+                            + (token == null ? ": map a token for " + p.where().host() + "/" + p.where().fullName() + " in git.credentials"
+                                    : ": check it hasn't expired and can read the repository") + "; after changing it, restart JHarness");
+                }
+                throw e;
+            }
+            ObjectNode ev = Json.object().put("provider", p.forge().kind()).put("host", p.where().host()).put("repository", p.where().fullName());
+            if (p.op().equals("prList")) {
+                s.bus().publish(s.origin().get(), "git.pr_listed", ev.put("count", r.get("count").asInt()).put("truncated", r.get("truncated").asBoolean()));
+            } else {
+                s.bus().publish(s.origin().get(), "git.pr_viewed", ev.put("number", r.get("number").asInt()).put("state", r.get("state").asText())
+                        .put("checks", r.path("checks").path("state").asText()).put("review", r.path("review").path("state").asText()));
             }
             return Json.write(r);
         });

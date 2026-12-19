@@ -130,4 +130,9 @@ public final class GiteaForge implements Forge {
         };
         return product + " refused the pull request (HTTP " + status + "): " + text + hint;
     }
+
+    @Override
+    public PullReader reader() {
+        return GiteaReader.INSTANCE;
+    }
 }

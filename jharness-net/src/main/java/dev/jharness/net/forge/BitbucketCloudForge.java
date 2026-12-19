@@ -156,4 +156,14 @@ public final class BitbucketCloudForge implements Forge {
         };
         return "Bitbucket Cloud refused the pull request (HTTP " + status + "): " + text + hint;
     }
+
+    @Override
+    public PullReader reader() {
+        return BitbucketCloudReader.INSTANCE;
+    }
+
+    @Override
+    public String reason(JsonNode answer, String raw) {
+        return BitbucketCloudForge.words(answer, raw);
+    }
 }

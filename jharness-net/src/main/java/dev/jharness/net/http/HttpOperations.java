@@ -129,9 +129,12 @@ public final class HttpOperations {
         return new GitHubPulls(client, GitHubPulls.API);
     }
 
-    /** Spec 172: every git host's pull request API ({@link dev.jharness.net.forge.Forges}), through this session's client. */
+    /**
+     * Spec 172: every git host's pull request API ({@link dev.jharness.net.forge.Forges}), through this session's client.
+     * Spec 200: answers are read up to {@code http.maxResponseBytes}, and a client built for one call is shut down after it.
+     */
     public dev.jharness.net.forge.ForgeClient forges() {
-        return new dev.jharness.net.forge.ForgeClient(client, api -> api);
+        return new dev.jharness.net.forge.ForgeClient(client, api -> api, settings.maxResponseBytes(), ownsClients);
     }
 
     // --- Checking (AC-01, AC-02) ---------------------------------------------------------------
@@ -513,8 +516,8 @@ public final class HttpOperations {
         return m;
     }
 
-    /** Reads a body up to {@code limit} bytes, then cancels the rest (AC-05). */
-    static final class Capped implements HttpResponse.BodySubscriber<Capped> {
+    /** Reads a body up to {@code limit} bytes, then cancels the rest (AC-05). Spec 200: the forge reads use it too. */
+    public static final class Capped implements HttpResponse.BodySubscriber<Capped> {
         private final long limit;
         private final List<byte[]> parts = new ArrayList<>();
         private final CompletableFuture<Capped> done = new CompletableFuture<>();
@@ -522,19 +525,19 @@ public final class HttpOperations {
         private boolean truncated;
         private Flow.Subscription subscription;
 
-        Capped(long limit) {
+        public Capped(long limit) {
             this.limit = limit;
         }
 
-        long size() {
+        public long size() {
             return size;
         }
 
-        boolean truncated() {
+        public boolean truncated() {
             return truncated;
         }
 
-        byte[] bytes() {
+        public byte[] bytes() {
             byte[] all = new byte[(int) size];
             int at = 0;
             for (byte[] p : parts) {

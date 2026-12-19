@@ -168,4 +168,14 @@ public final class GitLabForge implements Forge {
         };
         return "GitLab refused the merge request (HTTP " + status + "): " + text + hint;
     }
+
+    @Override
+    public PullReader reader() {
+        return GitLabReader.INSTANCE;
+    }
+
+    @Override
+    public String reason(JsonNode answer, String raw) {
+        return GitLabForge.words(answer, raw);
+    }
 }

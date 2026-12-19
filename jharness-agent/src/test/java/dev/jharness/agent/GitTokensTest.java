@@ -88,6 +88,24 @@ class GitTokensTest {
         assertFalse(e.getMessage().contains("tok-github-secret"));
     }
 
+    /**
+     * Spec 200 review F3: a token with a control character or a space would break the header it goes in (the JDK's error
+     * then carries it); start-up refuses it, naming the secret and key, never the value.
+     */
+    @Test
+    void aTokenThatCantBeAHeaderStopsStartUp() throws Exception {
+        for (String bad : List.of("tok-github\u0001secret", "tok-github secret", "tok-github\u007fsecret", "tok-gïthub-secret")) {
+            Path home = home("ACME_OTHER_TOKEN_134=tok-acme-other-secret\nGH_TOKEN_134=" + bad + "\n");
+            Path ws = Files.createDirectories(tmp.resolve("ws"));
+            ConfigException e = assertThrows(ConfigException.class, () -> Session.open(home, ws, Settings.parse(SETTINGS, "t"),
+                    Session.Access.prompter(op -> Prompter.Answer.ONCE), (bus, turns) -> ReplayProvider.ofReplies(List.of("done"), bus, turns)),
+                    bad);
+            assertTrue(e.getMessage().contains("git.credentials.github.com: secret GH_TOKEN_134") && e.getMessage().contains("printable"),
+                    e.getMessage());
+            assertFalse(e.getMessage().contains("secret\u0001") || e.getMessage().contains(bad), e.getMessage());
+        }
+    }
+
     /** AC-04, AC-05, AC-08: a pull request on a repository no key covers fails before asking, says how, and tells the user's view. */
     @Test
     void aPullRequestWithoutItsTokenSaysHow() throws Exception {

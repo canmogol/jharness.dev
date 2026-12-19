@@ -96,6 +96,8 @@ Pull requests (`api.git({op: "pr"})`) open on the remote's host:
 | Bitbucket Data Center | `"bitbucket-datacenter"` for its host | An HTTP access token with Repository write |
 
 `git.hosts` lives only in `~/.jharness/settings.json`. The token for the remote's host goes only to that host's API. GitLab drafts get a `Draft:` title; Gitea and Forgejo have no drafts; Bitbucket Data Center has them from 8.18.
+
+Reading pull requests on the same hosts: `api.git({op: "prList"})` lists the open ones (`max` up to 50), and `api.git({op: "prView", number})` shows one with its state, `checks` (`passing`, `failing`, `pending`) and `review` (`approved`, `changes_requested`, `pending`). Both are reads: they don't ask and work in plan mode. They use the host's token when one is mapped; read access is enough (a fine-grained GitHub token: Pull requests and Commit statuses: read). A check or review call the host refuses shows as `unknown` with a `notes` line.
 <!-- /guide -->
 
 This repository is planned with spec-driven development: product docs first, then one spec per feature, then code.

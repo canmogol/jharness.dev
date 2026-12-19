@@ -1,0 +1,71 @@
+{
+  "$comment": "Spec 200: the Gitea and Forgejo REST calls JHarness makes to read pull requests (GiteaReader); both products' API descriptions give the same paths and fields for these calls. Read 2026-12-18. Paths are under the API base, https://HOST/api/v1. The descriptions have no examples: the fixtures are built from their schemas (PullRequest, CombinedStatus, CommitStatus, PullReview). Creating pull requests (GiteaForge.request) has no operation here yet.",
+  "contract": {
+    "forge": "gitea",
+    "api": "https://HOST/api/v1",
+    "checked": "2026-12-18",
+    "sources": [
+      "https://gitea.com/swagger.v1.json (info.version 29.0.0+dev-661-gf2968818eb; paths./repos/{owner}/{repo}/pulls.get, /pulls/{index}.get, /commits/{ref}/status.get, /pulls/{index}/reviews.get)",
+      "https://codeberg.org/swagger.v1.json (Forgejo, info.version 17.0.0-178-4e13368+gitea-1.22.0; the same paths, CommitStatusState pending, success, error, failure, warning, skipped)"
+    ]
+  },
+  "operations": {
+    "repoListPullRequests": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls",
+      "params": {"owner": "octo", "repo": "demo"},
+      "query": {"state": "open", "sort": "newest", "limit": "20"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "authorization", "value": "token tok-123"}},
+      "responses": {"200": "/definitions/pullList", "404": "/definitions/apiError"},
+      "fixtures": [
+        {"status": 200, "source": "a list of pull-200.json", "body": [{"id": 3, "url": "https://gitea.example.com/octo/demo/pulls/3", "number": 3, "user": {"id": 1, "login": "octo", "full_name": "", "email": "octo@example.com", "username": "octo"}, "title": "Add the feature", "body": "Closes #2", "state": "open", "draft": false, "is_locked": false, "html_url": "https://gitea.example.com/octo/demo/pulls/3", "mergeable": false, "merged": false, "merged_at": null, "base": {"label": "main", "ref": "main", "sha": "1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e", "repo_id": 1}, "head": {"label": "feature", "ref": "feature", "sha": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "repo_id": 1}, "requested_reviewers": [{"id": 1, "login": "rev1", "full_name": "", "email": "rev1@example.com", "username": "rev1"}], "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}], "expect": {"/count": 1, "/pullRequests/0/number": 3, "/pullRequests/0/head": "feature", "/pullRequests/0/base": "main", "/pullRequests/0/author": "octo"}},
+        {"status": 404, "source": "built from APIError", "body": {"message": "The target couldn't be found.", "url": "https://gitea.example.com/api/swagger"}, "expect": "The target couldn't be found."}
+      ]
+    },
+    "repoGetPullRequest": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls/{index}",
+      "params": {"owner": "octo", "repo": "demo", "index": "3"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "authorization", "value": "token tok-123"}},
+      "more": true,
+      "responses": {"200": "/definitions/pull", "404": "/definitions/apiError"},
+      "fixtures": [
+        {"status": 200, "file": "pull-200.json", "source": "built from PullRequest", "expect": {"/number": 3, "/state": "open", "/mergeable": false, "/headSha": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "/review/reviewers/0/name": "rev1", "/review/reviewers/0/state": "pending"}},
+        {"status": 404, "source": "built from APIError", "body": {"message": "The target couldn't be found.", "url": "https://gitea.example.com/api/swagger"}, "expect": "pull request #3 the token can see"}
+      ]
+    },
+    "repoGetCombinedStatusByRef": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/commits/{ref}/status",
+      "params": {"owner": "octo", "repo": "demo", "ref": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e"},
+      "query": {"limit": "50"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "authorization", "value": "token tok-123"}},
+      "call": "statuses",
+      "responses": {"200": "/definitions/combinedStatus"},
+      "fixtures": [
+        {"status": 200, "source": "built from CombinedStatus and CommitStatus", "body": {"state": "pending", "sha": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "total_count": 3, "statuses": [{"id": 1, "status": "success", "target_url": "https://ci.example.com/1", "description": "", "url": "https://gitea.example.com/api/v1/repos/octo/demo/statuses/a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "context": "ci/build", "creator": {"id": 1, "login": "ci", "full_name": "", "email": "ci@example.com", "username": "ci"}, "created_at": "2026-12-02T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}, {"id": 2, "status": "pending", "target_url": "https://ci.example.com/2", "description": "", "url": "https://gitea.example.com/api/v1/repos/octo/demo/statuses/a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "context": "ci/test", "creator": {"id": 1, "login": "ci", "full_name": "", "email": "ci@example.com", "username": "ci"}, "created_at": "2026-12-02T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}, {"id": 3, "status": "warning", "target_url": "https://ci.example.com/3", "description": "", "url": "https://gitea.example.com/api/v1/repos/octo/demo/statuses/a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "context": "ci/lint", "creator": {"id": 1, "login": "ci", "full_name": "", "email": "ci@example.com", "username": "ci"}, "created_at": "2026-12-02T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"}], "repository": {"id": 1, "full_name": "octo/demo"}, "commit_url": "https://gitea.example.com/api/v1/repos/octo/demo/commits/a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "url": "https://gitea.example.com/api/v1/repos/octo/demo/commits/a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e/status"}, "expect": {"/checks/state": "pending", "/checks/passed": 2, "/checks/pending": 1}}
+      ]
+    },
+    "repoListPullReviews": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls/{index}/reviews",
+      "params": {"owner": "octo", "repo": "demo", "index": "3"},
+      "query": {"limit": "50"},
+      "headers": {"equal": {"accept": "application/json"}, "auth": {"header": "authorization", "value": "token tok-123"}},
+      "call": "reviews",
+      "responses": {"200": "/definitions/reviews"},
+      "fixtures": [
+        {"status": 200, "source": "built from PullReview: rev1 asks for changes; a dismissed approval by rev2 is left out", "body": [{"id": 1, "user": {"id": 1, "login": "rev1", "full_name": "", "email": "rev1@example.com", "username": "rev1"}, "state": "REQUEST_CHANGES", "body": "Please fix", "commit_id": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "stale": false, "official": true, "dismissed": false, "comments_count": 1, "submitted_at": "2026-12-02T11:00:00Z", "html_url": "https://gitea.example.com/octo/demo/pulls/3#issuecomment-1", "pull_request_url": "https://gitea.example.com/octo/demo/pulls/3"}, {"id": 2, "user": {"id": 1, "login": "rev2", "full_name": "", "email": "rev2@example.com", "username": "rev2"}, "state": "APPROVED", "body": "", "commit_id": "a3f6bc94a2b1d8ac2c6e4b2c1a0d7f5e9b8c7d6e", "stale": false, "official": true, "dismissed": true, "comments_count": 0, "submitted_at": "2026-12-02T12:00:00Z", "html_url": "https://gitea.example.com/octo/demo/pulls/3#issuecomment-2", "pull_request_url": "https://gitea.example.com/octo/demo/pulls/3"}], "expect": {"/review/state": "changes_requested", "/review/approvals": 0, "/review/changesRequested": 1}}
+      ]
+    }
+  },
+  "definitions": {
+    "pullList": {"type": "array", "items": {"$ref": "#/definitions/pull"}},
+    "pull": {"$comment": "PullRequest: the fields JHarness reads.", "type": "object", "required": ["number", "title", "state", "html_url", "head", "base", "user"], "properties": {"number": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "body": {"type": "string"}, "state": {"type": "string"}, "draft": {"type": "boolean"}, "html_url": {"type": "string"}, "mergeable": {"type": "boolean"}, "merged": {"type": "boolean"}, "user": {"$ref": "#/definitions/user"}, "head": {"$ref": "#/definitions/branch"}, "base": {"$ref": "#/definitions/branch"}, "requested_reviewers": {"type": ["array", "null"], "items": {"$ref": "#/definitions/user"}}, "updated_at": {"type": "string"}}},
+    "branch": {"type": "object", "required": ["ref", "sha"], "properties": {"ref": {"type": "string"}, "sha": {"type": "string"}}},
+    "user": {"type": "object", "required": ["login"], "properties": {"login": {"type": "string"}}},
+    "combinedStatus": {"type": "object", "required": ["state", "statuses", "total_count"], "properties": {"state": {"type": "string"}, "total_count": {"type": "integer"}, "statuses": {"type": ["array", "null"], "items": {"type": "object", "required": ["context", "status"], "properties": {"context": {"type": "string"}, "status": {"enum": ["pending", "success", "error", "failure", "warning", "skipped"]}, "target_url": {"type": "string"}}}}}},
+    "reviews": {"type": "array", "items": {"type": "object", "required": ["user", "state", "dismissed"], "properties": {"user": {"$ref": "#/definitions/user"}, "state": {"enum": ["APPROVED", "PENDING", "COMMENT", "REQUEST_CHANGES", "REQUEST_REVIEW", ""]}, "dismissed": {"type": "boolean"}}}},
+    "apiError": {"type": "object", "properties": {"message": {"type": "string"}, "url": {"type": "string"}}}
+  }
+}

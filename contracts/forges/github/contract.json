@@ -1,13 +1,19 @@
 {
-  "$comment": "Spec 168: the GitHub REST calls JHarness makes (GitHubPulls). Written from GitHub's OpenAPI description (github/rest-api-description, descriptions/api.github.com/api.github.com.json, commit ef7a449 of 2026-12-11, info.version 1.1.4) on 2026-12-14. pulls-create-201.json is its example response for the call, unchanged. Each forge has a folder like this one; a forge adapter adds its operations here and a runner in ForgeContractTest.",
+  "$comment": "Spec 168: the GitHub REST calls JHarness makes (GitHubPulls). Written from GitHub's OpenAPI description (github/rest-api-description, descriptions/api.github.com/api.github.com.json, commit ef7a449 of 2026-12-11, info.version 1.1.4) on 2026-12-14. pulls-create-201.json is its example response for the call, unchanged. Each forge has a folder like this one; a forge adapter adds its operations here and a runner in ForgeContractTest. Spec 200 adds the read calls (GitHubReader): the list, one pull request, its head commit's check runs and combined status, and its reviews; their 200 fixtures are built from the operations' schemas and examples as each says.",
   "contract": {
     "forge": "github",
     "apiVersion": "2022-11-28",
     "checked": "2026-12-14",
     "sources": [
       "https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request",
-      "https://github.com/github/rest-api-description/blob/ef7a4495e5650afb5bfd75fa2c07dd4621530cba/descriptions/api.github.com/api.github.com.json (paths./repos/{owner}/{repo}/pulls.post, components.schemas.pull-request, validation-error, basic-error)"
-    ]
+      "https://github.com/github/rest-api-description/blob/ef7a4495e5650afb5bfd75fa2c07dd4621530cba/descriptions/api.github.com/api.github.com.json (paths./repos/{owner}/{repo}/pulls.post, components.schemas.pull-request, validation-error, basic-error)",
+      "https://docs.github.com/en/rest/pulls/pulls#list-pull-requests",
+      "https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request",
+      "https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference",
+      "https://docs.github.com/en/rest/commits/statuses#get-the-combined-status-for-a-specific-reference",
+      "https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request"
+    ],
+    "readsChecked": "2026-12-18"
   },
   "operations": {
     "pulls.create": {
@@ -33,6 +39,67 @@
         {"status": 403, "source": "built from components.schemas.basic-error",
           "body": {"message": "Resource not accessible by personal access token", "documentation_url": "https://docs.github.com/rest/pulls/pulls#create-a-pull-request", "status": "403"},
           "expect": "Resource not accessible by personal access token"}
+      ]
+    },
+    "pulls.list": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls",
+      "params": {"owner": "octocat", "repo": "Hello-World"},
+      "query": {"state": "open", "sort": "created", "direction": "desc", "per_page": "20"},
+      "headers": {"equal": {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28"}, "bearer": "authorization"},
+      "responses": {"200": "/definitions/pullRequestList", "401": "/definitions/basicError", "404": "/definitions/basicError"},
+      "fixtures": [
+        {"status": 200, "file": "pulls-list-200.json", "source": "a list of the docs' example pull request (components.examples.pull-request, a superset of pull-request-simple)", "expect": {"/count": 1, "/pullRequests/0/number": 1347, "/pullRequests/0/head": "new-topic", "/pullRequests/0/base": "master", "/pullRequests/0/author": "octocat", "/pullRequests/0/state": "open"}},
+        {"status": 401, "source": "built from components.schemas.basic-error with GitHub's message for a bad token", "body": {"message": "Bad credentials", "documentation_url": "https://docs.github.com/rest", "status": "401"}, "expect": "Bad credentials"}
+      ]
+    },
+    "pulls.get": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls/{pull_number}",
+      "params": {"owner": "octocat", "repo": "Hello-World", "pull_number": "1347"},
+      "headers": {"equal": {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28"}, "bearer": "authorization"},
+      "more": true,
+      "responses": {"200": "/definitions/pullRequest", "404": "/definitions/basicError"},
+      "fixtures": [
+        {"status": 200, "file": "pulls-create-201.json", "source": "the operation's example response (components.examples.pull-request, the same as pulls.create's)", "expect": {"/number": 1347, "/state": "open", "/headSha": "6dcb09b5b57875f334f61aebed695e2e4193db5e", "/mergeable": true, "/review/reviewers/0/name": "other_user", "/review/reviewers/0/state": "pending"}},
+        {"status": 404, "source": "built from components.schemas.basic-error", "body": {"message": "Not Found", "documentation_url": "https://docs.github.com/rest/pulls/pulls#get-a-pull-request", "status": "404"}, "expect": "no repository octocat/Hello-World or pull request #1347 the token can see"}
+      ]
+    },
+    "checks.listForRef": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "params": {"owner": "octocat", "repo": "Hello-World", "ref": "6dcb09b5b57875f334f61aebed695e2e4193db5e"},
+      "query": {"per_page": "100"},
+      "headers": {"equal": {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28"}, "bearer": "authorization"},
+      "call": "checks",
+      "responses": {"200": "/definitions/checkRuns", "403": "/definitions/basicError"},
+      "fixtures": [
+        {"status": 200, "source": "built from the docs' example (check-run-paginated) with a second run still in progress", "body": {"total_count": 2, "check_runs": [{"id": 4, "head_sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e", "node_id": "MDg6Q2hlY2tSdW40", "external_id": "", "url": "https://api.github.com/repos/github/hello-world/check-runs/4", "html_url": "https://github.com/github/hello-world/runs/4", "details_url": "https://example.com", "status": "completed", "conclusion": "success", "started_at": "2018-05-04T01:14:52Z", "completed_at": "2018-05-04T01:14:52Z", "output": {"title": null, "summary": null, "text": null, "annotations_count": 0, "annotations_url": "https://api.github.com/repos/github/hello-world/check-runs/4/annotations"}, "name": "mighty_readme", "check_suite": {"id": 5}, "app": null, "pull_requests": []}, {"id": 5, "head_sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e", "node_id": "MDg6Q2hlY2tSdW40", "external_id": "", "url": "https://api.github.com/repos/github/hello-world/check-runs/5", "html_url": "https://github.com/github/hello-world/runs/5", "details_url": "https://example.com", "status": "in_progress", "conclusion": null, "started_at": "2018-05-04T01:14:52Z", "completed_at": null, "output": {"title": null, "summary": null, "text": null, "annotations_count": 0, "annotations_url": "https://api.github.com/repos/github/hello-world/check-runs/5/annotations"}, "name": "tests", "check_suite": {"id": 5}, "app": null, "pull_requests": []}]}, "expect": {"/checks/state": "pending", "/checks/passed": 1, "/checks/pending": 1, "/checks/runs/0/url": "https://github.com/github/hello-world/runs/4"}},
+        {"status": 403, "source": "built from components.schemas.basic-error", "body": {"message": "Resource not accessible by personal access token", "documentation_url": "https://docs.github.com/rest/checks/runs", "status": "403"}, "expect": "Resource not accessible by personal access token"}
+      ]
+    },
+    "repos.getCombinedStatusForRef": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/commits/{ref}/status",
+      "params": {"owner": "octocat", "repo": "Hello-World", "ref": "6dcb09b5b57875f334f61aebed695e2e4193db5e"},
+      "query": {"per_page": "100"},
+      "headers": {"equal": {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28"}, "bearer": "authorization"},
+      "call": "statuses",
+      "responses": {"200": "/definitions/combinedStatus"},
+      "fixtures": [
+        {"status": 200, "source": "the docs' example (combined-commit-status) with its two statuses set to a failure and a success", "body": {"state": "failure", "statuses": [{"url": "https://api.github.com/repos/octocat/Hello-World/statuses/6dcb09b5b57875f334f61aebed695e2e4193db5e", "avatar_url": "https://github.com/images/error/hubot_happy.gif", "id": 1, "node_id": "MDY6U3RhdHVzMQ==", "state": "failure", "description": "Build has failed", "target_url": "https://ci.example.com/1000/output", "context": "continuous-integration/jenkins", "created_at": "2012-07-20T01:19:13Z", "updated_at": "2012-07-20T01:19:13Z"}, {"url": "https://api.github.com/repos/octocat/Hello-World/statuses/6dcb09b5b57875f334f61aebed695e2e4193db5e", "avatar_url": "https://github.com/images/error/other_user_happy.gif", "id": 2, "node_id": "MDY6U3RhdHVzMg==", "state": "success", "description": "Testing has completed successfully", "target_url": "https://ci.example.com/2000/output", "context": "security/brakeman", "created_at": "2012-08-20T01:19:13Z", "updated_at": "2012-08-20T01:19:13Z"}], "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e", "total_count": 2, "repository": {"id": 1296269, "name": "Hello-World", "full_name": "octocat/Hello-World"}, "commit_url": "https://api.github.com/repos/octocat/Hello-World/6dcb09b5b57875f334f61aebed695e2e4193db5e", "url": "https://api.github.com/repos/octocat/Hello-World/6dcb09b5b57875f334f61aebed695e2e4193db5e/status"}, "expect": {"/checks/state": "failing", "/checks/failed": 1, "/checks/passed": 1, "/checks/runs/0/name": "continuous-integration/jenkins"}}
+      ]
+    },
+    "pulls.listReviews": {
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+      "params": {"owner": "octocat", "repo": "Hello-World", "pull_number": "1347"},
+      "query": {"per_page": "100"},
+      "headers": {"equal": {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28"}, "bearer": "authorization"},
+      "call": "reviews",
+      "responses": {"200": "/definitions/reviews"},
+      "fixtures": [
+        {"status": 200, "source": "the docs' example (pull-request-review-items) by other_user, approving", "body": [{"id": 80, "node_id": "MDE3OlB1bGxSZXF1ZXN0UmV2aWV3ODA=", "user": {"login": "other_user", "id": 2, "type": "User"}, "body": "Here is the body for the review.", "state": "APPROVED", "html_url": "https://github.com/octocat/Hello-World/pull/12#pullrequestreview-80", "pull_request_url": "https://api.github.com/repos/octocat/Hello-World/pulls/12", "_links": {"html": {"href": "https://github.com/octocat/Hello-World/pull/12#pullrequestreview-80"}, "pull_request": {"href": "https://api.github.com/repos/octocat/Hello-World/pulls/12"}}, "submitted_at": "2019-11-17T17:43:43Z", "commit_id": "ecdd80bb57125d7ba9641ffaa4d7d2c19d3f3091", "author_association": "COLLABORATOR"}], "expect": {"/review/state": "approved", "/review/approvals": 1, "/review/reviewers/0/name": "other_user"}}
       ]
     }
   },
@@ -66,7 +133,7 @@
         "state": {"enum": ["open", "closed"]},
         "title": {"type": "string"},
         "draft": {"type": "boolean"},
-        "merged": {"type": "boolean"},
+        "merged": {"type": "boolean"}, "mergeable": {"type": ["boolean", "null"]}, "requested_reviewers": {"type": ["array", "null"], "items": {"$ref": "#/definitions/user"}},
         "head": {"$ref": "#/definitions/branch"},
         "base": {"$ref": "#/definitions/branch"}
       }
@@ -95,6 +162,11 @@
           }
         }
       }
-    }
+    },
+    "pullRequestList": {"$comment": "pull-request-simple items: the fields JHarness reads.", "type": "array", "items": {"type": "object", "required": ["number", "html_url", "state", "title", "user", "head", "base", "updated_at"], "properties": {"number": {"type": "integer", "minimum": 1}, "html_url": {"type": "string", "pattern": "^https://"}, "state": {"type": "string"}, "title": {"type": "string"}, "draft": {"type": "boolean"}, "user": {"$ref": "#/definitions/user"}, "head": {"$ref": "#/definitions/branch"}, "base": {"$ref": "#/definitions/branch"}, "updated_at": {"type": "string"}}}},
+    "user": {"type": ["object", "null"], "properties": {"login": {"type": "string"}}},
+    "checkRuns": {"$comment": "check-run list: total_count and check_runs with the fields JHarness reads.", "type": "object", "required": ["total_count", "check_runs"], "properties": {"total_count": {"type": "integer"}, "check_runs": {"type": "array", "items": {"type": "object", "required": ["id", "head_sha", "name", "status", "conclusion", "html_url"], "properties": {"name": {"type": "string"}, "status": {"enum": ["queued", "in_progress", "completed", "waiting", "requested", "pending"]}, "conclusion": {"enum": ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", "stale", "startup_failure", null]}, "html_url": {"type": ["string", "null"]}}}}}},
+    "combinedStatus": {"$comment": "combined-commit-status.", "type": "object", "required": ["state", "statuses", "sha", "total_count"], "properties": {"state": {"type": "string"}, "total_count": {"type": "integer"}, "statuses": {"type": "array", "items": {"type": "object", "required": ["state", "context", "target_url"], "properties": {"state": {"type": "string"}, "context": {"type": "string"}, "target_url": {"type": ["string", "null"]}}}}}},
+    "reviews": {"$comment": "pull-request-review items.", "type": "array", "items": {"type": "object", "required": ["id", "user", "state", "body"], "properties": {"user": {"$ref": "#/definitions/user"}, "state": {"type": "string"}}}}
   }
 }

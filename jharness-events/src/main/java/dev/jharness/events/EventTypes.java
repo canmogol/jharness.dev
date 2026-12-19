@@ -36,6 +36,9 @@ public final class EventTypes {
         HOST.put("github.pr_created", List.of("repository", "number", "url", "base", "head"));
         // Spec 172: a pull or merge request opened on any other host (GitHub Enterprise Server, GitLab, Gitea, Forgejo).
         HOST.put("git.pr_created", List.of("provider", "host", "repository", "number", "url", "base", "head"));
+        // Spec 200: pull requests listed and viewed on any host.
+        HOST.put("git.pr_listed", List.of("provider", "host", "repository", "count", "truncated"));
+        HOST.put("git.pr_viewed", List.of("provider", "host", "repository", "number", "state", "checks", "review"));
         // Spec 134: a git or GitHub call needed a token it didn't have, or had one refused; keys and secret names only.
         HOST.put("git.credentials_needed", List.of("op", "refused", "notice"));
         HOST.put("permission.decided", List.of("api", "kind", "allowed"));
