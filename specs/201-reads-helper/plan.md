@@ -1,6 +1,6 @@
 # Plan 201 — `reads` paths bound by descriptor
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-19
+Spec: `spec.md` · Status: Done · Created: 2026-12-19
 
 ## Approach
 
@@ -84,14 +84,15 @@ Linux x86-64 (Ubuntu 26.04, bubblewrap 0.11.1), Java 25; macOS on AArch64 for th
 
 | Run | Result |
 | --- | --- |
-| `ReadsBindRaceTest`'s swap tests on master's code with only the hook | to fill |
-| The same on this branch | to fill |
-| `ReadsBindRaceTest` on macOS | to fill |
-| `mvn verify` on `jharness-process`, `jharness-testkit` and their dependants; SpotBugs | to fill |
+| `ReadsBindRaceTest`'s four swap tests on master's code with only the hook (commit `Add the F-13 bind race regression tests`) | 4 of 4 failed: the child read `SECRET-PEM`, `SECRET-GH`, `SECRET-KEY`, `SECRET-KEY` |
+| The same on this branch | pass; on Linux the checked file is what the child reads (or, when the bind's place was swapped too, bubblewrap stops: `Race condition binding dirfd`) |
+| `ReadsBindRaceTest` on macOS (AArch64) | 7 pass, 1 skipped (Linux only); `ReadsDescriptorsTest` and `DescriptorSpawnTest` skip there |
+| `mvn verify -pl jharness-process,jharness-testkit -am` (Checkstyle, Error Prone, tests, `ThreatModelTest`, `ArchitectureTest`); `package spotbugs:check` on both | pass |
+| The smoke check on the JVM (`read-back by descriptor`) | pass |
 
 ## Checks
 
-- [ ] `mvn -B -ntp verify -pl jharness-process,jharness-testkit -am`; `spotbugs:check` on those
-- [ ] `ThreatModelTest`, `ArchitectureTest`
-- [ ] The race tests on macOS
+- [x] `mvn -B -ntp verify -pl jharness-process,jharness-testkit -am`; `spotbugs:check` on those
+- [x] `ThreatModelTest`, `ArchitectureTest`
+- [x] The race tests on macOS
 - [ ] CI green, the native jobs on all three targets

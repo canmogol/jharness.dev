@@ -147,6 +147,13 @@ Process results return the exit code and the last 30,000 characters of output (c
   `SecureDirectoryStream` before. They gate
   every `api.fs` write and delete (the checkpoint before and after it), `git restore`, `/diff`, `/undo` and `api.code`
   edits. Spec 180's 5 s wait, one-stuck-open-per-step rule and 32-slot cap are gone with the opens that could block.
+- Spec 201 (F-13): on Linux a child that reads back paths (a tool's `reads`, `processes.readable`, deny-listed workspace
+  files) gets them bound by descriptor: JHarness opens each from `/` with `O_PATH | O_NOFOLLOW` through the Foreign
+  Function and Memory API, refuses links, FIFOs, devices and sockets, and passes the descriptors to bubblewrap
+  (`--ro-bind-fd`, bubblewrap 0.8+). The JDK closes every descriptor above 2 in a child, so `ProcessRunner` starts these
+  runs with `posix_spawn` (glibc 2.34+ for `addclosefrom_np`): the given descriptors as 3, 4, ..., every other one closed,
+  signals at their defaults, and a named thread that waits for the child without reaping it until `kill` can no longer
+  reach a reused pid. Other runs, and every macOS run, start through the `ProcessBuilder` as before.
 
 ## Build tools JHarness drives (v1)
 

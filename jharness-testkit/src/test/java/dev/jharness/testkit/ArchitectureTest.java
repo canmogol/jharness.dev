@@ -74,7 +74,16 @@ class ArchitectureTest {
             new Rule("thread name", Pattern.compile("new\\s+Thread\\s*\\(|Thread\\s*\\.\\s*startVirtualThread\\b"
                     + "|Thread\\s*\\.\\s*of(Virtual|Platform)\\s*\\(\\s*\\)((?!\\.\\s*name\\s*\\()[^;])*?\\.\\s*(start|unstarted|factory)\\s*\\("
                     + "|Executors\\s*\\.\\s*new\\w+\\s*\\(\\s*\\)|Executors\\s*\\.\\s*new(Fixed|Scheduled)ThreadPool\\s*\\(\\s*[^,()]+\\s*\\)"),
-                    List.of()));
+                    List.of()),
+            // Spec 201: native calls only in the few files that make them, and a process started through libc only by
+            // ProcessRunner's descriptor start path (Libc); fork, clone and system can't be looked up outside these files.
+            new Rule("native calls", Pattern.compile("Linker\\s*\\.\\s*nativeLinker\\b|SymbolLookup\\s*\\.\\s*(libraryLookup|loaderLookup)\\b"),
+                    List.of("jharness-process/src/main/java/dev/jharness/process/Libc.java", "jharness-lsp/src/main/java/dev/jharness/lsp/Posix.java",
+                            "jharness-lsp/src/main/java/dev/jharness/lsp/ProcessUsage.java", "jharness-cli/src/main/java/dev/jharness/cli/AlsaRecorder.java",
+                            "jharness-cli/src/main/java/dev/jharness/cli/MacRecorder.java", "jharness-model-helper/src/main/java/dev/jharness/helper/Rss.java",
+                            "jharness-model-helper/src/main/java/dev/jharness/helper/Sysctl.java")),
+            new Rule("libc process start", Pattern.compile("\"(posix_spawnp?|vfork|fexecve|popen|exec(l|lp|le|v|ve|vp|vpe))\""),
+                    List.of("jharness-process/src/main/java/dev/jharness/process/Libc.java")));
 
     static Path root() {
         Path p = Path.of("").toAbsolutePath();
@@ -127,6 +136,13 @@ class ArchitectureTest {
     void rulesCatchViolations() {
         assertTrue(RULES.get(0).pattern().matcher("var p = new ProcessBuilder(cmd);").find());
         assertTrue(RULES.get(0).pattern().matcher("Runtime.getRuntime().exec(\"ls\")").find());
+        Rule libc = RULES.stream().filter(r -> r.name().equals("libc process start")).findFirst().orElseThrow();
+        assertTrue(libc.pattern().matcher("LINKER.defaultLookup().find(\"posix_spawn\")").find());
+        assertTrue(libc.pattern().matcher("find(\"execve\")").find());
+        assertTrue(libc.pattern().matcher("find(\"vfork\")").find());
+        assertTrue(RULES.stream().filter(r -> r.name().equals("native calls")).findFirst().orElseThrow().pattern()
+                .matcher("Linker.nativeLinker().defaultLookup()").find());
+        assertFalse(libc.pattern().matcher("find(\"posix_spawn_file_actions_init\")").find());
         assertTrue(RULES.get(1).pattern().matcher("HttpClient.newHttpClient()").find());
         assertTrue(RULES.get(2).pattern().matcher("new Socket(\"h\", 80)").find());
         assertTrue(RULES.get(2).pattern().matcher("var s = new ServerSocket(0);").find());

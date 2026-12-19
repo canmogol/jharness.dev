@@ -128,6 +128,18 @@ public final class Smoke {
                 .forSession(root, Files.createDirectories(tmp.resolve("child-tmp")), tmp.resolve("sandbox-home")));
         check("os sandbox (starts true, blocks a write outside)", childSandbox.available(), childSandbox.mechanism().wire() + " " + childSandbox.reason());
         ProcessRunner runner = new ProcessRunner(bus, () -> o, Timeouts.defaults().outputChars(), childSandbox);
+        {
+            // Spec 201: a deny-listed workspace file read back; on Linux bound by descriptor, started through posix_spawn.
+            byte[] env = "SMOKE-ENV\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            Files.write(root.resolve(".env"), env);
+            var readsBack = new dev.jharness.process.ChildSandbox.Grants(List.of(), false)
+                    .withReads(new dev.jharness.process.ChildSandbox.Reads(List.of(), List.of(".env"), false));
+            // git diff of a file against /dev/null prints its lines; it exits 1 because they differ.
+            String diff = runner.run(gitExe, List.of("diff", "--no-index", "--no-color", "--no-ext-diff", "/dev/null", ".env"), root,
+                    Duration.ofSeconds(60), Map.of(), readsBack).output();
+            check("read-back by descriptor", diff.contains("+SMOKE-ENV"), diff);
+            Files.delete(root.resolve(".env"));
+        }
         GitOperations git = new GitOperations(runner, gitExe, ws, Duration.ofSeconds(60));
         Search search = Search.create(ws, runner, Timeouts.defaults());
         check("search engine", true, search.engine());
