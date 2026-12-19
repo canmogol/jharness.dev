@@ -404,6 +404,62 @@ class PullReadsTest {
         assertTrue(e.getMessage().contains("is over http.maxResponseBytes (1000 bytes)"), e.getMessage());
     }
 
+    /**
+     * Review F2: the timeout covers the whole call, the body too: a host that trickles its answer is cut off at the deadline,
+     * and a view's follow-up calls share the one deadline.
+     */
+    @Test
+    void aSlowBodyIsCutOffAtTheDeadline() {
+        on("/repos/octocat/Hello-World/pulls", "github", "pulls.list", 0);
+        fake.trickleMs = 20; // a few thousand bytes: over a minute
+        long t0 = System.nanoTime();
+        HttpException e = assertThrows(HttpException.class, () -> fake.client().list(GitHubForge.INSTANCE, GITHUB, 20, TOKEN, SOURCE,
+                Duration.ofSeconds(1)));
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertTrue(ms < 3_000, ms + " ms");
+        assertTrue(e.getMessage().contains("timed out after 1000 ms"), e.getMessage());
+        on("/repos/octocat/Hello-World/pulls/1347", "github", "pulls.get", 0);
+        t0 = System.nanoTime();
+        e = assertThrows(HttpException.class, () -> fake.client().view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, Duration.ofSeconds(1)));
+        assertTrue(e.getMessage().contains("timed out"), e.getMessage());
+        ms = (System.nanoTime() - t0) / 1_000_000;
+        assertTrue(ms < 3_000, ms + " ms");
+        fake.trickleMs = 0;
+        fake.on("/repos/octocat/Hello-World/pulls", 201, fixture("github", "pulls.create", 0));
+        fake.trickleMs = 20;
+        t0 = System.nanoTime();
+        e = assertThrows(HttpException.class, () -> fake.client().open(GitHubForge.INSTANCE, GITHUB, new Proposal("T", null, "master", "new-topic", false),
+                TOKEN, SOURCE, Duration.ofSeconds(1)));
+        ms = (System.nanoTime() - t0) / 1_000_000;
+        assertTrue(ms < 3_000, ms + " ms");
+        assertTrue(e.getMessage().contains("may have been opened"), e.getMessage());
+    }
+
+    /** Review F2: follow-up calls share the view's deadline; the ones it leaves no time for are notes, not a longer wait. */
+    @Test
+    void followUpsShareTheViewsDeadline() {
+        String repo = "/repos/octocat/Hello-World";
+        on(repo + "/pulls/1347", "github", "pulls.get", 0);
+        // each follow-up answers slowly: about 0.8 s of a short body
+        fake.on(repo + "/commits/" + SHA + "/check-runs", 200, "{\"total_count\": 0, \"check_runs\": []}                                  ");
+        fake.on(repo + "/commits/" + SHA + "/status", 200, "{\"state\": \"pending\", \"statuses\": [], \"total_count\": 0}                  ");
+        fake.on(repo + "/pulls/1347/reviews", 200, "[]                                                                   ");
+        ForgeClient slow = new ForgeClient(HttpClients::create, api -> java.net.URI.create(fake.base() + (api.getRawPath() == null ? "" : api.getRawPath())),
+                ForgeClient.MAX_BYTES, false);
+        fake.trickleMs = 0;
+        // the pull request itself comes at once; then every follow-up trickles
+        fake.slowPrefix = repo + "/commits/";
+        fake.slowAlso = repo + "/pulls/1347/reviews";
+        fake.trickleMs = 12;
+        long t0 = System.nanoTime();
+        ObjectNode r = slow.view(GitHubForge.INSTANCE, GITHUB, 1347, TOKEN, SOURCE, Duration.ofMillis(1_500));
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertTrue(ms < 2_500, ms + " ms: three follow-ups of about 0.8 s each would take 2.4 s more");
+        assertTrue(r.get("timedOut").asBoolean(), r.toString());
+        assertEquals("unknown", r.at("/checks/state").asText());
+        assertTrue(r.get("notes").toString().contains("timed out"), r.toString());
+    }
+
     @Test
     void manyChecksAndLongTextsAreCut() {
         String repo = "/repos/octocat/Hello-World";

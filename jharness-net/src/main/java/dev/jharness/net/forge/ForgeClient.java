@@ -1,7 +1,6 @@
 package dev.jharness.net.forge;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -11,6 +10,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
@@ -20,6 +23,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import dev.jharness.events.Json;
 import dev.jharness.net.http.HttpException;
+import dev.jharness.net.http.HttpOperations;
 
 /**
  * Spec 172 (D-208): opens a pull request with a {@link Forge} adapter. The request goes through a client from
@@ -33,6 +37,11 @@ public final class ForgeClient {
 
     /** Spec 200: the default cap on an answer, {@code http.maxResponseBytes}'s default. */
     public static final long MAX_BYTES = 10L * 1024 * 1024;
+    /**
+     * Review F7: a create answer is read up to this, whatever {@code http.maxResponseBytes} is, so a pull request that was
+     * opened is never reported as failed for its answer's size.
+     */
+    static final long OPEN_BYTES = 50L * 1024 * 1024;
     /** Spec 200: the most pull requests one {@code prList} asks for. */
     public static final int MAX_LIST = 50;
 
@@ -87,10 +96,15 @@ public final class ForgeClient {
             throw new IllegalStateException(f.kind() + " built a request for " + req.uri().getHost() + ", not its API " + api.getHost());
         }
         long start = System.nanoTime();
+        long deadline = start + timeout.toNanos();
         HttpClient c = client.get();
         Answer res;
         try {
-            res = send(c, f, req, token, "opening the " + f.noun());
+            res = send(c, f, req, token, "opening the " + f.noun(), deadline, timeout, OPEN_BYTES);
+        } catch (HttpException e) {
+            // Review F2: the request went; only its answer is missing.
+            throw e.getMessage().contains("timed out") ? new HttpException(e.getMessage() + "; the " + f.noun() + " may have been opened: check with"
+                    + " api.git({op: \"prList\"}) before opening it again") : e;
         } finally {
             release(c);
         }
@@ -126,11 +140,12 @@ public final class ForgeClient {
             throw new IllegalArgumentException("max must be from 1 to " + MAX_LIST);
         }
         long start = System.nanoTime();
+        Deadline d = Deadline.from(start, timeout);
         PullReader r = f.reader();
         URI base = route.apply(r.base(f, repo));
         HttpClient c = client.get();
         try {
-            Answer a = get(c, f, base, r.list(repo, max), r.headers(token), token, timeout, f.noun() + "s");
+            Answer a = get(c, f, base, r.list(repo, max), r.headers(token), token, d, f.noun() + "s");
             if (a.status() != 200) {
                 throw refusal(f, repo, f.noun() + "s", a, token, source);
             }
@@ -174,12 +189,13 @@ public final class ForgeClient {
             throw new IllegalArgumentException("number must be a whole number from 1");
         }
         long start = System.nanoTime();
+        Deadline d = Deadline.from(start, timeout);
         PullReader r = f.reader();
         URI base = route.apply(r.base(f, repo));
         HttpClient c = client.get();
         try {
             String what = f.noun() + " " + f.reference(number);
-            Answer a = get(c, f, base, r.view(repo, number), r.headers(token), token, timeout, what);
+            Answer a = get(c, f, base, r.view(repo, number), r.headers(token), token, d, what);
             if (a.status() != 200) {
                 throw refusal(f, repo, what, a, token, source);
             }
@@ -191,11 +207,18 @@ public final class ForgeClient {
             if (v.number != number) {
                 throw new HttpException(f.product() + " answered with " + f.noun() + " " + f.reference(v.number) + ", not " + f.reference(number));
             }
+            boolean timedOut = false;
             for (PullReader.Call call : r.more(repo, v)) {
-                step(c, f, base, r, call, v, token, timeout);
+                if (d.left() <= 0) {
+                    // Review F2: one deadline for the whole view; a call it leaves no time for isn't made.
+                    v.failed(call.name(), "the " + call.name() + " call wasn't made: the view timed out after " + timeout.toMillis() + " ms");
+                    timedOut = true;
+                    continue;
+                }
+                timedOut |= !step(c, f, base, r, call, v, token, d);
             }
             return v.json().put("repository", repo.fullName()).put("provider", f.kind()).put("host", repo.host()).put("exitCode", 0)
-                    .put("output", redact(v.output(f), token)).put("truncated", v.checksTruncated).put("timedOut", false)
+                    .put("output", redact(v.output(f), token)).put("truncated", v.checksTruncated).put("timedOut", timedOut)
                     .put("durationMs", (System.nanoTime() - start) / 1_000_000);
         } finally {
             release(c);
@@ -211,30 +234,45 @@ public final class ForgeClient {
         URI base = route.apply(r.base(f, repo));
         HttpClient c = client.get();
         try {
-            step(c, f, base, r, call, v, token, timeout);
+            step(c, f, base, r, call, v, token, Deadline.from(System.nanoTime(), timeout));
         } finally {
             release(c);
         }
     }
 
-    private void step(HttpClient c, Forge f, URI base, PullReader r, PullReader.Call call, PullView v, String token, Duration timeout) {
+    /** One follow-up call; false when it timed out. */
+    private boolean step(HttpClient c, Forge f, URI base, PullReader r, PullReader.Call call, PullView v, String token, Deadline d) {
         try {
-            Answer a = get(c, f, base, call.path(), r.headers(token), token, timeout, call.name());
+            Answer a = get(c, f, base, call.path(), r.headers(token), token, d, call.name());
             if (a.status() == 200) {
                 r.read(call.name(), a.json(), v);
             } else {
                 v.failed(call.name(), redact(f.product() + " refused the " + call.name() + " call (HTTP " + a.status() + "): " + f.reason(a.json(), a.raw()),
                         token));
             }
+            return true;
         } catch (HttpException e) {
             v.failed(call.name(), redact(e.getMessage(), token));
+            return !e.getMessage().contains("timed out");
+        }
+    }
+
+    /** Review F2: one deadline for a whole call, every request of it and their bodies. */
+    record Deadline(long end, Duration timeout) {
+        static Deadline from(long start, Duration timeout) {
+            return new Deadline(start + timeout.toNanos(), timeout);
+        }
+
+        long left() {
+            return end - System.nanoTime();
         }
     }
 
     /** A GET of {@code path} under {@code base}, checked to stay under it. */
-    private Answer get(HttpClient c, Forge f, URI base, String path, Map<String, String> headers, String token, Duration timeout, String what) {
+    private Answer get(HttpClient c, Forge f, URI base, String path, Map<String, String> headers, String token, Deadline d, String what) {
+        long left = Math.max(1, d.left());
         HttpRequest req = build(() -> {
-            HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path)).timeout(timeout).GET();
+            HttpRequest.Builder b = HttpRequest.newBuilder(under(base, path)).timeout(Duration.ofNanos(left)).GET();
             headers.forEach(b::header);
             return b.build();
         }, f, token);
@@ -242,7 +280,7 @@ public final class ForgeClient {
             // A reader bug must never send the token anywhere else.
             throw new IllegalStateException(f.kind() + " built a read for " + req.uri().getHost() + req.uri().getRawPath() + ", not under " + base);
         }
-        return send(c, f, req, token, "reading the " + what);
+        return send(c, f, req, token, "reading the " + what, d.end(), d.timeout(), maxBytes);
     }
 
     /**
@@ -259,27 +297,46 @@ public final class ForgeClient {
         }
     }
 
-    /** Sends a request and reads its answer up to the cap; the token is redacted from any message. */
-    private Answer send(HttpClient c, Forge f, HttpRequest req, String token, String doing) {
-        HttpResponse<InputStream> res;
+    /**
+     * Sends a request and reads its answer up to {@code cap} bytes, all before {@code deadline} (review F2: the request's own
+     * timeout covers only the headers); the token is redacted from any message.
+     */
+    private Answer send(HttpClient c, Forge f, HttpRequest req, String token, String doing, long deadline, Duration timeout, long cap) {
+        HttpOperations.Capped capped = new HttpOperations.Capped(cap + 1);
+        CompletableFuture<HttpResponse<HttpOperations.Capped>> pending;
         try {
-            res = c.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (IOException e) {
-            throw new HttpException(redact(unanswered(f.product(), req.uri(), e), token));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new HttpException("interrupted while " + doing);
+            pending = c.sendAsync(req, info -> capped);
         } catch (RuntimeException e) {
             throw new HttpException(redact(f.product() + " request failed while " + doing + ": " + e.getMessage(), token));
         }
-        byte[] body;
-        try (InputStream in = res.body()) {
-            body = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8L, maxBytes + 1));
-        } catch (IOException e) {
-            throw new HttpException(redact(f.product() + "'s answer was cut off while " + doing + ": " + e.getMessage(), token));
+        HttpResponse<HttpOperations.Capped> res;
+        try {
+            long wait = deadline - System.nanoTime();
+            if (wait <= 0) {
+                throw new TimeoutException();
+            }
+            res = pending.get(wait, TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            pending.cancel(true);
+            throw new HttpException(f.product() + " timed out after " + timeout.toMillis() + " ms while " + doing);
+        } catch (InterruptedException e) {
+            pending.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new HttpException("interrupted while " + doing);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            if (cause instanceof IOException io) {
+                throw new HttpException(redact(unanswered(f.product(), req.uri(), io), token));
+            }
+            throw new HttpException(redact(f.product() + " request failed while " + doing + ": " + cause.getMessage(), token));
         }
-        if (body.length > maxBytes) {
-            throw new HttpException(f.product() + "'s answer while " + doing + " is over http.maxResponseBytes (" + maxBytes + " bytes)");
+        byte[] body = res.body().bytes();
+        if (res.body().truncated() || body.length > cap) {
+            if (cap == OPEN_BYTES && res.statusCode() / 100 == 2) {
+                throw new HttpException(f.product() + " answered " + res.statusCode() + ": the " + f.noun() + " was opened, but its answer is over "
+                        + cap + " bytes, so its number and URL weren't read; find it with api.git({op: \"prList\"})");
+            }
+            throw new HttpException(f.product() + "'s answer while " + doing + " is over http.maxResponseBytes (" + cap + " bytes)");
         }
         String raw = new String(body, StandardCharsets.UTF_8);
         return new Answer(res.statusCode(), raw, parse(raw));

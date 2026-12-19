@@ -31,6 +31,11 @@ final class FakeForge implements AutoCloseable {
     volatile String answer = "{}";
     /** Spec 200: answers by raw path (status and body); a path not here gets {@link #status} and {@link #answer}. */
     final Map<String, Object[]> byPath = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Review F2: milliseconds between each byte of a body, 0 for all at once. */
+    volatile int trickleMs;
+    /** With either set, only paths that start with {@link #slowPrefix} or equal {@link #slowAlso} trickle. */
+    volatile String slowPrefix;
+    volatile String slowAlso;
     private final HttpServer server;
 
     FakeForge() throws IOException {
@@ -46,11 +51,25 @@ final class FakeForge implements AutoCloseable {
             int code = set == null ? status : (int) set[0];
             byte[] out = (set == null ? answer : (String) set[1]).getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(code, out.length == 0 ? -1 : out.length);
-            if (out.length > 0) {
-                ex.getResponseBody().write(out);
+            try {
+                String raw = ex.getRequestURI().getRawPath();
+                boolean slow = trickleMs > 0 && (slowPrefix == null && slowAlso == null || slowPrefix != null && raw.startsWith(slowPrefix)
+                        || raw.equals(slowAlso));
+                if (out.length > 0 && slow) {
+                    for (byte b : out) {
+                        ex.getResponseBody().write(b);
+                        ex.getResponseBody().flush();
+                        Thread.sleep(trickleMs);
+                    }
+                } else if (out.length > 0) {
+                    ex.getResponseBody().write(out);
+                }
+            } catch (IOException | InterruptedException e) {
+                // the client hung up: what a timed-out read does
             }
             ex.close();
         });
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
     }
 
