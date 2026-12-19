@@ -56,15 +56,16 @@ Paths are under the read base.
 | Bitbucket Cloud | `OPEN`, `MERGED`, `DECLINED` and `SUPERSEDED` → closed | `SUCCESSFUL` → passed, `INPROGRESS` → pending, `FAILED`, `STOPPED` → failed | participant `state` `approved`, `changes_requested`; a reviewer without one → pending |
 | Bitbucket Data Center | `OPEN`, `MERGED`, `DECLINED` → closed | `SUCCESSFUL` → passed, `INPROGRESS` → pending, `FAILED`, `CANCELLED` → failed, `UNKNOWN` → pending | `APPROVED`, `NEEDS_WORK` → changes_requested, `UNAPPROVED` → pending |
 
-- Checks overall: `failing` if any run failed, else `pending` if any is pending, else `passing` if there is at least one run, else `none`; `unknown` when a follow-up was refused and no run is known.
-- Review overall: `changes_requested` if any reviewer's state is, else `approved` with at least one approval, else `pending` with any reviewer, else `none`.
+- Checks overall (review F1): `failing` if any run failed, else `unknown` if a source was refused or timed out, else `pending` if any is pending, else `passing` with at least one run, else `none`. On GitLab the head pipeline's status decides (review F8: downstream pipelines and manual jobs count); no head pipeline is `unknown`.
+- Review overall: `changes_requested` if any reviewer's state is, else `unknown` if the reviews call was refused, else `approved` with at least one approval, else `pending` with any reviewer, else `none`. GitHub reads the first page of reviews and, when it is full, the last page (newest); `review.truncated` says pages were skipped.
 - `mergeable` means "no conflicts" where the host says: GitHub and Gitea `mergeable`; GitLab `has_conflicts` (null while `detailed_merge_status` is `checking`, `unchecked`, `preparing` or `approvals_syncing`); Data Center's `/merge` `conflicted` (null for `UNKNOWN`); Bitbucket Cloud null.
 
 ### Limits
 
 | Limit | Value |
 | --- | --- |
-| Each answer | `http.maxResponseBytes` (default 10 MB); over it, the call fails naming the setting |
+| Each answer | `http.maxResponseBytes` (default 10 MB); over it, the call fails naming the setting. `pr`'s create answer: 50 MB (review F7) |
+| Time | One deadline from `timeoutMs` for the whole call: headers, bodies and every follow-up (review F2) |
 | `max` | 1 to 50, default 20 (Bitbucket Cloud pages hold at most 50) |
 | Check runs, reviewers | 100 each in the result; `checks.truncated` set when the host has more |
 | Text | title 256, body 4,000, names and branches 200, URLs 2,048 characters |
@@ -76,7 +77,10 @@ Paths are under the read base.
 | The token goes only to the adapter's read base on the git host | `PullReadsTest#everyRequestStaysOnTheReadBase`, `ForgeContractTest#theRequestFitsTheContract` |
 | No token in results, errors, events or logs | `PullReadsTest#refusedReadsSayWhatToDoAndNeverCarryTheToken`, `PullReadsTest#aRefusedFollowUpLeavesTheViewStanding`, `GitPullReadsSessionTest#readsDontAskAndTheTokenStaysOutOfTheLog` |
 | An answer's value is checked before it goes into a path | `PullReadsTest#aShaThatIsntHexIsNotSent` |
-| Answers are bounded | `PullReadsTest#anAnswerOverTheCapFails` |
+| Answers are bounded in size and time | `PullReadsTest#anAnswerOverTheCapFails`, `#aSlowBodyIsCutOffAtTheDeadline`, `#followUpsShareTheViewsDeadline` |
+| A token that can't be a header never starts a session; request errors are redacted | `GitTokensTest#aTokenThatCantBeAHeaderStopsStartUp`, `PullReadsTest#aTokenTheHeaderRefusesIsRedacted` |
+| An echoed token is redacted from the whole result | `PullReadsTest#anEchoedTokenIsRedactedEverywhere`, `#echoedTokensInRefusalsAreRedacted`, `GitPullReadsSessionTest#anEchoedTokenStaysOutOfTheResultAndTheLog` |
+| Read bases and paths are checked strictly; redirects aren't followed | `PullReadsTest#theReadBaseAndPathsAreCheckedStrictly`, `#redirectsAreNotFollowed` |
 | Offline mode refuses reads | `GitPullReadsTest#offlineRefusesReads`, `GitPullReadsSessionTest#offlineModeRefusesBoth` |
 | Reads don't ask (git reads) | `GitPullReadsTest#readsAreGitReadsAndNotRunByGit`, `GitPullReadsSessionTest#readsDontAskAndTheTokenStaysOutOfTheLog` |
 | Code and fakes fit the contracts | `ForgeContractTest` |
