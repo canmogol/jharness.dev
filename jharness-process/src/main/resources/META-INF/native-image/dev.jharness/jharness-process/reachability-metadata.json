@@ -1,5 +1,5 @@
 {
-  "comment": "Spec 201: reads paths bound by descriptor on Linux (openat, fstat, the variadic fcntl, pipe2, kill, waitid and waitpid with errno captured; close, posix_spawn and its file actions and attributes, sigemptyset and sigfillset), with the foreign function API.",
+  "comment": "Spec 201: reads paths bound by descriptor on Linux (openat, fstat, the variadic fcntl, pipe2, getrlimit, kill, waitid and waitpid with errno captured; close, posix_spawn and its file actions and attributes, sigemptyset and sigfillset), with the foreign function API.",
   "resources": [
     {
       "glob": "dev/jharness/process/tools/*.json"

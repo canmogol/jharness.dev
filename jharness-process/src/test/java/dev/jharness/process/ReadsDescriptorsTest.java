@@ -97,4 +97,12 @@ class ReadsDescriptorsTest {
         assertTrue(ReadsDescriptors.tooOld("bubblewrap 0.7.99\n").contains("0.8 or later"));
         assertTrue(ReadsDescriptors.tooOld("something else").contains("version is unknown"));
     }
+
+    @Test
+    void aLowOpenFilesLimitIsNamed() {
+        assertNull(ReadsDescriptors.tooFewDescriptors(2000, 1 << 20));
+        assertNull(ReadsDescriptors.tooFewDescriptors(10, 1024));
+        assertTrue(ReadsDescriptors.tooFewDescriptors(600, 1024).contains("limit of 1024 open files (ulimit -n)"));
+        assertEquals(ReadsDescriptors.MAX, ChildSandbox.MAX_HIDDEN_FILES, "as many as the deny list may hide");
+    }
 }

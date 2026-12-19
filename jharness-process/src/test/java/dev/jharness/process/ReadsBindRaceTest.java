@@ -250,4 +250,16 @@ class ReadsBindRaceTest {
         }
         assertTrue(s.descriptorBindNotice().isEmpty(), "this host binds by descriptor");
     }
+
+    /** Review F3: as many read-back files as the deny list allows (more than 512) are bound by descriptor. */
+    @Test
+    void sixHundredReadBackFilesAreBound() throws Exception {
+        for (int i = 0; i < 600; i++) {
+            Path d = Files.createDirectories(ws.resolve("m/p" + i));
+            Files.writeString(d.resolve(".env"), "E" + i + "\n");
+        }
+        var g = new ChildSandbox.Grants(List.of(), false).withReads(new ChildSandbox.Reads(List.of(), List.of("**/.env"), false));
+        String o = run(sandbox(), g, () -> { }, "cat m/p0/.env m/p599/.env");
+        assertTrue(o.contains("E0") && o.contains("E599"), o);
+    }
 }

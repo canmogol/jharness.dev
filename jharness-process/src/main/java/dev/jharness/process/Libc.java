@@ -122,6 +122,7 @@ final class Libc {
                 FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT), Linker.Option.firstVariadicArg(2),
                 Linker.Option.captureCallState("errno"));
         static final MethodHandle CLOSE = plain("close", FunctionDescriptor.of(JAVA_INT, JAVA_INT));
+        static final MethodHandle GETRLIMIT = capturing("getrlimit", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS));
         static final MethodHandle PIPE2 = capturing("pipe2", P_INT);
         static final MethodHandle KILL = capturing("kill", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT));
         static final MethodHandle WAITID = capturing("waitid", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT));
@@ -262,6 +263,24 @@ final class Libc {
                 throw new Failed("fcntl", errno(capture));
             }
             return n;
+        } catch (Throwable t) {
+            throw unexpected(t);
+        }
+    }
+
+    static final int RLIMIT_NOFILE = 7;
+
+    /** The soft limit on open descriptors ({@code getrlimit(RLIMIT_NOFILE)}); {@code Long.MAX_VALUE} when unlimited. */
+    static long openFilesLimit() throws IOException {
+        platform();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment capture = arena.allocate(CAPTURE);
+            MemorySegment lim = arena.allocate(java.lang.foreign.ValueLayout.JAVA_LONG, 2);
+            if ((int) Calls.GETRLIMIT.invokeExact(capture, RLIMIT_NOFILE, lim) != 0) {
+                throw new Failed("getrlimit", errno(capture));
+            }
+            long soft = lim.getAtIndex(java.lang.foreign.ValueLayout.JAVA_LONG, 0);
+            return soft < 0 ? Long.MAX_VALUE : soft;
         } catch (Throwable t) {
             throw unexpected(t);
         }

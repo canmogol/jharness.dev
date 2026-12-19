@@ -20,8 +20,11 @@ import java.util.regex.Pattern;
  */
 final class ReadsDescriptors implements AutoCloseable {
 
-    /** Paths bound by descriptor in one run, at most; more refuse the run. */
-    static final int MAX = 512;
+    /** Paths bound by descriptor in one run, at most, as many as the deny list may hide; more refuse the run. */
+    static final int MAX = ChildSandbox.MAX_HIDDEN_FILES;
+
+    /** Descriptors left for everything else JHarness has open while a run with many binds starts. */
+    static final int SPARE_DESCRIPTORS = 256;
 
     /** The first bubblewrap with {@code --ro-bind-fd}. */
     static final int[] MIN_BUBBLEWRAP = {0, 8, 0};
@@ -29,6 +32,7 @@ final class ReadsDescriptors implements AutoCloseable {
     private final Runnable beforeOpen;
     private final List<Integer> fds = new ArrayList<>();
     private boolean closed;
+    private long limit = -1;
 
     /** @param beforeOpen runs before each open (a test hook) */
     ReadsDescriptors(Runnable beforeOpen) {
@@ -49,6 +53,17 @@ final class ReadsDescriptors implements AutoCloseable {
         if (fds.size() >= MAX) {
             throw new OperationException("this run reads back more than " + MAX + " paths (reads, processes.readable and deny-listed"
                     + " workspace files); the OS sandbox can't bind them all safely, so nothing runs");
+        }
+        if (limit < 0) {
+            try {
+                limit = Libc.openFilesLimit();
+            } catch (IOException e) {
+                limit = 1024;
+            }
+        }
+        String few = tooFewDescriptors(fds.size() + 1, limit);
+        if (few != null) {
+            throw new OperationException(few);
         }
         beforeOpen.run();
         fds.add(open(path));
@@ -71,6 +86,18 @@ final class ReadsDescriptors implements AutoCloseable {
             closed = true;
             fds.forEach(Libc::close);
         }
+    }
+
+    /**
+     * Why {@code n} binds don't fit under the soft limit {@code soft} on open descriptors, or null: each needs its own and,
+     * while the run starts, a copy above the child's numbers, besides the ones JHarness keeps open.
+     */
+    static String tooFewDescriptors(int n, long soft) {
+        if (3 + 2L * n + SPARE_DESCRIPTORS <= soft) {
+            return null;
+        }
+        return "this run reads back " + n + " paths (reads, processes.readable and deny-listed workspace files), more than the limit"
+                + " of " + soft + " open files (ulimit -n) leaves room to bind safely, so nothing runs. Raise the limit, or read back fewer";
     }
 
     /** Opens {@code path}, an absolute path, from {@code /} without following a link anywhere. */
