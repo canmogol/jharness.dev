@@ -1,0 +1,41 @@
+# Tasks 206 — Logging model-call bodies
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-20
+
+Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with other `[P]` tasks in the same group.
+
+## Group 1 — Security tests first
+- [ ] T001 `BodyLogTest`: headers, URL, body and stream redaction (Anthropic and OpenAI-compatible keys, keys in URLs, JSON-escaped and across the cut); mode 0600 at creation; a planted link refused; an existing file wider than 0600 refused; both caps (AC-03, AC-04, AC-05)
+- [ ] T002 `BodyLogSettingsTest`: off by default; `logBodies` values; a project's settings refused; the flag (AC-01)
+- [ ] T003 [P] `BodyLogAgentTest`: `api.readFile` of the body log refused with the home folder as the workspace; children don't see it (AC-08)
+
+## Group 2 — The log
+- [ ] T004 `BodyLog`: lines, ids, the writer thread, caps, notices, redaction (AC-03, AC-04, AC-05)
+- [ ] T005 `ModelProfile.logBodies`, `ModelProfiles`, `Settings.layered`, `Settings.withModels`, `--log-model-bodies` (AC-01)
+- [ ] T006 `HttpProvider`: request and response lines, `bodyId` on `model.request` and `model.response`; `ContextProbe` lookups; `SystemOneReviewer` (AC-02, AC-03, AC-06)
+- [ ] T007 `Session`: opens the log, hands it to providers, subagents and switches; `bodyLog` on `session.started` and `session.model_changed`; notices; the deny glob (AC-02, AC-06, AC-08)
+- [ ] T008 `ModelBodyLogTest`: replayed Anthropic and OpenAI-compatible exchanges logged exactly, keys redacted; a retry as two attempts; a cancelled and a failed stream; lookups; off by default (AC-02, AC-03, AC-04, AC-09)
+
+## Group 3 — What the user sees
+- [ ] T009 `jharness log --bodies`, the body log in the list and above the timeline; TUI start line, browser step, `/model` row (AC-06, AC-07)
+- [ ] T010 `LogBodiesTest`, line tests (AC-06, AC-07, AC-09)
+
+## Group 4 — Docs and checks
+- [ ] T011 `docs/user-guide.md` (model section, settings table, troubleshooting, the deny list), `docs/testing/threat-model.md`, event contract, roadmap row (AC-10)
+- [ ] T012 Module tests, `ThreatModelTest`, `EventContractTest`, `ArchitectureTest`, `DocsTest` (AC-01–AC-10)
+- [ ] T013 CI green
+
+## Traceability
+
+| AC | Tasks |
+| --- | --- |
+| AC-01 | T002, T005 |
+| AC-02 | T006, T007, T008 |
+| AC-03 | T001, T004, T006, T008 |
+| AC-04 | T001, T004, T008 |
+| AC-05 | T001, T004 |
+| AC-06 | T006, T007, T009, T010 |
+| AC-07 | T009, T010 |
+| AC-08 | T003, T007 |
+| AC-09 | T001, T002, T003, T008, T010 |
+| AC-10 | T011 |
