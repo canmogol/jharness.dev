@@ -19,7 +19,7 @@ public final class ModelProfiles {
 
     private static final Set<String> KEYS = Set.of("provider", "baseUrl", "model", "apiKeyEnv", "maxTokens", "notes", "retries",
             "retryMaxWait", "responseTimeout", "contextWindow", "promptCache", "price", "summaryTokens", "instructions",
-            "compactAt", "compactBelowTier", "promptCacheTtl");
+            "compactAt", "compactBelowTier", "promptCacheTtl", "logBodies");
 
     /** Spec 144: the instruction files read when no list is set; {@code JHARNESS.md} is always read after them. */
     public static final List<String> DEFAULT_INSTRUCTIONS = List.of("AGENTS.md");
@@ -30,13 +30,32 @@ public final class ModelProfiles {
     private final Map<String, ModelProfile> profiles;
     private final List<String> instructions;
     private final Map<String, List<String>> profileInstructions;
+    private final boolean allBodies;
 
     private ModelProfiles(String defaultName, Map<String, ModelProfile> profiles, List<String> instructions,
             Map<String, List<String>> profileInstructions) {
+        this(defaultName, profiles, instructions, profileInstructions, false);
+    }
+
+    private ModelProfiles(String defaultName, Map<String, ModelProfile> profiles, List<String> instructions,
+            Map<String, List<String>> profileInstructions, boolean allBodies) {
         this.defaultName = defaultName;
         this.profiles = profiles;
         this.instructions = instructions;
         this.profileInstructions = profileInstructions;
+        this.allBodies = allBodies;
+    }
+
+    /** Spec 206: {@code --log-model-bodies}: every profile's bodies are logged for this run, and the reviewer's. */
+    public ModelProfiles logAllBodies() {
+        Map<String, ModelProfile> on = new LinkedHashMap<>();
+        profiles.forEach((k, v) -> on.put(k, v.withLogBodies(true)));
+        return new ModelProfiles(defaultName, Collections.unmodifiableMap(on), instructions, profileInstructions, true);
+    }
+
+    /** Spec 206: whether {@code --log-model-bodies} is on for this run. */
+    public boolean allBodiesLogged() {
+        return allBodies;
     }
 
     public static ModelProfiles empty() {
@@ -279,8 +298,16 @@ public final class ModelProfiles {
             }
             belowTier = n.get("compactBelowTier").asBoolean();
         }
+        boolean bodies = false;
+        if (n.has("logBodies")) {
+            if (!n.get("logBodies").isBoolean()) {
+                throw new ConfigException(where + ".logBodies: expected true or false");
+            }
+            bodies = n.get("logBodies").asBoolean();
+        }
         return new ModelProfile(name, provider, baseUrl.replaceAll("/+$", ""), model, apiKeyEnv, maxTokens, notes,
-                retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"), compactAt, belowTier, ttl);
+                retries, retryMaxWait, responseTimeout, window, cache, price, summary, n.has("contextWindow"), compactAt, belowTier, ttl,
+                bodies);
     }
 
     private static final Set<String> PRICE_KEYS = Set.of("input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "tiers");

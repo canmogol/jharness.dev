@@ -57,6 +57,11 @@ public final class Main implements Callable<Integer> {
     @Option(names = "--offline", description = "Offline mode: deny every connection no allow rule matches, run build tools offline, no git fetch, pull, push or clone.")
     boolean offline;
 
+    @Option(names = "--log-model-bodies",
+            description = "Write each model request and its raw response, keys redacted, to <session>.bodies.jsonl beside the session log"
+                    + " (mode 0600). For debugging; the file holds your prompts and files the agent read.")
+    boolean logModelBodies;
+
     @Option(names = "--no-plugins", description = "Don't load plugins this session (~/.jharness/plugins and .jharness/plugins).")
     boolean noPlugins;
 
@@ -324,7 +329,12 @@ public final class Main implements Callable<Integer> {
             // The session layer, like --model: it wins over the user's and the project's settings (spec 047).
             session.putObject("permissions").put("mode", mode);
         }
-        return Settings.layered(h, ws, trusted, session);
+        Settings.Layered l = Settings.layered(h, ws, trusted, session);
+        if (logModelBodies) {
+            // Spec 206 (D-235): every profile's requests and responses, and the reviewer's, go to the body log this run.
+            l = new Settings.Layered(l.settings().withModels(l.settings().models().logAllBodies()), l.ignored());
+        }
+        return l;
     }
 
     /** A recording for {@code --replay}; a missing or malformed one is a usage error (release test finding F-04). */

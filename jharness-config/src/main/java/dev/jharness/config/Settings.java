@@ -188,6 +188,8 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
             ((ObjectNode) project.get("web")).remove("hosts");
             ignored.add("web.hosts");
         }
+        // Spec 206 (D-235): only the user turns on the model body log; it can hold the user's files, so a repository mustn't.
+        project = withoutLogBodies(project, ignored);
         if (!trusted) {
             project = untrusted(project, ignored);
         } else if (project.has("languageServers")) {
@@ -205,6 +207,36 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
         }
         return new Layered(parse(merged, uf + " + " + pf + (session == null || session.isEmpty() ? "" : " + command line"), true),
                 List.copyOf(ignored));
+    }
+
+    /** Spec 206: a project layer without any profile's {@code logBodies}; a profile left empty by that is dropped. */
+    static ObjectNode withoutLogBodies(ObjectNode project, List<String> ignored) {
+        JsonNode models = project.get("models");
+        if (models == null || !models.isObject()) {
+            return project;
+        }
+        ObjectNode copy = null;
+        for (Map.Entry<String, JsonNode> e : models.properties()) {
+            if (e.getValue().isObject() && e.getValue().has("logBodies")) {
+                if (copy == null) {
+                    copy = project.deepCopy();
+                }
+                ObjectNode m = (ObjectNode) copy.get("models");
+                ObjectNode p = (ObjectNode) m.get(e.getKey());
+                p.remove("logBodies");
+                if (p.isEmpty()) {
+                    m.remove(e.getKey());
+                }
+                ignored.add("models." + e.getKey() + ".logBodies");
+            }
+        }
+        return copy == null ? project : copy;
+    }
+
+    /** Spec 206: these settings with other model profiles ({@code --log-model-bodies}). */
+    public Settings withModels(ModelProfiles m) {
+        return new Settings(m, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins,
+                folderInstructions, languageServers, checks);
     }
 
     /**

@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import dev.jharness.config.ModelProfile;
+import dev.jharness.events.BodyLog;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
@@ -43,6 +44,8 @@ abstract class HttpProvider implements ModelProvider {
     private boolean abandoned;
     private final Object waitLock = new Object();
     private final RetryWait waiter;
+    /** Spec 206: where this profile's requests and responses are logged, or null when they aren't. */
+    final BodyLog bodies;
 
     @Override
     public int contextWindow() {
@@ -154,6 +157,13 @@ abstract class HttpProvider implements ModelProvider {
     /** @param waiter waits before a retry, or null for the real wait that cancel ends */
     HttpProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin, Function<String, String> env,
             RetryWait waiter) {
+        this(profile, http, bus, origin, env, waiter, null);
+    }
+
+    /** @param bodies spec 206: the body log for this profile's exchanges, or null for none */
+    HttpProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin, Function<String, String> env,
+            RetryWait waiter, BodyLog bodies) {
+        this.bodies = bodies;
         this.waiter = waiter != null ? waiter : this::defaultPause;
         this.profile = profile;
         this.http = http;
@@ -321,6 +331,25 @@ abstract class HttpProvider implements ModelProvider {
         }
     }
 
+    /** Spec 206: the key this profile sends, for redaction; null when there is none. */
+    String keyForRedaction() {
+        try {
+            return apiKey(false);
+        } catch (ModelException e) {
+            return null;
+        }
+    }
+
+    /** Spec 206: logs a request about to be sent, returning its exchange ({@link BodyLog.Exchange#NONE} when not logging). */
+    BodyLog.Exchange logRequest(HttpRequest r, String body, int attempt) {
+        if (bodies == null) {
+            return BodyLog.Exchange.NONE;
+        }
+        String key = keyForRedaction();
+        return bodies.request(origin.get().agent(), profile.name(), attempt, r.method(), r.uri(), r.headers().map(), body,
+                key == null ? java.util.List.of() : java.util.List.of(key));
+    }
+
     /** Sends the request once. Nothing that was streamed to the user is ever sent again. */
     private ChatReply attempt(ChatRequest req, Consumer<String> onDelta, int n) throws ModelException, Failure, InterruptedException {
         var requested = Json.object().put("provider", provider()).put("model", model())
@@ -330,12 +359,36 @@ abstract class HttpProvider implements ModelProvider {
             // Spec 205: the TTL both cache breakpoints of this request carry.
             requested.put("cacheTtl", ttl);
         }
+        String json = Json.write(body(req));
+        HttpRequest r;
+        try {
+            r = request(endpoint(), json)
+                    .timeout(profile.responseTimeout())
+                    .header("content-type", "application/json")
+                    .header("accept", "text/event-stream")
+                    .build();
+        } catch (ModelException e) {
+            bus.publish(origin.get(), "model.request", requested);
+            throw e;
+        }
+        // Spec 206: the request line is written before the request is sent.
+        BodyLog.Exchange ex = logRequest(r, json, n);
+        if (ex.logged()) {
+            requested.put("bodyId", ex.id());
+        }
         bus.publish(origin.get(), "model.request", requested);
-        HttpRequest r = request(endpoint(), Json.write(body(req)))
-                .timeout(profile.responseTimeout())
-                .header("content-type", "application/json")
-                .header("accept", "text/event-stream")
-                .build();
+        try {
+            ChatReply reply = exchange(r, ex, req, onDelta, n);
+            ex.ended(BodyLog.COMPLETE, null);
+            return reply;
+        } catch (ModelException | Failure | RuntimeException | InterruptedException e) {
+            ex.ended(cancelled || e instanceof InterruptedException ? BodyLog.CANCELLED : BodyLog.ERROR, e.getMessage());
+            throw e;
+        }
+    }
+
+    private ChatReply exchange(HttpRequest r, BodyLog.Exchange ex, ChatRequest req, Consumer<String> onDelta, int n)
+            throws ModelException, Failure, InterruptedException {
         HttpResponse<InputStream> resp;
         long sent = System.nanoTime();
         try {
@@ -353,11 +406,22 @@ abstract class HttpProvider implements ModelProvider {
             }
             throw new Failure(m, e, retryableIo(e), null, "connection: " + e.getClass().getSimpleName());
         }
-        bus.publish(origin.get(), "model.response", response(resp, n, (System.nanoTime() - sent) / 1_000_000));
+        ex.received(resp.statusCode(), resp.headers().map());
+        ObjectNode responded = response(resp, n, (System.nanoTime() - sent) / 1_000_000);
+        if (ex.logged()) {
+            responded.put("bodyId", ex.id());
+        }
+        bus.publish(origin.get(), "model.response", responded);
         if (resp.statusCode() != 200) {
             String text;
-            try (InputStream in = resp.body()) {
-                text = new String(in.readNBytes(4096), StandardCharsets.UTF_8);
+            // Spec 206: when logging, the whole error body is read (to the cap), so a body that stalls is watched too.
+            try (InputStream in = ex.logged() ? new IdleWatch(ex.capture(resp.body()), profile.responseTimeout()) : resp.body()) {
+                current = in;
+                byte[] head = in.readNBytes(4096);
+                if (ex.logged()) {
+                    in.readNBytes((int) BodyLog.MAX_BODY);
+                }
+                text = new String(head, StandardCharsets.UTF_8);
             } catch (IOException e) {
                 text = "";
             }
@@ -375,7 +439,7 @@ abstract class HttpProvider implements ModelProvider {
                     code == 502 && h.firstValue("x-jharness-proxy").orElse("").equals("upstream") ? unreachable(text) : "HTTP " + code);
         }
         boolean[] streamed = {false};
-        IdleWatch watch = new IdleWatch(resp.body(), profile.responseTimeout());
+        IdleWatch watch = new IdleWatch(ex.capture(resp.body()), profile.responseTimeout());
         try (InputStream in = watch) {
             current = in;
             if (cancelled) {

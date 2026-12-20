@@ -37,6 +37,12 @@ public final class AnthropicProvider extends HttpProvider {
         super(profile, http, bus, origin, env, waiter);
     }
 
+    /** @param bodies spec 206: the body log for this profile's exchanges, or null for none */
+    public AnthropicProvider(ModelProfile profile, HttpClient http, EventBus bus, Supplier<Origin> origin,
+            Function<String, String> env, RetryWait waiter, dev.jharness.events.BodyLog bodies) {
+        super(profile, http, bus, origin, env, waiter, bodies);
+    }
+
     /** Spec 109: what Anthropic's Models API reported, by base URL and model, so subagents and /model don't ask again. */
     private static final java.util.Map<String, ContextProbe.Found> REPORTED = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ContextProbe.Found NONE = new ContextProbe.Found("none", 0);
@@ -64,7 +70,7 @@ public final class AnthropicProvider extends HttpProvider {
         }
         ContextProbe.Found f = REPORTED.get(key());
         if (f == null) {
-            f = ContextProbe.anthropic(http, profile, k, ContextProbe.DEADLINE);
+            f = ContextProbe.anthropic(http, profile, k, ContextProbe.DEADLINE, bodies == null ? null : new ContextProbe.Log(bodies, origin.get().agent(), k));
             if (f == null) {
                 f = NONE;
             }

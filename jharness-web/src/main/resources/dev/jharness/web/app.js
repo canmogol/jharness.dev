@@ -1077,6 +1077,10 @@ function jharnessFollowing(following, y, lastY, gap) {
         watched.model = ev.model || "";
         watchStatus();
         followTheme(ev.theme, ev.themeColors);
+        // Spec 206: one dim line naming the model body log.
+        if (ev.bodyLog) {
+          step(ev, "model request and response bodies are logged to " + ev.bodyLog);
+        }
         break;
       case "ui.theme":
         followTheme(ev.theme, ev.colors);

@@ -23,11 +23,13 @@ import java.time.Duration;
  * @param compactAt spec 204 (D-233): the profile's own {@code compactAt}, which wins over {@code agent.compactAt}; 0 when unset
  * @param compactBelowTier spec 204 (D-233): whether compaction keeps requests under the price's first tier; true unless set
  * @param promptCacheTtl spec 205 (D-234): the TTL both cache breakpoints ask for, {@code 5m} (the default) or {@code 1h}
+ * @param logBodies spec 206 (D-235): whether this profile's requests and responses go to the model body log; off unless the
+ *        user's own settings or {@code --log-model-bodies} turn it on
  */
 public record ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv,
         int maxTokens, String notes, int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow,
         boolean promptCache, ModelPrice price, int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier,
-        String promptCacheTtl) {
+        String promptCacheTtl, boolean logBodies) {
 
     public static final String OPENAI_COMPATIBLE = "openai-compatible";
     public static final String ANTHROPIC = "anthropic";
@@ -53,6 +55,20 @@ public record ModelProfile(String name, String provider, String baseUrl, String 
 
     public ModelProfile {
         promptCacheTtl = promptCacheTtl == null ? TTL_5M : promptCacheTtl;
+    }
+
+    /** Spec 206: a profile whose bodies aren't logged. */
+    public ModelProfile(String name, String provider, String baseUrl, String model, String apiKeyEnv, int maxTokens, String notes,
+            int retries, Duration retryMaxWait, Duration responseTimeout, int contextWindow, boolean promptCache, ModelPrice price,
+            int summaryTokens, boolean contextWindowSet, double compactAt, boolean compactBelowTier, String promptCacheTtl) {
+        this(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout, contextWindow,
+                promptCache, price, summaryTokens, contextWindowSet, compactAt, compactBelowTier, promptCacheTtl, false);
+    }
+
+    /** Spec 206: this profile with its bodies logged or not ({@code --log-model-bodies}). */
+    public ModelProfile withLogBodies(boolean on) {
+        return new ModelProfile(name, provider, baseUrl, model, apiKeyEnv, maxTokens, notes, retries, retryMaxWait, responseTimeout,
+                contextWindow, promptCache, price, summaryTokens, contextWindowSet, compactAt, compactBelowTier, promptCacheTtl, on);
     }
 
     /** A profile on the 5-minute cache. */

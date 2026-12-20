@@ -439,6 +439,10 @@ final class Tui {
                 + (session.agent() != null ? " · agent " + session.agent().name() : "")
                 + (session.offline() ? " · offline" : "") + " · /help for commands");
         raw.println(styler.dim("Session log: " + session.logPath()));
+        if (session.bodyLogPath() != null) {
+            // Spec 206: one dim line, so the user knows the bodies are being kept.
+            raw.println(styler.dim(TerminalSafe.escape(bodiesLine(session.bodyLogPath()))));
+        }
         var r = session.resumed();
         if (r != null) {
             var st = r.state();
@@ -1597,5 +1601,10 @@ final class Tui {
 
     Terminal terminal() {
         return terminal;
+    }
+
+    /** Spec 206: the start line naming the model body log. */
+    static String bodiesLine(java.nio.file.Path p) {
+        return "▸ model request and response bodies are logged to " + p;
     }
 }

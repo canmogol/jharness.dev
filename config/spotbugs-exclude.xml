@@ -247,6 +247,12 @@
     <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
   </Match>
   <Match>
+    <!-- Spec 206: the session's one body log, shared on purpose with the reviewer that writes to it. -->
+    <Class name="dev.jharness.net.review.SystemOneReviewer"/>
+    <Field name="bodies"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
     <Class name="dev.jharness.agent.AgentLoop$Snapshot"/>
     <Field name="conversation"/>
     <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
