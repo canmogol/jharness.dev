@@ -39,7 +39,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-20
 - [x] `ruff check scripts/website-check.py scripts/website-check-test.py`
 - [x] `python3 -I scripts/testing-docs-check-test.py && python3 -I scripts/testing-docs-check.py .`
 - [x] Playwright Chromium, served locally: 390 and 1280 px, light and dark; no sideways overflow at 360, 768, 999, 1000, 1024 and 1440 px; no console error, no outside request
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 

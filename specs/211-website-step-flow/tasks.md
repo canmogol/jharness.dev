@@ -17,7 +17,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 3 — Docs and checks
 - [x] T007 [P] `docs/testing/README.md`, `docs/testing/manual-checks.md`, roadmap row (AC-06)
 - [x] T008 Screenshots at 390 and 1280 px, light and dark; overflow at six widths (AC-02)
-- [ ] T009 Local checks and CI green (AC-04, AC-05)
+- [x] T009 Local checks and CI green (AC-04, AC-05)
 
 ## Traceability
 
