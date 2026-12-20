@@ -25,13 +25,51 @@ class EscWatcherTest {
         EscWatcher w = new EscWatcher(r, escs::incrementAndGet, handed::add);
         in.write("ab\u001b[Acd\u007f\u0004e\r");
         in.flush();
-        Await.until("the keys to be read", () -> escs.get() == 1 && r.available() == 0);
+        Await.until("the keys to be read", () -> r.available() == 0);
         in.write("\u001b");
         in.flush();
-        Await.until("the second Esc", () -> escs.get() == 2);
+        Await.until("the Esc", () -> escs.get() == 1);
         w.close();
         assertEquals("abcd\u007fe\r", handed.poll(5, TimeUnit.SECONDS), "Ctrl-D and the arrow's [A are not kept");
         assertNull(handed.poll(), "handed once");
+    }
+
+    /**
+     * Spec 181 review R-1: an arrow ({@code ESC [ A}, {@code ESC O B}) or an Alt key ({@code ESC b}) is not an Esc, so it
+     * doesn't run {@code onEsc}, also while the watcher of an answer stops; a lone Esc still does.
+     */
+    @Test
+    void anArrowOrAltKeyIsNotAnEsc() throws Exception {
+        NonBlockingPumpReader r = NonBlocking.nonBlockingPumpReader();
+        Writer in = r.getWriter();
+        AtomicInteger escs = new AtomicInteger();
+        BlockingQueue<String> handed = new ArrayBlockingQueue<>(4);
+        EscWatcher w = new EscWatcher(r, escs::incrementAndGet, handed::add, true);
+        in.write("\u001b[A\u001bOB\u001bbx");
+        in.flush();
+        Await.until("the keys to be read", () -> r.available() == 0);
+        assertEquals(0, escs.get(), "an arrow or an Alt key ran onEsc");
+        in.write("\u001b");
+        in.flush();
+        Await.until("the lone Esc", () -> escs.get() == 1);
+        w.close();
+        assertEquals("x", handed.poll(5, TimeUnit.SECONDS), "the sequences' bytes are not kept");
+    }
+
+    /** Spec 181 review R-1: an arrow typed while the answer's watcher stops doesn't run {@code onEsc} either. */
+    @Test
+    void anArrowWhileStoppingIsNotAnEsc() throws Exception {
+        NonBlockingPumpReader r = NonBlocking.nonBlockingPumpReader();
+        Writer in = r.getWriter();
+        AtomicInteger escs = new AtomicInteger();
+        BlockingQueue<String> handed = new ArrayBlockingQueue<>(4);
+        EscWatcher w = new EscWatcher(r, escs::incrementAndGet, handed::add, true);
+        // Typed before close, read by the drain after it.
+        in.write("\u001b[Ay");
+        in.flush();
+        w.close();
+        assertEquals("y", handed.poll(5, TimeUnit.SECONDS));
+        assertEquals(0, escs.get(), "an arrow while stopping ran onEsc");
     }
 
     /** AC-02: a pause takes the keys already typed first, so the question that reads next doesn't get them. */
