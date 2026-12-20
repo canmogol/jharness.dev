@@ -84,7 +84,8 @@ public final class RipgrepSearch implements Search {
     }
 
     List<String> listArgs(Path dir, String glob) {
-        List<String> a = new ArrayList<>(List.of("--files", "--no-config", "--sort=path", "--no-messages"));
+        // Review R3 of PR #343: without --no-messages, so listFiles tells a folder rg can't read from a real error.
+        List<String> a = new ArrayList<>(List.of("--files", "--no-config", "--sort=path"));
         if (glob != null) {
             a.add("-g");
             a.add(glob);
@@ -156,17 +157,33 @@ public final class RipgrepSearch implements Search {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
         // Spec 212: as grep does, a folder rg can't read (on macOS the hidden ~/.jharness of a home workspace, which a glob such
-        // as **/* brings into the walk) leaves the rest listed; --no-messages keeps every output line a path.
-        if (r.exitCode() == 2 && r.full().isBlank()) {
-            throw new OperationException("rg failed: " + Search.clip(r.output()));
-        }
-        ObjectNode out = Json.object();
-        ArrayNode files = out.putArray("files");
-        boolean truncated = r.fullTruncated();
+        // as **/* brings into the walk) leaves the rest listed. Review R3 of PR #343: rg writes its messages into the same
+        // output (ProcessRunner merges stderr). Every path it lists starts with the folder as given and a slash; a message
+        // about an entry there ("rg: ./x: Permission denied") marks the listing incomplete; any other message (a bad glob, a
+        // missing folder) is an error, never a file name.
+        String prefix = Search.display(ws, dir) + "/";
+        List<String> paths = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        boolean incomplete = false;
         for (String line : r.full().split("\n")) {
             if (line.isBlank()) {
                 continue;
             }
+            if (line.startsWith("rg: " + prefix)) {
+                incomplete = true;
+            } else if (line.startsWith(prefix)) {
+                paths.add(line);
+            } else {
+                errors.add(line);
+            }
+        }
+        if (r.exitCode() == 2 && (!errors.isEmpty() || !incomplete && paths.isEmpty())) {
+            throw new OperationException("rg failed: " + Search.clip(errors.isEmpty() ? r.output() : String.join("; ", errors)));
+        }
+        ObjectNode out = Json.object();
+        ArrayNode files = out.putArray("files");
+        boolean truncated = r.fullTruncated() || incomplete;
+        for (String line : paths) {
             if (files.size() >= max) {
                 truncated = true;
                 break;

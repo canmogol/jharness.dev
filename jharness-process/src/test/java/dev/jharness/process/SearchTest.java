@@ -94,7 +94,8 @@ class SearchTest {
             }
         }
         List<String> l = s.listArgs(ws.resolve("src"), null);
-        assertEquals(List.of("--files", "--no-config", "--sort=path", "--no-messages"), l.subList(0, 4));
+        assertEquals(List.of("--files", "--no-config", "--sort=path"), l.subList(0, 3));
+        assertFalse(l.contains("--no-messages"), "rg's messages tell a folder it can't read from a real error (review R3 of PR #343)");
         assertEquals(List.of("--", "src"), l.subList(l.size() - 2, l.size()));
         assertTrue(l.contains("!*.pem") && l.get(l.indexOf("!*.pem") - 1).equals("-g"), "deny globs become -g exclusions");
     }
@@ -129,10 +130,26 @@ class SearchTest {
             assumeTrue(!Files.isReadable(locked), "running as root");
             RipgrepSearch s = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())), rg().get(), ws,
                     Duration.ofSeconds(60), new dev.jharness.security.DenyList(List.of()));
-            String files = s.listFiles(ws.root(), "**/*", 100).get("files").toString();
+            var listed = s.listFiles(ws.root(), "**/*", 100);
+            String files = listed.get("files").toString();
             assertTrue(files.contains("src/main/App.java") && !files.contains("locked"), files);
+            // Review R3 of PR #343: the listing says it isn't whole.
+            assertTrue(listed.get("truncated").asBoolean(), listed.toString());
+            var sub = s.listFiles(ws.resolve("src"), null, 100);
+            assertFalse(sub.get("truncated").asBoolean(), "a listing that leaves nothing out is whole: " + sub);
         } finally {
             Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         }
+    }
+
+    /** Review R3 of PR #343: an rg error (a bad glob, a missing folder) fails the listing; its text is never a file name. */
+    @Test
+    void anRgErrorFailsTheListing() throws Exception {
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        RipgrepSearch s = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())), rg().get(), ws,
+                Duration.ofSeconds(60), new dev.jharness.security.DenyList(List.of()));
+        OperationException e = assertThrows(OperationException.class, () -> s.listFiles(ws.root(), "{a", 100));
+        assertTrue(e.getMessage().contains("rg failed") && e.getMessage().contains("glob"), e.getMessage());
+        assertThrows(OperationException.class, () -> s.listFiles(ws.resolve("src"), "{a", 100));
     }
 }
