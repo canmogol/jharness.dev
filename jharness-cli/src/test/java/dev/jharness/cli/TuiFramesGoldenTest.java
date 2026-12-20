@@ -31,8 +31,10 @@ import org.junit.jupiter.api.io.TempDir;
  * model replies: the screen when it is ready, while it asks to write a file, after the turn, and after {@code /help}.
  * Each frame is taken once the screen shows its text and hasn't changed for 500 ms.
  *
- * <p>The screen is tall enough that nothing scrolls off, and a frame is its logical lines (rows autowrap split are
- * joined), so where a temporary folder's long path wrapped doesn't move what follows. Then the run's folders, the
+ * <p>Ctrl-L clears the screen before the turn and before {@code /help}, and the screen is tall enough that nothing
+ * scrolls off. A frame starts at the first line of its own state (rows above it, from before, are sometimes erased by a
+ * redraw and sometimes not, depending on which thread writes first) and is made of logical lines (rows autowrap split
+ * are joined), so where a temporary folder's long path wrapped doesn't move what follows. Then the run's folders, the
  * session's folder and id and the waiting line's seconds become placeholders, and runs of blank rows become one. The
  * workspace is a folder named {@code ws}, which the status line shows. A change that changes a frame is either a bug or
  * meant: then rerun with {@code -Djharness.golden.update=true} and review the diff.
@@ -41,7 +43,7 @@ class TuiFramesGoldenTest {
 
     static final Path FRAMES = Path.of("src", "test", "resources", "dev", "jharness", "cli", "frames");
     static final int COLS = 80;
-    static final int ROWS = 40;
+    static final int ROWS = 120;
     /** Ctrl-L: JLine clears the screen and draws the prompt at the top, so a frame starts with its own state. */
     static final String CLEAR = "\u000c";
 
@@ -62,13 +64,16 @@ class TuiFramesGoldenTest {
         return Vt.play(COLS, ROWS, b);
     }
 
-    /** True once the screen shows {@code text} and hasn't changed for 500 ms; then the frame is kept as {@code name}. */
-    BooleanSupplier frame(String name, String text, Map<String, String> frames) {
+    /**
+     * True once the screen shows {@code text} and hasn't changed for 500 ms; then the frame, from the line holding
+     * {@code from}, is kept as {@code name}.
+     */
+    BooleanSupplier frame(String name, String text, String from, Map<String, String> frames) {
         long[] since = {0};
         List<List<String>> last = new ArrayList<>(List.of(List.of()));
         return () -> {
             List<String> now = screen();
-            if (now.stream().noneMatch(l -> l.contains(text))) {
+            if (now.stream().noneMatch(l -> l.contains(text)) || now.stream().noneMatch(l -> l.contains(from))) {
                 return false;
             }
             if (!now.equals(last.getFirst())) {
@@ -79,13 +84,17 @@ class TuiFramesGoldenTest {
             if (System.nanoTime() - since[0] < 500_000_000L) {
                 return false;
             }
-            frames.put(name, frameText());
+            frames.put(name, frameText(from));
             return true;
         };
     }
 
-    /** The screen's logical lines, normalised; one blank line for each run of them. */
-    String frameText() {
+    /**
+     * The screen's logical lines from the first one holding {@code from}, normalised; one blank line for each run of
+     * blank ones. What is above {@code from} is left out: the rows at the top of the screen, from before the state the
+     * frame is for, are sometimes erased by a redraw and sometimes not, depending on which thread writes first.
+     */
+    String frameText(String from) {
         byte[] b;
         synchronized (out) {
             b = out.toByteArray();
@@ -96,6 +105,9 @@ class TuiFramesGoldenTest {
             String l = WORKING.matcher(
                             SESSION_DIR.matcher(Golden.text(line, paths)).replaceAll("<project>"))
                     .replaceAll("working <n>s");
+            if (text.isEmpty() && !l.contains(from)) {
+                continue;
+            }
             if (l.isEmpty()) {
                 blank = true;
                 continue;
@@ -121,17 +133,17 @@ class TuiFramesGoldenTest {
         BooleanSupplier ready = () -> tui[0] != null && tui[0].reading();
         Keys keys = new Keys(
                 ready,
-                frame("start", "", frames),
+                frame("start", "", "JHarness in", frames),
                 CLEAR,
                 "copy a.txt to b.txt\r",
-                frame("question", "Allow writeFile", frames),
+                frame("question", "Allow writeFile", "> copy a.txt", frames),
                 "y\r",
                 Keys.settled(t),
-                frame("turn", "Copied it", frames),
+                frame("turn", "Copied it", "Copying it.", frames),
                 CLEAR,
                 "/help\r",
                 Keys.settled(t),
-                frame("help", "Ctrl+G", frames),
+                frame("help", "Ctrl+G", "Commands:", frames),
                 "/exit\r");
         Attributes raw = new Attributes();
         raw.setInputFlag(Attributes.InputFlag.ICRNL, false);
