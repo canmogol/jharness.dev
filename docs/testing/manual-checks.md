@@ -217,7 +217,7 @@ scripts/tui-tmux-check.py jharness-cli/target/jharness --only events
 Spec 207, D-236. The jharness.dev page in `website/` has no build: open `website/index.html` from disk. CI's `website check` keeps its facts, links, CSP and size in step; it can't see the layout. Check the page by hand after any change under `website/` and before each release, never in CI:
 
 1. Open it in Chrome, Firefox and Safari (or Playwright's Chromium, Firefox and WebKit), with the system set to light and then to dark.
-2. At 360, 768 and 1440 px wide: nothing runs off the side but the "How a step runs" row, which stays on one line and scrolls sideways; the menu wraps on a phone and stays at the top.
+2. At 360, 768 and 1440 px wide: nothing runs off the side; "How a step runs" stacks its lanes below 1000 px and from 1000 px draws them as one diagram whose wires meet (the loop, the fork to the sandbox and the proxy, the binary's dotted box); the menu wraps on a phone and stays at the top.
 3. The first paint is in the system's theme; the sun or moon button switches it, its label says which way, and a reload keeps the choice. Each menu link scrolls to its section (instantly with reduced motion on). Copy says "Copied" and the clipboard holds the README's install command.
 4. Tab through the page: every link and button shows its focus.
 5. The browser's console has no error, and its network panel shows no request to another host.
