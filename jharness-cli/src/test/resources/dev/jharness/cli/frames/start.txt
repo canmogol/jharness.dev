@@ -1,0 +1,6 @@
+JHarness in <ws> · model replay · /help for commands
+Session log: <home>/.jharness/sessions/<project>/<session>.jsonl
+───────────────────────────────────────────────────────────────────────────────
+>
+
+replay · ~30% of 33K · main · ask · ws

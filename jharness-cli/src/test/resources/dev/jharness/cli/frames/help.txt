@@ -1,0 +1,40 @@
+    question
+  /plugins NAME ACTION   pick a plugin's action ("send" ones fill your input;
+                         nothing is sent)
+  /plugins off|on NAME   turn a plugin off or on for this session
+  /plugins reload  read both plugin folders again: start new plugins, restart
+                   changed ones, stop removed ones
+  /processes      list the background processes the agent started (dev servers,
+                  watch modes)
+  /processes stop ID|all   stop one of them, or all
+  /reviewer       show the action reviewer, its state and how this session's
+                  reviews went (counts, times, failures)
+  /rewind N       undo every turn after turn N (add --force to overwrite your
+                  own edits)
+  /stop NAME|all  stop a running background subagent, or all of them
+  /switch NAME    talk to a subagent: your messages and its questions go to it
+                  (/switch main goes back)
+  /theme [NAME]   list the color themes, or switch to one and save it as
+                  ui.theme
+  /thinking       show or hide the model's thinking
+  /todos [AGENT]  show an agent's todo list (default: the one you talk to)
+  /todos [AGENT] add TEXT|done N|remove N   change it; the agent is told
+  /undo           undo the last turn's file changes and remove it from the
+                  conversation
+  /unmount PATH   remove a read-only mount now and from the settings that hold
+                  it
+  /usage          show this session's tokens and cost, for each agent
+  /view           show this session in the browser: a watch link, and a control
+                  link with panels
+Keys:
+  @PATH           attach a file or folder to the prompt (Tab completes the
+                  path)
+  Shift+Enter, Alt+Enter, Ctrl-J  new line; Enter sends
+  Esc             stop the running turn (messages sent while it runs wait for
+                  it to end); while following all, back to the main view
+  Shift+Tab       cycle the permission mode: ask, accept-edits, plan
+  Ctrl+G          dictate: start and stop recording; the text goes in at the
+                  cursor, Esc cancels (ui.dictationKey)
+───────────────────────────────────────────────────────────────────────────────
+>
+replay · 30% of 33K · main · ask · turn 1 · ws
