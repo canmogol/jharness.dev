@@ -202,8 +202,10 @@ final class Talking {
             r.setControlChar(Attributes.ControlChar.VMIN, 0);
             r.setControlChar(Attributes.ControlChar.VTIME, 1);
             tui.terminal.setAttributes(r);
-            // Spec 181: Esc while the question comes up or right after its answer stops the main turn, as at the prompt; it
-            // was read here and dropped, so the turn went on. It counts while the watcher stops too, until the prompt reads.
+            // Spec 181: Esc while the question comes up or right after its answer stops the main turn, as at the
+            // prompt; it
+            // was read here and dropped, so the turn went on. It counts while the watcher stops too, until the prompt
+            // reads.
             w = new EscWatcher(tui.terminal.reader(), tui::escStopsMainTurn, tui::typedAhead, true);
             tui.prompter().watcher = w;
         }

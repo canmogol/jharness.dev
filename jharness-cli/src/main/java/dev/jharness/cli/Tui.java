@@ -953,7 +953,8 @@ final class Tui {
                     TurnResult r = turn(session, text);
                     ended(session, r, text, true);
                     if (r.stopReason().equals("interrupted")) {
-                        // Spec 181: Esc on the user's turn stops the automatic turns too, as on an automatic one (spec 054):
+                        // Spec 181: Esc on the user's turn stops the automatic turns too, as on an automatic one (spec
+                        // 054):
                         // a waiting subagent reply starts none until the user writes again.
                         autoRun.set(session.settings().agent().autoTurns());
                         autoCapped = true;

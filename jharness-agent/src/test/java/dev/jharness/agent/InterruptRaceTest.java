@@ -2,6 +2,12 @@ package dev.jharness.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.config.Settings;
+import dev.jharness.llm.ChatReply;
+import dev.jharness.llm.ChatRequest;
+import dev.jharness.llm.ModelException;
+import dev.jharness.llm.ModelProvider;
+import dev.jharness.security.PermissionGate;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
@@ -10,16 +16,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.config.Settings;
-import dev.jharness.llm.ChatReply;
-import dev.jharness.llm.ChatRequest;
-import dev.jharness.llm.ModelException;
-import dev.jharness.llm.ModelProvider;
-import dev.jharness.security.PermissionGate;
 
 /**
  * Spec 181: Esc stops the turn it was meant for, never the next one. Found by the session flow's seeded runs (seed
@@ -90,13 +88,20 @@ class InterruptRaceTest {
     void escNeverReachesTheNextTurn() throws Exception {
         Held model = new Held();
         Path ws = Files.createDirectories(tmp.resolve("ws"));
-        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()), (bus, turns) -> model)) {
-            CompletableFuture<TurnResult[]> both = CompletableFuture.supplyAsync(() -> {
-                TurnResult first = s.turn("first", d -> {});
-                // As the TUI's worker runs the queued message next, on the same thread.
-                TurnResult next = s.turn("queued", d -> {});
-                return new TurnResult[] {first, next};
-            }, r -> Thread.ofPlatform().name("worker").start(r));
+        try (Session s = Session.open(
+                tmp.resolve("home"),
+                ws,
+                Settings.defaults(),
+                Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> model)) {
+            CompletableFuture<TurnResult[]> both = CompletableFuture.supplyAsync(
+                    () -> {
+                        TurnResult first = s.turn("first", d -> {});
+                        // As the TUI's worker runs the queued message next, on the same thread.
+                        TurnResult next = s.turn("queued", d -> {});
+                        return new TurnResult[] {first, next};
+                    },
+                    r -> Thread.ofPlatform().name("worker").start(r));
             CompletableFuture<String> firstCall = model.calls.poll(10, TimeUnit.SECONDS);
             assertNotNull(firstCall, "the first turn called the model");
             model.holdCancel = true;
@@ -122,12 +127,19 @@ class InterruptRaceTest {
     void aLateEscNeitherCancelsNorMarksTheNextTurn() throws Exception {
         Held model = new Held();
         Path ws = Files.createDirectories(tmp.resolve("ws"));
-        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()), (bus, turns) -> model)) {
-            CompletableFuture<TurnResult[]> both = CompletableFuture.supplyAsync(() -> {
-                TurnResult first = s.turn("first", d -> {});
-                TurnResult next = s.turn("queued", d -> {});
-                return new TurnResult[] {first, next};
-            }, r -> Thread.ofPlatform().name("worker").start(r));
+        try (Session s = Session.open(
+                tmp.resolve("home"),
+                ws,
+                Settings.defaults(),
+                Session.Access.gate(PermissionGate.allowAll()),
+                (bus, turns) -> model)) {
+            CompletableFuture<TurnResult[]> both = CompletableFuture.supplyAsync(
+                    () -> {
+                        TurnResult first = s.turn("first", d -> {});
+                        TurnResult next = s.turn("queued", d -> {});
+                        return new TurnResult[] {first, next};
+                    },
+                    r -> Thread.ofPlatform().name("worker").start(r));
             CompletableFuture<String> firstCall = model.calls.poll(10, TimeUnit.SECONDS);
             assertNotNull(firstCall, "the first turn called the model");
             long firstTurn = s.loop().turnGen();

@@ -2,6 +2,12 @@ package dev.jharness.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jharness.agent.Session;
+import dev.jharness.config.Settings;
+import dev.jharness.events.Event;
+import dev.jharness.security.Prompter;
+import dev.jharness.testing.Await;
+import dev.jharness.testing.Tries;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,18 +20,10 @@ import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.ExternalTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
-import dev.jharness.agent.Session;
-import dev.jharness.config.Settings;
-import dev.jharness.events.Event;
-import dev.jharness.security.Prompter;
-import dev.jharness.testing.Await;
-import dev.jharness.testing.Tries;
 
 /**
  * Spec 181 (D-217): model-based tests of the session flow. {@link Flow} is a small model of the allowed states and steps
@@ -47,6 +45,7 @@ class SessionFlowModelTest {
     static final int AUTO_TURNS = 2;
     /** Most messages a run types, background subagents it starts, foreground subagents it runs. */
     static final int MAX_MESSAGES = 5;
+
     static final int MAX_BACKGROUND = 3;
     static final int MAX_FOREGROUND = 2;
     /** How long a step may take to reach the model's state on a loaded runner. */
@@ -75,22 +74,36 @@ class SessionFlowModelTest {
      */
     @Test
     void escOnAUsersTurnStartsNoAutomaticTurn() throws Exception {
-        steps("esc after a reply waits", new Move(Step.TYPE, null), new Move(Step.SPAWN_BG, null), new Move(Step.SUB_DONE, "sub-1"),
+        steps(
+                "esc after a reply waits",
+                new Move(Step.TYPE, null),
+                new Move(Step.SPAWN_BG, null),
+                new Move(Step.SUB_DONE, "sub-1"),
                 new Move(Step.ESC, null));
     }
 
     /** Esc while the main agent's question is asked in the terminal stops the question and the turn. */
     @Test
     void escOnAQuestionStopsItOnce() throws Exception {
-        steps("esc on a question", new Move(Step.TYPE, null), new Move(Step.MAIN_ASK, null), new Move(Step.ESC, null), new Move(Step.TYPE, null),
+        steps(
+                "esc on a question",
+                new Move(Step.TYPE, null),
+                new Move(Step.MAIN_ASK, null),
+                new Move(Step.ESC, null),
+                new Move(Step.TYPE, null),
                 new Move(Step.MAIN_DONE, null));
     }
 
     /** Esc while a foreground subagent runs stops it with its parent's turn; the queue goes next. */
     @Test
     void escStopsAForegroundSubagentWithItsParent() throws Exception {
-        steps("esc on a foreground subagent", new Move(Step.TYPE, null), new Move(Step.SPAWN_FG, null), new Move(Step.TYPE, null),
-                new Move(Step.ESC, null), new Move(Step.MAIN_DONE, null));
+        steps(
+                "esc on a foreground subagent",
+                new Move(Step.TYPE, null),
+                new Move(Step.SPAWN_FG, null),
+                new Move(Step.TYPE, null),
+                new Move(Step.ESC, null),
+                new Move(Step.MAIN_DONE, null));
     }
 
     /**
@@ -135,15 +148,18 @@ class SessionFlowModelTest {
     }
 
     private void drive(String name, Play play) throws Exception {
-        Path dir = Files.createDirectories(tmp.resolve("run-" + Integer.toHexString(name.hashCode()) + "-" + System.nanoTime()));
+        Path dir = Files.createDirectories(
+                tmp.resolve("run-" + Integer.toHexString(name.hashCode()) + "-" + System.nanoTime()));
         Harness h = new Harness(dir);
         try {
             h.start();
             play.accept(h);
             h.finish();
         } catch (Exception | AssertionError e) {
-            throw new AssertionError("session flow failed, " + name + "\nsteps:\n" + String.join("\n", h.trace) + "\n" + e.getMessage()
-                    + "\nscreen tail:\n" + h.screenTail(), e);
+            throw new AssertionError(
+                    "session flow failed, " + name + "\nsteps:\n" + String.join("\n", h.trace) + "\n" + e.getMessage()
+                            + "\nscreen tail:\n" + h.screenTail(),
+                    e);
         } finally {
             h.stop();
         }
@@ -152,17 +168,44 @@ class SessionFlowModelTest {
     // --- The model ---------------------------------------------------------------------------------------------------
 
     /** The main agent's place, as in SessionFlow.tla. */
-    enum Main { IDLE, MODEL, QUESTION, FGSUB }
+    enum Main {
+        IDLE,
+        MODEL,
+        QUESTION,
+        FGSUB
+    }
 
     /** A subagent's place; FINISHED waits for a main turn to deliver its reply. */
-    enum Sub { MODEL, QUESTION, FINISHED, DELIVERED, STOPPED, CANCELLED, INTERRUPTED }
+    enum Sub {
+        MODEL,
+        QUESTION,
+        FINISHED,
+        DELIVERED,
+        STOPPED,
+        CANCELLED,
+        INTERRUPTED
+    }
 
     /**
      * The steps, named as SessionFlow.tla's actions; each answer is its Claim, then Answered, and Esc its Esc, then
      * EscLands.
      */
-    enum Step { TYPE, MAIN_DONE, MAIN_ASK, ANSWER_YES, ANSWER_NO, ANSWER_BROWSER, SPAWN_BG, SPAWN_FG, FG_DONE, ESC, SUB_DONE, SUB_ASK,
-        SUB_ANSWER, STOP }
+    enum Step {
+        TYPE,
+        MAIN_DONE,
+        MAIN_ASK,
+        ANSWER_YES,
+        ANSWER_NO,
+        ANSWER_BROWSER,
+        SPAWN_BG,
+        SPAWN_FG,
+        FG_DONE,
+        ESC,
+        SUB_DONE,
+        SUB_ASK,
+        SUB_ANSWER,
+        STOP
+    }
 
     /** A step with its subagent, if it has one. */
     record Move(Step step, String sub) {
@@ -185,6 +228,7 @@ class SessionFlowModelTest {
         final List<String> stops = new ArrayList<>();
         /** Every subagent by name, the foreground ones too. */
         final Map<String, Sub> subs = new TreeMap<>();
+
         final List<String> background = new ArrayList<>();
         int spawned;
         int foreground;
@@ -200,7 +244,9 @@ class SessionFlowModelTest {
         }
 
         long runningBackground() {
-            return background.stream().filter(s -> subs.get(s) == Sub.MODEL || subs.get(s) == Sub.QUESTION).count();
+            return background.stream()
+                    .filter(s -> subs.get(s) == Sub.MODEL || subs.get(s) == Sub.QUESTION)
+                    .count();
         }
 
         List<Move> enabled() {
@@ -230,8 +276,7 @@ class SessionFlowModelTest {
                     m.add(new Move(Step.FG_DONE, null));
                     m.add(new Move(Step.ESC, null));
                 }
-                case IDLE -> {
-                }
+                case IDLE -> {}
             }
             for (String s : background) {
                 switch (subs.get(s)) {
@@ -248,8 +293,7 @@ class SessionFlowModelTest {
                             m.add(new Move(Step.STOP, s));
                         }
                     }
-                    default -> {
-                    }
+                    default -> {}
                 }
             }
             return m;
@@ -359,19 +403,29 @@ class SessionFlowModelTest {
         /** Each subagent's status as {@code /agents} shows it. */
         Map<String, String> statuses() {
             TreeMap<String, String> st = new TreeMap<>();
-            subs.forEach((s, p) -> st.put(s, switch (p) {
-                case MODEL -> "running";
-                case QUESTION -> "waiting";
-                case FINISHED, DELIVERED -> "done";
-                case STOPPED, CANCELLED -> "stopped";
-                case INTERRUPTED -> "interrupted";
-            }));
+            subs.forEach((s, p) -> st.put(
+                    s,
+                    switch (p) {
+                        case MODEL -> "running";
+                        case QUESTION -> "waiting";
+                        case FINISHED, DELIVERED -> "done";
+                        case STOPPED, CANCELLED -> "stopped";
+                        case INTERRUPTED -> "interrupted";
+                    }));
             return st;
         }
 
         View view() {
-            return new View(busy(), List.copyOf(queue), waiting(), main == Main.QUESTION ? 1 : 0, 0, statuses(), deliveryPending(),
-                    List.copyOf(prompts), List.copyOf(stops));
+            return new View(
+                    busy(),
+                    List.copyOf(queue),
+                    waiting(),
+                    main == Main.QUESTION ? 1 : 0,
+                    0,
+                    statuses(),
+                    deliveryPending(),
+                    List.copyOf(prompts),
+                    List.copyOf(stops));
         }
     }
 
@@ -380,8 +434,16 @@ class SessionFlowModelTest {
      * question asked in the terminal and held ones, each subagent's status, whether a reply waits for delivery, and the
      * main turns started and ended (from the session's events).
      */
-    record View(boolean busy, List<String> queue, java.util.Set<String> waiting, int asking, int held, Map<String, String> subs,
-            boolean deliveryPending, List<String> prompts, List<String> stops) {}
+    record View(
+            boolean busy,
+            List<String> queue,
+            java.util.Set<String> waiting,
+            int asking,
+            int held,
+            Map<String, String> subs,
+            boolean deliveryPending,
+            List<String> prompts,
+            List<String> stops) {}
 
     // --- The real thing ----------------------------------------------------------------------------------------------
 
@@ -394,6 +456,7 @@ class SessionFlowModelTest {
         final List<String> trace = new ArrayList<>();
         /** Broken rules seen in the event stream as it happened (two main turns at once, an event after the end). */
         final List<String> faults = new CopyOnWriteArrayList<>();
+
         final Flow flow = new Flow();
         Tui tui;
         Session session;
@@ -409,12 +472,25 @@ class SessionFlowModelTest {
         void start() throws Exception {
             var raw = new org.jline.terminal.Attributes();
             raw.setInputFlag(org.jline.terminal.Attributes.InputFlag.ICRNL, false);
-            Terminal t = new ExternalTerminal(null, "test", "xterm-256color", keys, screen, StandardCharsets.UTF_8, Terminal.SignalHandler.SIG_DFL,
-                    false, raw, org.jline.terminal.Size.of(200, 50));
+            Terminal t = new ExternalTerminal(
+                    null,
+                    "test",
+                    "xterm-256color",
+                    keys,
+                    screen,
+                    StandardCharsets.UTF_8,
+                    Terminal.SignalHandler.SIG_DFL,
+                    false,
+                    raw,
+                    org.jline.terminal.Size.of(200, 50));
             tui = new Tui(t, null, Map.of());
             Path ws = Files.createDirectories(dir.resolve("ws"));
-            session = Session.open(dir.resolve("home"), ws, Settings.parse("{\"agent\":{\"autoTurns\":" + AUTO_TURNS + "}}", "t"),
-                    Session.Access.prompter(tui.prompter()).interactive(true), (bus, turns) -> model = new GatedModel(bus, turns));
+            session = Session.open(
+                    dir.resolve("home"),
+                    ws,
+                    Settings.parse("{\"agent\":{\"autoTurns\":" + AUTO_TURNS + "}}", "t"),
+                    Session.Access.prompter(tui.prompter()).interactive(true),
+                    (bus, turns) -> model = new GatedModel(bus, turns));
             session.bus().subscribe(this::seen);
             ui = Thread.ofPlatform().name("flow-tui").start(() -> {
                 try {
@@ -474,22 +550,36 @@ class SessionFlowModelTest {
                 case FG_DONE -> model.reply(fg, "Looked here.");
                 case ESC -> keys.type("\u001b");
                 case SUB_DONE -> model.reply(m.sub(), "Looked around.");
-                case SUB_ASK -> model.reply(m.sub(), js("api.writeFile('" + m.sub() + "-" + flow.spawned + ".txt', 'x')"));
-                case SUB_ANSWER -> assertNull(session.answerSubagent(m.sub(), Prompter.Answer.ONCE), "the browser's answer to " + m.sub());
+                case SUB_ASK ->
+                    model.reply(m.sub(), js("api.writeFile('" + m.sub() + "-" + flow.spawned + ".txt', 'x')"));
+                case SUB_ANSWER ->
+                    assertNull(
+                            session.answerSubagent(m.sub(), Prompter.Answer.ONCE),
+                            "the browser's answer to " + m.sub());
                 case STOP -> keys.type("/stop " + m.sub() + "\r");
             }
             settle(m.toString());
             // A question takes one answer: a late one is refused, and says why.
-            if (before == Main.QUESTION && (m.step() == Step.ANSWER_YES || m.step() == Step.ANSWER_NO || m.step() == Step.ANSWER_BROWSER
-                    || m.step() == Step.ESC)) {
+            if (before == Main.QUESTION
+                    && (m.step() == Step.ANSWER_YES
+                            || m.step() == Step.ANSWER_NO
+                            || m.step() == Step.ANSWER_BROWSER
+                            || m.step() == Step.ESC)) {
                 long id = lastQuestion;
-                IllegalStateException late = assertThrows(IllegalStateException.class, () -> tui.prompter().answer(id, Prompter.Answer.DENY, "browser"),
+                IllegalStateException late = assertThrows(
+                        IllegalStateException.class,
+                        () -> tui.prompter().answer(id, Prompter.Answer.DENY, "browser"),
                         "question " + question + " took a second answer");
-                assertTrue(late.getMessage().startsWith("Already answered") || late.getMessage().contains("stopped")
-                        || late.getMessage().contains("isn't waiting"), late.getMessage());
+                assertTrue(
+                        late.getMessage().startsWith("Already answered")
+                                || late.getMessage().contains("stopped")
+                                || late.getMessage().contains("isn't waiting"),
+                        late.getMessage());
             }
             if (m.step() == Step.SUB_ANSWER) {
-                assertNotNull(session.answerSubagent(m.sub(), Prompter.Answer.DENY), m.sub() + "'s question took a second answer");
+                assertNotNull(
+                        session.answerSubagent(m.sub(), Prompter.Answer.DENY),
+                        m.sub() + "'s question took a second answer");
             }
         }
 
@@ -545,7 +635,8 @@ class SessionFlowModelTest {
                 queue = List.copyOf(tui.queued);
             }
             var waiting = tui.prompter().waiting();
-            int asking = (int) waiting.stream().filter(TerminalPrompter.Waiting::asking).count();
+            int asking = (int)
+                    waiting.stream().filter(TerminalPrompter.Waiting::asking).count();
             int held = waiting.size() - asking;
             TreeMap<String, String> subs = new TreeMap<>();
             session.subagents().forEach(s -> subs.put(s.name(), s.status()));
@@ -558,7 +649,8 @@ class SessionFlowModelTest {
                     stops.add(e.body().path("stopReason").asText());
                 }
             }
-            return new View(!tui.idle(), queue, model.waiting(), asking, held, subs, session.deliveryPending(), prompts, stops);
+            return new View(
+                    !tui.idle(), queue, model.waiting(), asking, held, subs, session.deliveryPending(), prompts, stops);
         }
 
         /** {@code /exit} after the steps: the running turn stops, every subagent ends, nothing is left. */
@@ -594,11 +686,18 @@ class SessionFlowModelTest {
             }
             assertEquals(expected, sent, "each message sent once, in order");
             // Every turn that started ended, and every question asked got one decision.
-            long started = events.stream().filter(e -> e.type().equals("turn.started")).count();
-            long completed = events.stream().filter(e -> e.type().equals("turn.completed")).count();
+            long started =
+                    events.stream().filter(e -> e.type().equals("turn.started")).count();
+            long completed = events.stream()
+                    .filter(e -> e.type().equals("turn.completed"))
+                    .count();
             assertEquals(started, completed, "every turn ended");
-            long asked = events.stream().filter(e -> e.type().equals("permission.asked")).count();
-            long decided = events.stream().filter(e -> e.type().equals("permission.decided")).count();
+            long asked = events.stream()
+                    .filter(e -> e.type().equals("permission.asked"))
+                    .count();
+            long decided = events.stream()
+                    .filter(e -> e.type().equals("permission.decided"))
+                    .count();
             assertTrue(decided >= asked, "every question got its decision: asked " + asked + ", decided " + decided);
         }
 
@@ -613,7 +712,8 @@ class SessionFlowModelTest {
         }
 
         String screenTail() {
-            String sc = screen.toString(StandardCharsets.UTF_8).replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>]|\\(.)", "");
+            String sc =
+                    screen.toString(StandardCharsets.UTF_8).replaceAll("\u001b(\\[[0-9;?>]*[a-zA-Z]|[78=>]|\\(.)", "");
             return sc.length() > 3000 ? sc.substring(sc.length() - 3000) : sc;
         }
     }
@@ -641,9 +741,12 @@ class SessionFlowModelTest {
                 f.apply(m);
                 assertTrue(f.queue.isEmpty() || f.busy(), "a message waits only while a turn runs");
                 assertTrue(f.autoRun <= AUTO_TURNS, "automatic turns stay under the cap");
-                assertTrue(f.fg == null || f.main == Main.FGSUB, "a foreground subagent runs only in its parent's turn");
+                assertTrue(
+                        f.fg == null || f.main == Main.FGSUB, "a foreground subagent runs only in its parent's turn");
                 if (m.step() == Step.ESC) {
-                    assertTrue(f.main == Main.IDLE || queued > 0 && !f.auto, "Esc returns to idle unless typed messages go next, from " + before);
+                    assertTrue(
+                            f.main == Main.IDLE || queued > 0 && !f.auto,
+                            "Esc returns to idle unless typed messages go next, from " + before);
                 }
                 assertEquals(f.prompts.size(), f.stops.size() + (f.busy() ? 1 : 0), "one main turn at a time");
             }

@@ -103,7 +103,8 @@ final class EscWatcher implements AutoCloseable {
             return;
         }
         if (c == 27) {
-            // Spec 181 review R-1: only a lone Esc acts. One with a byte right behind it is an arrow, a function key or an
+            // Spec 181 review R-1: only a lone Esc acts. One with a byte right behind it is an arrow, a function key or
+            // an
             // Alt key, which doesn't stop a turn at the prompt either.
             if (!skipSequence() && !paused && (running || escWhileStopping)) {
                 onEsc.run();
