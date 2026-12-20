@@ -1,6 +1,6 @@
 # Static analysis and lint checks
 
-What the build and the `lint`, `Maven pins`, `spotbugs`, `codeql (java)` and `dependency-check` jobs check (spec 102, D-135). The index of every test type is [README.md](README.md).
+What the build and the `lint`, `Maven pins`, `spotbugs`, `codeql (java)` and `dependency-check` jobs check (spec 102, D-135), the unused-code check and the Java formatter (spec 182). The index of every test type is [README.md](README.md).
 
 | Check | Where | Fails on |
 | --- | --- | --- |
@@ -20,6 +20,8 @@ What the build and the `lint`, `Maven pins`, `spotbugs`, `codeql (java)` and `de
 | Checkstyle (`config/checkstyle.xml`, spec 107) | `validate` in every module | tabs, trailing spaces, unused or star imports, empty statements, fall-through, code lines over 210 characters (not Javadoc, imports or URLs) and a few more |
 | OWASP dependency-check (spec 107) | `dependencies.yml`: nightly, and on pull requests that change a pom | a dependency with a known vulnerability at CVSS 7 or higher |
 | SpotBugs with FindSecBugs (spec 107; a gate since spec 160, D-196) | CI `spotbugs` job | any finding that `config/spotbugs-exclude.xml` doesn't name |
+| `scripts/UnusedCode.java` (spec 182, D-218) | CI `spotbugs` job, after its own cases (`scripts/UnusedCodeTest.java`) | a class, method, constructor or field of the main code that nothing uses and `config/unused-code-allowlist.txt` doesn't name; a listed line it no longer finds, or one without a reason |
+| palantir-java-format through Spotless (spec 182, D-218) | CI `spotbugs` job (`spotless:check`) | a Java file under a module's `src/main/java` or `src/test/java`, or `scripts/*.java`, not laid out as the formatter writes it |
 
 Reports that never fail a build: JaCoCo coverage (linux-amd64 CI job, spec 103). SonarQube Cloud ran as a report from spec 106 until spec 156 dropped it (D-192): its few real findings were fixed, and the rest is covered by the checks above.
 
@@ -34,8 +36,36 @@ python3 -I scripts/maven-pins-test.py && python3 -I scripts/reproducible-check-t
 python3 -I scripts/third-party-notices-test.py
 python3 -I scripts/perf-bench-test.py
 mvn -DskipTests package spotbugs:check && scripts/spotbugs-summary.py
+mvn -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/unused-code-classpath.txt && java scripts/UnusedCodeTest.java && java scripts/UnusedCode.java
+mvn spotless:check   # spotless:apply formats
 NVD_API_KEY=… mvn -DskipTests package dependency-check:aggregate   # an NVD API key makes the first download minutes, not hours
 ```
+
+## Unused code (spec 182, D-218)
+
+`scripts/UnusedCode.java` is a JDK-only program (`java.lang.classfile`) over the compiled classes of every module the root pom names, main and test. It finds what nothing refers to; it doesn't follow reachability from entry points, so a chain of dead code shows one link per run.
+
+| Counts as a use | Not reported |
+| --- | --- |
+| A reference from another class: code, descriptors, signatures, annotations | Private members (Error Prone's `UnusedMethod` and `UnusedVariable` fail the compile on those) |
+| A call through a supertype or a subtype (dynamic dispatch, both ways); a bridge method's target | Synthetic and bridge members; anonymous and local classes |
+| An override of a JDK or library method (from `target/unused-code-classpath.txt`; without it, a class with an unknown supertype counts as overriding) | Enum constants, `values`, `valueOf`; record components and canonical constructors |
+| A class named in a resource file, a `pom.xml` or a string constant (all its members count) | No-arg and private constructors; serialization hooks |
+| A method looked up by a name string on a class the same class loads as a constant (`MethodHandles.lookup().findVirtual(C.class, "name", …)`) | `static final` constants: javac copies them into the classes that read them |
+| A runtime annotation on the member, a non-JDK runtime annotation on the class (Native Image substitutions); `main` | |
+
+What it finds:
+
+| Kind | Gate |
+| --- | --- |
+| Unused | Fails unless `config/unused-code-allowlist.txt` names it as `KEY  # reason` (the key as `--list` prints it). A listed line that is no longer found fails too, so the list only shrinks |
+| Used only by tests | Listed in the job summary and by `--list`; no gate. Most are package-private hooks the tests are built around (`Tui.idle()`, `Session.runner()`) |
+
+Remove unused code rather than list it; a line needs a reason a reviewer accepts. `java scripts/UnusedCode.java --list` prints every finding.
+
+## Java format (spec 182, D-218)
+
+One formatter: palantir-java-format (style `PALANTIR`: 4 spaces, 120 columns, imports in one sorted block; Javadoc left as written), run by `spotless-maven-plugin`, versions in the root pom. It covers every module's `src/main/java` and `src/test/java` and `scripts/*.java`, not `spike/`. CI only checks (`com.diffplug.spotless:spotless-maven-plugin:check` in the `spotbugs` job); format before pushing with `mvn com.diffplug.spotless:spotless-maven-plugin:apply` (or `mvn spotless:apply`). It isn't bound to a build phase, so local and native builds don't run it. The codebase was formatted once in one commit; `.git-blame-ignore-revs` names it, and `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` look past it. Python scripts keep ruff (`ruff.toml`).
 
 ## Pinned actions (spec 156, D-192)
 
