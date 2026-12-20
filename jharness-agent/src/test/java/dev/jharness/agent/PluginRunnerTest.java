@@ -14,10 +14,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import dev.jharness.config.Settings;
+import dev.jharness.events.HostClock;
 import dev.jharness.events.Json;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ReplayProvider;
 import dev.jharness.security.Prompter;
+import dev.jharness.testing.Await;
+import dev.jharness.testing.SimClock;
 
 /** Spec 128 (D-167), AC-02, AC-03, AC-09, AC-15 and AC-17: how plugins are run, fed, capped and turned off. */
 class PluginRunnerTest {
@@ -41,25 +44,53 @@ class PluginRunnerTest {
     }
 
     void session(String settings, int turns, During during) throws Exception {
+        session(settings, turns, HostClock.SYSTEM, during);
+    }
+
+    /** @param clock the session's clock (spec 183): a simulated one holds every display back until the test moves time */
+    void session(String settings, int turns, HostClock clock, During during) throws Exception {
         home = Files.createDirectories(tmp.resolve("home"));
         ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("a.txt"), "old");
         Path log;
-        try (Session s = Session.open(home, ws, Settings.parse(settings, "t"), Session.Access.prompter(op -> Prompter.Answer.ONCE).plugins(true),
+        try (Session s = Session.open(home, ws, Settings.parse(settings, "t"),
+                Session.Access.prompter(op -> Prompter.Answer.ONCE).plugins(true).clock(clock),
                 (bus, tc) -> replay = ReplayProvider.ofReplies(java.util.Collections.nCopies(turns, "done"), bus, tc))) {
             for (int i = 0; i < turns; i++) {
                 s.loop().turn("go " + i, d -> {});
             }
-            if (s.pluginRunner() != null) {
-                assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
-            }
+            settle(s, clock);
             during.run(s);
-            if (s.pluginRunner() != null) {
-                assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
-            }
+            settle(s, clock);
             log = s.logPath();
         }
         events = SessionLog.read(log);
+    }
+
+    /**
+     * Waits until every plugin ran what it was given and showed its display. On a simulated clock a display within the
+     * gap waits for time to move, so time moves a gap at a time whenever every plugin thread waits on the clock.
+     */
+    static void settle(Session s, HostClock clock) throws InterruptedException {
+        PluginRunner r = s.pluginRunner();
+        if (r == null) {
+            return;
+        }
+        if (!(clock instanceof SimClock sim)) {
+            assertTrue(r.awaitIdle(Duration.ofSeconds(30)));
+            return;
+        }
+        Thread[] threads = r.threads().toArray(Thread[]::new);
+        Await.until("the plugins to settle, " + sim.describe(), () -> {
+            if (r.idle()) {
+                return true;
+            }
+            sim.awaitQuiet(() -> true, threads);
+            if (!r.idle()) {
+                sim.advance(Duration.ofMillis(PluginRunner.DISPLAY_GAP_MS));
+            }
+            return false;
+        });
     }
 
     List<JsonNode> of(String type) {
@@ -117,14 +148,47 @@ class PluginRunnerTest {
                 function onEvents(events, state) { return {state: state, display: {line: 'turns ' + state.n}}; }
                 function onAction(id, state) { state.n++; return {state: state, display: {line: id + ' ' + state.n + ' ' + state.scope}}; }
                 """);
-        session("{}", 1, s -> {
-            assertNull(s.pluginAction("act", "bump", "terminal"));
-            assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
-            Thread.sleep(1100); // real time: display events are coalesced to one a second
-        });
+        // Spec 183: on a simulated clock, so the action's display waits for the gap until the test moves time.
+        session("{}", 1, new SimClock(), s -> assertNull(s.pluginAction("act", "bump", "terminal")));
         assertEquals("bump 1 user", lastDisplay("act").get("line").asText());
         assertEquals("ready act", of("plugins.display").getFirst().get("line").asText());
         assertEquals("queued", of("plugins.action").getFirst().get("outcome").asText());
+    }
+
+    /**
+     * Spec 183 (D-219): displays are one a second, to the millisecond. On a simulated clock the action's display, made
+     * just after init's, is not shown 1 ms before the gap ends and is shown when it does.
+     */
+    @Test
+    void aDisplayWithinTheGapIsShownWhenTheGapEnds() throws Exception {
+        plugin("act", "{\"description\": \"x\", \"events\": [\"turn.completed\"]}", """
+                function init(ctx) { return {state: 0, display: {line: 'ready'}, actions: [{id: 'bump', label: 'Bump'}]}; }
+                function onAction(id, state) { return {state: state + 1, display: {line: 'bump ' + (state + 1)}}; }
+                """);
+        SimClock clock = new SimClock();
+        session("{}", 0, clock, s -> {
+            List<String> shown = new java.util.concurrent.CopyOnWriteArrayList<>();
+            List<String> ran = new java.util.concurrent.CopyOnWriteArrayList<>();
+            s.bus().subscribe(e -> {
+                if (e.type().equals("plugins.display")) {
+                    shown.add(e.body().get("line").asText() + " at +" + clock.elapsed().toMillis());
+                } else if (e.type().equals("plugins.ran")) {
+                    ran.add(e.body().path("entry").asText());
+                }
+            });
+            Thread[] threads = s.pluginRunner().threads().toArray(Thread[]::new);
+            long start = clock.elapsed().toMillis();
+            assertNull(s.pluginAction("act", "bump", "terminal"));
+            Await.until("the action to run", () -> ran.contains("onAction"));
+            clock.awaitQuiet(() -> true, threads);
+            clock.advance(Duration.ofMillis(PluginRunner.DISPLAY_GAP_MS - 1));
+            clock.awaitQuiet(() -> true, threads);
+            assertEquals(List.of(), shown, "shown before the gap ended");
+            clock.advance(Duration.ofMillis(1));
+            Await.until("the action's display", () -> !shown.isEmpty());
+            assertEquals(List.of("bump 1 at +" + (start + PluginRunner.DISPLAY_GAP_MS)), shown);
+        });
+        assertEquals(List.of("ready", "bump 1"), of("plugins.display").stream().map(e -> e.get("line").asText()).toList());
     }
 
     @Test
@@ -222,13 +286,12 @@ class PluginRunnerTest {
         ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("a.txt"), "old");
         Path log;
-        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).plugins(true),
+        SimClock clock = new SimClock();
+        try (Session s = Session.open(home, ws, Settings.defaults(), Session.Access.prompter(op -> Prompter.Answer.ONCE).plugins(true).clock(clock),
                 (bus, tc) -> replay = ReplayProvider.ofReplies(List.of(
                         "```js\napi.writeFile('a.txt', 'new'); 'ok'\n```", "done"), bus, tc))) {
             s.loop().turn("change a.txt", x -> {});
-            assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
-            Thread.sleep(1100); // real time: display events are coalesced to one a second
-            assertTrue(s.pluginRunner().awaitIdle(Duration.ofSeconds(30)));
+            settle(s, clock);
             Session.Plugin p = s.plugins().getFirst();
             assertTrue(p.actions().stream().anyMatch(a -> a.get("id").asText().equals("review") && a.get("kind").asText().equals("send")), p.actions().toString());
             assertTrue(p.actions().stream().anyMatch(a -> a.get("id").asText().equals("refresh") && a.get("kind").asText().equals("run")));

@@ -165,8 +165,12 @@ final class TuiScreen {
             }
         });
         statusLine = new StatusLine(session, items, script, this::paintStatus, this::notice);
+        // Spec 183 (D-219): the seconds shown read the session's clock, which a test can hold still.
+        dev.jharness.events.HostClock clock = session.clock();
+        statusLine.state.clock = clock::millis;
         if (session.settings().ui().waitingLine()) {
             waiting = new WaitingLine(session.settings().ui().thinking().equals("show"));
+            waiting.clock = clock::millis;
         }
         // Spec 175: whenever plugins may load, so a plugin /plugins reload starts gets its row too.
         if (!session.plugins().isEmpty() || session.pluginsOff() == null) {
