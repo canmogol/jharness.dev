@@ -548,24 +548,31 @@ public final class BodyLog implements AutoCloseable {
                 merged.add(sp.clone());
             }
         }
-        // Each piece's characters, kept or cut; [redacted] where a span starts.
+        // Each piece's characters, kept or cut; [redacted] where a span starts. The spans are sorted and apart, and the
+        // pieces come in order, so one cursor walks both (review R1 of #338: linear, not per character per span).
         int start = 0;
+        int cursor = 0;
         for (Piece p : pieces) {
             int end = start + p.value.length();
-            StringBuilder out = new StringBuilder();
-            for (int i = start; i < end; i++) {
-                long[] in = null;
-                for (long[] sp : merged) {
-                    if (i >= sp[0] && i < sp[1]) {
-                        in = sp;
-                        break;
-                    }
+            StringBuilder out = new StringBuilder(p.value.length());
+            int i = start;
+            while (i < end) {
+                while (cursor < merged.size() && merged.get(cursor)[1] <= i) {
+                    cursor++;
                 }
-                if (in == null) {
-                    out.append(joined.charAt(i));
-                } else if (i == in[0]) {
+                if (cursor == merged.size() || merged.get(cursor)[0] >= end) {
+                    out.append(joined, i, end);
+                    break;
+                }
+                long[] sp = merged.get(cursor);
+                if (i < sp[0]) {
+                    out.append(joined, i, (int) sp[0]);
+                    i = (int) sp[0];
+                }
+                if (i == sp[0]) {
                     out.append(REDACTED);
                 }
+                i = (int) Math.min(sp[1], end);
             }
             String v = out.toString();
             if (!v.equals(p.value)) {

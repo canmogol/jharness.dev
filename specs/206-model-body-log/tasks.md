@@ -28,6 +28,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 5 — Review fixes (#338)
 - [x] T014 F1: a key split across stream events (Anthropic text, thinking and tool input; OpenAI content, reasoning and tool arguments; 3 pieces; at an escape; data lines that aren't JSON) redacted in every piece; test first in `BodyLogTest`; user guide and T-70 wording (AC-04)
 
+- [x] T015 R1: one cursor through the spans, so the split-key pass is linear; test first (`BodyLogTest#aFullStreamOfSplitKeysRedactsQuickly`, 40 s before) (AC-04, AC-05)
+- [x] T016 R2: user guide, T-70 and plan say exactly what is guaranteed, and the limit (AC-04, AC-10)
+
 ## Traceability
 
 | AC | Tasks |

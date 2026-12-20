@@ -149,6 +149,24 @@ class BodyLogTest {
         }
     }
 
+    /** Review R1 of #338: the split-key pass is linear; an 8 MiB stream full of split keys takes well under the bound. */
+    @Test
+    void aFullStreamOfSplitKeysRedactsQuickly() throws Exception {
+        String k = ANTHROPIC_KEY;
+        String unit = anthropicDelta(0, "text_delta", "text", "x " + k.substring(0, 20)) + anthropicDelta(0, "text_delta", "text", k.substring(20));
+        StringBuilder b = new StringBuilder();
+        while (b.length() < BodyLog.MAX_BODY) {
+            b.append(unit);
+        }
+        String stream = b.toString();
+        long t0 = System.nanoTime();
+        String out = BodyLog.redactStream(stream, List.of(k));
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertFalse(out.contains(k.substring(0, 20)) || out.contains(k.substring(20)));
+        // About 1 s here; the quadratic pass took 40 s. The bound leaves room for slow CI machines.
+        assertTrue(ms < 10_000, "took " + ms + " ms");
+    }
+
     /** No 4 characters of the key in a row, in the raw text or in any decoded data line. */
     private static void assertNoPieceOf(String key, String logged, String what) {
         StringBuilder decoded = new StringBuilder(logged);
