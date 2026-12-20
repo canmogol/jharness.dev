@@ -1,6 +1,6 @@
 # Spec 206 — Logging model-call bodies
 
-Status: In progress · Phase: After v0.1 · Created: 2026-12-17 · Decision: D-235
+Status: Done · Phase: After v0.1 · Created: 2026-12-17 · Decision: D-235
 
 ## Summary
 

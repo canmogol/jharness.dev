@@ -23,7 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T011 `docs/user-guide.md` (model section, settings table, troubleshooting, the deny list), `docs/testing/threat-model.md`, event contract, roadmap row (AC-10)
 - [x] T012 Module tests, `ThreatModelTest`, `EventContractTest`, `ArchitectureTest`, `DocsTest` (AC-01–AC-10)
-- [ ] T013 CI green
+- [x] T013 CI green: all 24 checks passed on #338
 
 ## Traceability
 

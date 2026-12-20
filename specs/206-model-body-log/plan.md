@@ -1,6 +1,6 @@
 # Plan 206 — Logging model-call bodies
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-20 · Decision: D-235
+Spec: `spec.md` · Status: Done · Created: 2026-12-20 · Decision: D-235
 
 ## Approach
 
@@ -59,4 +59,4 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-20 · Decision: D-235
 
 - [x] `mvn -B -ntp -pl jharness-events,jharness-config,jharness-net,jharness-llm,jharness-agent,jharness-cli,jharness-testkit -am test`
 - [x] `ThreatModelTest`, `EventContractTest`, `ArchitectureTest`, `DocsTest`, `GuideTest`; SpotBugs on the touched modules
-- [ ] CI green
+- [x] CI green
