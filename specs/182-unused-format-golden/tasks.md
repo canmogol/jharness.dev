@@ -22,9 +22,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T009 `docs/testing/golden-tests.md`, `docs/testing/static-analysis.md`, `docs/testing/README.md`, `CONTRIBUTING.md`, D-218, Q229, roadmap (AC-06)
 
 ## Group 5 — Format and finish
-- [ ] T010 Merge `origin/master`; split the one long string; format the codebase in its own commit; `.git-blame-ignore-revs` (AC-03)
-- [ ] T011 `mvn -B -ntp -o verify` on the formatted tree, the lint tools, the testing docs check (AC-03, AC-06)
-- [ ] T012 CI green
+- [x] T010 Merge `origin/master`; split the one long string; format the codebase in its own commit; `.git-blame-ignore-revs` (AC-03)
+- [x] T011 `mvn -B -ntp -o verify` on the formatted tree, the lint tools, the testing docs check (AC-03, AC-06)
+- [x] T012 CI green
 
 ## Traceability
 

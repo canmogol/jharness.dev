@@ -42,9 +42,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-20
 
 ## Checks
 
-- [ ] `java scripts/UnusedCodeTest.java`, then `java scripts/UnusedCode.java` after `mvn -DskipTests package … build-classpath`
-- [ ] `mvn com.diffplug.spotless:spotless-maven-plugin:check`
-- [ ] `mvn -B -ntp -o verify` on the formatted tree
-- [ ] The golden tests five times in a row, Linux and macOS
-- [ ] `python3 -I scripts/maven-pins.py check` with Maven 3.9 and 3.10
-- [ ] ruff, shellcheck, actionlint, the testing docs check
+- [x] `java scripts/UnusedCodeTest.java`, then `java scripts/UnusedCode.java` after `mvn -DskipTests package … build-classpath`
+- [x] `mvn com.diffplug.spotless:spotless-maven-plugin:check`
+- [x] `mvn -B -ntp -o verify` on the formatted tree
+- [x] The golden tests five times in a row, Linux and macOS
+- [x] `python3 -I scripts/maven-pins.py check` with Maven 3.9 and 3.10
+- [x] ruff, shellcheck, actionlint, the testing docs check
