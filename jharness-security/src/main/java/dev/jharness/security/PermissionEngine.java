@@ -62,10 +62,6 @@ public final class PermissionEngine implements PermissionGate {
         reviewer = r;
     }
 
-    public ActionReviewer reviewer() {
-        return reviewer;
-    }
-
     @Override
     public Decision decide(Operation op) {
         if (!op.kind().changesState()) {

@@ -86,14 +86,6 @@ public final class ProjectRules {
         return r;
     }
 
-    public Path file() {
-        return file;
-    }
-
-    public synchronized List<Rule> rules() {
-        return List.copyOf(rules);
-    }
-
     /** The rule that would cover this operation, or null if it can't be made permanent. */
     public static Rule ruleFor(Operation op) {
         if (moves(op)) {

@@ -108,11 +108,6 @@ public final class AgentLoop {
     public record ContextUsage(int tokens, int window, int reserve, double compactAt, boolean autoCompact, boolean estimated,
             int compactedThrough, long priceTier, boolean belowTier) {
 
-        public ContextUsage(int tokens, int window, int reserve, double compactAt, boolean autoCompact, boolean estimated,
-                int compactedThrough) {
-            this(tokens, window, reserve, compactAt, autoCompact, estimated, compactedThrough, 0, false);
-        }
-
         /** D-077's threshold: {@code compactAt} of the window less the reply's size. */
         public int windowThreshold() {
             return (int) (compactAt * Math.max(window - reserve, window / 2));
@@ -267,10 +262,6 @@ public final class AgentLoop {
     /** Spec 165: loads folder instruction files with the results of the steps that first work in a folder. */
     void useFolderInstructions(FolderInstructions f) {
         folderFiles = f;
-    }
-
-    FolderInstructions folderInstructions() {
-        return folderFiles;
     }
 
     /** Spec 165: the folder files the last block's calls reached, as text for its result; an event per folder. */

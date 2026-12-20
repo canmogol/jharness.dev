@@ -180,10 +180,6 @@ public final class EventTypes {
         return java.util.Collections.unmodifiableMap(HOST);
     }
 
-    public static boolean isHostType(String type) {
-        return HOST.containsKey(type);
-    }
-
     /** {@code agent.*} or {@code custom.*} with a non-empty name of letters, digits, '.', '_' or '-'. */
     public static boolean isGuestType(String type) {
         return type != null && type.matches("(agent|custom)\\.[A-Za-z0-9_.-]+");

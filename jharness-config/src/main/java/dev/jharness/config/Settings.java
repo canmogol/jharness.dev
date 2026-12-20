@@ -34,30 +34,6 @@ public record Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts t
     public static final Set<String> TOP = Set.of("model", "models", "sandbox", "timeouts", "agent", "permissions", "files", "ui", "http", "git", "offline",
             "mcp", "reviewer", "processes", "web", "plugins", "instructions", "folderInstructions", "languageServers", "checks");
 
-    /** Without {@code folderInstructions} (spec 165), which is then on, and {@code languageServers} (spec 166): the shipped servers. */
-    public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
-            FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline, McpSettings mcp, ReviewerSettings reviewer,
-            ProcessSettings processes, WebSettings web, PluginSettings plugins) {
-        this(models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, true,
-                LanguageServerSettings.defaults());
-    }
-
-    /** Spec 164: without the {@code checks} section: its defaults. */
-    public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
-            FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline, McpSettings mcp, ReviewerSettings reviewer,
-            ProcessSettings processes, WebSettings web, PluginSettings plugins, boolean folderInstructions,
-            LanguageServerSettings languageServers) {
-        this(models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, plugins, folderInstructions,
-                languageServers, CheckSettings.defaults());
-    }
-
-    /** Without the {@code plugins} section (spec 128): its defaults. */
-    public Settings(ModelProfiles models, SandboxSettings sandbox, Timeouts timeouts, AgentSettings agent, PermissionSettings permissions,
-            FileSettings files, UiSettings ui, HttpSettings http, GitSettings git, boolean offline, McpSettings mcp, ReviewerSettings reviewer,
-            ProcessSettings processes, WebSettings web) {
-        this(models, sandbox, timeouts, agent, permissions, files, ui, http, git, offline, mcp, reviewer, processes, web, PluginSettings.defaults());
-    }
-
     public static Settings defaults() {
         return new Settings(ModelProfiles.empty(), SandboxSettings.defaults(), Timeouts.defaults(), AgentSettings.defaults(),
                 PermissionSettings.defaults(), FileSettings.defaults(), UiSettings.defaults(), HttpSettings.defaults(),

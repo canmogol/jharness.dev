@@ -50,15 +50,6 @@ public record LanguageServerSettings(Map<String, Server> servers) {
             JsonNode initializationOptions, Duration settle, Duration maxWait, Duration start, Duration idle, long memoryBytes, Duration cpu,
             int maxDiagnostics, Edits edits) {
 
-        /** Without {@code edits}: their defaults. */
-        public Server(String name, boolean enabled, String command, List<String> args, List<String> files, List<String> rootMarkers,
-                List<String> programs, Map<String, String> env, List<String> writable, boolean network, String languageId,
-                JsonNode initializationOptions, Duration settle, Duration maxWait, Duration start, Duration idle, long memoryBytes, Duration cpu,
-                int maxDiagnostics) {
-            this(name, enabled, command, args, files, rootMarkers, programs, env, writable, network, languageId, initializationOptions, settle,
-                    maxWait, start, idle, memoryBytes, cpu, maxDiagnostics, Edits.DEFAULTS);
-        }
-
         public Server {
             args = List.copyOf(args);
             files = List.copyOf(files);

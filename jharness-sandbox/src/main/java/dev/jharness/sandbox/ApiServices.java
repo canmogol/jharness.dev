@@ -31,12 +31,6 @@ public record ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, S
         this(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, hooks, planning, mcp, null);
     }
 
-    /** Without MCP servers. */
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
-            Checkpoints checkpoints, BuildOperations builds, HttpOperations http, Subagents subagents, Hooks hooks, Planning planning) {
-        this(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, hooks, planning, null);
-    }
-
     /** Without the todo list and plan mode. */
     public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
             Checkpoints checkpoints, BuildOperations builds, HttpOperations http, Subagents subagents, Hooks hooks) {
@@ -47,11 +41,6 @@ public record ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, S
     public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
             Checkpoints checkpoints, BuildOperations builds, HttpOperations http, Subagents subagents) {
         this(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, null, null, null);
-    }
-
-    /** The same services with these hooks (null for none). */
-    public ApiServices withHooks(Hooks h) {
-        return new ApiServices(files, gate, bus, origin, search, git, checkpoints, builds, http, subagents, h, planning, mcp, code);
     }
 
     /** Spec 180: the same services with {@code api.code} through these language servers (null for none). */
@@ -73,12 +62,6 @@ public record ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, S
     public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
             Checkpoints checkpoints) {
         this(files, gate, bus, origin, search, git, checkpoints, null, null);
-    }
-
-    /** Without HTTP access. */
-    public ApiServices(FilePolicy files, PermissionGate gate, EventBus bus, Supplier<Origin> origin, Search search, GitOperations git,
-            Checkpoints checkpoints, BuildOperations builds) {
-        this(files, gate, bus, origin, search, git, checkpoints, builds, null);
     }
 
     public Workspace workspace() {

@@ -346,10 +346,6 @@ public final class World implements AutoCloseable {
         return out;
     }
 
-    static ObjectNode json() {
-        return Json.object();
-    }
-
     @Override
     public void close() {
         docs.stop(0);

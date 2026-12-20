@@ -27,7 +27,7 @@ public final class GitHubPulls {
 
     private final ForgeClient forges;
 
-    /** The session's client ({@link HttpOperations#github()}); tests pass a local stand-in for {@code api.github.com}. */
+    /** A client for {@code base}; tests pass a local stand-in for {@code api.github.com}. */
     GitHubPulls(Supplier<HttpClient> client, URI base) {
         this.forges = new ForgeClient(client, api -> base);
     }

@@ -67,11 +67,6 @@ public final class CodeEdits {
             return config.name();
         }
 
-        /** The server's program, such as {@code gopls}. */
-        public String program() {
-            return config.command();
-        }
-
         public String title() {
             return title;
         }

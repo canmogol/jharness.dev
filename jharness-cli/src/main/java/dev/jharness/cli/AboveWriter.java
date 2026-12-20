@@ -41,10 +41,6 @@ final class AboveWriter extends Writer {
         above = on;
     }
 
-    boolean above() {
-        return above;
-    }
-
     /** Spec 112: {@code line} goes out once, before the next text from any thread; a later call replaces it. */
     void ruleBeforeNext(String line) {
         rule.set(line);

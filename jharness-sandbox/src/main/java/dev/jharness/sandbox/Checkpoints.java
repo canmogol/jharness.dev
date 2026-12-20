@@ -629,12 +629,6 @@ public final class Checkpoints {
         return sb.toString();
     }
 
-    /** For tests: the last turn with a checkpoint, or 0. */
-    synchronized int lastTurn() {
-        List<Integer> t = turns();
-        return t.isEmpty() ? 0 : t.getLast();
-    }
-
     static JsonNode manifest(Path root, int turn) throws IOException {
         return Json.parse(Files.readString(root.resolve(Integer.toString(turn)).resolve("manifest.json")));
     }

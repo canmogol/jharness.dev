@@ -134,14 +134,6 @@ public final class TurnStop {
         return name.isBlank() ? "a tool" : name;
     }
 
-    synchronized String stoppedAt() {
-        return phase;
-    }
-
-    synchronized int filesChanged() {
-        return files.size();
-    }
-
     /** Where a stopped turn stood, as a sentence. */
     synchronized String where(boolean partialKept) {
         String who = profile.isBlank() ? "the model" : profile;

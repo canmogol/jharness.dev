@@ -360,14 +360,6 @@ final class Tui {
         return trust.askTrust(workspace);
     }
 
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools) {
-        return trust.askTrust(workspace, tools);
-    }
-
-    boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks) {
-        return trust.askTrust(workspace, tools, hooks);
-    }
-
     boolean askTrust(Path workspace, List<dev.jharness.process.ToolDefinitions.ProjectTool> tools, List<String> hooks, List<String> skills) {
         return trust.askTrust(workspace, tools, hooks, skills);
     }
@@ -1597,10 +1589,6 @@ final class Tui {
     /** The session viewer {@code /view} started, or null. Package-private for tests. */
     dev.jharness.web.SessionViewer viewer() {
         return router.viewer();
-    }
-
-    Terminal terminal() {
-        return terminal;
     }
 
     /** Spec 206: the start line naming the model body log. */

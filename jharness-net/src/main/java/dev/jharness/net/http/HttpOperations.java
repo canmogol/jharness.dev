@@ -110,10 +110,6 @@ public final class HttpOperations {
         }, true);
     }
 
-    HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts, Supplier<HttpClient> client) {
-        this(bus, origin, settings, timeouts, client, false);
-    }
-
     private HttpOperations(EventBus bus, Supplier<Origin> origin, HttpSettings settings, Timeouts timeouts, Supplier<HttpClient> client,
             boolean ownsClients) {
         this.bus = bus;
@@ -122,11 +118,6 @@ public final class HttpOperations {
         this.timeouts = timeouts;
         this.client = client;
         this.ownsClients = ownsClients;
-    }
-
-    /** Spec 114: GitHub's pull request API, through this session's client (the egress proxy and its rules). */
-    public GitHubPulls github() {
-        return new GitHubPulls(client, GitHubPulls.API);
     }
 
     /**

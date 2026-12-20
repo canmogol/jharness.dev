@@ -1068,10 +1068,6 @@ final class PluginRunner implements AutoCloseable {
         return Map.copyOf(errors);
     }
 
-    boolean any() {
-        return !plugins.isEmpty();
-    }
-
     /** Tests: waits until every plugin has run what it was given and shown its display. */
     boolean awaitIdle(Duration max) throws InterruptedException {
         long end = System.nanoTime() + max.toNanos();

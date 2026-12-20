@@ -730,7 +730,4 @@ final class LspServer {
         kill();
     }
 
-    boolean stopping() {
-        return stopping;
-    }
 }

@@ -133,11 +133,6 @@ final class ProjectChecks {
         }
     }
 
-    /** Refuses a project whose {@code .yarnrc.yml} loads Yarn plugins: Yarn runs them as soon as it starts, before any flag applies. */
-    static void yarnPlugins(Workspace workspace) {
-        yarnPlugins(workspace, workspace.root());
-    }
-
     /** As above, for the {@code .yarnrc.yml} in folder {@code dir} of the workspace (spec 150). */
     static void yarnPlugins(Workspace workspace, Path dir) {
         Path rc = dir.resolve(".yarnrc.yml");

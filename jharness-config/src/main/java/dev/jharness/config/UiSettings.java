@@ -39,28 +39,8 @@ public record UiSettings(String events, String thinking, List<String> statusLine
         dictationKey = dictationKey == null ? DICTATION_KEY : dictationKey;
     }
 
-    public UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme, int pluginRows) {
-        this(events, thinking, statusLine, waitingLine, theme, pluginRows, DICTATION_KEY);
-    }
-
     /** Spec 128: the most rows plugins take under the input. */
     public static final int MAX_PLUGIN_ROWS = 3;
-
-    public UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine, String theme) {
-        this(events, thinking, statusLine, waitingLine, theme, MAX_PLUGIN_ROWS);
-    }
-
-    public UiSettings(String events, String thinking, List<String> statusLine, boolean waitingLine) {
-        this(events, thinking, statusLine, waitingLine, "default");
-    }
-
-    public UiSettings(String events, String thinking, List<String> statusLine) {
-        this(events, thinking, statusLine, true);
-    }
-
-    public UiSettings(String events, String thinking) {
-        this(events, thinking, STATUS_ITEMS);
-    }
 
     public static UiSettings defaults() {
         return new UiSettings("steps", "hide", STATUS_ITEMS, true, "default", MAX_PLUGIN_ROWS, DICTATION_KEY);

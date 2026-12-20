@@ -1253,7 +1253,4 @@ final class SubagentRunner implements Subagents {
         };
     }
 
-    static Set<String> fields() {
-        return new TreeSet<>(FIELDS);
-    }
 }

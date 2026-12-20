@@ -135,10 +135,6 @@ public final class LanguageServers implements AutoCloseable {
         return trusted && configs.values().stream().anyMatch(c -> c.unavailable() == null);
     }
 
-    public boolean on() {
-        return on;
-    }
-
     /** {@code /lsp on|off}, for this session; off stops every running server. */
     public void turn(boolean value, String by) {
         on = value;

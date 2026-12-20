@@ -447,8 +447,6 @@ public final class ProcessRunner {
      */
     public final class Background {
         private final Process process;
-        private final String id;
-        private final String name;
         private final int keepChars;
         private final StreamRedactor redactor;
         private final StringBuilder out = new StringBuilder();
@@ -464,8 +462,6 @@ public final class ProcessRunner {
                 java.util.function.Consumer<Background> onExit) {
             this.process = process;
             this.serves = serves;
-            this.id = id;
-            this.name = name;
             this.keepChars = keepChars;
             // A secret split across two reads is replaced once whole, before the buffer drops its oldest characters (spec 193).
             this.redactor = new StreamRedactor(secrets);
@@ -510,14 +506,6 @@ public final class ProcessRunner {
                 out.delete(0, cut);
                 dropped += cut;
             }
-        }
-
-        public String id() {
-            return id;
-        }
-
-        public String name() {
-            return name;
         }
 
         public boolean alive() {

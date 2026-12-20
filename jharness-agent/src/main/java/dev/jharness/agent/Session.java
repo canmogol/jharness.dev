@@ -1512,11 +1512,6 @@ public final class Session implements AutoCloseable {
         return agent;
     }
 
-    /** {@code /agent}: the agents this session could start with, the current one marked. */
-    public List<String> describeAgents() {
-        return AgentDefinition.describe(home, workspace.root(), trusted, agent == null ? null : agent.name());
-    }
-
     /** Tests: the session's subagent runner. */
     SubagentRunner runner() {
         return subagents;

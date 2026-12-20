@@ -79,10 +79,6 @@ final class Checks {
         return settings;
     }
 
-    boolean on() {
-        return on;
-    }
-
     /** {@code /checks on|off}: for this session. */
     void turn(boolean value, String by) {
         on = value;
@@ -129,11 +125,6 @@ final class Checks {
 
     synchronized boolean dirty(String agent) {
         return dirty.contains(bucket(agent));
-    }
-
-    /** The last result of each check that ran, in the order they ran first. */
-    synchronized List<Result> last() {
-        return List.copyOf(last.values());
     }
 
     /**

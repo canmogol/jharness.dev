@@ -102,10 +102,6 @@ public final class ModelProfiles {
                 : " (known: " + String.join(", ", profiles.keySet()) + ")";
     }
 
-    static ModelProfiles parse(JsonNode model, JsonNode models, String source) throws ConfigException {
-        return parse(model, models, null, source, true);
-    }
-
     /** @param requireDefault false when checking one layer alone: its "model" may name a profile from another layer */
     static ModelProfiles parse(JsonNode model, JsonNode models, JsonNode instructions, String source, boolean requireDefault) throws ConfigException {
         Map<String, ModelProfile> out = new LinkedHashMap<>();

@@ -520,8 +520,4 @@ public final class WorkspaceEdits {
         return Math.min(start + ch, contentEnd);
     }
 
-    /** A unified-diff-free count line for a plan: {@code 3 files, 7 edits}. */
-    static String counts(Plan p) {
-        return p.changes().size() + (p.changes().size() == 1 ? " file, " : " files, ") + p.edits() + (p.edits() == 1 ? " edit" : " edits");
-    }
 }
