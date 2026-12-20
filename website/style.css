@@ -681,15 +681,6 @@ pre .c {
   top: 4px;
 }
 
-/* After "allowed" the reviewer needs no arrow of its own, and "passes" leads to the next lane. */
-.lane-4 .cell.in::before {
-  height: 14px;
-}
-
-.lane-5 .cell.in::before {
-  height: 10px;
-}
-
 .binary {
   position: relative;
   margin: 28px 0 0;
@@ -807,11 +798,6 @@ pre .c {
   .cell.in::before {
     height: auto;
     margin-bottom: 9px;
-  }
-
-  .lane-4 .cell.in::before,
-  .lane-5 .cell.in::before {
-    height: auto;
   }
 
   .cell.out::after {
@@ -1032,10 +1018,6 @@ pre .c {
 
   .loop-end::after {
     right: 0;
-  }
-
-  .loop-start {
-    background: none;
   }
 
   .loop-rail {
