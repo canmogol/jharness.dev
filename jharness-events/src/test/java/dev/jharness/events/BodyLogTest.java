@@ -105,6 +105,88 @@ class BodyLogTest {
         }
     }
 
+    /** Review F1 of #338: a key the model repeats arrives split across stream events; no piece of it may stay. */
+    @Test
+    void aKeySplitAcrossStreamEventsIsRedactedInEveryPiece() throws Exception {
+        String k = ANTHROPIC_KEY;
+        String o = ODD_KEY;
+        int q = o.indexOf('"');
+        List<String> streams = List.of(
+                // Anthropic: two text deltas.
+                anthropicDelta(0, "text_delta", "text", "here: " + k.substring(0, 20)) + anthropicDelta(0, "text_delta", "text", k.substring(20) + " done"),
+                // Anthropic: three deltas, the middle one all key.
+                anthropicDelta(0, "text_delta", "text", "a " + k.substring(0, 6)) + anthropicDelta(0, "text_delta", "text", k.substring(6, 30))
+                        + anthropicDelta(0, "text_delta", "text", k.substring(30) + " b"),
+                // Anthropic: thinking, and a tool's input JSON, with another block's delta between the pieces.
+                anthropicDelta(1, "input_json_delta", "partial_json", "{\"k\":\"" + k.substring(0, 15))
+                        + anthropicDelta(0, "thinking_delta", "thinking", "hm " + k.substring(0, 9))
+                        + anthropicDelta(1, "input_json_delta", "partial_json", k.substring(15) + "\"}")
+                        + anthropicDelta(0, "thinking_delta", "thinking", k.substring(9)),
+                // Anthropic: split at an escape (the key's quote starts the second piece).
+                anthropicDelta(0, "text_delta", "text", "x " + o.substring(0, q)) + anthropicDelta(0, "text_delta", "text", o.substring(q) + " y"),
+                // OpenAI-compatible: content, reasoning and a tool call's arguments.
+                openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(0, 10)) + "}") + openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(10, 20)) + "}")
+                        + openAiDelta("{\"content\":" + quoted(OPENAI_KEY.substring(20)) + "}"),
+                openAiDelta("{\"reasoning_content\":" + quoted("r " + OPENAI_KEY.substring(0, 12)) + "}")
+                        + openAiDelta("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":" + quoted(OPENAI_KEY.substring(0, 8)) + "}}]}")
+                        + openAiDelta("{\"reasoning_content\":" + quoted(OPENAI_KEY.substring(12)) + "}")
+                        + openAiDelta("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":" + quoted(OPENAI_KEY.substring(8)) + "}}]}"),
+                // Not JSON: the data lines are joined as they come.
+                "data: " + k.substring(0, 11) + "\n\ndata: " + k.substring(11) + "\n\n");
+        int n = 0;
+        for (String stream : streams) {
+            Path f = tmp.resolve("split" + n++ + "/.jharness/s.bodies.jsonl");
+            try (BodyLog log = BodyLog.at(f, BodyLog.MAX_FILE)) {
+                var ex = log.request("main", "p", 1, "POST", URI.create("http://localhost:1/v1"), Map.of(), "{}", List.of(k, o, OPENAI_KEY));
+                drain(ex.capture(new ByteArrayInputStream(stream.getBytes(StandardCharsets.UTF_8))));
+                ex.ended(BodyLog.COMPLETE, null);
+            }
+            String logged = lines(f).get(1).get("stream").asText();
+            for (String key : List.of(k, o, OPENAI_KEY)) {
+                assertNoPieceOf(key, logged, stream);
+            }
+            assertTrue(logged.contains(BodyLog.REDACTED), logged);
+        }
+    }
+
+    /** No 4 characters of the key in a row, in the raw text or in any decoded data line. */
+    private static void assertNoPieceOf(String key, String logged, String what) {
+        StringBuilder decoded = new StringBuilder(logged);
+        for (String line : logged.split("\n")) {
+            if (line.startsWith("data: ")) {
+                try {
+                    strings(Json.parse(line.substring(6)), decoded);
+                } catch (IllegalArgumentException e) {
+                    // not JSON
+                }
+            }
+        }
+        for (int i = 0; i + BodyLog.MIN_SECRET <= key.length(); i++) {
+            String piece = key.substring(i, i + BodyLog.MIN_SECRET);
+            assertFalse(decoded.toString().contains(piece), "\"" + piece + "\" of the key survived in " + logged + " from " + what);
+        }
+    }
+
+    private static void strings(JsonNode n, StringBuilder out) {
+        if (n.isTextual()) {
+            out.append('\n').append(n.asText());
+        }
+        n.forEach(c -> strings(c, out));
+    }
+
+    private static String quoted(String s) {
+        return Json.write(com.fasterxml.jackson.databind.node.TextNode.valueOf(s));
+    }
+
+    private static String anthropicDelta(int index, String type, String field, String text) {
+        return "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":" + index + ",\"delta\":{\"type\":\"" + type
+                + "\",\"" + field + "\":" + quoted(text) + "}}\n\n";
+    }
+
+    private static String openAiDelta(String delta) {
+        return "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":" + delta + "}]}\r\n\r\n";
+    }
+
     @Test
     void theSessionsSecretsAreRedactedInEveryExchange() throws Exception {
         try (BodyLog log = BodyLog.at(file(), BodyLog.MAX_FILE)) {

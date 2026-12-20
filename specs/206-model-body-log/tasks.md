@@ -25,6 +25,9 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T012 Module tests, `ThreatModelTest`, `EventContractTest`, `ArchitectureTest`, `DocsTest` (AC-01–AC-10)
 - [x] T013 CI green: all 24 checks passed on #338
 
+## Group 5 — Review fixes (#338)
+- [x] T014 F1: a key split across stream events (Anthropic text, thinking and tool input; OpenAI content, reasoning and tool arguments; 3 pieces; at an escape; data lines that aren't JSON) redacted in every piece; test first in `BodyLogTest`; user guide and T-70 wording (AC-04)
+
 ## Traceability
 
 | AC | Tasks |
@@ -32,7 +35,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 | AC-01 | T002, T005 |
 | AC-02 | T006, T007, T008 |
 | AC-03 | T001, T004, T006, T008 |
-| AC-04 | T001, T004, T008 |
+| AC-04 | T001, T004, T008, T014 |
 | AC-05 | T001, T004 |
 | AC-06 | T006, T007, T009, T010 |
 | AC-07 | T009, T010 |

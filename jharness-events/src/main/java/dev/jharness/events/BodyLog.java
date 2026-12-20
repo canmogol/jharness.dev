@@ -285,7 +285,7 @@ public final class BodyLog implements AutoCloseable {
                 o.set("headers", BodyLog.headers(headers, secrets));
                 o.put("durationMs", (System.nanoTime() - started) / 1_000_000);
                 byte[] raw = captured.toByteArray();
-                String text = redact(new String(raw, StandardCharsets.UTF_8), secrets);
+                String text = redact(redactStream(new String(raw, StandardCharsets.UTF_8), secrets), secrets);
                 boolean cut = total > raw.length;
                 if (cut) {
                     // The capture stopped inside the stream: a secret it ends in the middle of loses what it shows.
@@ -393,6 +393,188 @@ public final class BodyLog implements AutoCloseable {
     private static String jsonEscaped(String s) {
         String w = Json.write(TextNode.valueOf(s));
         return w.substring(1, w.length() - 1);
+    }
+
+    /** One string in a stream: a JSON string value of a {@code data:} line, or a data line that isn't JSON. */
+    private static final class Piece {
+        final int line;
+        final JsonNode root;
+        final com.fasterxml.jackson.databind.node.ContainerNode<?> parent;
+        final String field;
+        final int index;
+        String value;
+        boolean changed;
+
+        Piece(int line, JsonNode root, com.fasterxml.jackson.databind.node.ContainerNode<?> parent, String field, int index, String value) {
+            this.line = line;
+            this.root = root;
+            this.parent = parent;
+            this.field = field;
+            this.index = index;
+            this.value = value;
+        }
+    }
+
+    /**
+     * Review F1 of #338: a key the model repeats comes split across stream events. Each {@code data:} line's JSON string
+     * values are joined, in order, with the values at the same place in the other events (the JSON path, an object in a list
+     * or the event itself taken by its {@code index} field when it has one: Anthropic's content blocks, OpenAI's choices and
+     * tool calls); data lines that aren't JSON are joined with each other. A secret found in a joined text is cut out of every
+     * piece it spans, {@code [redacted]} going where it starts; a joined text that ends in the first 4 or more characters of a
+     * secret loses them too. Other lines stay byte for byte.
+     */
+    static String redactStream(String text, List<String> secrets) {
+        List<String> forms = variants(secrets);
+        if (forms.isEmpty() || !text.contains("data:")) {
+            return text;
+        }
+        String[] lines = text.split("\n", -1);
+        java.util.LinkedHashMap<String, List<Piece>> groups = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < lines.length; i++) {
+            String l = lines[i];
+            if (!l.startsWith("data:")) {
+                continue;
+            }
+            String cr = l.endsWith("\r") ? "\r" : "";
+            String payload = l.substring(5, l.length() - cr.length());
+            if (payload.startsWith(" ")) {
+                payload = payload.substring(1);
+            }
+            JsonNode n = null;
+            if (payload.startsWith("{") || payload.startsWith("[")) {
+                try {
+                    n = Json.parse(payload);
+                } catch (IllegalArgumentException e) {
+                    n = null;
+                }
+            }
+            if (n == null) {
+                groups.computeIfAbsent("raw", k -> new ArrayList<>()).add(new Piece(i, null, null, null, -1, payload));
+            } else {
+                walk(i, n, n, place(n, ""), groups);
+            }
+        }
+        boolean any = false;
+        for (List<Piece> g : groups.values()) {
+            any |= cutSecrets(g, forms);
+        }
+        if (!any) {
+            return text;
+        }
+        java.util.Map<Integer, Piece> byLine = new java.util.TreeMap<>();
+        for (List<Piece> g : groups.values()) {
+            for (Piece p : g) {
+                if (p.changed) {
+                    if (p.root == null) {
+                        byLine.put(p.line, p);
+                    } else {
+                        if (p.parent instanceof ObjectNode o) {
+                            o.put(p.field, p.value);
+                        } else if (p.parent instanceof com.fasterxml.jackson.databind.node.ArrayNode a) {
+                            a.set(p.index, TextNode.valueOf(p.value));
+                        }
+                        byLine.putIfAbsent(p.line, p);
+                    }
+                }
+            }
+        }
+        for (Piece p : byLine.values()) {
+            String l = lines[p.line];
+            String cr = l.endsWith("\r") ? "\r" : "";
+            lines[p.line] = "data: " + (p.root == null ? p.value : Json.write(p.root)) + cr;
+        }
+        return String.join("\n", lines);
+    }
+
+    /** Where a node sits: its path, an object with a whole-number {@code index} taken by it. */
+    private static String place(JsonNode n, String path) {
+        JsonNode i = n.isObject() ? n.get("index") : null;
+        return i != null && i.isIntegralNumber() ? path + "#" + i.asLong() : path;
+    }
+
+    private static void walk(int line, JsonNode root, JsonNode n, String path, java.util.Map<String, List<Piece>> groups) {
+        if (n instanceof ObjectNode o) {
+            for (var e : o.properties()) {
+                JsonNode c = e.getValue();
+                String p = path + "/" + e.getKey();
+                if (c.isTextual()) {
+                    groups.computeIfAbsent(p, k -> new ArrayList<>()).add(new Piece(line, root, o, e.getKey(), -1, c.asText()));
+                } else {
+                    walk(line, root, c, place(c, p), groups);
+                }
+            }
+        } else if (n instanceof com.fasterxml.jackson.databind.node.ArrayNode a) {
+            for (int i = 0; i < a.size(); i++) {
+                JsonNode c = a.get(i);
+                String p = path + "/" + i;
+                if (c.isTextual()) {
+                    groups.computeIfAbsent(p, k -> new ArrayList<>()).add(new Piece(line, root, a, null, i, c.asText()));
+                } else {
+                    walk(line, root, c, c.isObject() && c.get("index") != null && c.get("index").isIntegralNumber()
+                            ? path + "/#" + c.get("index").asLong() : p, groups);
+                }
+            }
+        }
+    }
+
+    /** Cuts each secret out of the pieces of one joined text; true if any piece changed. */
+    private static boolean cutSecrets(List<Piece> pieces, List<String> forms) {
+        StringBuilder b = new StringBuilder();
+        for (Piece p : pieces) {
+            b.append(p.value);
+        }
+        String joined = b.toString();
+        List<long[]> spans = new ArrayList<>();
+        for (String f : forms) {
+            for (int at = joined.indexOf(f); at >= 0; at = joined.indexOf(f, at + 1)) {
+                spans.add(new long[] {at, at + f.length()});
+            }
+            for (int k = Math.min(f.length() - 1, joined.length()); k >= MIN_SECRET; k--) {
+                if (joined.endsWith(f.substring(0, k))) {
+                    spans.add(new long[] {joined.length() - k, joined.length()});
+                    break;
+                }
+            }
+        }
+        if (spans.isEmpty()) {
+            return false;
+        }
+        spans.sort(Comparator.comparingLong(x -> x[0]));
+        List<long[]> merged = new ArrayList<>();
+        for (long[] sp : spans) {
+            if (!merged.isEmpty() && sp[0] <= merged.getLast()[1]) {
+                merged.getLast()[1] = Math.max(merged.getLast()[1], sp[1]);
+            } else {
+                merged.add(sp.clone());
+            }
+        }
+        // Each piece's characters, kept or cut; [redacted] where a span starts.
+        int start = 0;
+        for (Piece p : pieces) {
+            int end = start + p.value.length();
+            StringBuilder out = new StringBuilder();
+            for (int i = start; i < end; i++) {
+                long[] in = null;
+                for (long[] sp : merged) {
+                    if (i >= sp[0] && i < sp[1]) {
+                        in = sp;
+                        break;
+                    }
+                }
+                if (in == null) {
+                    out.append(joined.charAt(i));
+                } else if (i == in[0]) {
+                    out.append(REDACTED);
+                }
+            }
+            String v = out.toString();
+            if (!v.equals(p.value)) {
+                p.value = v;
+                p.changed = true;
+            }
+            start = end;
+        }
+        return pieces.stream().anyMatch(p -> p.changed);
     }
 
     /** {@code text} without a tail that is the start of a secret. */

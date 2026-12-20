@@ -52,6 +52,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-20 · Decision: D-235
 | Values redacted in bodies, streams, URLs and headers: the profile's key, the reviewer's key and the session's git tokens, as sent, JSON-escaped and URL-encoded; values under 4 characters are not (as spec 193) | A short value would mask every match; header values by name are always redacted |
 | URL: query values whose name holds `key`, `token`, `secret`, `auth`, `password` or `sig`, and any user part, redacted | Keys in URLs |
 | The stream is captured to 8 MiB plus 64 KiB, redacted, then cut to 8 MiB | A key across the cut can't leave half of itself |
+| A stream's `data:` JSON strings are joined per path (and `index`) across events, and a key found in the joined text is cut out of every piece (review F1 of #338) | A repeated key comes split across deltas; no 4 of its characters in a row stay |
 | An error response's body is read whole up to the cap when logging (else 4 KiB as before) | The log shows what came back |
 | The reviewer is logged with the flag only | It has no profile of its own |
 
