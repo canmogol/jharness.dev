@@ -34,10 +34,22 @@ final class EscWatcher implements AutoCloseable {
     private volatile boolean paused;
     private volatile boolean idle;
 
+    /** Spec 181: whether an Esc read while it stops (after {@link #close}) still runs {@code onEsc}. */
+    private final boolean escWhileStopping;
+
     EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed) {
+        this(reader, onEsc, typed, false);
+    }
+
+    /**
+     * @param escWhileStopping whether an Esc read after {@link #close}, before the prompt reads again, still runs
+     *     {@code onEsc} (spec 181: an Esc right after an answer stops the main turn)
+     */
+    EscWatcher(NonBlockingReader reader, Runnable onEsc, Consumer<String> typed, boolean escWhileStopping) {
         this.reader = reader;
         this.onEsc = onEsc;
         this.typed = typed;
+        this.escWhileStopping = escWhileStopping;
         this.thread = Thread.ofPlatform().daemon().name("esc-watcher").start(this::loop);
     }
 
@@ -91,7 +103,7 @@ final class EscWatcher implements AutoCloseable {
             return;
         }
         if (c == 27) {
-            if (running && !paused) {
+            if (!paused && (running || escWhileStopping)) {
                 onEsc.run();
             }
             skipSequence();

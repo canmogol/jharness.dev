@@ -212,11 +212,26 @@ public final class AgentLoop {
         return checks;
     }
     private volatile Thread turnThread;
+    /** Guards {@link #turnGen} and the stop of a turn's block and thread (spec 181). */
+    private final Object turnLock = new Object();
+    /** Goes up as each turn starts and as it ends, so a stop can tell whether its turn is still the one running. */
+    private long turnGen;
     /** The subagent running inside this loop's current block, if any (spec 026). */
     private volatile AgentLoop child;
 
-    /** Esc (US-2.5): stops the model stream and the running block; the turn ends with {@code interrupted}. */
+    /**
+     * Esc (US-2.5): stops the model stream and the running block; the turn ends with {@code interrupted}. Spec 181: the
+     * block and the thread are stopped only while the turn this Esc was for still runs. Cancelling the stream ends a turn
+     * that waited for the model, and the next one (a queued message) may start on the same thread at once; an interrupt
+     * sent then failed that turn with an error.
+     */
     public void interrupt() {
+        long gen;
+        Thread t;
+        synchronized (turnLock) {
+            gen = turnGen;
+            t = turnThread;
+        }
         TurnStop ts = stops;
         if (ts != null) {
             ts.stopping();
@@ -228,10 +243,15 @@ public final class AgentLoop {
         }
         ModelProvider p = provider;
         p.cancel();
-        isolate.cancel();
-        Thread t = turnThread;
-        if (t != null) {
-            t.interrupt();
+        synchronized (turnLock) {
+            if (gen != turnGen) {
+                // That turn ended meanwhile; the Esc was its own.
+                return;
+            }
+            isolate.cancel();
+            if (t != null) {
+                t.interrupt();
+            }
         }
     }
 
@@ -755,7 +775,10 @@ public final class AgentLoop {
     private TurnResult turn(String prompt, Mentions.Result attached, Consumer<String> onDelta, boolean auto) {
         turns.next();
         interrupted = cancelled;
-        turnThread = Thread.currentThread();
+        synchronized (turnLock) {
+            turnGen++;
+            turnThread = Thread.currentThread();
+        }
         try {
             return runTurn(prompt, attached, onDelta, auto);
         } catch (RuntimeException e) {
@@ -763,7 +786,11 @@ public final class AgentLoop {
             // session log gets the turn.completed its turn.started needs.
             return end(new TurnResult("", "error", stepsNow, e.getClass().getSimpleName() + ": " + e.getMessage()));
         } finally {
-            turnThread = null;
+            synchronized (turnLock) {
+                turnGen++;
+                turnThread = null;
+            }
+            // An interrupt sent before the end above is this turn's; one sent after it is skipped (see interrupt).
             Thread.interrupted();
         }
     }

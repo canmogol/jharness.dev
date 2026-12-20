@@ -39,6 +39,8 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | TUI in a pseudo-terminal | The terminal UI's approval prompt, step, reply, `/help` and Ctrl-D broken in the binary | `scripts/tui-pty-check.py` | `native jharness`, every target | `python3 -I scripts/tui-pty-check.py BIN` | 005 | [manual-checks.md](manual-checks.md) |
 | P3 gate | The shipped custom agent and hook stop working | `scripts/p3-gate.sh` | `native jharness`, every target | `scripts/p3-gate.sh BIN` | roadmap P3 | [p3-gate.md](p3-gate.md) |
 | Chaos tests | Hangs, lost logs and swallowed errors when a model server, MCP server, proxy upstream, child, disk or subagent fails | `ChaosServer`, `LogCheck`, `*ChaosTest`, `scripts/chaos-check.py` | `JVM tests` and `native jharness`, every target | `mvn -pl jharness-cli,jharness-testkit -am test -Dtest='*ChaosTest' -Dsurefire.failIfNoSpecifiedTests=false`; `python3 -I scripts/chaos-check.py BIN` | 163; D-199 | [chaos.md](chaos.md) |
+| Model-based tests | The terminal UI and session leaving the allowed states of turns, questions, the queue, Esc and subagents for some sequence of steps | `SessionFlowModelTest` (seeded random steps against the live `Tui` and `Session`, `GatedModel`), `InterruptRaceTest` | `JVM tests`, every target | `mvn -B -ntp -pl jharness-cli -am test -Dtest=SessionFlowModelTest -Dsurefire.failIfNoSpecifiedTests=false`; one sequence: `-Djharness.flow.seed=S` | 181; D-217 | [model-based-tests.md](model-based-tests.md) |
+| TLA+ model | A design of the session flow that breaks an invariant (one turn at a time, a queued message never lost or sent twice, one outcome per question, Esc stops only its own turn) or a liveness property | TLC, `tla/SessionFlow.tla`, `scripts/tlc-check.sh` | `TLA+ model` | `scripts/tlc-check.sh` | 181; D-217 | [model-based-tests.md](model-based-tests.md) |
 | Contract tests | A request JHarness sends or a fake's answer that the published protocol (model providers, MCP, events, git forges) doesn't allow | `contracts/`, `*ContractTest`, `JsonSchema` | `JVM tests`, every target | `mvn -pl jharness-testkit,jharness-mcp,jharness-net -am test -Dtest='*ContractTest' -Dsurefire.failIfNoSpecifiedTests=false` | 168; D-204 | [contract-tests.md](contract-tests.md) |
 | Differential tests | An event that differs between the JVM build and the native binary, or between the Linux and macOS binaries, past `scripts/differential-allow.json`; an old session log read differently | `scripts/differential.py`, its cases `scripts/differential-test.py`; `SessionLogGoldenTest` | `native jharness`, every target; nightly `soak (…)` and `differential-os`; golden files in `JVM tests`; cases in `lint` | `python3 -I scripts/differential.py jvm-vs-native BIN` | 170; D-206 | [differential-tests.md](differential-tests.md) |
 | Evals | A task a model can no longer finish (live); a broken task or runner (replay) | `scripts/eval.py`, `evals/tasks/` | replay: `native jharness`, every target; live: before each release | `scripts/eval.py BIN --replay`; live: `scripts/eval.py BIN --model PROFILE` | 051; D-085 | [evals.md](evals.md) |
@@ -70,11 +72,12 @@ here or a row names one that is gone.
 | `ci.yml` | `lint` | lint | pull requests, `master` | script and workflow lint, action pins, benchmark, soak, load and differential analysis, install, Maven pins, reproducible-check, plugin version, metadata guard, test gate, flaky test report and no retries, third-party notices, macOS watchdog, website, demo video scripts and testing docs checks |
 | `ci.yml` | `maven-pins` | Maven pins | pull requests, `master` | Maven pins and their self-test, third-party notices, reproducible jars; saves the Linux x64 Maven cache |
 | `ci.yml` | `spotbugs` | spotbugs | pull requests, `master` | SpotBugs |
+| `ci.yml` | `tla` | TLA+ model | pull requests, `master` | TLC on the session flow's TLA+ model, and on the flow before spec 181's fixes, which must fail (`scripts/tlc-check.sh`) |
 | `ci.yml` | `build` | build (linux-amd64), build (linux-aarch64) | pull requests, `master` | `build.yml` for each Linux target |
 | `ci-macos.yml` | `build` | build (macos-aarch64) | pull requests, `master` | `build.yml` for macOS |
 | `ci-macos.yml` | `watchdog` | macOS runner watchdog | pull requests | cancels a run no macOS runner takes in 5 minutes (`scripts/macos-watchdog.sh`) |
 | `ci-macos-rerun.yml` | `rerun` | rerun a macOS run that got no runner | after `ci-macos` | `scripts/macos-rerun.sh`, twice at most |
-| `build.yml` | `tests` | JVM tests | each target | unit, architecture, docs, property, fuzz seed, security suite, threat model, chaos, contract and session log golden tests; Ubuntu npm 9 on Linux; sandbox skips; coverage and its floors on linux-amd64; on a later attempt, the tests that failed before and pass now |
+| `build.yml` | `tests` | JVM tests | each target | unit, architecture, docs, property, fuzz seed, security suite, threat model, chaos, contract, model-based and session log golden tests; Ubuntu npm 9 on Linux; sandbox skips; coverage and its floors on linux-amd64; on a later attempt, the tests that failed before and pass now |
 | `build.yml` | `smoke` | native smoke | each target | native smoke, security suites in the binary, isolate benchmarks |
 | `build.yml` | `jharness` | native jharness | each target | benchmarks, native end-to-end runs, evals replay, P3 gate, TUI pseudo-terminal check, chaos check, JVM vs native differential |
 | `build.yml` | `helper` | native model helper | each target | local reviewer case sets |
@@ -124,7 +127,7 @@ echo bound on macOS, and the tests in spec 202's open questions.
 | Shadow traffic, A/B tests | Need a hosted service and user traffic; JHarness is a local binary with no backend |
 | Real-user monitoring (RUM) | Needs telemetry (D-033) |
 | On-call and alerting | No service to page for; CI and the nightly are the alarms, and the nightly must stay green (D-191) |
-| Formal proofs (Lean, Coq, Z3) | Not planned: the cost is far above what the code's risk needs. A TLA+ model of the turn and question flow is planned (spec 181) |
+| Formal proofs (Lean, Coq, Z3) | Not planned: the cost is far above what the code's risk needs. The session flow has a TLA+ model that TLC checks within bounds (spec 181, [model-based-tests.md](model-based-tests.md)) |
 | A coverage gate on every module | Rewards tests that run code without checking it; per module coverage stays a report and mutation testing measures the tests instead (D-136). Only the security packages have floors, set just under today's level, so a drop shows (D-225) |
 | Mutation testing on every pull request | Too slow; it runs nightly on the security modules (D-136) |
 | Browser and tmux checks in CI | Browsers add minutes to every run, and tmux sizes need a real terminal; they run on request (D-086) |
@@ -142,7 +145,7 @@ A spec that adds a kind of test writes its doc into `docs/testing/` and its rows
 | 170 | Differential tests: the JVM and native event streams compared | done ([differential-tests.md](differential-tests.md)) |
 | 178 | Supply chain: Maven artifacts pinned to checksums, reproducible jars, the install script checking the build attestation | done ([static-analysis.md](static-analysis.md)) |
 | 180 | Edits through language servers' syntax trees (rename, organize imports, quick fixes) | done |
-| 181 | Model-based tests of the turn, question, queue, Esc and subagent flow, and a TLA+ model checked by TLC in CI | planned |
+| 181 | Model-based tests of the turn, question, queue, Esc and subagent flow, and a TLA+ model checked by TLC in CI | done ([model-based-tests.md](model-based-tests.md)) |
 | 182 | An unused-code check, a formatter gate and golden tests for the event stream and TUI frames | planned |
 | 183 | Deterministic simulation: a controllable clock and scheduler for session and TUI tests | planned |
 | 184 | The macOS keychain blocked in the sandbox: tested first, then shipped | done |

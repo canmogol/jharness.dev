@@ -65,16 +65,7 @@ final class KeyWidgets {
                 Thread.ofPlatform().daemon().name("esc").start(tui.talk::unfollowAll);
                 return true;
             }
-            Session s = Completion.current;
-            if (tui.busy && s != null) {
-                // Not on this thread: it holds JLine's lock, and stopping the isolate waits for the turn, which may be
-                // printing above the prompt under that lock.
-                TerminalPrompter p = tui.prompter();
-                Thread.ofPlatform().daemon().name("esc").start(() -> {
-                    p.cancelHeld();
-                    s.loop().interrupt();
-                });
-            }
+            tui.escStopsMainTurn();
             return true;
         });
         tui.reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("jharness-esc"), "\u001b");

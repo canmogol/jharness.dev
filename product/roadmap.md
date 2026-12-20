@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-18
+Last updated: 2026-12-20
 
 ---
 
@@ -257,7 +257,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [x] On Linux a child's root is built from an allowlist instead of `/` read-only, so sockets bound outside the allowed folders are out of reach whenever and wherever they were bound; the listing-based covers stay for the folders inside; the F-09 to F-11 tests drop their known-gap skip and fail hard (D-226, D-227, Q238, spec 197)
 - [x] Bitbucket Cloud and Data Center pull requests on the adapter interface: their URL forms (`/scm/`, SSH port 7999), Cloud API tokens and Data Center access tokens, drafts where the version has them; fake-server and contract tests (D-228, spec 173)
 - [x] Syntax-tree edits through the language servers: `api.code` rename, organize imports and quick-fixes (D-229, spec 180)
-- [ ] Model-based tests of the turn, question, queue, Esc and subagent flow as seeded JUnit tests, and a TLA+ model of it checked by TLC in CI (spec 181)
+- [x] Model-based tests of the turn, question, queue, Esc and subagent flow as seeded JUnit tests, and a TLA+ model of it checked by TLC in CI (D-217, spec 181)
 - [ ] An unused-code check, a formatter gate, and golden tests for the event stream and TUI frames (spec 182)
 - [ ] Deterministic simulation: a controllable clock and scheduler for the session and TUI tests (spec 183, after 181)
 - [ ] Maven runs with a hidden `~/.m2/settings.xml` (the session's settings, or the user's through `reads`) and a hidden file reads as empty on Linux; release test round 3's low findings: no crash report when the terminal closes, no "Still waiting" between questions, command output cut at a line not mid-word, hidden files on Linux and the `tools reset` hint, a plain `/events details` line for a failed git call; small hardening: the viewer drops its token from the address bar after load, an architecture test keeps the isolate classes free of process, network and MCP imports, and the refusal summary for requests without proxy credentials names a few hosts, with a test pinning the fixed refusal reasons (D-222, spec 186)
