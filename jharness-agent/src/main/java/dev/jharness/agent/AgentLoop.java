@@ -221,28 +221,48 @@ public final class AgentLoop {
 
     /**
      * Esc (US-2.5): stops the model stream and the running block; the turn ends with {@code interrupted}. Spec 181: the
-     * block and the thread are stopped only while the turn this Esc was for still runs. Cancelling the stream ends a turn
+     * turn is marked interrupted, and its model stream, block and thread are stopped, only while the turn this Esc was for
+     * still runs. Cancelling the stream ends a turn
      * that waited for the model, and the next one (a queued message) may start on the same thread at once; an interrupt
      * sent then failed that turn with an error.
      */
     public void interrupt() {
-        long gen;
+        interrupt(turnGen());
+    }
+
+    /** The current turn's generation, for {@link #interrupt(long)}. */
+    long turnGen() {
+        synchronized (turnLock) {
+            return turnGen;
+        }
+    }
+
+    /**
+     * Esc for the turn of generation {@code gen}: a test sends it late, after that turn ended. Spec 181 review R-2: each
+     * step checks under the turn lock that this turn still runs, so a late Esc never marks the next turn interrupted or
+     * cancels its model call. The lock is not held across the stops that may block (the subagent, the model stream).
+     */
+    void interrupt(long gen) {
         Thread t;
         synchronized (turnLock) {
-            gen = turnGen;
+            if (gen != turnGen) {
+                return;
+            }
             t = turnThread;
+            TurnStop ts = stops;
+            if (ts != null) {
+                ts.stopping();
+            }
+            interrupted = true;
         }
-        TurnStop ts = stops;
-        if (ts != null) {
-            ts.stopping();
-        }
-        interrupted = true;
         AgentLoop c = child;
         if (c != null) {
             c.interrupt();
         }
-        ModelProvider p = provider;
-        p.cancel();
+        if (!sameTurn(gen)) {
+            return;
+        }
+        provider.cancel();
         synchronized (turnLock) {
             if (gen != turnGen) {
                 // That turn ended meanwhile; the Esc was its own.
@@ -252,6 +272,12 @@ public final class AgentLoop {
             if (t != null) {
                 t.interrupt();
             }
+        }
+    }
+
+    private boolean sameTurn(long gen) {
+        synchronized (turnLock) {
+            return gen == turnGen;
         }
     }
 
@@ -774,8 +800,9 @@ public final class AgentLoop {
 
     private TurnResult turn(String prompt, Mentions.Result attached, Consumer<String> onDelta, boolean auto) {
         turns.next();
-        interrupted = cancelled;
         synchronized (turnLock) {
+            // Under the lock, so a late Esc for the turn before can't mark this one (see interrupt).
+            interrupted = cancelled;
             turnGen++;
             turnThread = Thread.currentThread();
         }

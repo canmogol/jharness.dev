@@ -113,4 +113,35 @@ class InterruptRaceTest {
             assertEquals("Done.", r[1].reply());
         }
     }
+
+    /**
+     * Spec 181 review R-2: an Esc for turn 1 that arrives once the queued turn 2 runs neither cancels turn 2's model call
+     * nor marks turn 2 interrupted. The Esc's turn is taken while turn 1 runs and sent only after turn 2 called the model.
+     */
+    @Test
+    void aLateEscNeitherCancelsNorMarksTheNextTurn() throws Exception {
+        Held model = new Held();
+        Path ws = Files.createDirectories(tmp.resolve("ws"));
+        try (Session s = Session.open(tmp.resolve("home"), ws, Settings.defaults(), Session.Access.gate(PermissionGate.allowAll()), (bus, turns) -> model)) {
+            CompletableFuture<TurnResult[]> both = CompletableFuture.supplyAsync(() -> {
+                TurnResult first = s.turn("first", d -> {});
+                TurnResult next = s.turn("queued", d -> {});
+                return new TurnResult[] {first, next};
+            }, r -> Thread.ofPlatform().name("worker").start(r));
+            CompletableFuture<String> firstCall = model.calls.poll(10, TimeUnit.SECONDS);
+            assertNotNull(firstCall, "the first turn called the model");
+            long firstTurn = s.loop().turnGen();
+            firstCall.complete("First.");
+            CompletableFuture<String> nextCall = model.calls.poll(10, TimeUnit.SECONDS);
+            assertNotNull(nextCall, "the queued turn called the model");
+            // Turn 1's Esc, late: turn 2 waits for the model now.
+            s.loop().interrupt(firstTurn);
+            assertFalse(nextCall.isDone(), "the late Esc cancelled the next turn's model call");
+            nextCall.complete("Done.");
+            TurnResult[] r = both.get(10, TimeUnit.SECONDS);
+            assertEquals("done", r[0].stopReason());
+            assertEquals("done", r[1].stopReason(), "the late Esc marked the next turn: " + r[1].error());
+            assertEquals("Done.", r[1].reply());
+        }
+    }
 }

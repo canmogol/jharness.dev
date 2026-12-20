@@ -195,8 +195,8 @@ FgDone ==
 \* Esc: the running turn stops; its foreground subagent with it, an open question is stopped (its one outcome).
 \* The chain of automatic turns stops until the user writes again. Before spec 181 only an automatic turn's Esc did
 \* that, so a stopped turn of the user's started an automatic turn at once (SessionFlowBefore.cfg shows it).
-\* Esc cancels the model call first, which ends the turn; its interrupt of the turn's thread comes after (EscLands),
-\* and the next turn may have started by then. One Esc is on its way at a time here.
+\* Esc cancels the model call first, which ends the turn; the rest of its stop (the interrupted mark, a later model
+\* cancel, the interrupt of the turn's thread) comes after (EscLands), and the next turn may have started by then. One Esc is on its way at a time here.
 EscAr == IF EscStopsAll \/ isAuto THEN MaxAuto ELSE autoRun
 
 Esc ==
@@ -207,7 +207,7 @@ Esc ==
     /\ escStale' = StartsNext(EscAr)
     /\ UNCHANGED <<typed, closed, lateStop>>
 
-\* Esc's interrupt arrives. Since spec 181 it is dropped when its turn ended; before, it stopped whatever turn ran
+\* The rest of Esc's stop arrives. Since spec 181 each part is dropped when its turn ended; before, it stopped whatever turn ran
 \* then, which failed with an error (SessionFlowLateEsc.cfg shows it).
 EscLands ==
     /\ escPending

@@ -6,7 +6,7 @@ the real terminal UI and session through random sequences of steps, and TLC chec
 | Check | What it runs | Where |
 | --- | --- | --- |
 | `SessionFlowModelTest` | Random step sequences from a seed against the live `Tui`, `Session`, agent loop, subagent runner and terminal prompter, the real state compared with the model's after every step; fixed sequences for each bug it found | jharness-cli, `JVM tests`, every target |
-| `InterruptRaceTest` | Esc's late interrupt held until the next turn runs, as on a busy machine | jharness-agent, `JVM tests`, every target |
+| `InterruptRaceTest` | Esc's late interrupt held until the next turn runs, as on a busy machine; a late Esc neither cancels nor marks the next turn | jharness-agent, `JVM tests`, every target |
 | `scripts/tlc-check.sh` | TLC on `tla/SessionFlow.tla`: every invariant and property holds; the flow before the spec's fixes breaks them | `ci.yml`'s `tla` job, every PR |
 
 ## The flow
@@ -85,8 +85,8 @@ scripts/tlc-check.sh
 | Seed | Bug | Fix | Regression test |
 | --- | --- | --- | --- |
 | 7784462625500570298, step 6 | Esc on a turn of the user's while a background subagent's reply waited started an automatic turn at once | Esc stops the automatic turns after any turn it stopped, as after an automatic one (`Tui`) | `escOnAUsersTurnStartsNoAutomaticTurn`; TLC: `SessionFlowBefore.cfg` |
-| 7784462625500570298, step 17 | Esc typed just after a question's answer, before the prompt read again, was read by the question's Esc watcher and dropped | That watcher's Esc stops the main turn, also while it stops (`Talking`, `EscWatcher`) | `escRightAfterAnAnswerStopsTheTurn` |
-| 5857210218774724105, step 17 | Esc on a turn with a message queued behind it: the queued message's turn started on the same thread, and the Esc's late thread interrupt failed it with an error | The interrupt reaches the turn only while the turn it was for still runs (`AgentLoop`) | `InterruptRaceTest`; TLC: `SessionFlowLateEsc.cfg` |
+| 7784462625500570298, step 17 | Esc typed just after a question's answer, before the prompt read again, was read by the question's Esc watcher and dropped | That watcher's Esc stops the main turn, also while it stops; only a lone Esc, not an arrow or Alt key (`Talking`, `EscWatcher`) | `escRightAfterAnAnswerStopsTheTurn`, `EscWatcherTest` |
+| 5857210218774724105, step 17 | Esc on a turn with a message queued behind it: the queued message's turn started on the same thread, and the Esc's late thread interrupt failed it with an error | The interrupted mark, the model cancel and the thread interrupt reach the turn only while the turn they were for still runs (`AgentLoop`) | `InterruptRaceTest`; TLC: `SessionFlowLateEsc.cfg` |
 
 ## Not modelled
 
