@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -85,12 +86,42 @@ class PluginRunnerTest {
             if (r.idle()) {
                 return true;
             }
-            sim.awaitQuiet(() -> true, threads);
+            sim.awaitQuiet(() -> waitsOnlyForTime(r, sim), threads);
             if (!r.idle()) {
                 sim.advance(Duration.ofMillis(PluginRunner.DISPLAY_GAP_MS));
             }
             return false;
         });
+    }
+
+    /**
+     * Whether no plugin has work it could start now: nothing running, and nothing its loop would pick up without time
+     * moving (init, an action, events past their interval, a display past its gap). A thread seen waiting on the clock
+     * while this holds has nothing on its way to it.
+     */
+    static boolean waitsOnlyForTime(PluginRunner r, SimClock clock) {
+        long now = clock.millis();
+        for (PluginRunner.P p : plugins(r).values()) {
+            synchronized (p.lock) {
+                boolean runnable = p.running || p.pendingDisplay != null && now >= p.displayDueAt
+                        || p.on && (p.pendingInit || !p.actions.isEmpty() || !p.queue.isEmpty() && now >= p.nextRunAt);
+                if (runnable) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, PluginRunner.P> plugins(PluginRunner r) {
+        try {
+            java.lang.reflect.Field f = PluginRunner.class.getDeclaredField("plugins");
+            f.setAccessible(true);
+            return (Map<String, PluginRunner.P>) f.get(r);
+        } catch (ReflectiveOperationException e) {
+            throw new LinkageError("PluginRunner.plugins", e);
+        }
     }
 
     List<JsonNode> of(String type) {
@@ -179,16 +210,19 @@ class PluginRunnerTest {
             Thread[] threads = s.pluginRunner().threads().toArray(Thread[]::new);
             long start = clock.elapsed().toMillis();
             assertNull(s.pluginAction("act", "bump", "terminal"));
-            Await.until("the action to run", () -> ran.contains("onAction"));
-            clock.awaitQuiet(() -> true, threads);
+            // Quiet once the action's run has ended (plugins.ran comes after its display is held back), and the thread
+            // waits on the clock again.
+            clock.awaitQuiet(() -> ran.stream().filter("onAction"::equals).count() == 1 && waitsOnlyForTime(s.pluginRunner(), clock), threads);
             clock.advance(Duration.ofMillis(PluginRunner.DISPLAY_GAP_MS - 1));
-            clock.awaitQuiet(() -> true, threads);
+            // Wake the plugin's wait 1 ms before the gap ends: a second action runs, and the held display must stay held.
+            assertNull(s.pluginAction("act", "bump", "terminal"));
+            clock.awaitQuiet(() -> ran.stream().filter("onAction"::equals).count() == 2 && waitsOnlyForTime(s.pluginRunner(), clock), threads);
             assertEquals(List.of(), shown, "shown before the gap ended");
             clock.advance(Duration.ofMillis(1));
             Await.until("the action's display", () -> !shown.isEmpty());
-            assertEquals(List.of("bump 1 at +" + (start + PluginRunner.DISPLAY_GAP_MS)), shown);
+            assertEquals(List.of("bump 2 at +" + (start + PluginRunner.DISPLAY_GAP_MS)), shown);
         });
-        assertEquals(List.of("ready", "bump 1"), of("plugins.display").stream().map(e -> e.get("line").asText()).toList());
+        assertEquals(List.of("ready", "bump 2"), of("plugins.display").stream().map(e -> e.get("line").asText()).toList());
     }
 
     @Test
