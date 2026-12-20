@@ -74,6 +74,12 @@ final class SubagentRunner implements Subagents {
     private volatile String profile;
     /** Tests: a provider per subagent, by its counter (whose agent() is its name). */
     volatile java.util.function.Function<TurnCounter, ModelProvider> testProviders;
+    /** Spec 206: the session's model body log, for subagents whose profile logs bodies. */
+    private volatile dev.jharness.events.BodyLog bodies;
+
+    void bodies(dev.jharness.events.BodyLog b) {
+        this.bodies = b;
+    }
 
     SubagentRunner(Path home, Path workspace, boolean trusted, Settings settings, Secrets secrets, EventBus bus, TurnCounter parentTurns) {
         this.home = home;
@@ -1229,7 +1235,7 @@ final class SubagentRunner implements Subagents {
         if (name == null) {
             return parent.provider().forAgent(turns);
         }
-        return ModelProviders.create(settings.models().resolve(name), bus, turns, secrets);
+        return ModelProviders.create(settings.models().resolve(name), bus, turns, secrets, null, bodies);
     }
 
     /** {@code plan: true} on the subagent's custom agent: changes are refused, as in plan mode. */

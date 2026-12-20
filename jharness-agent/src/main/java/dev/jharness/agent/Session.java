@@ -25,6 +25,7 @@ import dev.jharness.config.Secrets;
 import dev.jharness.config.Settings;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Json;
+import dev.jharness.events.BodyLog;
 import dev.jharness.events.SessionLog;
 import dev.jharness.llm.ModelProvider;
 import dev.jharness.llm.ModelProviders;
@@ -59,6 +60,8 @@ public final class Session implements AutoCloseable {
     private EgressProxy proxy;
     private Path sessionDir;
     private volatile Secrets secrets;
+    /** Spec 206: the model body log, written only for profiles that log bodies. */
+    private BodyLog bodies;
     /** The secrets the MCP servers were started with, which a reload starts new or changed servers with too (review R4). */
     private volatile java.util.function.Function<String, String> childSecrets = n -> null;
     private String profile;
@@ -175,7 +178,8 @@ public final class Session implements AutoCloseable {
             throws ConfigException, IOException {
         ModelProfile p = settings.models().resolve(profileName);
         Secrets secrets = Secrets.load(home, Environment::get);
-        Session s = open(home, workspace, settings, access, (bus, turns) -> ModelProviders.create(p, bus, turns, secrets), p.name());
+        Session s = open(home, workspace, settings, access,
+                (bus, turns, bodies) -> ModelProviders.create(p, bus, turns, secrets, null, bodies), p.name());
         s.secrets = secrets;
         s.profile = p.name();
         s.subagents.profile(p.name());
@@ -189,12 +193,17 @@ public final class Session implements AutoCloseable {
 
     public static Session open(Path home, Path workspacePath, Settings settings, Access access, ProviderFactory providers)
             throws IOException, ConfigException {
-        return open(home, workspacePath, settings, access, providers, null);
+        return open(home, workspacePath, settings, access, (bus, turns, bodies) -> providers.create(bus, turns), null);
+    }
+
+    /** Spec 206: builds the provider with the session's body log, which it uses only when its profile logs bodies. */
+    private interface LoggedProviderFactory {
+        ModelProvider create(EventBus bus, TurnCounter turns, BodyLog bodies) throws IOException;
     }
 
     /** @param profileName the profile the session starts on, for its instruction files (spec 144); null for the top-level list */
-    private static Session open(Path home, Path workspacePath, Settings settings, Access access, ProviderFactory providers, String profileName)
-            throws IOException, ConfigException {
+    private static Session open(Path home, Path workspacePath, Settings settings, Access access, LoggedProviderFactory providers,
+            String profileName) throws IOException, ConfigException {
         Workspace ws = new Workspace(workspacePath);
         // Before anything starts, so a missing secret leaves nothing running (spec 017).
         Secrets loaded = Secrets.load(home, Environment::get);
@@ -220,8 +229,16 @@ public final class Session implements AutoCloseable {
         // comes from inside a publish.
         log.onNotice(n -> Thread.ofVirtual().name("jharness-log-notice")
                 .start(() -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n))));
+        // Spec 206 (D-235): the model body log; its file is made only when a profile that logs sends a request.
+        BodyLog bodies = BodyLog.open(home, ws.root(), bus.session());
+        bodies.onNotice(n -> Thread.ofVirtual().name("jharness-body-log-notice")
+                .start(() -> bus.publish(turns.get(), "session.log_notice", Json.object().put("notice", n))));
+        bodies.secrets(tokens.values());
+        if (reviewerKey != null) {
+            bodies.secrets(List.of(reviewerKey));
+        }
         EgressProxy proxy = startProxy(home, ws.root(), settings, access, bus, turns);
-        ModelProvider provider = providers.create(bus, turns);
+        ModelProvider provider = providers.create(bus, turns, bodies);
         AgentDefinition agent = access.agent();
         dev.jharness.config.Themes.Resolved theme = dev.jharness.config.Themes.resolve(home, settings.ui().theme());
         var started = Json.object().put("workspace", ws.root().toString())
@@ -231,6 +248,11 @@ public final class Session implements AutoCloseable {
         // Spec 205: the prompt cache's TTL for a Claude profile with the cache on.
         if (provider.cacheTtl() != null) {
             started.put("promptCacheTtl", provider.cacheTtl());
+        }
+        // Spec 206: where the bodies go, when the starting profile logs them.
+        ModelProfile startProfile = profileName == null ? null : settings.models().all().get(profileName);
+        if (startProfile != null && startProfile.logBodies()) {
+            started.put("bodyLog", bodies.path().toString());
         }
         // Spec 121: the theme's colors, so the browser view can show a user's theme; checked #rrggbb values only.
         if (theme.theme().palette()) {
@@ -350,7 +372,9 @@ public final class Session implements AutoCloseable {
                     }
                 }, bus, turns, wsName);
             } else {
-                reviewer = new dev.jharness.net.review.SystemOneReviewer(rs, reviewerKey, bus, turns, wsName);
+                // Spec 206: the reviewer has no profile, so only --log-model-bodies logs its exchanges.
+                reviewer = new dev.jharness.net.review.SystemOneReviewer(rs, reviewerKey, bus, turns, wsName)
+                        .bodies(settings.models().allBodiesLogged() ? bodies : null);
             }
             engine.useReviewer(reviewer);
             var ready = Json.object().put("url", rs.url()).put("model", rs.model())
@@ -466,6 +490,7 @@ public final class Session implements AutoCloseable {
                     .put("savedModel", st.model()));
         }
         Session s = new Session(bus, log, isolate, loop, ws, turns, settings);
+        s.bodies = bodies;
         s.instructions = instructions;
         s.folderFiles = folderFiles;
         self[0] = s;
@@ -512,6 +537,7 @@ public final class Session implements AutoCloseable {
         s.childTmp = childTmp;
         s.reviewerMissing = reviewerMissing;
         s.subagents = subagents;
+        subagents.bodies(bodies);
         s.home = home;
         s.theme = theme;
         s.trusted = access.trusted();
@@ -819,7 +845,7 @@ public final class Session implements AutoCloseable {
     private boolean switchModel(String name, boolean now) throws ConfigException {
         ModelProfile p = settings.models().resolve(name);
         Secrets s = secrets != null ? secrets : Secrets.load(Path.of(System.getProperty("user.home")), Environment::get);
-        ModelProvider provider = ModelProviders.create(p, bus, turns, s);
+        ModelProvider provider = ModelProviders.create(p, bus, turns, s, null, bodies);
         contextNotice = provider.discoverContext();
         boolean retried = false;
         if (now) {
@@ -842,6 +868,10 @@ public final class Session implements AutoCloseable {
         }
         if (provider.cacheTtl() != null) {
             changed.put("promptCacheTtl", provider.cacheTtl());
+        }
+        if (p.logBodies() && bodies != null) {
+            // Spec 206: the new profile logs bodies.
+            changed.put("bodyLog", bodies.path().toString());
         }
         if (retried) {
             changed.put("during", "retry");
@@ -2284,6 +2314,13 @@ public final class Session implements AutoCloseable {
         return log.path();
     }
 
+    /** Spec 206: the model body log's path when the current profile logs bodies, else null. */
+    public Path bodyLogPath() {
+        String p = profile;
+        ModelProfile mp = p == null || bodies == null ? null : settings.models().all().get(p);
+        return mp != null && mp.logBodies() ? bodies.path() : null;
+    }
+
     private volatile String contextNotice;
 
     /** Spec 066: a line about the model's context window for the start or /model, or null. */
@@ -2377,6 +2414,9 @@ public final class Session implements AutoCloseable {
         }
         if (sessionDir != null) {
             deleteTree(sessionDir);
+        }
+        if (bodies != null) {
+            bodies.close();
         }
         log.close();
     }

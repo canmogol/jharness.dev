@@ -23,7 +23,8 @@ final class CommandRouter {
     /** One {@code /model} row; spec 205: a Claude profile with the cache on shows its TTL ({@code prompt cache 1h}). */
     static String profileLine(String name, ModelProfile p, boolean current) {
         return (current ? "* " : "  ") + name + "  " + p.provider() + "  " + p.model()
-                + (p.cacheTtl() != null ? "  prompt cache " + p.cacheTtl() : "");
+                + (p.cacheTtl() != null ? "  prompt cache " + p.cacheTtl() : "")
+                + (p.logBodies() ? "  bodies logged" : "");
     }
 
     /** Spec 205: the banner's note on the prompt cache, or empty when requests mark none. */

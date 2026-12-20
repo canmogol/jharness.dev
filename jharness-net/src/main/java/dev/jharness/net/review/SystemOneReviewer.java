@@ -30,6 +30,8 @@ public final class SystemOneReviewer extends DecisionReviewer {
 
     private final String apiKey;
     private final HttpClient client;
+    /** Spec 206: with {@code --log-model-bodies}, where each review's request and response are logged. */
+    private volatile dev.jharness.events.BodyLog bodies;
 
     /**
      * @param apiKey the bearer token, or null for a server without one
@@ -39,6 +41,12 @@ public final class SystemOneReviewer extends DecisionReviewer {
         super(settings, bus, origin, workspace);
         this.apiKey = apiKey;
         this.client = HttpClients.create();
+    }
+
+    /** Spec 206 (D-235): logs each review's exchange, its key redacted; null for none. */
+    public SystemOneReviewer bodies(dev.jharness.events.BodyLog log) {
+        this.bodies = log;
+        return this;
     }
 
     @Override
@@ -51,20 +59,32 @@ public final class SystemOneReviewer extends DecisionReviewer {
         if (apiKey != null) {
             b.header("Authorization", "Bearer " + apiKey);
         }
-        CompletableFuture<HttpResponse<String>> f = client.sendAsync(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpRequest req = b.build();
+        var log = bodies;
+        var ex = log == null ? dev.jharness.events.BodyLog.Exchange.NONE
+                : log.request(origin.get().agent(), "reviewer", 1, req.method(), req.uri(), req.headers().map(), body,
+                        apiKey == null ? java.util.List.of() : java.util.List.of(apiKey));
+        CompletableFuture<HttpResponse<String>> f = client.sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         HttpResponse<String> r;
         try {
             r = f.get(settings.timeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             f.cancel(true);
+            ex.ended(dev.jharness.events.BodyLog.ERROR, "no answer within " + settings.timeout().toMillis() + " ms");
             throw new Failure("no answer within " + settings.timeout().toMillis() + " ms");
         } catch (InterruptedException e) {
             f.cancel(true);
+            ex.ended(dev.jharness.events.BodyLog.CANCELLED, "interrupted");
             Thread.currentThread().interrupt();
             throw new Failure("interrupted");
         } catch (ExecutionException e) {
-            throw new Failure(failure(e.getCause() == null ? e : e.getCause(), settings.timeout().toMillis()));
+            String why = failure(e.getCause() == null ? e : e.getCause(), settings.timeout().toMillis());
+            ex.ended(dev.jharness.events.BodyLog.ERROR, why);
+            throw new Failure(why);
         }
+        ex.received(r.statusCode(), r.headers().map());
+        ex.bytes(r.body().getBytes(StandardCharsets.UTF_8));
+        ex.ended(dev.jharness.events.BodyLog.COMPLETE, null);
         if (r.statusCode() != 200) {
             throw new Failure("HTTP " + r.statusCode() + detail(r.body()));
         }
