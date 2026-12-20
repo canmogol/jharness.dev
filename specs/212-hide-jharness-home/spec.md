@@ -45,8 +45,10 @@ The research handed to this spec, checked against the code:
 | `hidden` | Results (listings, searches, `readContext`'s files) in a JHarness folder are dropped, as written and through links |
 | `MountStore.check` | Refuses a folder in or holding a JHarness folder |
 | OS sandbox | With `--home`, the real user's `~/.jharness` is hidden too. On Linux the empty folder over a JHarness folder is remounted read-only after the binds inside it, so no child writes there and the start-up probe works with the workspace at the home |
-| Linked `.jharness` | When the workspace's `.jharness` is a link (a dotfile manager's `~/.jharness` with the workspace at the home), Linux binds it read-only where it leads inside the workspace (bubblewrap can't bind onto the link, so the sandbox failed to start), and the Seatbelt write deny names where it leads too |
-| Listings with rg | A folder rg can't read leaves the rest of a listing, as grep already did: on macOS a glob such as `**/*` in a home workspace brought the denied `~/.jharness` into rg's walk and failed the whole `listFiles` (found by CI on this spec's api test) |
+| Linked `.jharness` | A JHarness folder or the workspace's `.jharness` reached through a link that lies in a folder processes may write (a dotfile manager's `~/.jharness` with the workspace at the home or above it): a child could remove the link, make a real folder in its place and plant settings the next start reads as the user's. On Linux no process runs then, and the message says why and how to fix it (bubblewrap can't mount over a link). Seatbelt denies removing or renaming the link, and its write deny names where it leads too (review R1 of PR #343) |
+| Listings with rg | A folder rg can't read leaves the rest of a listing, as grep already did: on macOS a glob such as `**/*` in a home workspace brought the denied `~/.jharness` into rg's walk and failed the whole `listFiles` (found by CI on this spec's api test). rg's messages share the output with the paths: one about an entry in the listed folder marks the listing `truncated`; any other (a bad glob, a missing folder) fails it, never comes back as a file name (review R3) |
+| Instruction files | `InstructionFiles` and `FolderInstructions` get the session's home; `FilePolicy` has no constructor without one, so no caller can leave it out (review R2) |
+| Opening what was checked | `readFile`, `readBytes`, `writeFile`, `editFile`, `moveFile`, `deleteFile`, the files `deleteFolder` removes and the old text a write's diff shows open the checked path through the folders from the workspace (or mount) root, none followed if it is a link (spec 180's `PlainFiles`, spec 203's non-blocking opens). A folder swapped for a link between the check and the use is refused (review R4). A write replaces the file by a rename in its folder, so a file with other names (hard links) gets only this name changed |
 | Events | No new action: refusals are the existing `api.call` errors |
 
 ## Acceptance criteria
@@ -62,6 +64,10 @@ The research handed to this spec, checked against the code:
 | AC-07 | A child (workspace = home, and workspace = the home's parent) reads, lists, writes, moves, copies, links and deletes nothing in the folder, and `git switch`, `checkout -f` and `stash` change nothing there; with the workspace at the home the sandbox stays available. Proof: `ChildSandboxTest#aChildCantReachTheJharnessFolderWhenTheWorkspaceIsTheHome`, `#aChildCantReachTheJharnessFolderWhenTheWorkspaceHoldsTheHome`, `#aChildCantReachALinkedJharnessFolderInAHomeWorkspace` |
 | AC-08 | With another home, the real user's `~/.jharness` is hidden from children too. Proof: `ChildSandboxTest#theUsersOwnJharnessFolderIsHiddenWithAnotherHome` |
 | AC-09 | `docs/testing/threat-model.md` has F-22 (fixed) and the tests in T-10, T-11 and T-20; the user guide says it; `ThreatModelTest` passes |
+| AC-10 | `~/.jharness` is a link to `~/dotfiles/jh`, tracked as a link by a repository at the workspace (the home, or the home's parent): on Linux no process runs and the reason names the link; with Seatbelt a child that removes or moves the link, makes a folder there with settings, or checks out a branch with a real `.jharness` leaves the link and where it leads as they were. Proof: `ChildSandboxTest#aLinkedJharnessFolderCantBeReplacedWhenTheWorkspaceIsTheHome`, `#aLinkedJharnessFolderCantBeReplacedWhenTheWorkspaceHoldsTheHome`, `#theSeatbeltRulesKeepALinkedJharnessFolderInPlace`, `#aChildCantReachALinkedJharnessFolderInAHomeWorkspace` |
+| AC-11 | With another home in the workspace, an instruction file (listed or per folder) linked into its `.jharness` is refused. Proof: `InstructionFilesTest#aFileLinkedIntoTheSessionHomesJharnessFolderIsRefused`, `FolderInstructionsTest#aFileLinkedIntoTheSessionHomesJharnessFolderIsRefused` |
+| AC-12 | An rg listing with a bad glob fails; one that leaves out an unreadable folder says `truncated`. Proof: `SearchTest#anRgErrorFailsTheListing`, `SearchTest#anUnreadableFolderLeavesTheRestListed` |
+| AC-13 | A workspace folder swapped for a link to the JHarness folder after the check: reads (whole, by lines, by bytes), writes, edits, moves and deletes there are refused and nothing in the folder is read or changed. Proof: `PathSwapApiTest#aFolderSwappedForALinkAfterTheCheckLeadsNowhere` |
 
 ## Covered and not covered
 
@@ -73,6 +79,8 @@ The research handed to this spec, checked against the code:
 | Copies git keeps of files the user tracks under `~/.jharness` in a repository at the home (`api.git` `diff`, `show HEAD:path`, `log`) | No: git reads its own objects, not the folder. JHarness's git runs with `--literal-pathspecs`, so leaving the folder out needs a change to that hardening (open question Q-1) |
 | A hard link to a file in the folder made before the session | No: it is another name for the file; no api or child can make one |
 | A workspace inside a JHarness folder | Every path call there is refused |
+| A folder swapped for a link between the check and the use (review R4) | Yes for reads, writes, edits, moves and deletes of files. No for `api.stat` (a file's type, size and times), the emptied folders `deleteFolder` removes (`rmdir` of an empty folder), `@` mentions, instruction files and the Java search used without rg: they still use the path checked |
+| Those opens on Linux without `/proc` | Refused, as spec 203's are (D-242); where a platform has no non-blocking open (none JHarness ships for), by path as before |
 
 ## Out of scope
 

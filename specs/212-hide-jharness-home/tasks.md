@@ -20,6 +20,12 @@ The user chose option 1 (D-248).
 - [x] T008 `mvn verify` on `jharness-security`, `jharness-process`, `jharness-sandbox`, `jharness-agent`; `ThreatModelTest` (AC-01–AC-09)
 - [ ] T009 CI green
 
+## Group 4 — Review fixes (PR #343)
+- [x] T010 R1: `ChildSandboxTest` link-replacement tests first; Linux refuses processes, Seatbelt keeps the link (AC-10)
+- [x] T011 [P] R2: instruction-file tests first; the home passed, the 3-argument `FilePolicy` constructor removed (AC-11)
+- [x] T012 [P] R3: `SearchTest` cases first; rg messages told from paths (AC-12)
+- [x] T013 R4: `PathSwapApiTest` first; reads, writes and deletes through `PlainFiles` (AC-13)
+
 ## Traceability
 
 | AC | Tasks |
@@ -33,3 +39,7 @@ The user chose option 1 (D-248).
 | AC-07 | T002, T005 |
 | AC-08 | T002, T005 |
 | AC-09 | T007, T008 |
+| AC-10 | T010 |
+| AC-11 | T011 |
+| AC-12 | T012 |
+| AC-13 | T013 |

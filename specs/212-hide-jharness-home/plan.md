@@ -18,7 +18,8 @@ Spec: `spec.md` · Status: Done (D-248) · Created: 2026-12-20
 | JHarness folders, matching, the guard | `FilePolicy.jharnessFolders`, `jharnessFolder`, `under`, `guard`; called from `read`, `write`, `stage` (and so `delete`), `hidden` |
 | Session home | `Session.open` passes `home` to `FilePolicy` |
 | Mounts | `MountStore.check` |
-| OS sandbox | `ChildSandbox.Policy.forSession` (the user's `~/.jharness`), `bubblewrapArgs` (`--remount-ro` of each JHarness folder's empty folder, after every bind; a linked workspace `.jharness` bound where it leads), `seatbeltProfile` (the `.jharness` write deny as written and resolved), `jharnessFolder` |
+| OS sandbox | `ChildSandbox.Policy.forSession` (the user's `~/.jharness`), `bubblewrapArgs` (`--remount-ro` of each JHarness folder's empty folder, after every bind; refused when `replaceableLinks` finds a link on the way to a JHarness folder in a writable folder), `seatbeltProfile` (the `.jharness` write deny as written and resolved; `file-write-unlink` denied on those links), `jharnessFolder` |
+| Review fixes (PR #343) | R2: `InstructionFiles.read` and `FolderInstructions` take the home, `FilePolicy`'s 3-argument constructor is gone. R3: `RipgrepSearch.listFiles` without `--no-messages`, lines sorted into paths, messages about entries and errors. R4: `PlainFiles.openForReading`, `save`, `remove`, used by `HostApi` (`open`, `change`, `remove`, `currentText`); `Reads` reads from the opened channel |
 | Tests | `FilePolicyTest`, `JharnessHomeApiTest` (new), `MountsTest`, `ChildSandboxTest` |
 | Docs | `docs/testing/threat-model.md` (T-10, T-11, T-20, F-22), `docs/user-guide.md`, `product/decisions.md`, `product/roadmap.md` |
 
@@ -40,6 +41,10 @@ Spec: `spec.md` · Status: Done (D-248) · Created: 2026-12-20
 | `ChildSandboxTest#theUsersOwnJharnessFolderIsHiddenWithAnotherHome` on master | fails: not in the hidden list |
 | `ChildSandboxTest#aChildCantReachALinkedJharnessFolderInAHomeWorkspace`, first build | failed: `bwrap: Can't bind mount … on …/home/.jharness` (the read-only bind of the workspace's `.jharness` onto a link); fixed by binding where it leads |
 | `JharnessHomeApiTest` on CI, macOS | failed: `listFiles` with `glob: '**/*'` in a home workspace, `rg failed` (exit 2: the denied `.jharness`); `SearchTest#anUnreadableFolderLeavesTheRestListed` reproduces it on Linux with a mode-000 folder and fails on master; `RipgrepSearch.listFiles` now keeps the paths listed |
+| Review R1: `ChildSandboxTest#aLinkedJharnessFolderCantBeReplaced…` with the fail-closed check skipped, Linux | both fail: the child's `rm`, `mkdir` and planted `settings.json` replace the link on the host |
+| Review R2: the new `InstructionFilesTest` and `FolderInstructionsTest` cases before the home was passed | both fail: the linked `AGENTS.md` is loaded |
+| Review R3: `SearchTest#anRgErrorFailsTheListing`, the `truncated` check | fail: the glob error came back as a file, the partial listing as whole |
+| Review R4: `PathSwapApiTest` on the by-path reads | fails: `readFile` returns `MARKER-SECRET` |
 | All of them on this branch, Linux | pass |
 
 ## Constitution check
@@ -62,5 +67,5 @@ Spec: `spec.md` · Status: Done (D-248) · Created: 2026-12-20
 
 - [x] `mvn -B -ntp -pl jharness-security,jharness-process,jharness-sandbox,jharness-agent -am verify`
 - [x] `ThreatModelTest`
-- [ ] macOS: `ChildSandboxTest`, `FilePolicyTest`, `JharnessHomeApiTest`, `MountsTest` (the lead runs them on the Mac)
+- [ ] macOS: `ChildSandboxTest`, `SearchTest`, `FilePolicyTest`, `JharnessHomeApiTest`, `PathSwapApiTest`, `MountsTest` (the lead runs them on the Mac)
 - [ ] CI green

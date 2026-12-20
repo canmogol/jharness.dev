@@ -4546,7 +4546,9 @@ The procedure is in `docs/adversarial-review.md`.
 | File policy | Every path call (reads, listings, searches, writes, edits, moves, deletes, git paths, mentions) refuses a path in one, compared ignoring case; writes, stages and deletes also refuse a folder that holds one (`git add .` at the home, the home, `/`); results inside one are dropped |
 | Mounts | A folder in or holding one can't be mounted |
 | OS sandbox | Hidden as before (D-048), the user's own folder too with `--home`; on Linux its empty stand-in folder is read-only, so the sandbox works with the workspace at the home |
-| Not covered | Copies git keeps of files the user tracks there (`git show HEAD:.jharness/...` in a home repository); JHarness's own saves after the user's yes |
+| Linked folder | A link on the way to one that lies in a folder processes may write (a dotfile manager's `~/.jharness` with the workspace at the home): on Linux no process runs, with a message (bubblewrap can't mount over a link, which a child could replace with a folder of settings); Seatbelt denies removing or renaming it |
+| Opening | Reads, writes, edits, moves and deletes of files open the checked path from the workspace or mount root without following a link, so a folder swapped for a link after the check is refused |
+| Not covered | Copies git keeps of files the user tracks there (`git show HEAD:.jharness/...` in a home repository); JHarness's own saves after the user's yes; a swap between the check and the use for `api.stat`, the emptied folders `deleteFolder` removes, `@` mentions, instruction files and the Java search without rg |
 
 **Why.** A workspace at the home, above it or at `/` made the user's keys, settings and sessions ordinary workspace files to the agent.
 
