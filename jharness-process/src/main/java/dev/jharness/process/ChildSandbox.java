@@ -201,6 +201,11 @@ public final class ChildSandbox {
          */
         static Policy forSession(Path workspace, Path tmp, Path home, List<String> deny, Map<String, String> env) {
             List<Path> hidden = new ArrayList<>(HOME_HIDDEN.stream().map(home::resolve).toList());
+            // Spec 212 (D-248): the real user's JHarness folder too, when the session has another home (the test option --home).
+            Path user = userHome();
+            if (user != null && !hidden.contains(user.resolve(".jharness")) && hideable(user.resolve(".jharness"), home, workspace)) {
+                hidden.add(user.resolve(".jharness"));
+            }
             for (Path e : env == null ? HOST_ENV_HIDDEN : envHidden(env)) {
                 if (!hidden.contains(e) && hideable(e, home, workspace)) {
                     hidden.add(e);
@@ -784,6 +789,20 @@ public final class ChildSandbox {
         return RootAllowlist.ofCommands(userHome(), p.tmp(), runtime, readable, toolReads, commands, env, p.workspace(), g.confined());
     }
 
+    /**
+     * Spec 212 (D-248): whether {@code h} is JHarness's own folder: the session's, or the real user's {@code ~/.jharness}, as
+     * written or where its links lead (the hidden paths are real).
+     */
+    static boolean jharnessFolder(Policy p, Path h) {
+        Path user = userHome();
+        for (Path j : java.util.Arrays.asList(p.state(), user == null ? null : user.resolve(".jharness"))) {
+            if (j != null && (h.equals(j) || h.equals(realOrAbsolute(j)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The real user's home, which every child gets as {@code HOME} ({@link ProcessRunner}). */
     static Path userHome() {
         String h = System.getProperty("user.home");
@@ -1193,7 +1212,12 @@ public final class ChildSandbox {
         }
         userTemp.ifPresent(t -> sb.append(" (subpath ").append(quote(t)).append(')'));
         sb.append(" (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n");
-        sb.append("(deny file-write* (subpath ").append(quote(p.workspace().resolve(".jharness"))).append("))\n");
+        // Spec 212: as written and where a link leads (a dotfile manager's ~/.jharness when the workspace is the home).
+        sb.append("(deny file-write*");
+        for (Path j : seatbeltPaths(List.of(p.workspace().resolve(".jharness")))) {
+            sb.append(" (subpath ").append(quote(j)).append(')');
+        }
+        sb.append(")\n");
         {
             // Review N1 of PR #336: the folders the run may write can't be renamed themselves either, or a child could move
             // the workspace (or a grant) to a new path, read its hidden files there and write into its .jharness, as Linux
@@ -1575,7 +1599,19 @@ public final class ChildSandbox {
             // Something it needs is inside: read-only, bound again because a workspace under /tmp would be gone.
             a.addAll(List.of("--ro-bind", ws, ws));
         } else {
-            a.addAll(List.of("--bind", ws, ws, "--ro-bind", jh, jh));
+            a.addAll(List.of("--bind", ws, ws));
+            Path jhPath = p.workspace().resolve(".jharness");
+            if (!Files.isSymbolicLink(jhPath)) {
+                a.addAll(List.of("--ro-bind", jh, jh));
+            } else {
+                // Spec 212: a linked .jharness (a dotfile manager's ~/.jharness when the workspace is the home) is bound read-only
+                // where it leads, when that is in the workspace; bubblewrap can't bind onto the link itself. One leading
+                // elsewhere leads to nothing the workspace's bind gives write access to.
+                Path target = realOrAbsolute(jhPath);
+                if (target.startsWith(p.workspace()) && !target.equals(p.workspace()) && Files.isDirectory(target)) {
+                    a.addAll(List.of("--ro-bind", target.toString(), target.toString()));
+                }
+            }
         }
         a.addAll(List.of("--bind", p.tmp().toString(), p.tmp().toString()));
         for (Path w : g.writable()) {
@@ -1624,6 +1660,8 @@ public final class ChildSandbox {
         }
         List<Path> inRoot = new ArrayList<>(root.folders());
         inRoot.addAll(boundBack(p, g, route, named, hideWorkspace, sockets, hidden));
+        // Spec 212 (D-248): JHarness's own folders hidden here, made read-only once every bind inside them is made.
+        List<Path> ownFolders = new ArrayList<>();
         for (Path d : hidden.pins()) {
             // Spec 210 (D-247, F-15): each folder on the way to a hidden path is a mount point in this child, which the kernel
             // won't let it rename or remove, so it can't move a hidden file out of sight or plant a link where another run's
@@ -1644,6 +1682,9 @@ public final class ChildSandbox {
             }
             if (Files.isDirectory(h)) {
                 a.addAll(List.of("--tmpfs", h.toString()));
+                if (jharnessFolder(p, h)) {
+                    ownFolders.add(h);
+                }
             } else if (Files.exists(h)) {
                 // Spec 186 (D-222): an empty regular file, so the file reads as empty. /dev/null on a bind mount, which
                 // bubblewrap makes nodev, refused every read (EACCES), and tools that read the file at start failed.
@@ -1680,6 +1721,11 @@ public final class ChildSandbox {
         for (Path c : sockets.covered(emptied(p, sockets, hidden, hideWorkspace), boundBack(p, g, route, named, hideWorkspace, sockets, hidden),
                 route == null ? List.of() : List.of(route.socket()), root.folders())) {
             a.addAll(List.of("--ro-bind", "/dev/null", c.toString()));
+        }
+        for (Path o : ownFolders) {
+            // Spec 212 (D-248): no child writes there, not even into its own empty copy, as with the workspace's .jharness
+            // when the workspace is the home; the start-up probe's write there must fail.
+            a.addAll(List.of("--remount-ro", o.toString()));
         }
         // Spec 197: the root itself read-only, last, once every folder above has its place in it.
         a.addAll(List.of("--remount-ro", "/", "--chdir", cwd.toString()));

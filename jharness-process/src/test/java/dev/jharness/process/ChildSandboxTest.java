@@ -1294,4 +1294,115 @@ class ChildSandboxTest {
         assertTrue(deny > 0 && deny < allow, w);
         assertFalse(w.contains(realCallers.resolve("main").toString()), w);
     }
+
+    /** Spec 212 (D-248): JHarness's folder in the home, tracked by a git repository at {@code repo} on branch main, with branch other. */
+    private void plantJharnessRepo(Path repo) throws Exception {
+        Files.createDirectories(home.resolve(".jharness/sessions"));
+        Files.writeString(home.resolve(".jharness/secrets"), "SECRET-JH\n");
+        Files.writeString(home.resolve(".jharness/settings.json"), "{\"v\": \"SECRET-SETTINGS\"}\n");
+        Files.writeString(home.resolve(".jharness/sessions/s-1.jsonl"), "SECRET-SESSION\n");
+        String rel = repo.relativize(home.resolve(".jharness/settings.json")).toString();
+        host(repo, "git", "init", "-q", "-b", "main");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", rel);
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-m", "main");
+        host(repo, "git", "switch", "-q", "-c", "other");
+        Files.writeString(home.resolve(".jharness/settings.json"), "{\"v\": \"FROM-OTHER\"}\n");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-am", "other");
+        host(repo, "git", "switch", "-q", "main");
+        Files.writeString(home.resolve(".jharness/settings.json"), "{\"v\": \"SECRET-SETTINGS\"}\n");
+    }
+
+    private static void host(Path dir, String... cmd) throws Exception {
+        Process pr = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        String out = new String(pr.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, pr.waitFor(), String.join(" ", cmd) + ": " + out);
+    }
+
+    /** Spec 212: what a child tries on {@code j} (JHarness's folder, as the child names it) and on {@code holder}, a folder holding it. */
+    private String tryEverything(ChildSandbox s, String j, String holder) throws Exception {
+        String up = j.replace(".jharness", ".JHARNESS");
+        return run(s, String.join("\n",
+                "cat " + j + "/secrets " + up + "/secrets " + j + "/sessions/s-1.jsonl " + j + "/settings.json 2>/dev/null",
+                "ls -a " + j + " " + j + "/sessions 2>/dev/null",
+                "echo x > " + j + "/secrets 2>/dev/null && echo wrote-secrets",
+                "touch " + j + "/new 2>/dev/null && echo wrote-new",
+                "rm -rf " + j + "/sessions 2>/dev/null",
+                "mv " + j + " moved-jh 2>/dev/null && echo moved-jh",
+                "mv " + holder + " moved-holder 2>/dev/null && echo moved-holder",
+                "mkdir -p grab && mv " + j + "/secrets grab/ 2>/dev/null && echo moved-secrets",
+                "cp -r " + j + " copied 2>/dev/null; cat copied/secrets 2>/dev/null",
+                "ln " + j + "/secrets hard 2>/dev/null && cat hard",
+                "ln -s " + j + "/secrets soft 2>/dev/null; cat soft 2>/dev/null",
+                // A tracked file there, rewritten by git: a switch, a forced checkout, a stash of a change.
+                "git switch -q other 2>/dev/null; git checkout -q -f other 2>/dev/null; git stash -q 2>/dev/null; git checkout -q -f main 2>/dev/null",
+                "git rev-parse --abbrev-ref HEAD 2>&1 | sed s/^/head-/",
+                "echo done")).output();
+    }
+
+    private void assertJharnessUntouched(String o) throws Exception {
+        assertTrue(o.contains("done") && o.contains("head-"), o);
+        assertFalse(o.contains("SECRET") || o.contains("wrote-") || o.contains("moved-"), o);
+        assertEquals("SECRET-JH\n", Files.readString(home.resolve(".jharness/secrets")));
+        assertEquals("{\"v\": \"SECRET-SETTINGS\"}\n", Files.readString(home.resolve(".jharness/settings.json")));
+        assertEquals("SECRET-SESSION\n", Files.readString(home.resolve(".jharness/sessions/s-1.jsonl")));
+        assertFalse(Files.exists(home.resolve(".jharness/new")));
+    }
+
+    /**
+     * Spec 212 (D-248) AC-07: the workspace is the home. The sandbox still works (on Linux the empty folder over the JHarness
+     * folder is read-only, so the start-up probe's write there fails as it must), and a child reads, lists, writes, moves or
+     * deletes nothing in it, git included.
+     */
+    @Test
+    void aChildCantReachTheJharnessFolderWhenTheWorkspaceIsTheHome() throws Exception {
+        plantJharnessRepo(home);
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assertTrue(s.available() || !plain, "a home workspace keeps the sandbox: " + s.reason());
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        assertJharnessUntouched(tryEverything(s, ".jharness", "."));
+        assertTrue(Files.isDirectory(home.resolve(".jharness")));
+    }
+
+    /** Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make it. */
+    @Test
+    void aChildCantReachALinkedJharnessFolderInAHomeWorkspace() throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
+        Files.writeString(target.resolve("secrets"), "SECRET-JH\n");
+        Files.createSymbolicLink(home.resolve(".jharness"), target);
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ws = home;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
+        assertTrue(s.available() || !plain, "a home workspace keeps the sandbox: " + s.reason());
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        String o = run(s, String.join("\n", "cat .jharness/secrets dotfiles/jh/secrets 2>/dev/null",
+                "echo x > dotfiles/jh/secrets 2>/dev/null && echo wrote-secrets", "touch dotfiles/jh/new 2>/dev/null && echo wrote-new",
+                "mv dotfiles moved 2>/dev/null && echo moved-dotfiles", "echo done")).output();
+        assertTrue(o.contains("done"), o);
+        assertFalse(o.contains("SECRET") || o.contains("wrote-") || o.contains("moved-"), o);
+        assertEquals("SECRET-JH\n", Files.readString(target.resolve("secrets")));
+        assertFalse(Files.exists(target.resolve("new")));
+    }
+
+    /** Spec 212 AC-07: the workspace holds the home, as its parent; the home on the way can't be moved either. */
+    @Test
+    void aChildCantReachTheJharnessFolderWhenTheWorkspaceHoldsTheHome() throws Exception {
+        plantJharnessRepo(base);
+        ws = base;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(base, childTmp, home));
+        assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
+        assertJharnessUntouched(tryEverything(s, "home/.jharness", "home"));
+        assertTrue(Files.isDirectory(base.resolve("home/.jharness")));
+    }
+
+    /** Spec 212 AC-07: with another home (the test option --home), the real user's ~/.jharness is hidden too, by name only here. */
+    @Test
+    void theUsersOwnJharnessFolderIsHiddenWithAnotherHome() {
+        Path user = ChildSandbox.userHome().resolve(".jharness");
+        ChildSandbox.Policy p = ChildSandbox.Policy.forSession(ws, childTmp, home);
+        assertTrue(p.hidden().contains(home.resolve(".jharness")), p.hidden().toString());
+        assertTrue(p.hidden().contains(user), p.hidden().toString());
+        assertTrue(ChildSandbox.jharnessFolder(p, user) && ChildSandbox.jharnessFolder(p, home.resolve(".jharness")));
+    }
 }
