@@ -889,9 +889,21 @@ public final class ChildSandbox {
     /**
      * Spec 177: what one run can't read. {@code paths}: the home list without what the run reads back, and the deny-listed
      * workspace files; {@code back}: paths the run reads back inside a hidden folder, bound or allowed again read-only;
-     * {@code readOnly}: deny-listed workspace files the run reads back, which it still can't write.
+     * {@code readOnly}: deny-listed workspace files the run reads back, which it still can't write; {@code pins} (spec 210,
+     * D-247): the folders between a folder the run may write and each of those paths, which the run can't rename, remove
+     * or change, so it can't move a hidden file out of its own or another run's sight.
      */
-    record Hidden(List<Path> paths, List<Path> back, List<Path> readOnly) {}
+    record Hidden(List<Path> paths, List<Path> back, List<Path> readOnly, List<Path> pins, List<Path> writable) {
+        Hidden(List<Path> paths, List<Path> back, List<Path> readOnly) {
+            this(paths, back, readOnly, List.of(), List.of());
+        }
+
+        /** Whether {@code h} lies in a folder the run may write, where another child can change it as the run starts. */
+        boolean inWritable(Path h) {
+            Path hn = h.toAbsolutePath().normalize();
+            return writable.stream().map(w -> w.toAbsolutePath().normalize()).anyMatch(w -> hn.startsWith(w) && !hn.equals(w));
+        }
+    }
 
     static Hidden hidden(Policy p, Grants g, boolean hideWorkspace) {
         // Review A2 of PR #308: an entry un-hides only as written, through no link below the home; a link a build planted
@@ -920,7 +932,47 @@ public final class ChildSandbox {
         if (!hideWorkspace && !g.reads().deniedFiles()) {
             paths.addAll(deniedInWorkspace(p, g.reads().workspace(), readOnly));
         }
-        return new Hidden(List.copyOf(paths), List.copyOf(back), List.copyOf(readOnly));
+        List<Path> writable = new ArrayList<>();
+        if (!hideWorkspace && !g.noWorkspace()) {
+            writable.add(p.workspace());
+        }
+        writable.add(p.tmp());
+        writable.addAll(g.writable());
+        List<Path> all = new ArrayList<>(paths);
+        all.addAll(back);
+        all.addAll(readOnly);
+        List<Path> pins = pins(all, writable, p.workspace().resolve(".jharness"));
+        // Review F6 of PR #336: every bind counts, the paths read back inside hidden folders too.
+        if (paths.size() + back.size() + readOnly.size() + pins.size() > MAX_HIDDEN_FILES) {
+            throw new OperationException("this run would hide or read back " + (paths.size() + back.size() + readOnly.size()) + " paths and keep " + pins.size()
+                    + " folders on the way to them in place, more than " + MAX_HIDDEN_FILES + " in all; the OS sandbox can't hide them all"
+                    + " safely, so nothing runs. Narrow files.deny, or move the files out of the workspace");
+        }
+        return new Hidden(List.copyOf(paths), List.copyOf(back), List.copyOf(readOnly), pins, List.copyOf(writable));
+    }
+
+    /**
+     * Spec 210 (D-247): each folder strictly between a folder in {@code writable} and one of {@code paths}, parents first,
+     * none in {@code readOnlyDir} (the workspace's {@code .jharness}, which no child writes). A path given through a link is
+     * taken as it is; the paths here are real.
+     */
+    static List<Path> pins(List<Path> paths, List<Path> writable, Path readOnlyDir) {
+        java.util.TreeSet<Path> out = new java.util.TreeSet<>();
+        for (Path h : paths) {
+            Path hn = h.toAbsolutePath().normalize();
+            for (Path w : writable) {
+                Path wn = w.toAbsolutePath().normalize();
+                if (!hn.startsWith(wn) || hn.equals(wn)) {
+                    continue;
+                }
+                for (Path d = hn.getParent(); d != null && !d.equals(wn) && d.startsWith(wn); d = d.getParent()) {
+                    if (!d.startsWith(readOnlyDir)) {
+                        out.add(d);
+                    }
+                }
+            }
+        }
+        return List.copyOf(out);
     }
 
     /** Whether {@code r} lies below {@code home}, as written, with no link from there down to it, itself included. */
@@ -964,7 +1016,7 @@ public final class ChildSandbox {
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
                     if (denied(dir)) {
-                        add(dir);
+                        add(dir, false);
                         return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;
@@ -973,13 +1025,34 @@ public final class ChildSandbox {
                 @Override
                 public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes attrs) {
                     if (!".git".equals(String.valueOf(f.getFileName())) && denied(f)) {
-                        add(f);
+                        add(f, attrs.isSymbolicLink());
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
 
                 @Override
                 public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException e) {
+                    if (e instanceof java.nio.file.NoSuchFileException) {
+                        // Gone: nothing to hide there. A child can't move a hidden file's folders (D-247), so this isn't one.
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                    // Spec 210 (D-247, W-3): what the walk can't read is hidden whole, so a child that makes a folder unreadable
+                    // while another run lists the workspace can't keep a deny-listed file in it out of the list.
+                    Path folder = Files.isDirectory(f, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? f : f.getParent();
+                    if (folder == null || folder.equals(ws) || !folder.startsWith(ws)) {
+                        throw new OperationException("cannot list " + ws + " for its deny-listed files (" + e.getMessage() + "), and the OS"
+                                + " sandbox can't hide the workspace itself, so nothing runs. A running process may be"
+                                + " changing the folder's permissions: check your background processes (/processes) and stop it, or"
+                                + " make it readable again");
+                    }
+                    if (!out.contains(folder)) {
+                        out.add(folder);
+                    }
+                    if (out.size() + kept.size() > MAX_HIDDEN_FILES) {
+                        throw new OperationException("the workspace has more than " + MAX_HIDDEN_FILES + " files on the deny list (files.deny and"
+                                + " the built-in globs such as *.pem) or folders it can't read; the OS sandbox can't hide them all, so nothing"
+                                + " runs. Narrow files.deny, or move them out of the workspace");
+                    }
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
 
@@ -991,10 +1064,12 @@ public final class ChildSandbox {
                     return readable.denied(ws.relativize(x).toString().replace('\\', '/'));
                 }
 
-                private void add(Path x) {
+                private void add(Path x, boolean link) {
                     // A link is hidden where it leads, as the child would open it; one that leads nowhere has nothing to hide.
+                    // Spec 210 (W-3): anything else is kept even when it can't be checked again, since a child may have just made
+                    // its folder unreadable.
                     Path real = realOrAbsolute(x);
-                    if (!Files.exists(real) || !real.equals(x) && real.startsWith(TMP) && !real.startsWith(ws) && !real.startsWith(p.tmp())) {
+                    if (link && !Files.exists(real) || !real.equals(x) && real.startsWith(TMP) && !real.startsWith(ws) && !real.startsWith(p.tmp())) {
                         return;
                     }
                     // Review S1 of PR #308: only a file the workspace really holds, through no link below it, is read back; a
@@ -1119,6 +1194,53 @@ public final class ChildSandbox {
         userTemp.ifPresent(t -> sb.append(" (subpath ").append(quote(t)).append(')'));
         sb.append(" (literal \"/dev/null\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n");
         sb.append("(deny file-write* (subpath ").append(quote(p.workspace().resolve(".jharness"))).append("))\n");
+        {
+            // Review N1 of PR #336: the folders the run may write can't be renamed themselves either, or a child could move
+            // the workspace (or a grant) to a new path, read its hidden files there and write into its .jharness, as Linux
+            // already refuses (EBUSY). Files inside them are still created, written and moved. Only the rename and removal
+            // (file-write-unlink): a deny of file-write* would make access(W_OK) on them fail, and Gradle refuses a project
+            // folder it thinks it can't write.
+            List<Path> roots = new ArrayList<>();
+            if (!g.noWorkspace()) {
+                roots.add(p.workspace());
+            }
+            roots.add(p.tmp());
+            roots.addAll(g.writable());
+            userTemp.ifPresent(roots::add);
+            sb.append("(deny file-write-unlink");
+            for (Path r : seatbeltPaths(roots)) {
+                sb.append(" (literal ").append(quote(r)).append(')');
+            }
+            sb.append(")\n");
+        }
+        if (!hidden.pins().isEmpty()) {
+            // Spec 210 (D-247, W-4): Seatbelt decides by the path an access names, so a child that renamed a hidden file's
+            // folder would read the file under its new path. The folders on the way can't be renamed, removed or chmod-ed
+            // (file-write-unlink, file-write-mode); files inside them still can, and access(W_OK) still says writable.
+            sb.append("(deny file-write-unlink file-write-mode");
+            for (Path d : seatbeltPaths(hidden.pins())) {
+                sb.append(" (literal ").append(quote(d)).append(')');
+            }
+            sb.append(")\n");
+        }
+        if (!hidden.paths().isEmpty()) {
+            // Review F2 of PR #336: clonefile(2) of a folder copies everything below it under a new path, which no rule above
+            // names. No hidden path, and no folder above one (the pins, the workspace, a grant, the home, up to /), is cloned.
+            java.util.LinkedHashSet<Path> above = new java.util.LinkedHashSet<>();
+            for (Path h : hidden.paths()) {
+                for (Path d = h.toAbsolutePath().normalize().getParent(); d != null; d = d.getParent()) {
+                    above.add(d);
+                }
+            }
+            sb.append("(deny file-clone");
+            for (Path h : named) {
+                sb.append(" (subpath ").append(quote(h)).append(')');
+            }
+            for (Path d : seatbeltPaths(List.copyOf(above))) {
+                sb.append(" (literal ").append(quote(d)).append(')');
+            }
+            sb.append(")\n");
+        }
         List<Path> unwritable = new ArrayList<>(named);
         unwritable.addAll(seatbeltPaths(hidden.readOnly()));
         if (!unwritable.isEmpty()) {
@@ -1502,6 +1624,14 @@ public final class ChildSandbox {
         }
         List<Path> inRoot = new ArrayList<>(root.folders());
         inRoot.addAll(boundBack(p, g, route, named, hideWorkspace, sockets, hidden));
+        for (Path d : hidden.pins()) {
+            // Spec 210 (D-247, F-15): each folder on the way to a hidden path is a mount point in this child, which the kernel
+            // won't let it rename or remove, so it can't move a hidden file out of sight or plant a link where another run's
+            // hide mount is about to land. Writable as before; parents first.
+            if (Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                a.addAll(List.of("--bind", d.toString(), d.toString()));
+            }
+        }
         for (Path h : hidden.paths()) {
             // Spec 197: a hidden path the root doesn't hold, nor anything inside it, is out of sight already.
             if (!HostSockets.underAny(h, inRoot) && inRoot.stream().noneMatch(b -> b.startsWith(h))) {
@@ -1518,6 +1648,20 @@ public final class ChildSandbox {
                 // Spec 186 (D-222): an empty regular file, so the file reads as empty. /dev/null on a bind mount, which
                 // bubblewrap makes nodev, refused every read (EACCES), and tools that read the file at start failed.
                 a.addAll(List.of("--ro-bind", emptyFile(p).toString(), h.toString()));
+            } else if (Files.notExists(h)) {
+                // Gone: nothing to hide. No child can move it away (D-247), so it isn't elsewhere under another name.
+                continue;
+            } else if (hidden.pins().contains(h.getParent())) {
+                // Spec 210 (W-3): it can't be looked at now, because a child made its folder unreadable since the walk: the
+                // folder is hidden whole.
+                a.addAll(List.of("--tmpfs", h.getParent().toString()));
+            } else if (hidden.inWritable(h)) {
+                // Review F1 of PR #336: directly in a folder the run may write, whose mode a child can flip; it must not go
+                // unhidden, so the run is refused.
+                throw new OperationException("cannot hide " + h + " from this run: it can't be looked at now (its folder was made"
+                        + " unreadable), so nothing runs. A running process may be changing the folder's permissions: check your"
+                        + " background processes (/processes) and stop it, or"
+                        + " make the folder readable again");
             }
         }
         for (Path b : hidden.back()) {
