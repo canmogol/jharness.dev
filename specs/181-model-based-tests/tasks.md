@@ -26,7 +26,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T014 `docs/testing/model-based-tests.md`, `docs/testing/README.md`, D-217 and Q228, the roadmap row (AC-08)
 - [x] T015 `mvn verify` on the touched modules with SpotBugs; `ArchitectureTest`; the script and workflow lints (AC-03, AC-07)
-- [ ] T016 CI green (AC-07)
+- [x] T016 CI green (AC-07)
 
 ## Traceability
 
