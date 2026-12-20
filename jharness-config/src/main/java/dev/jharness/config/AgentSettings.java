@@ -110,7 +110,8 @@ public record AgentSettings(int maxSteps, int subagentsPerTurn, int subagentMaxS
                     autoTurns = v.asInt();
                 }
                 default -> throw new ConfigException(source + ": agent." + e.getKey()
-                        + " is not a known setting (known: autoCompact, autoTurns, backgroundQuestionWait, backgroundQuestions, compactAt, maxSteps, subagentMaxSteps, subagentsPerTurn, subagentsRunning)");
+                        + " is not a known setting (known: autoCompact, autoTurns, backgroundQuestionWait, backgroundQuestions, compactAt, "
+                        + "maxSteps, subagentMaxSteps, subagentsPerTurn, subagentsRunning)");
             }
         }
         return new AgentSettings(maxSteps, perTurn, subSteps, running, questions, wait, autoCompact, compactAt, autoTurns);

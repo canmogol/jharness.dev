@@ -53,8 +53,9 @@ import java.util.stream.Stream;
  * Unused code across the Maven modules (spec 182, D-218). Reads the compiled classes of every module the root pom names
  * ({@code MODULE/target/classes} and {@code MODULE/target/test-classes}, so run {@code mvn -DskipTests package} first) and
  * reports each class, method, constructor and field of the main code that nothing refers to: unused, or used only by
- * tests. A finding is either removed or listed in {@code config/unused-code-allowlist.txt} with its reason; a listed one
- * that is no longer found fails too, so the list only shrinks with the code.
+ * tests. An unused one is either removed or listed in {@code config/unused-code-allowlist.txt} with its reason; a listed
+ * one that is no longer found fails too, so the list only shrinks with the code. Code used only by tests is a report
+ * (printed, and in the CI job summary), not a gate.
  *
  * <p>What counts as a use: a reference from another class's code, descriptors, signatures or annotations; a call through
  * a supertype or subtype (dynamic dispatch, both ways); a method that overrides one outside the project (the JDK or a

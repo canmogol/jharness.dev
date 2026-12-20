@@ -315,7 +315,8 @@ class ArchitectureTest {
 
     /**
      * Spec 103, AC-09: a test waits for a condition ({@code Await.until}), not a guessed time. A sleep that is real time
-     * on purpose (a slow fake server, a child that keeps running, proving something never happens) says why on its line.
+     * on purpose (a slow fake server, a child that keeps running, proving something never happens) says why on its line,
+     * or, when the formatter wraps the call (spec 182), on the line that ends its statement.
      */
     @Test
     void testsSleepOnlyWithAReason() throws IOException {
@@ -334,7 +335,7 @@ class ArchitectureTest {
                     scanned++;
                     List<String> lines = Files.readAllLines(f);
                     for (int i = 0; i < lines.size(); i++) {
-                        if (unexplainedSleep(lines.get(i))) {
+                        if (unexplainedSleep(lines, i)) {
                             unexplained.add(root.relativize(f).toString().replace('\\', '/') + ":" + (i + 1));
                         }
                     }
@@ -346,7 +347,25 @@ class ArchitectureTest {
     }
 
     static boolean unexplainedSleep(String line) {
-        return SLEEP.matcher(line).find() && !line.contains("// real time: ");
+        return unexplainedSleep(List.of(line), 0);
+    }
+
+    /** A sleep on line {@code i} with no reason on that line or on the line, at most five on, where its statement ends. */
+    static boolean unexplainedSleep(List<String> lines, int i) {
+        if (!SLEEP.matcher(lines.get(i)).find()) {
+            return false;
+        }
+        for (int j = i; j < Math.min(lines.size(), i + 6); j++) {
+            String line = lines.get(j);
+            if (line.contains("// real time: ")) {
+                return false;
+            }
+            int comment = line.indexOf("//");
+            if ((comment < 0 ? line : line.substring(0, comment)).contains(";")) {
+                return true;
+            }
+        }
+        return true;
     }
 
     private static final Pattern SLEEP = Pattern.compile("Thread\\s*\\.\\s*sleep\\s*\\(|TimeUnit\\s*\\.\\s*\\w+\\s*\\.\\s*sleep\\s*\\(");
@@ -357,6 +376,9 @@ class ArchitectureTest {
         assertTrue(unexplainedSleep("        TimeUnit.MILLISECONDS." + "sleep(20);"));
         assertFalse(unexplainedSleep("        Thread." + "sleep(500); // real time: a slow server"));
         assertFalse(unexplainedSleep("        Await.until(\"x\", () -> done);"));
+        // Spec 182: a call the formatter wrapped keeps its reason at the end of the statement.
+        assertFalse(unexplainedSleep(List.of("        Thread." + "sleep(req.path(\"state\")", "                .asLong()); // real time: a slow fake"), 0));
+        assertTrue(unexplainedSleep(List.of("        Thread." + "sleep(req.path(\"state\")", "                .asLong());", "        x(); // real time: no"), 0));
     }
 
     static Rule rule(String name) {
