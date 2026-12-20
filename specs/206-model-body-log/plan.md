@@ -57,6 +57,6 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-20 · Decision: D-235
 
 ## Checks
 
-- [ ] `mvn -B -ntp -pl jharness-events,jharness-config,jharness-net,jharness-llm,jharness-agent,jharness-cli,jharness-testkit -am test`
-- [ ] `ThreatModelTest`, `EventContractTest`, `ArchitectureTest`, `DocsTest`
+- [x] `mvn -B -ntp -pl jharness-events,jharness-config,jharness-net,jharness-llm,jharness-agent,jharness-cli,jharness-testkit -am test`
+- [x] `ThreatModelTest`, `EventContractTest`, `ArchitectureTest`, `DocsTest`, `GuideTest`; SpotBugs on the touched modules
 - [ ] CI green

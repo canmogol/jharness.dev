@@ -73,7 +73,10 @@ public final class BodyLog implements AutoCloseable {
     private final Path path;
     private final long maxFile;
     /** Ids differ between runs that append to one file (a resumed session). */
-    private final String prefix = String.format("%08x", new java.security.SecureRandom().nextInt());
+    private final String prefix = String.format("%08x", RANDOM.nextInt());
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+    /** The folder the file goes in. */
+    private final Path folder;
     private final AtomicLong next = new AtomicLong();
     private final List<String> secrets = new CopyOnWriteArrayList<>();
     private final ExecutorService writer;
@@ -89,7 +92,8 @@ public final class BodyLog implements AutoCloseable {
     private final java.util.concurrent.atomic.AtomicBoolean used = new java.util.concurrent.atomic.AtomicBoolean();
 
     BodyLog(Path path, long maxFile) {
-        this.path = path;
+        this.path = path.toAbsolutePath();
+        this.folder = java.util.Objects.requireNonNull(this.path.getParent(), "a body log needs a folder");
         this.maxFile = maxFile;
         this.writer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("jharness-body-log").factory());
     }
@@ -110,7 +114,7 @@ public final class BodyLog implements AutoCloseable {
 
     /** The body log beside a session log file ({@code <id>.jsonl}). */
     public static Path beside(Path sessionLog) {
-        String n = sessionLog.getFileName().toString();
+        String n = String.valueOf(sessionLog.getFileName());
         String id = n.endsWith(".jsonl") ? n.substring(0, n.length() - ".jsonl".length()) : n;
         return sessionLog.resolveSibling(id + SUFFIX);
     }
@@ -506,7 +510,7 @@ public final class BodyLog implements AutoCloseable {
      * other permissions.
      */
     private void openChannel() throws IOException {
-        SessionLog.createPrivateDirs(sessionsBase(), path.getParent());
+        SessionLog.createPrivateDirs(sessionsBase(), folder);
         boolean posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
         FileAttribute<?>[] attrs = posix ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(FILE)} : new FileAttribute<?>[0];
         Set<OpenOption> create = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, StandardOpenOption.APPEND,
@@ -528,7 +532,7 @@ public final class BodyLog implements AutoCloseable {
                 if (!FILE.containsAll(a.permissions())) {
                     throw new IOException("others may read it (mode " + PosixFilePermissions.toString(a.permissions()) + "); delete it");
                 }
-                if (!a.owner().equals(Files.getOwner(path.getParent(), LinkOption.NOFOLLOW_LINKS))) {
+                if (!a.owner().equals(Files.getOwner(folder, LinkOption.NOFOLLOW_LINKS))) {
                     throw new IOException("another user owns it");
                 }
             }
@@ -554,11 +558,14 @@ public final class BodyLog implements AutoCloseable {
 
     /** {@code <home>/.jharness}: the folders from it down are made 0700, as the session log's are. */
     private Path sessionsBase() {
-        Path p = path.getParent();
-        while (p != null && !p.getFileName().toString().equals(".jharness")) {
-            p = p.getParent();
+        for (Path p = folder; p != null; p = p.getParent()) {
+            Path name = p.getFileName();
+            Path up = p.getParent();
+            if (name != null && up != null && name.toString().equals(".jharness")) {
+                return up;
+            }
         }
-        return p == null ? path.getParent() : p.getParent();
+        return folder;
     }
 
     /** Whether the log was written to (its file exists). */

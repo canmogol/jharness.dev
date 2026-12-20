@@ -75,9 +75,11 @@ class LogBodiesTest {
         x.getResponseHeaders().add("content-type", "text/event-stream");
         x.sendResponseHeaders(200, 0);
         try (OutputStream o = x.getResponseBody()) {
-            o.write(("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Done.\"}}],\"echo\":\"" + auth + "\"}\n\n"
+            o.write(("data: {\"id\":\"c-1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"q\","
+                    + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Done.\"}}],\"echo\":\"" + auth + "\"}\n\n"
                     + ": \u001b[31mred\n"
-                    + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+                    + "data: {\"id\":\"c-1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"q\","
+                    + "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
                     + "data: [DONE]\n\n").getBytes(StandardCharsets.UTF_8));
         }
     }
