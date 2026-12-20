@@ -24,7 +24,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 ## Group 4 — Docs and checks
 - [x] T012 `docs/testing/deterministic-sim.md`, `docs/testing/README.md`, D-219 and Q230, the roadmap row (AC-05)
 - [x] T013 `mvn verify` on the touched modules; `ArchitectureTest`; `testing-docs-check.py` (AC-02, AC-05)
-- [ ] T014 CI green (AC-02)
+- [x] T014 CI green (AC-02)
 
 ## Traceability
 

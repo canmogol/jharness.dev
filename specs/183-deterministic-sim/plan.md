@@ -90,7 +90,7 @@ wait.
 - [x] `mvn -B -ntp verify -pl jharness-events,jharness-llm,jharness-agent,jharness-cli -am` (Checkstyle, Error Prone, tests)
 - [x] `ArchitectureTest`
 - [x] `testing-docs-check.py`
-- [ ] CI green
+- [x] CI green
 
 ## Risks
 
