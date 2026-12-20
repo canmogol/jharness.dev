@@ -232,6 +232,33 @@ jobs:
           path: "*/target/spotbugsXml.xml"
           retention-days: 30
 
+  # Spec 181, D-217: TLC checks the TLA+ model of the session flow (tla/SessionFlow.tla) and that the flow before the
+  # spec's two Esc fixes still breaks its properties. scripts/tlc-check.sh downloads the pinned tla2tools.jar and checks
+  # its SHA-256 on every run; the jar is cached by that version. The runner's own Java runs TLC. About a minute.
+  tla:
+    name: TLA+ model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: tla2tools.jar version
+        id: tla
+        run: echo "version=$(sed -n 's/^TLA_VERSION=//p' scripts/tlc-check.sh)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jharness-tla
+          key: tla2tools-${{ steps.tla.outputs.version }}
+
+      - name: TLC
+        run: |
+          java -version
+          scripts/tlc-check.sh
+
   build:
     name: build (${{ matrix.target }})
     strategy:

@@ -890,7 +890,14 @@ final class Tui {
         try {
             while (true) {
                 if (text != null) {
-                    ended(session, turn(session, text), text, true);
+                    TurnResult r = turn(session, text);
+                    ended(session, r, text, true);
+                    if (r.stopReason().equals("interrupted")) {
+                        // Spec 181: Esc on the user's turn stops the automatic turns too, as on an automatic one (spec 054):
+                        // a waiting subagent reply starts none until the user writes again.
+                        autoRun.set(session.settings().agent().autoTurns());
+                        autoCapped = true;
+                    }
                 } else {
                     autoTurn(session);
                 }
@@ -1009,6 +1016,22 @@ final class Tui {
             w.join(30_000);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Esc in the main chat (spec 055): stops the running main turn and denies its held questions. Not on the caller's
+     * thread: the key widget holds JLine's lock, and stopping the isolate waits for the turn, which may be printing above
+     * the prompt under that lock. Spec 181: an answer's Esc watcher calls it too.
+     */
+    void escStopsMainTurn() {
+        Session s = Completion.current;
+        if (busy && s != null) {
+            TerminalPrompter p = prompter();
+            Thread.ofPlatform().daemon().name("esc").start(() -> {
+                p.cancelHeld();
+                s.loop().interrupt();
+            });
         }
     }
 
