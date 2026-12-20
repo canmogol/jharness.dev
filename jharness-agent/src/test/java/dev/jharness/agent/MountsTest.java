@@ -106,6 +106,26 @@ class MountsTest {
         }
     }
 
+    /**
+     * Spec 212 (D-248) AC-04: a folder in or holding JHarness's own folder is never mounted, where its link leads and in
+     * another case too.
+     */
+    @Test
+    void aJharnessFolderIsNeverMountedThroughALinkOrAnotherCase() throws Exception {
+        Path target = Files.createDirectories(tmp.resolve("dotfiles/jh/functions"));
+        Files.createSymbolicLink(home.resolve(".jharness"), target.getParent());
+        Files.createDirectories(home.resolve(".JHARNESS"));
+        try (Session s = open("{}", true, "done")) {
+            MountStore m = s.mounts();
+            for (String[] c : new String[][] {{target.getParent().toString(), "is in JHarness's own folder"}, {target.toString(), "is in JHarness's own folder"},
+                    {tmp.resolve("dotfiles").toString(), "holds JHarness's own folder"}, {home.resolve(".JHARNESS").toString(), "JHarness's own folder"}}) {
+                var e = assertThrows(IllegalArgumentException.class, () -> m.check(c[0]), c[0]);
+                assertTrue(e.getMessage().contains(c[1]), c[0] + ": " + e.getMessage());
+            }
+            assertEquals(other.toRealPath(), m.check(other.toString()));
+        }
+    }
+
     /** AC-02: an untrusted project mounts for the session by default, or in the user's settings; never in its own. */
     @Test
     void untrustedProjects() throws Exception {

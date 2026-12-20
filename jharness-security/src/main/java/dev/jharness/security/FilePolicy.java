@@ -2,13 +2,16 @@ package dev.jharness.security;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
  * The file policy (D-041): the workspace is read-write, mounted folders are read-only, deny-list
  * files can't be read or written, and {@code .jharness/**} can't be written. It applies in every
- * permission mode.
+ * permission mode. Since spec 212 (D-248) no path call reaches JHarness's own folder ({@code ~/.jharness}), whatever the
+ * workspace or mounts hold.
  */
 public final class FilePolicy {
 
@@ -19,9 +22,28 @@ public final class FilePolicy {
     /** Spec 082: replaced whole when the user adds or removes a mount during the session. */
     private volatile List<Workspace> mounts;
     private final DenyList deny;
+    /** Spec 212 (D-248): the homes whose {@code .jharness} no path call reaches: the session's and the real user's. */
+    private final List<Path> homes;
 
     public FilePolicy(Workspace workspace, List<Path> mounts, List<String> extraDeny) {
+        this(workspace, mounts, extraDeny, null);
+    }
+
+    /**
+     * @param home the session's home (another than the user's only with the hidden test option {@code --home}), or null; the
+     *     real user's {@code ~/.jharness} is guarded either way (spec 212)
+     */
+    public FilePolicy(Workspace workspace, List<Path> mounts, List<String> extraDeny, Path home) {
         this.workspace = workspace;
+        List<Path> h = new ArrayList<>();
+        if (home != null) {
+            h.add(home.toAbsolutePath().normalize());
+        }
+        String user = System.getProperty("user.home");
+        if (user != null && !user.isBlank()) {
+            h.add(Path.of(user).toAbsolutePath().normalize());
+        }
+        this.homes = List.copyOf(h);
         List<Workspace> m = new ArrayList<>();
         for (Path p : mounts) {
             m.add(new Workspace(p));
@@ -102,6 +124,7 @@ public final class FilePolicy {
             Path real = mount.get().resolve(path);
             String rel = mount.get().relative(real);
             check(rel, path);
+            guard(real, path, false);
             return new Target(real, real.toString(), rel, true);
         }
         Path real;
@@ -123,7 +146,65 @@ public final class FilePolicy {
         }
         String rel = workspace.relative(real);
         check(rel, path);
+        guard(real, path, false);
         return new Target(real, rel, rel, false);
+    }
+
+    /**
+     * Spec 212 (D-248): JHarness's own folders, {@code .jharness} in each home, as written and with their links resolved
+     * (the home's, and {@code ~/.jharness}'s own when it is a link). Worked out at each call, so a folder made or linked
+     * since still counts.
+     */
+    public List<Path> jharnessFolders() {
+        LinkedHashSet<Path> out = new LinkedHashSet<>();
+        for (Path h : homes) {
+            Path j = h.resolve(".jharness");
+            out.add(j);
+            String r = realForm(j.toString());
+            if (r != null) {
+                out.add(Path.of(r));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Spec 212 (D-248): the JHarness folder that {@code p} (absolute) lies in, or with {@code holding} also one it holds,
+     * compared as written and with its links resolved, ignoring case (macOS file systems mostly ignore it); empty if none.
+     */
+    public Optional<Path> jharnessFolder(Path p, boolean holding) {
+        Path a = p.toAbsolutePath().normalize();
+        String r = realForm(a.toString());
+        List<Path> forms = r == null ? List.of(a) : List.of(a, Path.of(r));
+        for (Path j : jharnessFolders()) {
+            for (Path x : forms) {
+                if (under(x, j) || holding && under(j, x)) {
+                    return Optional.of(j);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Whether {@code p} is {@code dir} or lies below it, by name, ignoring case. */
+    public static boolean under(Path p, Path dir) {
+        Path pl = Path.of(p.toString().toLowerCase(Locale.ROOT));
+        Path dl = Path.of(dir.toString().toLowerCase(Locale.ROOT));
+        return pl.startsWith(dl);
+    }
+
+    /** Spec 212: refuses {@code real} when it is in JHarness's own folder, or with {@code holding} when it holds it. */
+    private void guard(Path real, String asGiven, boolean holding) {
+        Optional<Path> j = jharnessFolder(real, false);
+        if (j.isPresent()) {
+            throw new Workspace.PathException(asGiven + " is in JHarness's own folder " + j.get()
+                    + " (settings, keys, logs, sessions), which the agent can't read, list or change");
+        }
+        j = holding ? jharnessFolder(real, true) : Optional.empty();
+        if (j.isPresent()) {
+            throw new Workspace.PathException(asGiven + " holds JHarness's own folder " + j.get()
+                    + ", which the agent can't change; name the files or folders beside it instead");
+        }
     }
 
     /**
@@ -158,6 +239,7 @@ public final class FilePolicy {
         Path real = workspace.resolve(path);
         String rel = workspace.relative(real);
         check(rel, path);
+        guard(real, path, true);
         if (rel.equals(".jharness") || rel.startsWith(".jharness/")) {
             throw new Workspace.PathException(path + " is JHarness project configuration, which the agent can't change" + saveHint(rel));
         }
@@ -176,6 +258,7 @@ public final class FilePolicy {
         Path real = workspace.resolve(path);
         String rel = workspace.relative(real);
         check(rel, path);
+        guard(real, path, true);
         return new Target(real, rel, rel, false);
     }
 
@@ -217,8 +300,20 @@ public final class FilePolicy {
         return deny.denied(relative);
     }
 
-    /** Whether a result path (workspace-relative, or absolute in a mount) is hidden by the deny list. */
+    /**
+     * Whether a result path (workspace-relative, or absolute in a mount) is hidden by the deny list, or (spec 212) lies in
+     * JHarness's own folder.
+     */
     public boolean hidden(String resultPath) {
+        try {
+            Path p = Path.of(resultPath);
+            if (jharnessFolder(p.isAbsolute() ? p : workspace.root().resolve(p), false).isPresent()) {
+                return true;
+            }
+        } catch (RuntimeException e) {
+            // Not a path: hidden rather than shown unchecked.
+            return true;
+        }
         Optional<Workspace> mount = mountFor(resultPath);
         if (mount.isPresent()) {
             return deny.denied(mount.get().root().relativize(Path.of(resultPath).normalize()).toString().replace('\\', '/'));

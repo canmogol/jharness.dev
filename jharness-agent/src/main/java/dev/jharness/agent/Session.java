@@ -317,7 +317,8 @@ public final class Session implements AutoCloseable {
         BuildOperations builds = new BuildOperations(runner, ws, settings.timeouts(), access.trusted(), tools, BuildOperations.findOnPath(tools, ws.root()),
                 home, Environment.get("JAVA_HOME"), settings.offline());
         builds.useProcessLimits(settings.processes().max(), settings.processes().outputChars());
-        FilePolicy files = new FilePolicy(ws, settings.files().mounts(), settings.files().deny());
+        // Spec 212 (D-248): the session's home too, so its .jharness is out of reach as the user's is.
+        FilePolicy files = new FilePolicy(ws, settings.files().mounts(), settings.files().deny(), home);
         builds.useDenyList(files.denyList());
         Search search = Search.create(ws, runner, settings.timeouts(), files.denyList());
         // Spec 069: a custom agent's mode only makes the session stricter.
