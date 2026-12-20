@@ -106,7 +106,8 @@ class HideRaceTest {
         int ran = 0;
         try (ProcessRunner.Live a = runner.start(script(scripts, attack), List.of(), ws, Map.of(), g)) {
             long end = System.nanoTime() + RACE.toNanos();
-            for (int i = 0; i < RUNS * 4 && System.nanoTime() < end; i++) {
+            // Until enough runs ran (a refused one returns at once, so they're not counted) or the time is up.
+            for (int i = 0; ran < RUNS * 4 && i < RUNS * 100 && System.nanoTime() < end; i++) {
                 String o = run(reader, g);
                 if (o.contains("SECRET-KEY")) {
                     return o;
