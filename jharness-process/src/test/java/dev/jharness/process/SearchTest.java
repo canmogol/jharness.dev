@@ -117,4 +117,22 @@ class SearchTest {
         assertFalse(s.grep("secret", ws.root(), null, false, 100).toString().contains("server.pem"), "the deny list's -g exclusions keep keys out");
         assertEquals("[]", s.listFiles(ws.root(), "*.pem", 100).get("files").toString(), "a glob that names them doesn't bring them back");
     }
+
+    /** Spec 212: a folder rg can't read (macOS's denied ~/.jharness in a home workspace) leaves the rest of a listing. */
+    @Test
+    void anUnreadableFolderLeavesTheRestListed() throws Exception {
+        assumeTrue(rg().isPresent(), "rg not installed; CI covers this path");
+        Path locked = Files.createDirectories(ws.root().resolve("locked"));
+        Files.writeString(locked.resolve("x.txt"), "x");
+        Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+        try {
+            assumeTrue(!Files.isReadable(locked), "running as root");
+            RipgrepSearch s = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, TestSandboxes.in(ws.root())), rg().get(), ws,
+                    Duration.ofSeconds(60), new dev.jharness.security.DenyList(List.of()));
+            String files = s.listFiles(ws.root(), "**/*", 100).get("files").toString();
+            assertTrue(files.contains("src/main/App.java") && !files.contains("locked"), files);
+        } finally {
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
 }

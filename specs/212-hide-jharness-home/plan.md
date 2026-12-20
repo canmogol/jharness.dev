@@ -39,6 +39,7 @@ Spec: `spec.md` · Status: Done (D-248) · Created: 2026-12-20
 | `ChildSandboxTest#aChildCant…` on master's `ChildSandbox`, Linux | both fail: with the workspace at the home the sandbox is unavailable (`bubblewrap did not stop a write outside the workspace`); with it above the home, children write into the empty folder over `.jharness` |
 | `ChildSandboxTest#theUsersOwnJharnessFolderIsHiddenWithAnotherHome` on master | fails: not in the hidden list |
 | `ChildSandboxTest#aChildCantReachALinkedJharnessFolderInAHomeWorkspace`, first build | failed: `bwrap: Can't bind mount … on …/home/.jharness` (the read-only bind of the workspace's `.jharness` onto a link); fixed by binding where it leads |
+| `JharnessHomeApiTest` on CI, macOS | failed: `listFiles` with `glob: '**/*'` in a home workspace, `rg failed` (exit 2: the denied `.jharness`); `SearchTest#anUnreadableFolderLeavesTheRestListed` reproduces it on Linux with a mode-000 folder and fails on master; `RipgrepSearch.listFiles` now keeps the paths listed |
 | All of them on this branch, Linux | pass |
 
 ## Constitution check

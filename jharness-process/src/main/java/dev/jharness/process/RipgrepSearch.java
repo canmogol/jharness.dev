@@ -155,7 +155,9 @@ public final class RipgrepSearch implements Search {
         if (r.timedOut()) {
             throw new OperationException("rg timed out after " + timeout.toSeconds() + " s");
         }
-        if (r.exitCode() == 2) {
+        // Spec 212: as grep does, a folder rg can't read (on macOS the hidden ~/.jharness of a home workspace, which a glob such
+        // as **/* brings into the walk) leaves the rest listed; --no-messages keeps every output line a path.
+        if (r.exitCode() == 2 && r.full().isBlank()) {
             throw new OperationException("rg failed: " + Search.clip(r.output()));
         }
         ObjectNode out = Json.object();
