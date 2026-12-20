@@ -21,6 +21,7 @@
 <ul class="menu">
 <li><a href="#features">Features</a></li>
 <li><a href="#security">Security</a></li>
+<li><a href="#api">API</a></li>
 <li><a href="#reviewer">Reviewer</a></li>
 <li><a href="#models">Models</a></li>
 <li><a href="#extend">Extend</a></li>
@@ -88,27 +89,55 @@
 
 <section id="security" aria-labelledby="security-title">
 <h2 id="security-title">How a step runs</h2>
-<p class="lead">Every action passes the same checks, in the same order.</p>
-<div class="flow-scroll" tabindex="0" role="region" aria-label="The checks a step passes, in order">
-<ol class="flow">
-<li><div class="box"><b>model</b><span>writes JavaScript</span></div></li>
-<li class="arrow mono" aria-hidden="true">→</li>
-<li><div class="box"><b>isolate</b><span>runs it</span></div></li>
-<li class="arrow mono" aria-hidden="true">→</li>
-<li><div class="box"><b>api</b><span>the only door out</span></div></li>
-<li class="arrow mono" aria-hidden="true">→</li>
-<li><div class="box"><b>permission</b><span>asks you</span></div></li>
-<li class="arrow mono" aria-hidden="true">→</li>
-<li><div class="box"><b>reviewer</b><span>optional check</span></div></li>
-<li class="arrow mono" aria-hidden="true">→</li>
-<li class="last"><div class="box end"><b>OS sandbox</b><span>runs a tool</span></div><div class="box end"><b>egress proxy</b><span>opens a connection</span></div></li>
-</ol>
+<p class="lead">Every action passes the same checks, in the same order, and any one of them can stop it. The model loops until it replies without code; you watch each step live and answer its questions.</p>
+<div class="steps" role="group" aria-label="The lanes a step passes through, in order">
+<span class="sep s1" aria-hidden="true"></span><span class="sep s2" aria-hidden="true"></span><span class="sep s3" aria-hidden="true"></span><span class="sep s4" aria-hidden="true"></span><span class="sep s5" aria-hidden="true"></span><span class="sep s6" aria-hidden="true"></span><span class="sep s7" aria-hidden="true"></span>
+<span class="binary-box" aria-hidden="true"></span>
+<span class="loop-start" aria-hidden="true"></span><span class="loop-rail" aria-hidden="true"></span><span class="loop-end" aria-hidden="true"></span>
+<span class="loop-label" aria-hidden="true">next step</span>
+<span class="fork" aria-hidden="true"></span><span class="join" aria-hidden="true"></span>
+<div class="lane lane-1">
+<h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Write</h3>
+<div class="cell out"><p class="node"><b>model</b><span>writes JavaScript</span></p></div>
+<p class="edge e-nocode"><span>no code</span></p>
+<div class="cell side"><p class="node exit"><b>you</b><span>see the answer</span></p></div>
+<p class="note n-1">The turn ends; any checks you set run first.</p>
 </div>
-<div class="notes">
-<div><h3>Isolates</h3><p><a href="https://www.graalvm.org/latest/security-guide/sandboxing/">GraalJS</a>, untrusted policy, a fresh context per run. No host access.</p></div>
-<div><h3>OS sandbox</h3><p><a href="https://github.com/containers/bubblewrap">bubblewrap</a> on Linux, Seatbelt on macOS. Typed arguments, never <code>sh -c</code>.</p></div>
-<div><h3>Egress proxy</h3><p>Built into the binary. The one way out, through your <code>network.rules</code>. Every refusal is logged.</p></div>
-<div><h3>Verified install</h3><p id="install-verify">SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. <code>--require-attestation</code> installs nothing without it.</p></div>
+<div class="binary">
+<p class="binary-label">inside the jharness binary</p>
+<div class="lane lane-2">
+<h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>Run</h3>
+<div class="cell in out"><p class="node"><b>GraalJS isolate</b><span>runs it</span></p></div>
+<p class="note wide"><a href="https://www.graalvm.org/latest/security-guide/sandboxing/">Untrusted policy</a>, a fresh context per run, one thread, CPU and memory limits. No host access.</p>
+</div>
+<div class="lane lane-3">
+<h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14 12h1"/></svg>Call</h3>
+<div class="cell in out"><p class="node"><b>api</b><span>the only door out</span></p></div>
+<p class="note wide">Only strings and JSON cross the boundary. Every call is a logged event.</p>
+</div>
+<div class="lane lane-4">
+<h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Decide</h3>
+<div class="cell in"><p class="node"><b>permission</b><span>asks you</span></p></div>
+<p class="note n-4">You decide; the reviewer only tightens.</p>
+<p class="edge e-allowed"><span>allowed</span></p>
+<div class="cell reviewer out"><p class="node"><b>reviewer</b><span>optional check</span></p></div>
+<p class="edge e-denied"><span>denied</span></p>
+<div class="cell side stops"><p class="node exit"><b class="plain">stops</b><span>reason to the model</span></p></div>
+<p class="edge e-passes"><span>passes</span></p>
+</div>
+<div class="lane lane-5">
+<h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9l3 3-3 3M12 15h5"/></svg>Act</h3>
+<div class="cell in out"><p class="node"><b>OS sandbox</b><span>runs a tool</span></p></div>
+<div class="cell side proxy in out"><p class="node"><b>egress proxy</b><span>opens a connection</span></p></div>
+<p class="note n-5"><a href="https://github.com/containers/bubblewrap">bubblewrap</a> or Seatbelt; your <code>network.rules</code></p>
+</div>
+<div class="lane lane-6">
+<h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Result</h3>
+<div class="cell in result"><p class="node"><b>result</b><span>JSON back to the model</span></p></div>
+<p class="note n-6">The model reads it and writes the next step, until it replies without code.</p>
+<p class="loop-note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4L4 9l5 5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>next step: back to the model</p>
+</div>
+</div>
 </div>
 <div class="two rules">
 <pre id="network-rules"><span class="c"># ~/.jharness/network.rules</span>
@@ -133,6 +162,26 @@ deny 10.0.0.0/8</pre>
 </ul>
 <p class="more"><a href="https://github.com/canmogol/jharness.dev/blob/master/examples/network.rules">Example rules file ↗</a></p>
 </div>
+</div>
+</section>
+
+<section id="api" aria-labelledby="api-title">
+<h2 id="api-title">What the model can call</h2>
+<p class="lead">One object, <code>api</code>, typed in <code>api.d.ts</code>. Each call passes the checks above. The model can ask for any method's full reference with <code>api.help(name)</code>.</p>
+<ul class="api-groups" id="api-methods">
+<li><h3>Files</h3><p class="names"><code>readFile</code>&nbsp;· <code>readBytes</code>&nbsp;· <code>writeFile</code>&nbsp;· <code>editFile</code>&nbsp;· <code>moveFile</code>&nbsp;· <code>deleteFile</code>&nbsp;· <code>deleteFolder</code>&nbsp;· <code>stat</code>&nbsp;· <code>listFiles</code>&nbsp;· <code>grep</code></p></li>
+<li><h3>Code and builds</h3><p class="names"><code>git</code>&nbsp;· <code>code</code>&nbsp;· <code>tool</code>&nbsp;· <code>tools</code>&nbsp;· <code>processes</code>&nbsp;· <code>processOutput</code>&nbsp;· <code>stopProcess</code></p></li>
+<li><h3>Network</h3><p class="names"><code>http</code>&nbsp;· <code>fetch</code>&nbsp;· <code>mcp</code></p></li>
+<li><h3>Agents</h3><p class="names"><code>spawnAgent</code>&nbsp;· <code>messageAgent</code>&nbsp;· <code>agents</code>&nbsp;· <code>stopAgent</code>&nbsp;· <code>models</code>&nbsp;· <code>customAgents</code>&nbsp;· <code>saveAgent</code>&nbsp;· <code>deleteAgent</code></p></li>
+<li><h3>Plan and context</h3><p class="names"><code>readContext</code>&nbsp;· <code>help</code>&nbsp;· <code>todos</code>&nbsp;· <code>proposePlan</code>&nbsp;· <code>mode</code>&nbsp;· <code>requestMount</code>&nbsp;· <code>emit</code></p></li>
+<li><h3>Extend itself</h3><p class="names"><code>functions</code>&nbsp;· <code>saveFunction</code>&nbsp;· <code>deleteFunction</code>&nbsp;· <code>commands</code>&nbsp;· <code>saveCommand</code>&nbsp;· <code>deleteCommand</code>&nbsp;· <code>skills</code>&nbsp;· <code>skill</code>&nbsp;· <code>saveSkill</code></p></li>
+</ul>
+<div class="two api-sample">
+<pre id="api-sample"><span class="c">// a step the model writes</span>
+const hits = api.grep({pattern: "TODO", glob: "src/**"});
+api.editFile("src/App.java", "// TODO", "log.info(start);");
+api.tool("maven", {op: "test"});</pre>
+<p class="mute">Typed arguments everywhere: <code class="fg">api.tool</code> runs a defined operation, never a shell string. <a class="fg" href="https://github.com/canmogol/jharness.dev/blob/master/docs/api.md">Full api reference ↗</a></p>
 </div>
 </section>
 
@@ -167,15 +216,7 @@ deny 10.0.0.0/8</pre>
 }</pre>
 <div>
 <h2 id="models-title">Any model, over its API</h2>
-<p class="lead tight">Anthropic, or any OpenAI-compatible server. Switch with <code>/model</code>.</p>
-<ul class="pills mono">
-<li>Anthropic</li>
-<li>Ollama</li>
-<li>llama.cpp</li>
-<li>vLLM</li>
-<li>LM Studio</li>
-<li>any OpenAI-compatible</li>
-</ul>
+<p class="models-line">Use Anthropic, or any OpenAI-compatible server such as Ollama, llama.cpp, vLLM or LM Studio. Switch with <code>/model</code>.</p>
 <p class="after">Context is counted, compacted and cached. <code>/usage</code> shows tokens and cost per agent.</p>
 </div>
 </section>
@@ -226,6 +267,7 @@ deny 10.0.0.0/8</pre>
 <section id="install" aria-labelledby="install-title">
 <h2 id="install-title">Install</h2>
 <p class="lead">Linux x86-64 and ARM64, Apple silicon Macs. Needs bubblewrap on Linux.</p>
+<p class="verify"><b>Verified install.</b> <span id="install-verify">SHA-256 always; the build attestation too when the GitHub CLI is installed and logged in. <code>--require-attestation</code> installs nothing without it.</span></p>
 <div class="install">
 <pre><span class="c"># script: SHA-256; the attestation when the GitHub CLI is installed and logged in</span>
 curl -fsSL https://raw.githubusercontent.com/canmogol/jharness.dev/master/scripts/install.sh | sh

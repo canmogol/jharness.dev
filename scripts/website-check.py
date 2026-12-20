@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keeps the jharness.dev page in website/ in step with the repository (spec 207, D-236).
+"""Keeps the jharness.dev page in website/ in step with the repository (spec 207, D-236; spec 211).
 
 Fails, naming the difference, when:
 - a `#id` link has no element with that id, or the menu lacks one of its sections;
@@ -13,6 +13,9 @@ Fails, naming the difference, when:
   or attribute that mentions the attestation fails; and README.md's Install section must still say README_WORDS
   (when it changes, change the page and these strings together);
 - a line of the `network.rules` example isn't a rule the user guide describes;
+- the api list (spec 211) drifts from docs/api.md: a `<code>` name in #api-methods that isn't one of its methods, a
+  method it lists that the page lacks, a name shown twice, an `api.NAME(` call in the #api-sample step that isn't a
+  method, or no link from #api to docs/api.md;
 - the page loads anything from another host: a `src`, `poster`, `srcset`, `data` or `background` on any element, an
   `href` or `xlink:href` on anything but `<a>` and `<area>` (`<link>`, SVG `<image>` and `<use>` included),
   `imagesrcset` on `<link>`, `ping` on `<a>` or `<area>`, a CSS `url()` or `@import`; or has an iframe, object,
@@ -47,7 +50,10 @@ VERIFY_TEXT = ("SHA-256 always; the build attestation too when the GitHub CLI is
 SCRIPT_COMMENT = "# script: SHA-256; the attestation when the GitHub CLI is installed and logged in"
 REQUIRE_COMMENT = "# install nothing without the attestation"
 README_WORDS = ["the GitHub CLI is installed and logged in", "sh -s -- --require-attestation"]
-MENU = ["features", "security", "reviewer", "models", "extend", "install"]
+MENU = ["features", "security", "api", "reviewer", "models", "extend", "install"]
+API_DOC = "docs/api.md"
+API_ROW = re.compile(r"^\| \[`([A-Za-z_$][\w$]*)\(")
+API_CALL = re.compile(r"\bapi\.([A-Za-z_$][\w$]*)\s*\(")
 ROLES = ["background", "heading", "keyword", "string", "function"]
 PAGE_BUDGET = 150 * 1024
 TOTAL_BUDGET = 400 * 1024
@@ -222,6 +228,54 @@ def ancestors(n):
     while p is not None:
         yield p
         p = p.parent
+
+
+def api_methods(root):
+    """The method names in docs/api.md's Methods table, in order; None when the file or the table is missing."""
+    path = os.path.join(root, API_DOC)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(r"^## Methods\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    if not m:
+        return None
+    names = [r.group(1) for r in map(API_ROW.match, m.group(1).splitlines()) if r]
+    return names or None
+
+
+def api_problems(root, nodes, page):
+    """Spec 211: the api list and the sample step on the page against docs/api.md."""
+    methods = api_methods(root)
+    if methods is None:
+        return [f"{API_DOC}: missing, or no `| [`name(...)`](#...) |` rows under its ## Methods"]
+    known = set(methods)
+    out = []
+    lists = [n for n in nodes if n.attrs.get("id") == "api-methods"]
+    if not lists:
+        out.append(f"{page}: no element with id api-methods (the api methods by group)")
+    else:
+        shown = [(c.all_text().strip(), c.line) for c in lists[0].walk() if c.tag == "code"]
+        names = [name for name, _ in shown]
+        for name, line in shown:
+            if name not in known:
+                out.append(f"{page}:{line}: api method {name!r} isn't in {API_DOC}")
+        for dup in sorted({x for x in names if names.count(x) > 1}):
+            out.append(f"{page}: api method {dup} is shown twice")
+        for missing in [x for x in methods if x not in names]:
+            out.append(f"{page}: api method {missing} from {API_DOC} is missing from #api-methods")
+    sample = [n for n in nodes if n.attrs.get("id") == "api-sample"]
+    if not sample:
+        out.append(f"{page}: no element with id api-sample (the sample step)")
+    else:
+        for m in API_CALL.finditer(sample[0].all_text()):
+            if m.group(1) not in known:
+                out.append(f"{page}:{sample[0].line}: the sample step calls api.{m.group(1)}, which isn't in {API_DOC}")
+    section = [n for n in nodes if n.attrs.get("id") == "api"]
+    if section and not any(a.tag == "a" and (a.attrs.get("href") or "").endswith("/" + API_DOC)
+                           for a in section[0].walk()):
+        out.append(f"{page}: #api has no link to {API_DOC}")
+    return out
 
 
 def check_rules(text):
@@ -412,6 +466,9 @@ def page_problems(root):
         out.append(f"{page}: no element with id network-rules")
     else:
         out += check_rules(rules[0].all_text())
+
+    # The api list.
+    out += api_problems(root, nodes, page)
 
     # Nothing from another host, nothing inline but the hashed script.
     local = []

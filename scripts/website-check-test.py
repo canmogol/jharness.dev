@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks scripts/website-check.py on small repository trees (spec 207). Run by the lint job:
+"""Checks scripts/website-check.py on small repository trees (specs 207 and 211). Run by the lint job:
 `python3 -I scripts/website-check-test.py`."""
 import base64
 import hashlib
@@ -45,6 +45,33 @@ GITHUB = {"background": "#ffffff", "heading": "#005cc5", "keyword": "#d73a49", "
 DRACULA = {"background": "#282a36", "heading": "#bd93f9", "keyword": "#ff79c6", "string": "#f1fa8c", "function": "#50fa7b"}
 
 
+API_MD = """# The `api` reference
+
+## Methods
+
+| Method | What it does |
+| --- | --- |
+| [`readFile(path, part?)`](#readfile) | Reads. |
+| [`grep(query)`](#grep) | Searches. |
+| [`tool(name, request)`](#tool) | Runs. |
+
+### readFile
+
+## Types
+
+| [`notAMethod(x)`](#x) | A row outside the Methods section. |
+"""
+API_NAMES = ("readFile", "grep", "tool")
+API_SAMPLE = 'api.grep({pattern: "TODO"});\napi.tool("maven", {op: "test"});'
+API_LINK = '<a href="https://github.com/canmogol/jharness.dev/blob/master/docs/api.md">Full api reference</a>'
+
+
+def api_section(names=API_NAMES, sample=API_SAMPLE, link=API_LINK):
+    codes = " · ".join(f"<code>{n}</code>" for n in names)
+    pre = "" if sample is None else f'<pre id="api-sample">{sample}</pre>'
+    return f'<ul id="api-methods"><li><h3>Files</h3><p>{codes}</p></li></ul>{pre}{link}'
+
+
 def demo_video(take, attrs='muted playsinline controls preload="none"', poster=None, sources=None):
     poster = f"media/demo-{take}.webp" if poster is None else poster
     if sources is None:
@@ -61,16 +88,18 @@ def theme_li(name, c):
     return f'<li data-theme-name="{name}"><svg>{rects}</svg><span>{name}</span></li>'
 
 
-def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "reviewer", "models", "extend", "install"),
+def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "api", "reviewer", "models", "extend", "install"),
          themes=None, count=3, rules="default ask\nallow *.npmjs.org\ndeny 10.0.0.0/8\nallow pypi.org:443",
          extra_head="", extra_body="", demo_hidden=True, demo=DEMO_SLOT, csp_media="; media-src 'self'", csp_extra="",
          csp_prefix="", verify=VERIFY,
-         install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT):
+         install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT, api=None):
     if themes is None:
         themes = [("default", WEB_DEFAULT), ("dracula", DRACULA), ("github-light", GITHUB)]
     h = csp_hash or base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
     links = "".join(f'<li><a href="#{m}">{m}</a></li>' for m in menu)
-    sections = "".join(f'<section id="{m}"></section>' for m in ("features", "security", "reviewer", "models", "extend", "install"))
+    api = api_section() if api is None else api
+    sections = "".join(f'<section id="{m}">{api if m == "api" else ""}</section>'
+                       for m in ("features", "security", "api", "reviewer", "models", "extend", "install"))
     lis = "".join(theme_li(n, c) for n, c in themes)
     return f"""<!doctype html><html lang="en"><head>
 <meta http-equiv="Content-Security-Policy" content="{csp_prefix}default-src 'self'; script-src 'self' 'sha256-{h}'; style-src 'self'{csp_media}{csp_extra}">
@@ -96,6 +125,7 @@ def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "r
 def run(tree=None, index=None, css="body{color:#000}\n"):
     base = {
         "README.md": README,
+        "docs/api.md": API_MD,
         THEMES + "dracula.json": json.dumps({"name": "dracula", "colors": DRACULA}),
         THEMES + "github-light.json": json.dumps({"name": "github-light", "colors": GITHUB}),
         "jharness-web/src/main/resources/dev/jharness/web/app.css": APP_CSS,
@@ -374,6 +404,45 @@ class WebsiteCheckTest(unittest.TestCase):
     def test_media_is_left_to_its_own_limits(self):
         tree = dict(MEDIA, **{"website/media/demo-tui.webm": b"0" * (500 * 1024)})
         self.ok(run(tree, index=page(demo_hidden=False)))
+
+    def test_the_menu_needs_the_api_section(self):
+        self.fails(run(index=page(menu=("features", "security", "reviewer", "models", "extend", "install"))),
+                   "the menu has no link to #api")
+
+    def test_an_api_name_docs_api_md_lacks_fails(self):
+        self.fails(run(index=page(api=api_section(names=API_NAMES + ("readFiles",)))),
+                   "api method 'readFiles' isn't in docs/api.md")
+
+    def test_a_method_missing_from_the_page_fails(self):
+        self.fails(run(index=page(api=api_section(names=("readFile", "grep")))),
+                   "api method tool from docs/api.md is missing from #api-methods")
+
+    def test_a_new_method_in_docs_api_md_fails_until_shown(self):
+        doc = API_MD.replace("| [`tool(", "| [`stat(path)`](#stat) | Stats. |\n| [`tool(")
+        self.fails(run({"docs/api.md": doc}), "api method stat from docs/api.md is missing from #api-methods")
+
+    def test_a_method_shown_twice_fails(self):
+        self.fails(run(index=page(api=api_section(names=API_NAMES + ("grep",)))), "api method grep is shown twice")
+
+    def test_a_row_outside_the_methods_table_is_no_method(self):
+        self.fails(run(index=page(api=api_section(names=API_NAMES + ("notAMethod",)))),
+                   "api method 'notAMethod' isn't in docs/api.md")
+
+    def test_a_sample_calling_an_unknown_method_fails(self):
+        self.fails(run(index=page(api=api_section(sample='api.runShell("ls");'))),
+                   "the sample step calls api.runShell, which isn't in docs/api.md")
+
+    def test_a_missing_sample_fails(self):
+        self.fails(run(index=page(api=api_section(sample=None))), "no element with id api-sample")
+
+    def test_a_missing_api_list_fails(self):
+        self.fails(run(index=page(api='<pre id="api-sample"></pre>' + API_LINK)), "no element with id api-methods")
+
+    def test_no_link_to_the_reference_fails(self):
+        self.fails(run(index=page(api=api_section(link=""))), "#api has no link to docs/api.md")
+
+    def test_a_missing_docs_api_md_fails(self):
+        self.fails(run({"docs/api.md": None}), "docs/api.md: missing")
 
     def test_a_missing_page_fails(self):
         self.fails(run({"website/index.html": None}), "website/index.html is missing")

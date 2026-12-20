@@ -438,14 +438,12 @@ pre .c {
   color: var(--mute);
 }
 
-.tiles p,
-.notes p {
+.tiles p {
   font-size: 15px;
   color: var(--mute);
 }
 
 .tiles a,
-.notes a,
 .mute a {
   color: var(--fg);
 }
@@ -457,82 +455,639 @@ pre .c {
   }
 }
 
-/* How a step runs: one row at every width; it scrolls sideways when narrow. */
+/* How a step runs (spec 211): six lanes, top to bottom. On a phone each lane stacks its boxes; from 1000 px one grid
+   draws the wires: the next-step loop on the left, the fork to the sandbox and the proxy, and the binary's box. */
 
-.flow-scroll {
-  overflow-x: auto;
-  padding-bottom: 4px;
+.steps {
+  --wire: 2px;
 }
 
-.flow {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 10px;
+.lane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px minmax(0, 0.9fr);
+  gap: 12px 0;
   align-items: center;
-  min-width: 980px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: 20px 0;
+  border-top: 1px dashed var(--line);
 }
 
-.flow > li {
-  flex: 1 1 0;
-  min-width: 120px;
+.lane:last-child {
+  border-bottom: 1px dashed var(--line);
 }
 
-.flow > li.last {
-  flex: 1.2 1 0;
-  min-width: 150px;
+.lane > * {
+  grid-column: 1;
+}
+
+.lane-name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+
+.lane-name svg {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+
+.cell {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  min-width: 0;
 }
 
-.flow > li.arrow {
-  flex: 0 0 auto;
-  min-width: 0;
+.cell.side {
+  grid-column: 3;
+}
+
+.cell.in::before,
+.cell.out::after {
+  content: "";
+  width: var(--wire);
+  background: var(--fg);
+}
+
+.cell.in::before {
+  height: 14px;
+  margin-bottom: 8px;
+}
+
+.cell.out::after {
+  display: none;
+}
+
+.node {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.cell.in > .node::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -9px;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top: 8px solid var(--fg);
+  border-bottom: 0;
+}
+
+.node b {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 700;
+}
+
+.node b.plain {
+  font-family: inherit;
+}
+
+.node span {
   color: var(--mute);
 }
 
-.box {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px 14px;
-  background: var(--bg);
+.node.exit {
+  background: var(--card);
+  border: 1px dashed var(--mute);
+}
+
+.note {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mute);
+}
+
+@media (max-width: 999px) {
+  .note.wide,
+  .note.n-4,
+  .note.n-6 {
+    grid-column: 2 / -1;
+    padding-left: 12px;
+  }
+
+  .node {
+    font-size: 14px;
+  }
+
+  /* Boxes side by side in a lane get the same height. */
+  .lane > .cell {
+    align-self: stretch;
+  }
+
+  .lane > .cell > .node {
+    flex: 1 1 auto;
+  }
+}
+
+.note a,
+.note code {
   color: var(--fg);
 }
 
-.box.end {
-  border-color: var(--fg);
+/* An edge: a labelled arrow. Across on a phone for "no code" and "denied", down for "allowed" and "passes". */
+.edge {
+  position: relative;
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--fg);
+}
+
+.edge.e-nocode,
+.edge.e-denied {
+  grid-column: 2;
+  height: 28px;
+}
+
+.edge.e-nocode::before,
+.edge.e-denied::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 16px;
+  bottom: 4px;
+  height: var(--wire);
   background: var(--fg);
-  color: var(--bg);
 }
 
-.box b {
+.edge.e-nocode::after,
+.edge.e-denied::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: -1px;
+  border: 6px solid transparent;
+  border-left: 8px solid var(--fg);
+  border-right: 0;
+}
+
+.edge.e-nocode span,
+.edge.e-denied span {
   display: block;
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 13px;
-  font-weight: 700;
+  text-align: center;
+  padding: 0 8px 0 0;
   white-space: nowrap;
 }
 
-.box span {
-  display: block;
+.edge.e-allowed,
+.edge.e-passes {
+  display: flex;
+  justify-content: center;
+  height: 36px;
+}
+
+.edge.e-allowed::before,
+.edge.e-passes::before {
+  content: "";
+  width: var(--wire);
+  height: 28px;
+  background: var(--fg);
+}
+
+.edge.e-allowed::after,
+.edge.e-passes::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top: 8px solid var(--fg);
+  border-bottom: 0;
+}
+
+.edge.e-allowed span,
+.edge.e-passes span {
+  position: absolute;
+  left: calc(50% + 10px);
+  top: 4px;
+}
+
+/* After "allowed" the reviewer needs no arrow of its own, and "passes" leads to the next lane. */
+.lane-4 .cell.in::before {
+  height: 14px;
+}
+
+.lane-5 .cell.in::before {
+  height: 10px;
+}
+
+.binary {
+  position: relative;
+  margin: 28px 0 0;
+  padding: 28px 12px 0;
+  border: 1.5px dotted var(--mute);
+  border-radius: 14px;
+}
+
+.binary .lane:last-child {
+  border-bottom: 0;
+}
+
+.binary-label {
+  position: absolute;
+  top: 6px;
+  left: 14px;
   font-size: 13px;
-  opacity: 0.8;
-  white-space: nowrap;
+  line-height: 19px;
+  color: var(--mute);
 }
 
-.notes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
-  gap: 24px;
-  margin-top: 40px;
+.loop-note {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
 }
 
-.notes h3 {
-  font-size: 16px;
-  margin-bottom: 6px;
+.sep,
+.binary-box,
+.loop-start,
+.loop-rail,
+.loop-end,
+.loop-label,
+.fork,
+.join {
+  display: none;
+}
+
+@media (min-width: 1000px) {
+  .steps {
+    --name: 148px;
+    --loop: 88px;
+    --col: 200px;
+    --gap: 88px;
+    --gap2: 64px;
+    --rail: 32px;
+    position: relative;
+    display: grid;
+    grid-template-columns:
+      [name] var(--name) [loop] var(--loop) [a] var(--col) [ab] var(--gap) [b] var(--col) [bc] var(--gap2)
+      [c] minmax(0, 1fr) [end];
+    grid-template-rows: repeat(6, minmax(132px, auto));
+    align-items: center;
+  }
+
+  .lane,
+  .binary {
+    display: contents;
+  }
+
+  .lane-1 > * { grid-row: 1; }
+  .lane-2 > * { grid-row: 2; }
+  .lane-3 > * { grid-row: 3; }
+  .lane-4 > * { grid-row: 4; }
+  .lane-5 > * { grid-row: 5; }
+  .lane-6 > * { grid-row: 6; }
+
+  .sep {
+    display: block;
+    grid-column: name / end;
+    align-self: start;
+    border-top: 1px dashed var(--line);
+  }
+
+  .s1 { grid-row: 1; }
+  .s2 { grid-row: 2; }
+  .s3 { grid-row: 3; }
+  .s4 { grid-row: 4; }
+  .s5 { grid-row: 5; }
+  .s6 { grid-row: 6; }
+  .s7 { grid-row: 6; align-self: end; }
+
+  .lane-name {
+    grid-column: name;
+    align-self: stretch;
+    margin: 12px 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+
+  .lane-name svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .cell {
+    grid-column: a;
+    align-self: stretch;
+  }
+
+  .cell::before,
+  .cell::after {
+    content: "";
+    flex: 1 1 0;
+    min-height: 12px;
+    width: var(--wire);
+  }
+
+  .cell.in::before {
+    height: auto;
+    margin-bottom: 9px;
+  }
+
+  .lane-4 .cell.in::before,
+  .lane-5 .cell.in::before {
+    height: auto;
+  }
+
+  .cell.out::after {
+    display: block;
+    background: var(--fg);
+  }
+
+  .cell.side,
+  .cell.reviewer {
+    grid-column: b;
+  }
+
+  .cell.stops {
+    grid-column: c;
+    justify-self: start;
+    width: min(124px, 100%);
+  }
+
+  .cell.stops .node {
+    font-size: 14px;
+  }
+
+  .cell.result {
+    grid-column: a / bc;
+  }
+
+  .cell.result .node {
+    width: var(--col);
+  }
+
+  .node {
+    width: var(--col);
+    min-height: 76px;
+  }
+
+  .cell.stops .node {
+    width: 100%;
+  }
+
+  .note {
+    grid-column: c;
+    padding-left: 24px;
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .note.wide {
+    grid-column: b / end;
+    padding: 0 16px 0 0;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .note.n-4 {
+    grid-column: a / b;
+    align-self: end;
+    padding: 0 0 8px;
+  }
+
+  .note.n-6 {
+    grid-column: bc / end;
+    padding: 0 16px 0 24px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .edge.e-nocode,
+  .edge.e-allowed {
+    grid-column: ab;
+  }
+
+  .edge.e-denied {
+    grid-column: bc;
+  }
+
+  .edge.e-nocode,
+  .edge.e-allowed,
+  .edge.e-denied {
+    display: block;
+    height: var(--wire);
+    background: none;
+  }
+
+  .edge.e-nocode::before,
+  .edge.e-allowed::before,
+  .edge.e-denied::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 8px;
+    top: 0;
+    bottom: auto;
+    width: auto;
+    height: var(--wire);
+    background: var(--fg);
+  }
+
+  .edge.e-nocode::after,
+  .edge.e-allowed::after,
+  .edge.e-denied::after {
+    content: "";
+    position: absolute;
+    left: auto;
+    right: 0;
+    top: -5px;
+    bottom: auto;
+    margin: 0;
+    border: 6px solid transparent;
+    border-left: 8px solid var(--fg);
+    border-right: 0;
+  }
+
+  .edge.e-nocode span,
+  .edge.e-allowed span,
+  .edge.e-denied span {
+    position: absolute;
+    left: 0;
+    right: 8px;
+    top: auto;
+    bottom: 6px;
+    padding: 0;
+    text-align: center;
+  }
+
+  /* "passes" only labels the reviewer's own wire down to the fork. */
+  .edge.e-passes {
+    grid-column: b;
+    align-self: end;
+    display: block;
+    height: auto;
+    padding: 0 0 10px calc(var(--col) / 2 + 12px);
+  }
+
+  .edge.e-passes::before,
+  .edge.e-passes::after {
+    display: none;
+  }
+
+  .edge.e-passes span {
+    position: static;
+  }
+
+  .binary-box {
+    display: block;
+    grid-column: a / end;
+    grid-row: 2 / 7;
+    align-self: stretch;
+    margin: 8px 0 8px -20px;
+    border: 1.5px dotted var(--mute);
+    border-radius: 14px;
+  }
+
+  .binary-label {
+    grid-column: b / end;
+    white-space: nowrap;
+    grid-row: 2;
+    top: auto;
+    left: auto;
+    align-self: start;
+    justify-self: end;
+    margin: 14px 16px 0 0;
+  }
+
+  .fork,
+  .join {
+    display: block;
+    grid-column: a / bc;
+    align-self: start;
+    height: var(--wire);
+    margin: 0 calc(var(--col) / 2 - var(--wire) / 2);
+    background: var(--fg);
+  }
+
+  .fork { grid-row: 5; }
+  .join { grid-row: 6; }
+
+  /* The loop: from the result left to the rail, up the rail, and right into the model. */
+  .loop-start,
+  .loop-end {
+    display: block;
+    position: relative;
+    grid-column: loop / b;
+    align-self: stretch;
+  }
+
+  .loop-start { grid-row: 1; grid-column: loop; }
+  .loop-end { grid-row: 6; }
+
+  .loop-start::before,
+  .loop-end::before {
+    content: "";
+    position: absolute;
+    left: var(--rail);
+    width: var(--wire);
+    background: var(--fg);
+  }
+
+  .loop-start::before {
+    top: 50%;
+    bottom: 0;
+  }
+
+  .loop-end::before {
+    top: 0;
+    height: 50%;
+  }
+
+  .loop-start::after,
+  .loop-end::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - var(--wire) / 2);
+    left: var(--rail);
+    right: 8px;
+    height: var(--wire);
+    background: var(--fg);
+  }
+
+  .loop-end::after {
+    right: 0;
+  }
+
+  .loop-start {
+    background: none;
+  }
+
+  .loop-rail {
+    display: block;
+    grid-column: loop;
+    grid-row: 2 / 6;
+    align-self: stretch;
+    margin-left: var(--rail);
+    width: var(--wire);
+    background: var(--fg);
+  }
+
+  .loop-label {
+    display: block;
+    grid-column: loop;
+    grid-row: 4;
+    padding-left: calc(var(--rail) + 12px);
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .loop-note {
+    display: none;
+  }
+
+  .cell,
+  .note,
+  .edge,
+  .lane-name,
+  .binary-label,
+  .loop-label {
+    position: relative;
+    z-index: 1;
+  }
+
+  .cell.result {
+    z-index: 2;
+  }
+}
+
+/* The loop's arrowhead, into the model's left side. */
+@media (min-width: 1000px) {
+  .lane-1 .cell .node::after {
+    content: "";
+    position: absolute;
+    left: -9px;
+    top: 50%;
+    margin-top: -6px;
+    border: 6px solid transparent;
+    border-left: 8px solid var(--fg);
+    border-right: 0;
+  }
 }
 
 .rules {
@@ -559,6 +1114,61 @@ pre .c {
   color: var(--fg);
 }
 
+/* What the model can call (spec 211): the api methods by group, then a sample step. */
+
+.api-groups {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--line);
+  border: 1px solid var(--line);
+}
+
+.api-groups li {
+  background: var(--bg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.api-groups h3 {
+  font-size: 16px;
+}
+
+.api-groups .names {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--mute);
+}
+
+.api-groups .names code {
+  font-size: inherit;
+  color: var(--fg);
+}
+
+/* Six groups: one column on a phone, two on a tablet, three otherwise. */
+@media (min-width: 640px) {
+  .api-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1000px) {
+  .api-groups {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.api-sample {
+  margin-top: 24px;
+  gap: 24px;
+}
+
 /* Reviewer */
 
 .cards {
@@ -583,20 +1193,9 @@ pre .c {
 
 /* Models */
 
-.pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pills li {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 13px;
+.models-line {
+  margin: 8px 0 0;
+  font-size: 18px;
 }
 
 .after {
@@ -713,6 +1312,18 @@ pre .c {
 
 #install .lead {
   margin-bottom: 28px;
+}
+
+.verify {
+  margin: -12px 0 24px;
+  max-width: 760px;
+  font-size: 15px;
+  color: var(--mute);
+}
+
+.verify b,
+.verify code {
+  color: var(--fg);
 }
 
 .install {
