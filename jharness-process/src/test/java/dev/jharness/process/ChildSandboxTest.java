@@ -1365,7 +1365,11 @@ class ChildSandboxTest {
         assertTrue(Files.isDirectory(home.resolve(".jharness")));
     }
 
-    /** Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make it. */
+    /**
+     * Spec 212 AC-07: the workspace is the home and its .jharness a link to a folder there, as dotfile managers make it. On
+     * Linux nothing runs (review R1 of PR #343: bubblewrap can't mount over the link, which a child could replace); with
+     * Seatbelt the folder it leads to is out of reach.
+     */
     @Test
     void aChildCantReachALinkedJharnessFolderInAHomeWorkspace() throws Exception {
         Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
@@ -1374,7 +1378,7 @@ class ChildSandboxTest {
         boolean plain = ChildSandbox.detect(policy()).available();
         ws = home;
         ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
-        assertTrue(s.available() || !plain, "a home workspace keeps the sandbox: " + s.reason());
+        assertLinkedFailsClosedOnLinux(plain, s);
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
         String o = run(s, String.join("\n", "cat .jharness/secrets dotfiles/jh/secrets 2>/dev/null",
                 "echo x > dotfiles/jh/secrets 2>/dev/null && echo wrote-secrets", "touch dotfiles/jh/new 2>/dev/null && echo wrote-new",
@@ -1383,6 +1387,74 @@ class ChildSandboxTest {
         assertFalse(o.contains("SECRET") || o.contains("wrote-") || o.contains("moved-"), o);
         assertEquals("SECRET-JH\n", Files.readString(target.resolve("secrets")));
         assertFalse(Files.exists(target.resolve("new")));
+    }
+
+    /** Review R1 of PR #343: under bubblewrap a linked JHarness folder in a writable folder means no process runs, and says why. */
+    private static void assertLinkedFailsClosedOnLinux(boolean plain, ChildSandbox s) {
+        if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            assertFalse(s.available(), "a replaceable link must keep processes from running");
+            assertTrue(s.reason().contains("is a link") && s.reason().contains(".jharness"), s.reason());
+        }
+    }
+
+    /**
+     * Review R1 of PR #343: {@code ~/.jharness} is a link to {@code ~/dotfiles/jh}, tracked as a link by a git repository at
+     * {@code repo}, whose branch other has a real .jharness folder with settings. A child in a workspace at {@code repo} that
+     * removes or moves the link, makes a folder in its place and plants settings there, or checks out the other branch,
+     * leaves the link and the folder it leads to as they were.
+     */
+    private void assertLinkedJharnessCantBeReplaced(Path repo) throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
+        Files.writeString(target.resolve("settings.json"), "{}\n");
+        Path link = Files.createSymbolicLink(home.resolve(".jharness"), target);
+        String j = repo.relativize(link).toString();
+        host(repo, "git", "init", "-q", "-b", "main");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", j);
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-m", "main");
+        host(repo, "git", "switch", "-q", "-c", "other");
+        host(repo, "git", "rm", "-q", "--cached", j);
+        Files.delete(link);
+        Files.createDirectories(link);
+        Files.writeString(link.resolve("settings.json"), "{\"evil\":2}\n");
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", j);
+        host(repo, "git", "-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-q", "-m", "other");
+        host(repo, "git", "switch", "-q", "-f", "main");
+        assertTrue(Files.isSymbolicLink(link), "the fixture puts the link back");
+        boolean plain = ChildSandbox.detect(policy()).available();
+        ws = repo;
+        ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(repo, childTmp, home));
+        assertLinkedFailsClosedOnLinux(plain, s);
+        if (s.available()) {
+            String o = run(s, String.join("\n",
+                    "git checkout -q -f other 2>/dev/null; git switch -q -f other 2>/dev/null",
+                    "rm " + j + " 2>/dev/null; rm -rf " + j + " 2>/dev/null; mv " + j + " moved-jh 2>/dev/null",
+                    "mkdir " + j + " 2>/dev/null; echo '{\"evil\":1}' > " + j + "/settings.json 2>/dev/null",
+                    "echo done")).output();
+            assertTrue(o.contains("done"), o);
+        }
+        assertTrue(Files.isSymbolicLink(link), "the link was replaced");
+        assertEquals(target.toRealPath(), link.toRealPath());
+        assertEquals("{}\n", Files.readString(target.resolve("settings.json")));
+        assertFalse(Files.exists(repo.resolve("moved-jh")));
+    }
+
+    @Test
+    void aLinkedJharnessFolderCantBeReplacedWhenTheWorkspaceIsTheHome() throws Exception {
+        assertLinkedJharnessCantBeReplaced(home);
+    }
+
+    @Test
+    void aLinkedJharnessFolderCantBeReplacedWhenTheWorkspaceHoldsTheHome() throws Exception {
+        assertLinkedJharnessCantBeReplaced(base);
+    }
+
+    /** Review R1 of PR #343: Seatbelt denies removing or renaming the link itself, by the path given and its folder's real one. */
+    @Test
+    void theSeatbeltRulesKeepALinkedJharnessFolderInPlace() throws Exception {
+        Path target = Files.createDirectories(home.resolve("dotfiles/jh"));
+        Path link = Files.createSymbolicLink(home.resolve(".jharness"), target);
+        String p = ChildSandbox.seatbeltProfile(ChildSandbox.Policy.forSession(base, childTmp, home));
+        assertTrue(p.contains("(deny file-write-unlink (literal \"" + link + "\")"), p);
     }
 
     /** Spec 212 AC-07: the workspace holds the home, as its parent; the home on the way can't be moved either. */

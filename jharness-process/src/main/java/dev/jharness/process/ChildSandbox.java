@@ -803,6 +803,35 @@ public final class ChildSandbox {
         return false;
     }
 
+    /**
+     * Review R1 of PR #343 (spec 212, D-248): the links on the way to JHarness's folders (the workspace's {@code .jharness},
+     * the session's, the real user's {@code ~/.jharness}, and any folder above them) that lie in one of {@code writable}.
+     * A child may remove or rename such a link there, make a real folder in its place and plant settings that the next start
+     * reads as the user's; a mount can't be put over a link, so bubblewrap can't stop it.
+     */
+    static List<Path> replaceableLinks(Policy p, List<Path> writable) {
+        Path user = userHome();
+        List<Path> roots = writable.stream().map(ChildSandbox::realOrAbsolute).toList();
+        java.util.LinkedHashSet<Path> out = new java.util.LinkedHashSet<>();
+        for (Path c : java.util.Arrays.asList(p.workspace().resolve(".jharness"), p.state(), user == null ? null : user.resolve(".jharness"))) {
+            if (c == null) {
+                continue;
+            }
+            Path abs = c.toAbsolutePath().normalize();
+            Path q = abs.getRoot();
+            for (Path part : abs) {
+                q = q.resolve(part);
+                if (q.getParent() != null && Files.isSymbolicLink(q)) {
+                    Path parent = realOrAbsolute(q.getParent());
+                    if (roots.stream().anyMatch(parent::startsWith)) {
+                        out.add(q);
+                    }
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
     /** The real user's home, which every child gets as {@code HOME} ({@link ProcessRunner}). */
     static Path userHome() {
         String h = System.getProperty("user.home");
@@ -1237,6 +1266,31 @@ public final class ChildSandbox {
             }
             sb.append(")\n");
         }
+        {
+            // Review R1 of PR #343 (spec 212): a link on the way to a JHarness folder, in a folder the run may write (a
+            // dotfile manager's ~/.jharness with the workspace at the home or above it), can't be removed or renamed, so no
+            // child puts a folder of its own in its place. By the path given and with its folder resolved (Seatbelt matches
+            // the link itself, under its folder's real path).
+            List<Path> roots = new ArrayList<>(g.writable());
+            if (!g.noWorkspace()) {
+                roots.add(p.workspace());
+            }
+            roots.add(p.tmp());
+            userTemp.ifPresent(roots::add);
+            List<Path> links = replaceableLinks(p, roots);
+            if (!links.isEmpty()) {
+                java.util.LinkedHashSet<Path> linked = new java.util.LinkedHashSet<>();
+                for (Path l : links) {
+                    linked.add(l);
+                    linked.add(realOrAbsolute(l.getParent()).resolve(l.getFileName()));
+                }
+                sb.append("(deny file-write-unlink");
+                for (Path l : linked) {
+                    sb.append(" (literal ").append(quote(l)).append(')');
+                }
+                sb.append(")\n");
+            }
+        }
         if (!hidden.pins().isEmpty()) {
             // Spec 210 (D-247, W-4): Seatbelt decides by the path an access names, so a child that renamed a hidden file's
             // folder would read the file under its new path. The folders on the way can't be renamed, removed or chmod-ed
@@ -1573,6 +1627,25 @@ public final class ChildSandbox {
             HostSockets sockets, RootAllowlist root, ReadsDescriptors fds) {
         String ws = p.workspace().toString();
         String jh = p.workspace().resolve(".jharness").toString();
+        {
+            // Review R1 of PR #343 (spec 212): fail closed on a JHarness folder reached through a link the run could replace.
+            List<Path> writable = new ArrayList<>(g.writable());
+            writable.add(p.tmp());
+            if (!hideWorkspace && !g.noWorkspace()) {
+                writable.add(p.workspace());
+            }
+            if (g.serves() != 0) {
+                writable.add(g.serveSocket().getParent());
+            }
+            List<Path> links = replaceableLinks(p, writable);
+            if (!links.isEmpty()) {
+                Path l = links.getFirst();
+                throw new OperationException(l + " is a link (to " + realOrAbsolute(l) + ") in a folder processes may write, so a"
+                        + " process could replace it with a folder of its own that JHarness would read as your settings; JHarness"
+                        + " runs no processes here. Make it a real folder (move what it leads to into its place), or start"
+                        + " JHarness in a folder that doesn't hold it");
+            }
+        }
         // Spec 101, D-134: a private, empty /tmp first, so tools that ignore TMPDIR (native-image) can write there and no
         // child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
         // Spec 197, D-227: bubblewrap's own empty root, holding only the allowlist, in place of a read-only view of /.
@@ -1599,19 +1672,7 @@ public final class ChildSandbox {
             // Something it needs is inside: read-only, bound again because a workspace under /tmp would be gone.
             a.addAll(List.of("--ro-bind", ws, ws));
         } else {
-            a.addAll(List.of("--bind", ws, ws));
-            Path jhPath = p.workspace().resolve(".jharness");
-            if (!Files.isSymbolicLink(jhPath)) {
-                a.addAll(List.of("--ro-bind", jh, jh));
-            } else {
-                // Spec 212: a linked .jharness (a dotfile manager's ~/.jharness when the workspace is the home) is bound read-only
-                // where it leads, when that is in the workspace; bubblewrap can't bind onto the link itself. One leading
-                // elsewhere leads to nothing the workspace's bind gives write access to.
-                Path target = realOrAbsolute(jhPath);
-                if (target.startsWith(p.workspace()) && !target.equals(p.workspace()) && Files.isDirectory(target)) {
-                    a.addAll(List.of("--ro-bind", target.toString(), target.toString()));
-                }
-            }
+            a.addAll(List.of("--bind", ws, ws, "--ro-bind", jh, jh));
         }
         a.addAll(List.of("--bind", p.tmp().toString(), p.tmp().toString()));
         for (Path w : g.writable()) {
