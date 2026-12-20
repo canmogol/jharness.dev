@@ -1,6 +1,6 @@
 # Plan 182 — Unused code, a formatter gate, golden tests
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-20
+Spec: `spec.md` · Status: Done · Created: 2026-12-20
 
 ## Approach
 

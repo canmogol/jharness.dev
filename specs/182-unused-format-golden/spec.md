@@ -1,6 +1,6 @@
 # Spec 182 — Unused code, a formatter gate, golden tests
 
-Status: Draft · Phase: After v0.1 · Created: 2026-12-20
+Status: Done · Phase: After v0.1 · Created: 2026-12-20
 
 ## Summary
 
