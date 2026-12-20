@@ -40,6 +40,13 @@ class GoldenTest {
     }
 
     @Test
+    void maskedFieldsArePlaceholdersButNotTheEnvelope() throws Exception {
+        String got = Golden.events(List.of("{\"type\":\"turn.completed\",\"contextTokens\":9888,\"steps\":1}"), Map.of(),
+                java.util.Set.of("contextTokens", "type"));
+        assertEquals("{\"type\":\"turn.completed\",\"contextTokens\":\"<contextTokens>\",\"steps\":1}\n", got);
+    }
+
+    @Test
     void aLongerFolderIsReplacedBeforeTheFolderHoldingIt() throws Exception {
         Path home = Files.createDirectories(tmp.resolve("home"));
         String got = Golden.events(List.of("{\"a\":\"" + home.resolve(".jharness") + " in " + tmp + "\"}"),

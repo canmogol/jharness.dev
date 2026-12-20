@@ -17,4 +17,4 @@
 {"id":"<id>","ts":"<ts>","session":"<session>","agent":"main","turn":1,"source":"host","type":"loop.result","level":"steps","step":1,"status":"error","error":"Error: no such file: missing.txt","line":1}
 {"id":"<id>","ts":"<ts>","session":"<session>","agent":"main","turn":1,"source":"host","type":"model.request","level":"all","provider":"replay","model":"replay","messages":3}
 {"id":"<id>","ts":"<ts>","session":"<session>","agent":"main","turn":1,"source":"host","type":"model.completed","level":"none","provider":"replay","model":"replay","stopReason":"replay","inputTokens":0,"outputTokens":0,"text":"It isn't there."}
-{"id":"<id>","ts":"<ts>","session":"<session>","agent":"main","turn":1,"source":"host","type":"turn.completed","level":"steps","steps":1,"stopReason":"done","contextTokens":9864,"contextWindow":32768}
+{"id":"<id>","ts":"<ts>","session":"<session>","agent":"main","turn":1,"source":"host","type":"turn.completed","level":"steps","steps":1,"stopReason":"done","contextTokens":"<contextTokens>","contextWindow":32768}

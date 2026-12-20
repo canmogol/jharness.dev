@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -20,6 +21,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 
+import dev.jharness.events.Event;
 import dev.jharness.events.Json;
 
 /**
@@ -88,6 +90,14 @@ public final class Golden {
      * folders to their placeholders (such as the workspace to {@code <ws>}); each is also replaced by its real path.
      */
     public static String events(List<String> lines, Map<Path, String> paths) throws IOException {
+        return events(lines, paths, Set.of());
+    }
+
+    /**
+     * As {@link #events(List, Map)}, with the body fields named in {@code masked} also replaced by {@code <name>}: values
+     * a test knows differ by platform, such as a token count over a system prompt that names the OS.
+     */
+    public static String events(List<String> lines, Map<Path, String> paths, Set<String> masked) throws IOException {
         List<Map.Entry<String, String>> order = paths(paths);
         StringBuilder out = new StringBuilder();
         for (String line : lines) {
@@ -97,6 +107,11 @@ public final class Golden {
             ObjectNode o = (ObjectNode) Json.parse(line);
             for (String f : List.of("id", "ts", "session")) {
                 if (o.has(f)) {
+                    o.put(f, "<" + f + ">");
+                }
+            }
+            for (String f : masked) {
+                if (o.has(f) && !Event.ENVELOPE.contains(f)) {
                     o.put(f, "<" + f + ">");
                 }
             }

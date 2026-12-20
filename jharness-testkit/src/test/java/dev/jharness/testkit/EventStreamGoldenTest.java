@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,7 +25,8 @@ import dev.jharness.testing.LogCheck;
  * {@code src/test/resources/dev/jharness/testkit/golden-events/}. Each run is one turn with recorded model replies
  * ({@link ReplayProvider}, no network), in a fresh home and workspace; its session log is checked against the event
  * contract, then normalised by {@link Golden#events} (the envelope's id, time and session, the run's folders,
- * durations) and compared; {@code sandbox.os}, which names the platform's sandbox, is left out. A change that changes a stream is either a bug or meant: then rerun with
+ * durations) and compared. Two things differ by platform and are left out: {@code sandbox.os}, which names the OS's
+ * sandbox, and {@code contextTokens}, an estimate over a system prompt that names the OS. A change that changes a stream is either a bug or meant: then rerun with
  * {@code -Djharness.golden.update=true} and review the diff.
  */
 class EventStreamGoldenTest {
@@ -66,9 +68,10 @@ class EventStreamGoldenTest {
             log = s.logPath();
         }
         LogCheck.valid(log);
-        // sandbox.os names the OS's sandbox (bubblewrap or Seatbelt): the one event that differs by platform.
+        // What differs by platform: sandbox.os names the OS's sandbox (bubblewrap or Seatbelt), and the context's token
+        // estimate counts a system prompt that names the OS.
         List<String> lines = Files.readAllLines(log).stream().filter(l -> !l.contains("\"type\":\"sandbox.os\"")).toList();
-        String got = Golden.events(lines, Map.of(ws, "<ws>", home, "<home>", tmp, "<tmp>"));
+        String got = Golden.events(lines, Map.of(ws, "<ws>", home, "<home>", tmp, "<tmp>"), Set.of("contextTokens"));
         Golden.check(GOLDEN, run.name() + ".jsonl", got);
     }
 }
