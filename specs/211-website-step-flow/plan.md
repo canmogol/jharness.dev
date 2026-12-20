@@ -5,6 +5,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-20
 ## Approach
 
 - Rewrite `#security`'s diagram as `.steps`: one `.lane` per lane (name, cells, edges, note), lanes 2 to 6 inside `.binary`. Below 1000 px each lane is its own small grid and `.binary` draws the dotted box; from 1000 px `.lane` and `.binary` become `display: contents` and `.steps` is one grid with named columns (`name`, `loop`, `a`, `ab`, `b`, `bc`, `c`), so the decorative pieces (`.sep`, `.binary-box`, the loop's three pieces, `.fork`, `.join`) can span lanes.
+- Decide follows `PermissionEngine.decide()`: the reviewer (column `a`) runs first, "passes" leads to the permission question (column `b`), "allowed" leads down to the fork; the reviewer's "denied" is a wire over the permission box into stops (column `c`), and your "no" a short arrow into the same box. Below 1000 px each of the two has its own stops box beside it.
 - A cell is a flex column: its `::before` and `::after` are the wires in and out; from 1000 px they fill the row, so wires meet across rows. Arrowheads are CSS border triangles. The decorative pieces are `aria-hidden` and hidden below 1000 px; the loop's text there says "next step: back to the model".
 - The api section is hand-written from `docs/api.md`'s Methods table in the design's groups; the check compares both ways.
 - Move `#install-verify` to the Install section as "Verified install.", same words.

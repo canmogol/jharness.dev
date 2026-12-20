@@ -89,7 +89,7 @@
 
 <section id="security" aria-labelledby="security-title">
 <h2 id="security-title">How a step runs</h2>
-<p class="lead">Every action passes the same checks, in the same order, and any one of them can stop it. The model loops until it replies without code; you watch each step live and answer its questions.</p>
+<p class="lead">Reads are allowed at once; every change passes the same checks, in the same order, and any one of them can stop it. The model loops until it replies without code; you watch each step live and answer its questions.</p>
 <div class="steps" role="group" aria-label="The lanes a step passes through, in order">
 <span class="sep s1" aria-hidden="true"></span><span class="sep s2" aria-hidden="true"></span><span class="sep s3" aria-hidden="true"></span><span class="sep s4" aria-hidden="true"></span><span class="sep s5" aria-hidden="true"></span><span class="sep s6" aria-hidden="true"></span><span class="sep s7" aria-hidden="true"></span>
 <span class="binary-box" aria-hidden="true"></span>
@@ -117,13 +117,15 @@
 </div>
 <div class="lane lane-4">
 <h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Decide</h3>
-<div class="cell in"><p class="node"><b>permission</b><span>asks you</span></p></div>
-<p class="note n-4">You decide; the reviewer only tightens.</p>
-<p class="edge e-allowed"><span>allowed</span></p>
-<div class="cell reviewer out"><p class="node"><b>reviewer</b><span>optional check</span></p></div>
+<p class="note n-4">The reviewer only tightens: it stops a change or makes it your question.</p>
+<div class="cell in"><p class="node"><b>reviewer</b><span>optional check</span></p></div>
 <p class="edge e-denied"><span>denied</span></p>
 <div class="cell side stops"><p class="node exit"><b class="plain">stops</b><span>reason to the model</span></p></div>
 <p class="edge e-passes"><span>passes</span></p>
+<div class="cell permission out"><p class="node"><b>permission</b><span>asks you</span></p></div>
+<p class="edge e-no"><span>no</span></p>
+<div class="cell side stops stops2"><p class="node exit"><b class="plain">stops</b><span>reason to the model</span></p></div>
+<p class="edge e-allowed"><span>allowed</span></p>
 </div>
 <div class="lane lane-5">
 <h3 class="lane-name"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9l3 3-3 3M12 15h5"/></svg>Act</h3>
@@ -167,7 +169,7 @@ deny 10.0.0.0/8</pre>
 
 <section id="api" aria-labelledby="api-title">
 <h2 id="api-title">What the model can call</h2>
-<p class="lead">One object, <code>api</code>, typed in <code>api.d.ts</code>. Each call passes the checks above. The model can ask for any method's full reference with <code>api.help(name)</code>.</p>
+<p class="lead">One object, <code>api</code>, typed in <code>api.d.ts</code>. Each change it asks for passes the checks above; reads are allowed at once. The model can ask for any method's full reference with <code>api.help(name)</code>.</p>
 <ul class="api-groups" id="api-methods">
 <li><h3>Files</h3><p class="names"><code>readFile</code>&nbsp;· <code>readBytes</code>&nbsp;· <code>writeFile</code>&nbsp;· <code>editFile</code>&nbsp;· <code>moveFile</code>&nbsp;· <code>deleteFile</code>&nbsp;· <code>deleteFolder</code>&nbsp;· <code>stat</code>&nbsp;· <code>listFiles</code>&nbsp;· <code>grep</code></p></li>
 <li><h3>Code and builds</h3><p class="names"><code>git</code>&nbsp;· <code>code</code>&nbsp;· <code>tool</code>&nbsp;· <code>tools</code>&nbsp;· <code>processes</code>&nbsp;· <code>processOutput</code>&nbsp;· <code>stopProcess</code></p></li>

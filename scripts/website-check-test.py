@@ -66,10 +66,10 @@ API_SAMPLE = 'api.grep({pattern: "TODO"});\napi.tool("maven", {op: "test"});'
 API_LINK = '<a href="https://github.com/canmogol/jharness.dev/blob/master/docs/api.md">Full api reference</a>'
 
 
-def api_section(names=API_NAMES, sample=API_SAMPLE, link=API_LINK):
+def api_section(names=API_NAMES, sample=API_SAMPLE, link=API_LINK, lead="<code>api.grep(query)</code>"):
     codes = " · ".join(f"<code>{n}</code>" for n in names)
     pre = "" if sample is None else f'<pre id="api-sample">{sample}</pre>'
-    return f'<ul id="api-methods"><li><h3>Files</h3><p>{codes}</p></li></ul>{pre}{link}'
+    return f'<p>{lead}</p><ul id="api-methods"><li><h3>Files</h3><p>{codes}</p></li></ul>{pre}{link}'
 
 
 def demo_video(take, attrs='muted playsinline controls preload="none"', poster=None, sources=None):
@@ -430,7 +430,16 @@ class WebsiteCheckTest(unittest.TestCase):
 
     def test_a_sample_calling_an_unknown_method_fails(self):
         self.fails(run(index=page(api=api_section(sample='api.runShell("ls");'))),
-                   "the sample step calls api.runShell, which isn't in docs/api.md")
+                   "api.runShell isn't a method in docs/api.md")
+
+    def test_a_lead_calling_an_unknown_method_fails(self):
+        self.fails(run(index=page(api=api_section(lead="<code>api.help(name)</code>"))),
+                   "api.help isn't a method in docs/api.md")
+
+    def test_another_link_ending_in_docs_api_md_fails(self):
+        link = '<a href="https://example.com/fork/docs/api.md">Full api reference</a>'
+        self.fails(run(index=page(api=api_section(link=link))),
+                   "#api has no link to https://github.com/canmogol/jharness.dev/blob/master/docs/api.md")
 
     def test_a_missing_sample_fails(self):
         self.fails(run(index=page(api=api_section(sample=None))), "no element with id api-sample")
@@ -439,7 +448,7 @@ class WebsiteCheckTest(unittest.TestCase):
         self.fails(run(index=page(api='<pre id="api-sample"></pre>' + API_LINK)), "no element with id api-methods")
 
     def test_no_link_to_the_reference_fails(self):
-        self.fails(run(index=page(api=api_section(link=""))), "#api has no link to docs/api.md")
+        self.fails(run(index=page(api=api_section(link=""))), "#api has no link to https://github.com/canmogol/jharness.dev/blob/master/docs/api.md")
 
     def test_a_missing_docs_api_md_fails(self):
         self.fails(run({"docs/api.md": None}), "docs/api.md: missing")

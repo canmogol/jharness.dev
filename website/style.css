@@ -577,7 +577,6 @@ pre .c {
 
 @media (max-width: 999px) {
   .note.wide,
-  .note.n-4,
   .note.n-6 {
     grid-column: 2 / -1;
     padding-left: 12px;
@@ -612,13 +611,15 @@ pre .c {
 }
 
 .edge.e-nocode,
-.edge.e-denied {
+.edge.e-denied,
+.edge.e-no {
   grid-column: 2;
   height: 28px;
 }
 
 .edge.e-nocode::before,
-.edge.e-denied::before {
+.edge.e-denied::before,
+.edge.e-no::before {
   content: "";
   position: absolute;
   left: 8px;
@@ -629,7 +630,8 @@ pre .c {
 }
 
 .edge.e-nocode::after,
-.edge.e-denied::after {
+.edge.e-denied::after,
+.edge.e-no::after {
   content: "";
   position: absolute;
   right: 8px;
@@ -640,7 +642,8 @@ pre .c {
 }
 
 .edge.e-nocode span,
-.edge.e-denied span {
+.edge.e-denied span,
+.edge.e-no span {
   display: block;
   text-align: center;
   padding: 0 8px 0 0;
@@ -734,7 +737,7 @@ pre .c {
     grid-template-columns:
       [name] var(--name) [loop] var(--loop) [a] var(--col) [ab] var(--gap) [b] var(--col) [bc] var(--gap2)
       [c] minmax(0, 1fr) [end];
-    grid-template-rows: repeat(6, minmax(132px, auto));
+    grid-template-rows: repeat(3, minmax(132px, auto)) minmax(176px, auto) repeat(2, minmax(132px, auto));
     align-items: center;
   }
 
@@ -797,7 +800,7 @@ pre .c {
 
   .cell.in::before {
     height: auto;
-    margin-bottom: 9px;
+    margin-bottom: 0;
   }
 
   .cell.out::after {
@@ -806,7 +809,7 @@ pre .c {
   }
 
   .cell.side,
-  .cell.reviewer {
+  .cell.permission {
     grid-column: b;
   }
 
@@ -865,25 +868,25 @@ pre .c {
   }
 
   .edge.e-nocode,
-  .edge.e-allowed {
+  .edge.e-passes {
     grid-column: ab;
   }
 
-  .edge.e-denied {
+  .edge.e-no {
     grid-column: bc;
   }
 
   .edge.e-nocode,
-  .edge.e-allowed,
-  .edge.e-denied {
+  .edge.e-passes,
+  .edge.e-no {
     display: block;
     height: var(--wire);
     background: none;
   }
 
   .edge.e-nocode::before,
-  .edge.e-allowed::before,
-  .edge.e-denied::before {
+  .edge.e-passes::before,
+  .edge.e-no::before {
     content: "";
     position: absolute;
     left: 0;
@@ -896,8 +899,8 @@ pre .c {
   }
 
   .edge.e-nocode::after,
-  .edge.e-allowed::after,
-  .edge.e-denied::after {
+  .edge.e-passes::after,
+  .edge.e-no::after {
     content: "";
     position: absolute;
     left: auto;
@@ -911,8 +914,8 @@ pre .c {
   }
 
   .edge.e-nocode span,
-  .edge.e-allowed span,
-  .edge.e-denied span {
+  .edge.e-passes span,
+  .edge.e-no span {
     position: absolute;
     left: 0;
     right: 8px;
@@ -922,8 +925,8 @@ pre .c {
     text-align: center;
   }
 
-  /* "passes" only labels the reviewer's own wire down to the fork. */
-  .edge.e-passes {
+  /* "allowed" only labels the permission's own wire down to the fork. */
+  .edge.e-allowed {
     grid-column: b;
     align-self: end;
     display: block;
@@ -931,13 +934,61 @@ pre .c {
     padding: 0 0 10px calc(var(--col) / 2 + 12px);
   }
 
-  .edge.e-passes::before,
-  .edge.e-passes::after {
+  .edge.e-allowed::before,
+  .edge.e-allowed::after {
     display: none;
   }
 
-  .edge.e-passes span {
+  .edge.e-allowed span {
     position: static;
+  }
+
+  /* The reviewer's "denied": up from the reviewer, over the permission box, down into stops. */
+  .edge.e-denied {
+    grid-column: a / end;
+    align-self: center;
+    height: calc(76px + 36px);
+    pointer-events: none;
+  }
+
+  .edge.e-denied::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(var(--col) * 0.75);
+    width: calc(var(--col) * 0.25 + var(--gap) + var(--col) + var(--gap2) + 62px);
+    right: auto;
+    bottom: auto;
+    height: 18px;
+    background: none;
+    border: var(--wire) solid var(--fg);
+    border-bottom: 0;
+  }
+
+  .edge.e-denied::after {
+    content: "";
+    position: absolute;
+    top: 9px;
+    left: calc(var(--col) + var(--gap) + var(--col) + var(--gap2) + 62px - 7px);
+    right: auto;
+    bottom: auto;
+    border: 6px solid transparent;
+    border-top: 8px solid var(--fg);
+    border-bottom: 0;
+  }
+
+  .edge.e-denied span {
+    position: absolute;
+    left: var(--col);
+    width: var(--gap);
+    top: -22px;
+    bottom: auto;
+    padding: 0;
+    text-align: center;
+  }
+
+  .cell.stops2 {
+    display: none;
   }
 
   .binary-box {

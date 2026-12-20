@@ -14,8 +14,8 @@ Fails, naming the difference, when:
   (when it changes, change the page and these strings together);
 - a line of the `network.rules` example isn't a rule the user guide describes;
 - the api list (spec 211) drifts from docs/api.md: a `<code>` name in #api-methods that isn't one of its methods, a
-  method it lists that the page lacks, a name shown twice, an `api.NAME(` call in the #api-sample step that isn't a
-  method, or no link from #api to docs/api.md;
+  method it lists that the page lacks, a name shown twice, an `api.NAME(` call in any `<code>` or `<pre>` of #api
+  (the sample step, the lead) that isn't a method, or no link from #api to API_URL;
 - the page loads anything from another host: a `src`, `poster`, `srcset`, `data` or `background` on any element, an
   `href` or `xlink:href` on anything but `<a>` and `<area>` (`<link>`, SVG `<image>` and `<use>` included),
   `imagesrcset` on `<link>`, `ping` on `<a>` or `<area>`, a CSS `url()` or `@import`; or has an iframe, object,
@@ -52,6 +52,7 @@ REQUIRE_COMMENT = "# install nothing without the attestation"
 README_WORDS = ["the GitHub CLI is installed and logged in", "sh -s -- --require-attestation"]
 MENU = ["features", "security", "api", "reviewer", "models", "extend", "install"]
 API_DOC = "docs/api.md"
+API_URL = "https://github.com/canmogol/jharness.dev/blob/master/docs/api.md"
 API_ROW = re.compile(r"^\| \[`([A-Za-z_$][\w$]*)\(")
 API_CALL = re.compile(r"\bapi\.([A-Za-z_$][\w$]*)\s*\(")
 ROLES = ["background", "heading", "keyword", "string", "function"]
@@ -267,14 +268,16 @@ def api_problems(root, nodes, page):
     sample = [n for n in nodes if n.attrs.get("id") == "api-sample"]
     if not sample:
         out.append(f"{page}: no element with id api-sample (the sample step)")
-    else:
-        for m in API_CALL.finditer(sample[0].all_text()):
-            if m.group(1) not in known:
-                out.append(f"{page}:{sample[0].line}: the sample step calls api.{m.group(1)}, which isn't in {API_DOC}")
     section = [n for n in nodes if n.attrs.get("id") == "api"]
-    if section and not any(a.tag == "a" and (a.attrs.get("href") or "").endswith("/" + API_DOC)
-                           for a in section[0].walk()):
-        out.append(f"{page}: #api has no link to {API_DOC}")
+    if section:
+        for n in section[0].walk():
+            if n.tag not in ("code", "pre") or any(a.tag in ("code", "pre") for a in ancestors(n)):
+                continue
+            for m in API_CALL.finditer(n.all_text()):
+                if m.group(1) not in known:
+                    out.append(f"{page}:{n.line}: api.{m.group(1)} isn't a method in {API_DOC}")
+        if not any(a.tag == "a" and a.attrs.get("href") == API_URL for a in section[0].walk()):
+            out.append(f"{page}: #api has no link to {API_URL}")
     return out
 
 
