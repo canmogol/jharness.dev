@@ -151,7 +151,7 @@ public final class SessionLog implements Consumer<Event>, AutoCloseable {
     }
 
     /** Creates each missing folder from {@code .jharness} down with mode 0700. */
-    private static void createPrivateDirs(Path home, Path dir) throws IOException {
+    static void createPrivateDirs(Path home, Path dir) throws IOException {
         Path base = home.resolve(".jharness");
         List<Path> chain = new ArrayList<>();
         for (Path p = dir; p != null && p.startsWith(base); p = p.getParent()) {
