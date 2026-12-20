@@ -33,12 +33,12 @@ class InstructionFilesTest {
         Files.createDirectories(ws.resolve("docs"));
         Files.writeString(ws.resolve("docs/STYLE.md"), "style");
         Files.writeString(ws.resolve("JHARNESS.md"), "jharness");
-        var l = InstructionFiles.read(new Workspace(ws), List.of(), List.of("JHARNESS.md", "AGENTS.md", "CLAUDE.md", "docs/STYLE.md"));
+        var l = InstructionFiles.read(new Workspace(ws), null, List.of(), List.of("JHARNESS.md", "AGENTS.md", "CLAUDE.md", "docs/STYLE.md"));
         assertEquals(List.of("AGENTS.md", "docs/STYLE.md", "JHARNESS.md"), l.names());
         assertEquals(List.of("CLAUDE.md"), l.missing());
         assertTrue(l.refused().isEmpty(), reasons(l).toString());
         assertEquals("jharness", l.files().getLast().text());
-        var none = InstructionFiles.read(new Workspace(ws), List.of(), List.of());
+        var none = InstructionFiles.read(new Workspace(ws), null, List.of(), List.of());
         assertEquals(List.of("JHARNESS.md"), none.names(), "an empty list still reads JHARNESS.md");
     }
 
@@ -55,7 +55,7 @@ class InstructionFilesTest {
         Files.createSymbolicLink(ws.resolve("SETTINGS.md"), ws.resolve(".jharness/settings.json"));
         Files.writeString(ws.resolve("private.md"), "hidden");
         Files.createSymbolicLink(ws.resolve("JHARNESS.md"), outside);
-        var l = InstructionFiles.read(new Workspace(ws), List.of("private.md"), List.of(outside.toString(), "../outside.md", "docs/../../outside.md",
+        var l = InstructionFiles.read(new Workspace(ws), null, List.of("private.md"), List.of(outside.toString(), "../outside.md", "docs/../../outside.md",
                 ".env", ".jharness/settings.json", "docs", "LINK.md", "SETTINGS.md", "private.md", "~/x.md"));
         assertEquals(List.of(), l.names(), "nothing is read: " + reasons(l));
         assertEquals(List.of(outside.toString(), "../outside.md", "docs/../../outside.md", ".env", ".jharness/settings.json", "docs", "LINK.md",
@@ -77,7 +77,7 @@ class InstructionFilesTest {
         Path ws = ws();
         Files.writeString(ws.resolve("AGENTS.md"), "shared");
         Files.createSymbolicLink(ws.resolve("CLAUDE.md"), ws.resolve("AGENTS.md"));
-        var l = InstructionFiles.read(new Workspace(ws), List.of(), List.of("CLAUDE.md", "AGENTS.md"));
+        var l = InstructionFiles.read(new Workspace(ws), null, List.of(), List.of("CLAUDE.md", "AGENTS.md"));
         assertEquals(List.of("CLAUDE.md"), l.names());
     }
 
@@ -90,7 +90,7 @@ class InstructionFilesTest {
         Files.writeString(ws.resolve("b.md"), "b".repeat(40_000));
         Files.writeString(ws.resolve("c.md"), "c");
         Files.writeString(ws.resolve("JHARNESS.md"), "j".repeat(40_000));
-        var l = InstructionFiles.read(new Workspace(ws), List.of(), List.of("huge.md", "a.md", "b.md", "c.md"));
+        var l = InstructionFiles.read(new Workspace(ws), null, List.of(), List.of("huge.md", "a.md", "b.md", "c.md"));
         assertEquals(List.of("a.md", "b.md", "JHARNESS.md"), l.names());
         assertTrue(reasons(l).getFirst().contains("larger than 1 MiB"), reasons(l).toString());
         assertTrue(reasons(l).get(1).startsWith("c.md: the listed files already fill"), reasons(l).toString());
@@ -100,5 +100,22 @@ class InstructionFilesTest {
         assertEquals(InstructionFiles.TOTAL_CHARS, a.length() + b.length() - "\n[cut: the listed instruction files take at most 64 KB together]".length());
         assertTrue(b.endsWith("take at most 64 KB together]"), b.substring(b.length() - 80));
         assertTrue(l.files().get(2).text().endsWith("[cut at 32 KB]"), "JHARNESS.md has its own cap, outside the total");
+    }
+
+    /**
+     * Review R2 of PR #343 (spec 212): with another home (--home) in the workspace, an instruction file linked into its
+     * .jharness is never read.
+     */
+    @Test
+    void aFileLinkedIntoTheSessionHomesJharnessFolderIsRefused() throws Exception {
+        Path ws = ws().toRealPath();
+        Path home = Files.createDirectories(ws.resolve("home"));
+        Path secret = Files.writeString(Files.createDirectories(home.resolve(".jharness")).resolve("secrets"), "MARKER-SECRET");
+        Files.createSymbolicLink(ws.resolve("AGENTS.md"), secret);
+        Files.createSymbolicLink(ws.resolve("JHARNESS.md"), secret);
+        var l = InstructionFiles.read(new Workspace(ws), home, List.of(), List.of("AGENTS.md"));
+        assertEquals(List.of(), l.names(), reasons(l).toString());
+        assertEquals(2, l.refused().size(), reasons(l).toString());
+        assertTrue(l.files().stream().noneMatch(f -> f.text().contains("MARKER-SECRET")));
     }
 }

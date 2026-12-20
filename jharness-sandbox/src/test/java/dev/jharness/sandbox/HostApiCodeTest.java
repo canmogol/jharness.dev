@@ -98,7 +98,7 @@ class HostApiCodeTest {
                 return null;
             }
         };
-        FilePolicy files = new FilePolicy(fx.ws, List.of(), List.of());
+        FilePolicy files = new FilePolicy(fx.ws, List.of(), List.of(), null);
         ApiServices services = new ApiServices(files, gate, fx.bus, () -> Origin.main(1), fx.search, fx.git, checkpoints).withCode(lsp.code());
         return new HostApi(services, new RunClock());
     }
@@ -232,7 +232,7 @@ class HostApiCodeTest {
                 return null;
             }
         };
-        return new HostApi(new ApiServices(new FilePolicy(fx.ws, List.of(), List.of()), gate, fx.bus, () -> Origin.main(1), fx.search, fx.git,
+        return new HostApi(new ApiServices(new FilePolicy(fx.ws, List.of(), List.of(), null), gate, fx.bus, () -> Origin.main(1), fx.search, fx.git,
                 checkpoints).withCode(lsp.code()), new RunClock());
     }
 

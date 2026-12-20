@@ -25,7 +25,7 @@ class FilePolicyTest {
         Files.writeString(docs.resolve("guide.md"), "g");
         Files.writeString(docs.resolve(".env"), "SECRET=1");
         Files.writeString(ws.resolve("App.java"), "a");
-        policy = new FilePolicy(new Workspace(ws), List.of(docs.toRealPath()), List.of("secrets/**", "*.p12"));
+        policy = new FilePolicy(new Workspace(ws), List.of(docs.toRealPath()), List.of("secrets/**", "*.p12"), null);
     }
 
     @Test
@@ -83,7 +83,7 @@ class FilePolicyTest {
 
     @Test
     void builtInsCantBeRemoved() {
-        FilePolicy none = new FilePolicy(new Workspace(ws), List.of(), List.of());
+        FilePolicy none = new FilePolicy(new Workspace(ws), List.of(), List.of(), null);
         assertThrows(Workspace.PathException.class, () -> none.read(".env"));
         assertTrue(none.denyList().globs().containsAll(DenyList.BUILT_IN));
     }
@@ -105,7 +105,7 @@ class FilePolicyTest {
         Path real = Files.createDirectories(t.resolve("real/lgateway"));
         Files.writeString(real.resolve("README.md"), "x");
         Path link = Files.createSymbolicLink(t.resolve("link"), t.resolve("real"));
-        FilePolicy p = new FilePolicy(new Workspace(ws), java.util.List.of(), java.util.List.of());
+        FilePolicy p = new FilePolicy(new Workspace(ws), java.util.List.of(), java.util.List.of(), null);
         assertTrue(p.addMount(real.toRealPath()));
         FilePolicy.Target via = p.read(link.resolve("lgateway/README.md").toString());
         assertTrue(via.mounted());

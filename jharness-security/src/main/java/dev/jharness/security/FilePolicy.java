@@ -25,10 +25,6 @@ public final class FilePolicy {
     /** Spec 212 (D-248): the homes whose {@code .jharness} no path call reaches: the session's and the real user's. */
     private final List<Path> homes;
 
-    public FilePolicy(Workspace workspace, List<Path> mounts, List<String> extraDeny) {
-        this(workspace, mounts, extraDeny, null);
-    }
-
     /**
      * @param home the session's home (another than the user's only with the hidden test option {@code --home}), or null; the
      *     real user's {@code ~/.jharness} is guarded either way (spec 212)
@@ -53,7 +49,7 @@ public final class FilePolicy {
     }
 
     public static FilePolicy workspaceOnly(Workspace ws) {
-        return new FilePolicy(ws, List.of(), List.of());
+        return new FilePolicy(ws, List.of(), List.of(), null);
     }
 
     public Workspace workspace() {

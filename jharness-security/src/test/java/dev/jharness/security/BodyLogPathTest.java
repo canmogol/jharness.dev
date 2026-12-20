@@ -30,7 +30,7 @@ class BodyLogPathTest {
         Path log = Files.createDirectories(home.resolve(".jharness/sessions/p-1234567")).resolve("s-1.bodies.jsonl");
         Files.writeString(log, "{\"kind\":\"request\"}\n");
         for (Path ws : List.of(home, tmp)) {
-            FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of());
+            FilePolicy p = new FilePolicy(new Workspace(ws), List.of(), List.of(), null);
             String rel = ws.relativize(log).toString();
             Workspace.PathException e = assertThrows(Workspace.PathException.class, () -> p.read(rel), rel);
             assertTrue(e.getMessage().contains("deny list"), e.getMessage());
@@ -47,7 +47,7 @@ class BodyLogPathTest {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Path mount = Files.createDirectories(tmp.resolve("copies"));
         Files.writeString(mount.resolve("old.bodies.jsonl"), "x\n");
-        FilePolicy p = new FilePolicy(new Workspace(ws), List.of(mount.toRealPath()), List.of());
+        FilePolicy p = new FilePolicy(new Workspace(ws), List.of(mount.toRealPath()), List.of(), null);
         assertThrows(Workspace.PathException.class, () -> p.read(log.toString()), "outside the workspace and every mount");
         assertThrows(Workspace.PathException.class, () -> p.read(mount.toRealPath().resolve("old.bodies.jsonl").toString()), "a copy in a mount");
     }

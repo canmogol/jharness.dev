@@ -94,18 +94,22 @@ public final class FolderInstructions {
 
     private final Workspace ws;
     private final List<String> deny;
+    /** Spec 212: the session's home, whose .jharness no file reaches. */
+    private final Path home;
     private final boolean enabled;
     private final Map<String, State> agents = new ConcurrentHashMap<>();
 
-    public FolderInstructions(Workspace ws, List<String> deny, boolean enabled) {
+    /** @param home the session's home, whose {@code .jharness} no file reaches (spec 212, review R2 of PR #343), or null */
+    public FolderInstructions(Workspace ws, Path home, List<String> deny, boolean enabled) {
         this.ws = ws;
+        this.home = home;
         this.deny = deny == null ? List.of() : List.copyOf(deny);
         this.enabled = enabled;
     }
 
     /** Off: nothing is marked or loaded. */
     public static FolderInstructions off(Workspace ws) {
-        return new FolderInstructions(ws, List.of(), false);
+        return new FolderInstructions(ws, null, List.of(), false);
     }
 
     public boolean enabled() {
@@ -236,7 +240,7 @@ public final class FolderInstructions {
             List<String> listed = st.listed.get();
             List<String> names = names(listed);
             Set<Path> inPrompt = inPrompt(listed);
-            FilePolicy policy = new FilePolicy(ws, List.of(), deny);
+            FilePolicy policy = new FilePolicy(ws, List.of(), deny, home);
             StringBuilder text = new StringBuilder();
             List<Found> found = new ArrayList<>();
             for (String m : marked) {

@@ -35,7 +35,7 @@ class ReadsApiTest {
     @BeforeEach
     void setUp() throws Exception {
         fx = new Fixture(tmp);
-        FilePolicy policy = new FilePolicy(fx.ws, List.of(), List.of());
+        FilePolicy policy = new FilePolicy(fx.ws, List.of(), List.of(), null);
         api = new ApiServices(policy, PermissionGate.allowAll(), fx.bus, () -> Origin.main(1), Search.create(fx.ws, fx.runner, Timeouts.defaults(),
                 policy.denyList()), fx.git);
         iso = Fixture.isolate(Fixture.profile(Map.of()), fx.bus);

@@ -427,7 +427,7 @@ public final class Session implements AutoCloseable {
         RunResult ctx = isolate.run("api.readContext()", services);
         String contextJson = ctx.ok() ? ctx.value() : null;
         // Spec 144 (D-179): the profile's instruction files (AGENTS.md unless set), then JHARNESS.md; the user's own file last.
-        InstructionFiles.Loaded instructions = InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(profileName));
+        InstructionFiles.Loaded instructions = InstructionFiles.read(ws, home, settings.files().deny(), settings.models().instructions(profileName));
         bus.publish(turns.get(), "instructions.loaded", instructionsEvent(instructions).put("profile", profileName));
         String userMd = SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md"));
         String toolsText = toolsText(builds, mcp);
@@ -444,7 +444,7 @@ public final class Session implements AutoCloseable {
         loop.trackStops();
         loop.useCompaction(settings.agent().autoCompact(), settings.agent().compactAt());
         // Spec 165 (D-201): instruction files of the subfolders each agent works in, with the step's result.
-        FolderInstructions folderFiles = new FolderInstructions(ws, settings.files().deny(), settings.folderInstructions());
+        FolderInstructions folderFiles = new FolderInstructions(ws, home, settings.files().deny(), settings.folderInstructions());
         Session[] self = new Session[1];
         if (folderFiles.enabled()) {
             bus.subscribe(folderFiles::onEvent);
@@ -471,7 +471,7 @@ public final class Session implements AutoCloseable {
             }
         });
         subagents.bind(services, loop, contextJson,
-                p -> InstructionFiles.read(ws, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);
+                p -> InstructionFiles.read(ws, home, settings.files().deny(), settings.models().instructions(p)).files(), userMd, toolsText);
         loop.useNotes(() -> {
             String plan = plans.note();
             String done = subagents.drainFinished();
@@ -900,7 +900,7 @@ public final class Session implements AutoCloseable {
         if (promptParts == null || before == null || next.equals(before.listed())) {
             return;
         }
-        InstructionFiles.Loaded now = InstructionFiles.read(workspace, settings.files().deny(), next);
+        InstructionFiles.Loaded now = InstructionFiles.read(workspace, home, settings.files().deny(), next);
         instructions = now;
         loop.useSystem(SystemPrompt.build(promptParts.contextJson(), now.files(), promptParts.userMd(), agent) + promptParts.tail());
         var ev = instructionsEvent(now).put("profile", name);
@@ -1916,7 +1916,7 @@ public final class Session implements AutoCloseable {
     private record Instructions(InstructionFiles.Loaded files, String userMd) {}
 
     private Instructions readInstructions() {
-        return new Instructions(InstructionFiles.read(workspace, settings.files().deny(), settings.models().instructions(profile)),
+        return new Instructions(InstructionFiles.read(workspace, home, settings.files().deny(), settings.models().instructions(profile)),
                 SystemPrompt.readMemory(home.resolve(".jharness").resolve("JHARNESS.md")));
     }
 
