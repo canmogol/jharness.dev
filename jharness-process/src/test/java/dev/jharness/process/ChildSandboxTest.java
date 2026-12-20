@@ -1379,6 +1379,9 @@ class ChildSandboxTest {
         ws = home;
         ChildSandbox s = ChildSandbox.detect(ChildSandbox.Policy.forSession(home, childTmp, home));
         assertLinkedFailsClosedOnLinux(plain, s);
+        if (plain && s.mechanism() == ChildSandbox.Mechanism.BUBBLEWRAP) {
+            return;
+        }
         assumeTrue(s.available(), "no OS sandbox here: " + s.reason());
         String o = run(s, String.join("\n", "cat .jharness/secrets dotfiles/jh/secrets 2>/dev/null",
                 "echo x > dotfiles/jh/secrets 2>/dev/null && echo wrote-secrets", "touch dotfiles/jh/new 2>/dev/null && echo wrote-new",

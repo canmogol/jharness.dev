@@ -819,10 +819,14 @@ public final class ChildSandbox {
             }
             Path abs = c.toAbsolutePath().normalize();
             Path q = abs.getRoot();
+            if (q == null) {
+                continue;
+            }
             for (Path part : abs) {
                 q = q.resolve(part);
-                if (q.getParent() != null && Files.isSymbolicLink(q)) {
-                    Path parent = realOrAbsolute(q.getParent());
+                Path up = q.getParent();
+                if (up != null && Files.isSymbolicLink(q)) {
+                    Path parent = realOrAbsolute(up);
                     if (roots.stream().anyMatch(parent::startsWith)) {
                         out.add(q);
                     }
@@ -1282,7 +1286,11 @@ public final class ChildSandbox {
                 java.util.LinkedHashSet<Path> linked = new java.util.LinkedHashSet<>();
                 for (Path l : links) {
                     linked.add(l);
-                    linked.add(realOrAbsolute(l.getParent()).resolve(l.getFileName()));
+                    Path up = l.getParent();
+                    Path name = l.getFileName();
+                    if (up != null && name != null) {
+                        linked.add(realOrAbsolute(up).resolve(name));
+                    }
                 }
                 sb.append("(deny file-write-unlink");
                 for (Path l : linked) {
