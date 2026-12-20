@@ -23,7 +23,7 @@ Format: `- [ ] T### [P] description (AC-xx)`. `[P]` = can run in parallel with o
 - [x] T010 Decide in the engine's order: reviewer, passes, permission, allowed; the reviewer's denial and your no both stop; desktop and phone (AC-01)
 - [x] T011 [P] The leads say reads are allowed at once (AC-01, AC-03)
 - [x] T012 [P] The check pins the exact reference URL and scans every `<code>` and `<pre>` in `#api`, with cases (AC-04)
-- [ ] T013 Screenshots again; CI green (AC-02, AC-04)
+- [x] T013 Screenshots again; CI green (AC-02, AC-04)
 
 ## Traceability
 
